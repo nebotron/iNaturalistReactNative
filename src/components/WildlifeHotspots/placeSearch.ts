@@ -4,7 +4,7 @@ import type { LatLng } from "react-native-maps";
 import { log } from "sharedHelpers/logger";
 import { getTunable } from "sharedHelpers/tunableParams";
 
-import { cachedForADay } from "./hooks/useRouteHotspots";
+import { cacheFirst } from "./hooks/useRouteHotspots";
 
 const logger = log.extend( "placeSearch" );
 
@@ -90,7 +90,7 @@ async function searchPhoton( text: string, nearbyLatLng?: LatLng ): Promise<Plac
   // node/way features, which would otherwise fill the dropdown with duplicates.
   const url = `${PHOTON_URL}?q=${encodeURIComponent( text )}`
     + `&limit=${MAX_SUGGESTIONS * 3}&lang=en${bias}`;
-  const response = await fetch( url, cachedForADay( ) );
+  const response = await fetch( url, cacheFirst( )( ) );
   if ( !response.ok ) {
     logger.error( `Photon search failed: HTTP ${response.status}` );
     return [];
@@ -131,7 +131,7 @@ async function searchNominatim( text: string, nearbyLatLng?: LatLng ): Promise<P
       + `&limit=${MAX_SUGGESTIONS}${bias}`;
   // Nominatim's usage policy requires an identifiable user agent.
   const response = await fetch( url, {
-    ...cachedForADay( ),
+    ...cacheFirst( )( ),
     headers: { "User-Agent": getUserAgent( ) },
   } );
   if ( !response.ok ) {

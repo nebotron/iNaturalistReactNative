@@ -1,9 +1,15 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { searchObservations } from "api/observations";
 import { useRouteHotspots } from "components/WildlifeHotspots/hooks/useRouteHotspots";
+import { shouldFetchLatest } from "sharedHelpers/httpCache";
 
 jest.mock( "api/observations", ( ) => ( {
   searchObservations: jest.fn( ( ) => Promise.resolve( { results: [] } ) ),
+} ) );
+
+jest.mock( "sharedHelpers/httpCache", ( ) => ( {
+  ...jest.requireActual( "sharedHelpers/httpCache" ),
+  shouldFetchLatest: jest.fn( ( ) => false ),
 } ) );
 
 const stops = [
@@ -58,5 +64,20 @@ describe( "useRouteHotspots", ( ) => {
       await result.current.findHotspots( stops, { taxon_id: 4 } );
     } );
     expect( mockSearch.mock.calls[2][0] ).not.toEqual( firstParams );
+  } );
+
+  // Like Explore's other views, a recent search shows what's cached at once,
+  // however old, and then the latest from the network
+  it( "fetches the latest after showing old cached results", async ( ) => {
+    const mockSearch = searchObservations as jest.Mock;
+    mockSearch.mockClear( );
+    ( shouldFetchLatest as jest.Mock ).mockReturnValueOnce( true );
+    const { result } = renderHook( ( ) => useRouteHotspots( ) );
+    await act( async ( ) => {
+      await result.current.findHotspots( stops, { taxon_id: 5 } );
+    } );
+    expect( mockSearch ).toHaveBeenCalledTimes( 2 );
+    expect( mockSearch.mock.calls[1][0] ).toEqual( mockSearch.mock.calls[0][0] );
+    expect( result.current.loading ).toBe( false );
   } );
 } );

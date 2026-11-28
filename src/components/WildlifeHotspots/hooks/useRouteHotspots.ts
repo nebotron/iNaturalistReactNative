@@ -2,7 +2,7 @@ import { searchObservations } from "api/observations";
 import i18n from "i18next";
 import { useCallback, useRef, useState } from "react";
 import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
-import { preferCachedResponse } from "sharedHelpers/httpCache";
+import { preferCachedResponse, shouldFetchLatest } from "sharedHelpers/httpCache";
 import type { HotspotSettings } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
 
@@ -56,16 +56,33 @@ interface OSRMRoute {
   durationSec: number;
 }
 
-// Responses this view fetches are reused for a day, so reopening it,
-// replanning the same trip, or retyping an address doesn't ask the server again
-export const cachedForADay = ( ) => ( {
-  signal: preferCachedResponse( new AbortController( ).signal, 24 * 60 * 60 * 1000 ),
-} );
+// Options for a request this view makes. Like Explore's other views, it shows
+// any cached response at once, so reopening it, replanning the same trip, or
+// retyping an address is instant and works offline, and useRouteHotspots then
+// fetches the latest in the background. Every signal made is added to
+// `signals`, so the caller can tell whether any request was served from the
+// cache. With fromNetwork, requests go to the network first.
+type RequestOptions = ( ) => { signal: AbortSignal };
+export const cacheFirst = (
+  signals: AbortSignal[] = [],
+  fromNetwork = false,
+): RequestOptions => ( ) => {
+  const { signal } = new AbortController( );
+  signals.push( signal );
+  return {
+    signal: fromNetwork
+      ? signal
+      : preferCachedResponse( signal ),
+  };
+};
 
-export async function fetchOSRMRoute( waypoints: RoutePoint[] ): Promise<OSRMRoute> {
+export async function fetchOSRMRoute(
+  waypoints: RoutePoint[],
+  requestOptions: RequestOptions = cacheFirst( ),
+): Promise<OSRMRoute> {
   const wStr = osrmCoords( waypoints );
   const url = `${OSRM_BASE}/${wStr}?overview=full&geometries=geojson`;
-  const response = await fetch( url, cachedForADay( ) );
+  const response = await fetch( url, requestOptions( ) );
   if ( !response.ok ) {
     throw new Error( `Routing service error: ${response.status}` );
   }
@@ -81,11 +98,14 @@ export async function fetchOSRMRoute( waypoints: RoutePoint[] ): Promise<OSRMRou
 }
 
 // Driving times in seconds between every pair of points, Infinity where unroutable
-async function fetchOSRMDurationMatrix( points: RoutePoint[] ): Promise<number[][]> {
+async function fetchOSRMDurationMatrix(
+  points: RoutePoint[],
+  requestOptions: RequestOptions,
+): Promise<number[][]> {
   const wStr = osrmCoords( points );
   const response = await fetch(
     `${OSRM_TABLE_BASE}/${wStr}?annotations=duration`,
-    cachedForADay( ),
+    requestOptions( ),
   );
   if ( !response.ok ) {
     throw new Error( `Routing service error: ${response.status}` );
@@ -130,6 +150,7 @@ const OSRM_TABLE_MAX_COORDS = 100;
 async function fetchDetoursSec(
   stops: RoutePoint[],
   candidates: RoutePoint[],
+  requestOptions: RequestOptions,
 ): Promise<number[]> {
   const chunkSize = Math.max( 1, OSRM_TABLE_MAX_COORDS - stops.length );
   const chunks: RoutePoint[][] = [];
@@ -137,7 +158,7 @@ async function fetchDetoursSec(
     chunks.push( candidates.slice( i, i + chunkSize ) );
   }
   const results = await Promise.allSettled(
-    chunks.map( chunk => fetchOSRMDurationMatrix( [...stops, ...chunk] ) ),
+    chunks.map( chunk => fetchOSRMDurationMatrix( [...stops, ...chunk], requestOptions ) ),
   );
   if ( chunks.length > 0 && results.every( r => r.status === "rejected" ) ) {
     throw ( results[0] as PromiseRejectedResult ).reason;
@@ -191,14 +212,6 @@ function roundBboxOutward( bbox: ReturnType<typeof routeBbox> ) {
     nelng: round( bbox.nelng, Math.ceil ),
   };
 }
-
-// Observation pages already fetched are reused too, so reordering stops or
-// changing a setting that only affects clustering or ranking doesn't search
-// iNaturalist again
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const cachedSearchObservations = ( params: Record<string, unknown> ): Promise<any> => (
-  searchObservations( params, cachedForADay( ) )
-);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getObsCoords( obs: any ): { lat: number; lng: number } | null {
@@ -440,6 +453,8 @@ function clusterByKMeans( observations: any[], maxRadiusKm: number ): Map<string
   return cells;
 }
 
+const sameJson = ( a: unknown, b: unknown ) => JSON.stringify( a ) === JSON.stringify( b );
+
 export function useRouteHotspots() {
   const [hotspots, setHotspots] = useState<Hotspot[]>( [] );
   const [routeCoords, setRouteCoords] = useState<RoutePoint[]>( [] );
@@ -465,15 +480,24 @@ export function useRouteHotspots() {
       setRouteCoords( [] );
       setRouteDurationSec( null );
 
-      try {
+      // Runs the search, cache-first unless fromNetwork. Returns whether it
+      // showed results served from the cache that should be replaced with
+      // the latest.
+      const search = async ( fromNetwork: boolean ): Promise<boolean> => {
+        const signals: AbortSignal[] = [];
+        const requestOptions = cacheFirst( signals, fromNetwork );
+
         // 1. Get the actual road route (through every stop, in order) and baseline travel time
         const {
           coords: routePoints,
           durationSec: directDurationSec,
-        } = await fetchOSRMRoute( stops );
-        if ( isStale() ) return;
-        setRouteCoords( routePoints );
-        setRouteDurationSec( directDurationSec );
+        } = await fetchOSRMRoute( stops, requestOptions );
+        if ( isStale() ) return false;
+        // The cached results stay up until the latest replace them
+        if ( !fromNetwork ) {
+          setRouteCoords( routePoints );
+          setRouteDurationSec( directDurationSec );
+        }
 
         // Hotspot settings from filterParams, or their defaults
         const setting = <K extends keyof HotspotSettings>( key: K ) => (
@@ -497,7 +521,7 @@ export function useRouteHotspots() {
         const nonLocationParams = Object.fromEntries(
           Object.entries( filterParams ).filter( ( [key] ) => !nonApiParamKeys.includes( key ) ),
         );
-        const fetchPage = ( page: number ) => cachedSearchObservations( {
+        const fetchPage = ( page: number ) => searchObservations( {
           ...bbox,
           per_page: API_PAGE_SIZE,
           page,
@@ -517,13 +541,13 @@ export function useRouteHotspots() {
             },
           },
           ...nonLocationParams,
-        } );
+        }, requestOptions( ) );
         const numPages = Math.ceil( totalObs / API_PAGE_SIZE );
         const pages = await Promise.all(
           Array.from( { length: numPages }, ( _, i ) => fetchPage( i + 1 ) ),
         );
 
-        if ( isStale() ) return;
+        if ( isStale() ) return false;
         const observations = pages.flatMap( p => p?.results ?? [] ).slice( 0, totalObs );
 
         // 3. Cluster observations with k-means (diameter ≤ 2× clusterRadiusKm per cluster)
@@ -571,8 +595,8 @@ export function useRouteHotspots() {
         // 5. Driving time added by visiting each candidate between the two stops it's
         // inserted between: d(A,P) + d(P,B) - d(A,B). OSRM table requests cover every
         // candidate in a few calls instead of one route request each.
-        const detoursSec = await fetchDetoursSec( stops, centers );
-        if ( isStale() ) return;
+        const detoursSec = await fetchDetoursSec( stops, centers, requestOptions );
+        if ( isStale() ) return false;
         const withDetours: Hotspot[] = [];
         topCandidates.forEach( ( candidate, i ) => {
           if ( !Number.isFinite( detoursSec[i] ) ) return;
@@ -596,8 +620,27 @@ export function useRouteHotspots() {
           return ratioA - ratioB;
         } );
 
-        if ( isStale() ) return;
-        setHotspots( withDetours.slice( 0, 10 ) );
+        if ( isStale() ) return false;
+        const top = withDetours.slice( 0, 10 );
+        if ( fromNetwork ) {
+          // Unchanged results keep their arrays, so the map doesn't move and
+          // the selected hotspot stays selected
+          setRouteCoords( prev => ( sameJson( prev, routePoints )
+            ? prev
+            : routePoints ) );
+          setRouteDurationSec( directDurationSec );
+          setHotspots( prev => ( sameJson( prev, top )
+            ? prev
+            : top ) );
+        } else {
+          setHotspots( top );
+        }
+        return signals.some( shouldFetchLatest );
+      };
+
+      let fetchLatest = false;
+      try {
+        fetchLatest = await search( false );
       } catch ( err ) {
         if ( isStale() ) return;
         setError( err instanceof Error
@@ -605,6 +648,12 @@ export function useRouteHotspots() {
           : i18n.t( "Failed-to-load-hotspot-data" ) );
       } finally {
         if ( !isStale() ) setLoading( false );
+      }
+      if ( !fetchLatest || isStale() ) return;
+      try {
+        await search( true );
+      } catch {
+        // The cached results stay shown, as when offline
       }
     },
     [],
