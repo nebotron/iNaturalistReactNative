@@ -94,7 +94,6 @@ export const TUNABLE_PARAMS = {
 
   gamePoolSize: def( "game", 20, 1, 200 ),
   gameLookalikeRadiusKm: def( "game", 500, 1, 20000 ),
-  gameLocationRadiusKm: def( "game", 200, 1, 20000 ),
 
   advancedModeOnboardingObservations: def( "interface", 100, 0, 100000 ),
   autoAdvancedModeObservations: def( "interface", 100, 0, 100000 ),

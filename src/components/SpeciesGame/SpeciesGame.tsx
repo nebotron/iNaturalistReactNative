@@ -75,7 +75,6 @@ const POOL_SIZE = getTunable( "gamePoolSize" );
 // never-before-seen images (POOL_SIZE * MAX_POOL_PAGES photos per taxon).
 const MAX_POOL_PAGES = 25;
 const LOOKALIKE_RADIUS_KM = getTunable( "gameLookalikeRadiusKm" );
-const LOCATION_FILTER_RADIUS_KM = getTunable( "gameLocationRadiusKm" );
 const LOOKALIKE_CACHE_KEY = "speciesGameLookalikes";
 const MAX_LOOKALIKE_OBS = 1000;
 const FETCH_MORE_OBS_COUNT = 400;
@@ -176,7 +175,7 @@ function getCachedLookalikes(
   }
 }
 
-// Whether taxonId has any observations within LOCATION_FILTER_RADIUS_KM of location.
+// Whether taxonId has any observations within LOOKALIKE_RADIUS_KM of location.
 // Fails open when there's no location or the request fails.
 async function isFoundNear(
   taxonId: number,
@@ -188,7 +187,7 @@ async function isFoundNear(
     const res = await fetch(
       `${INATURALIST_API}/observations?taxon_id=${taxonId}${mediaQueryParam( mediaType )}`
         + `&lat=${location.latitude}&lng=${location.longitude}`
-        + `&radius=${LOCATION_FILTER_RADIUS_KM}&per_page=0`,
+        + `&radius=${LOOKALIKE_RADIUS_KM}&per_page=0`,
     );
     if ( !res.ok ) return true;
     const d = await res.json( );

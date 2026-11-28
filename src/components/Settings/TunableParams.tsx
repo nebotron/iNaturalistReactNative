@@ -236,10 +236,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-gameLookalikeRadiusKm" ),
     t( "Tunable-gameLookalikeRadiusKm-description" ),
   ],
-  gameLocationRadiusKm: [
-    t( "Tunable-gameLocationRadiusKm" ),
-    t( "Tunable-gameLocationRadiusKm-description" ),
-  ],
   advancedModeOnboardingObservations: [
     t( "Tunable-advancedModeOnboardingObservations" ),
     t( "Tunable-advancedModeOnboardingObservations-description" ),

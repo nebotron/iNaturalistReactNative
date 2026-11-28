@@ -2480,13 +2480,9 @@ Tunable-defaultObsLocationAccuracyM = Default location accuracy (m)
 # Description of a tunable parameter in settings
 Tunable-defaultObsLocationAccuracyM-description = Accuracy, in meters, assumed for an observation that has a location but no recorded accuracy. It sets how far a map zooms in when showing that observation.
 # Label for a tunable parameter in settings
-Tunable-gameLocationRadiusKm = Species game local radius (km)
-# Description of a tunable parameter in settings
-Tunable-gameLocationRadiusKm-description = A lookalike species is used in the species game only if it has been observed within this many kilometers of you, so the choices are species that actually occur near you.
-# Label for a tunable parameter in settings
 Tunable-gameLookalikeRadiusKm = Species game lookalike radius (km)
 # Description of a tunable parameter in settings
-Tunable-gameLookalikeRadiusKm-description = Lookalike species, used as the wrong answers in the species game, are chosen from observations within this many kilometers of you, so they are species you could mistake it for locally.
+Tunable-gameLookalikeRadiusKm-description = Lookalike species, used as the wrong answers in the species game, are chosen from observations within this many kilometers of you, and are used only if they have been observed within this distance too.
 # Label for a tunable parameter in settings
 Tunable-gamePoolSize = Species game photos per round
 # Description of a tunable parameter in settings
