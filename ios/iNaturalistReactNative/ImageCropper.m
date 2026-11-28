@@ -3125,6 +3125,14 @@ static NSDictionary *nativeMemoryCounters( void )
     NSDictionary *value = stats( source, statsSelector );
     if ( [value isKindOfClass:[NSDictionary class]] ) counters[key] = value;
   }
+  // Responses React Native's networking and other NSURLSession users keep in
+  // memory: requests in flight are counted from JS, what they leave behind here
+  NSURLCache *urlCache = NSURLCache.sharedURLCache;
+  counters[@"urlCache"] = @{
+    @"memoryMB": roundedMB( urlCache.currentMemoryUsage ),
+    @"memoryLimitMB": roundedMB( urlCache.memoryCapacity ),
+    @"diskMB": roundedMB( urlCache.currentDiskUsage ),
+  };
   return counters;
 }
 

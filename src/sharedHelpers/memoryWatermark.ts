@@ -69,6 +69,36 @@ let started = false;
 let persistedAt = 0;
 let persistedHigh = false;
 const contexts: Record<string, MemoryContext> = {};
+// Work in JS that holds memory natively while it runs (crop sources being
+// prepared, requests in flight), sampled with the native counters
+// as their "js" source. Identify and the crop editor still climbed to 2-2.7 GB
+// with the image pipeline and map tiles accounted for.
+const jsCounters: Record<string, number> = {};
+
+export const countMemoryWork = ( key: string, delta: number ) => {
+  jsCounters[key] = ( jsCounters[key] ?? 0 ) + delta;
+};
+
+export const setMemoryGauge = ( key: string, value: number ) => {
+  jsCounters[key] = value;
+};
+
+// Counts `work` as `${key}InFlight` while it runs and in `${key}Started`
+export const trackMemoryWork = <T>( key: string, work: Promise<T> ): Promise<T> => {
+  countMemoryWork( `${key}Started`, 1 );
+  countMemoryWork( `${key}InFlight`, 1 );
+  return work.finally( ( ) => countMemoryWork( `${key}InFlight`, -1 ) );
+};
+
+// Every request made through fetch, which is how the API client, uploads and
+// most downloads go. Native image loads aren't, and the image counters cover them.
+const trackFetch = ( ) => {
+  const originalFetch = global.fetch;
+  global.fetch = ( ( ...args: Parameters<typeof fetch> ) => trackMemoryWork(
+    "fetch",
+    originalFetch( ...args ),
+  ) ) as typeof fetch;
+};
 let lastSample: { footprintMB: number; at: number; counters: MemoryCounters | null } | null = null;
 let lastJumpAt = 0;
 let jumpsLogged = 0;
@@ -192,7 +222,8 @@ const sample = async ( ): Promise<number | null> => {
   if ( !stats || stats.footprintMB < 0 ) return null;
   const { footprintMB } = stats;
   const now = Date.now( );
-  const counters = await ImageCropper?.memoryCounters?.( ).catch( ( ) => null ) ?? null;
+  const nativeCounters = await ImageCropper?.memoryCounters?.( ).catch( ( ) => null ) ?? null;
+  const counters: MemoryCounters = { ...nativeCounters, js: { ...jsCounters } };
   const previous = lastSample;
   lastSample = { footprintMB, at: now, counters };
   if ( previous ) await logJump( stats, previous, counters, now );
@@ -251,6 +282,7 @@ const logPreviousLaunch = async ( ) => {
 export const startMemoryWatermark = ( ) => {
   if ( started || !ImageCropper?.memoryStats ) return;
   started = true;
+  trackFetch( );
   logPreviousLaunch( );
   // In the background too: timers only run there while Audio ID keeps the app
   // awake, and the Nov 20 kill climbed to the limit with it listening in the

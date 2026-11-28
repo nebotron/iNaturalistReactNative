@@ -1438,6 +1438,8 @@
   "Tunable-cropPreloadConcurrency-description": "How many photos are prepared for cropping at the same time. Higher values prepare photos sooner but use more memory.",
   "Tunable-cropSourcesCacheMb": "Crop source cache size (MB)",
   "Tunable-cropSourcesCacheMb-description": "Most space, in megabytes, used for full-size copies of photos prepared for cropping. The oldest unused copies are removed when the limit is reached.",
+  "Tunable-decodedImageCacheMb": "Decoded photo memory (MB)",
+  "Tunable-decodedImageCacheMb-description": "Most memory, in megabytes, used to keep photos ready to show again without decoding them. Lower uses less memory; photos are decoded again from the image cache when needed. Takes effect after restarting the app.",
   "Tunable-default-and-range": "Default { $default } · Range { $min }–{ $max }",
   "Tunable-defaultObsLocationAccuracyM": "Default location accuracy (m)",
   "Tunable-defaultObsLocationAccuracyM-description": "Accuracy, in meters, assumed for an observation that has a location but no recorded accuracy. It sets how far a map zooms in when showing that observation.",

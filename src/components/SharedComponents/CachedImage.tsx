@@ -8,6 +8,7 @@ import type {
   ViewStyle,
 } from "react-native";
 import { NativeModules, StyleSheet } from "react-native";
+import { getTunable } from "sharedHelpers/tunableParams";
 
 // Every remote image in the app loads through this one policy, so they all
 // share a single on-disk cache.
@@ -21,6 +22,15 @@ import { NativeModules, StyleSheet } from "react-native";
 // "discNoCacheControl" skips HTTP semantics entirely and keeps the bytes in
 // Nuke's DataCache until iOS reclaims them.
 const IMMUTABLE_CACHE_POLICY = "discNoCacheControl";
+
+// The decoded photos kept in memory, which every image shares. Nuke's default
+// of ~500 MB filled within minutes of swiping through Identify, while the
+// compressed photos stay in the disk cache above, so a decoded one dropped from
+// memory is decoded again from disk, not downloaded. Set once, as the module
+// loads, before any photo is drawn.
+( NativeModules.FasterImageViewManager as {
+  setMemoryCacheLimit?: ( megabytes: number ) => void;
+} | undefined )?.setMemoryCacheLimit?.( getTunable( "decodedImageCacheMb" ) );
 
 type CachedImageResizeMode = "cover" | "contain" | "center" | "fill";
 

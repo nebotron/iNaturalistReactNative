@@ -8,6 +8,7 @@ import {
 } from "sharedHelpers/detectSubjectInImage";
 import imageFileSize from "sharedHelpers/imageFileSize";
 import { log } from "sharedHelpers/logger";
+import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 
 const logger = log.extend( "prepareCropSource" );
@@ -116,12 +117,13 @@ const prepareCropSource = async (
   const knownCrop = existingSavedCrop ?? getAnimalCrop( imageUri );
 
   if ( ImageCropper?.prepareCropSource ) {
-    const prepared = await ImageCropper.prepareCropSource(
+    // Decodes the full original natively, so the memory log counts them
+    const prepared = await trackMemoryWork( "cropPrepare", ImageCropper.prepareCropSource(
       sourceUri,
       DISPLAY_MAX_PIXEL,
       displayPathFor( sourceUri ),
       !knownCrop,
-    ).catch( ( error: Error & { userInfo?: { diagnostics?: unknown } } ) => {
+    ) ).catch( ( error: Error & { userInfo?: { diagnostics?: unknown } } ) => {
       logger.errorWithExtra( "crop_source_prepare_failed", {
         source: sourceUri,
         error: error?.message ?? String( error ),

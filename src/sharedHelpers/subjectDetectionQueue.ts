@@ -1,3 +1,4 @@
+import { setMemoryGauge } from "sharedHelpers/memoryWatermark";
 import { getTunable } from "sharedHelpers/tunableParams";
 
 // Subject detection downloads the original photo, decodes it and runs the
@@ -17,13 +18,20 @@ let running = 0;
 const urgent: Job[] = [];
 const ahead: Job[] = [];
 
+// For the memory log: how many run, and how many wait
+const noteQueue = ( ) => {
+  setMemoryGauge( "subjectDetectionRunning", running );
+  setMemoryGauge( "subjectDetectionWaiting", urgent.length + ahead.length );
+};
+
 const runNext = ( ) => {
   while ( running < MAX_CONCURRENT ) {
     const job = urgent.shift( ) ?? ahead.shift( );
-    if ( !job ) return;
+    if ( !job ) break;
     running += 1;
     job.run( );
   }
+  noteQueue( );
 };
 
 // `key` lets a job queued in advance be moved ahead once its photo is on screen

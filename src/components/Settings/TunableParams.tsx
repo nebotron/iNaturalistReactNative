@@ -192,6 +192,10 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-remoteImageCacheMb" ),
     t( "Tunable-remoteImageCacheMb-description" ),
   ],
+  decodedImageCacheMb: [
+    t( "Tunable-decodedImageCacheMb" ),
+    t( "Tunable-decodedImageCacheMb-description" ),
+  ],
   cropPreloadAhead: [
     t( "Tunable-cropPreloadAhead" ),
     t( "Tunable-cropPreloadAhead-description" ),

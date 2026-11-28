@@ -2469,6 +2469,10 @@ Tunable-cropPreloadConcurrency-description = How many photos are prepared for cr
 Tunable-cropSourcesCacheMb = Crop source cache size (MB)
 # Description of a tunable parameter in settings
 Tunable-cropSourcesCacheMb-description = Most space, in megabytes, used for full-size copies of photos prepared for cropping. The oldest unused copies are removed when the limit is reached.
+# Label for a tunable parameter in settings
+Tunable-decodedImageCacheMb = Decoded photo memory (MB)
+# Description of a tunable parameter in settings
+Tunable-decodedImageCacheMb-description = Most memory, in megabytes, used to keep photos ready to show again without decoding them. Lower uses less memory; photos are decoded again from the image cache when needed. Takes effect after restarting the app.
 # Shows the default value of a tunable parameter and its allowed range
 Tunable-default-and-range = Default { $default } · Range { $min }–{ $max }
 # Label for a tunable parameter in settings

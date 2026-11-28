@@ -81,6 +81,7 @@ export const TUNABLE_PARAMS = {
 
   mediaCacheDays: def( "storage", 2, 0.1, 60, false ),
   remoteImageCacheMb: def( "storage", 500, 10, 10000 ),
+  decodedImageCacheMb: def( "storage", 150, 20, 2000 ),
   cropSourcesCacheMb: def( "storage", 1024, 10, 20000 ),
   cropPreloadAhead: def( "storage", 10, 0, 100 ),
   cropPreloadConcurrency: def( "storage", 1, 1, 4 ),
