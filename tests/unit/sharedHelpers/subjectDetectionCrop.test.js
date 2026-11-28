@@ -74,7 +74,7 @@ describe( "subjectBoundsToNormalizedCrop", ( ) => {
   const imageWidth = 2000;
   const imageHeight = 1000;
 
-  it( "adds padding and makes the crop square in pixels", ( ) => {
+  it( "makes the crop square in pixels", ( ) => {
     const crop = subjectBoundsToNormalizedCrop(
       {
         x: 0.4,

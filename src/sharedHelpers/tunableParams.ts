@@ -42,7 +42,6 @@ export const TUNABLE_PARAMS = {
   aiCameraCropRatio: def( "ai", 1, 0.1, 1, false ),
   matchHighConfidence: def( "ai", 93, 0, 100 ),
   matchLikelyConfidence: def( "ai", 50, 0, 100 ),
-  subjectCropPadding: def( "ai", 0.1, 0, 1, false ),
   subjectCropFrameFraction: def( "ai", 0.8, 0.1, 1, false ),
   subjectDetectionConcurrency: def( "ai", 2, 1, 8 ),
 

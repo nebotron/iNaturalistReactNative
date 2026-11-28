@@ -2576,10 +2576,6 @@ Tunable-subjectCropFrameFraction = Subject framing size
 # Description of a tunable parameter in settings
 Tunable-subjectCropFrameFraction-description = How much of the screen a detected subject fills when a photo is zoomed in on it, as a fraction of the screen's shorter side. 1 fills the screen edge to edge; lower values leave more of the surroundings visible.
 # Label for a tunable parameter in settings
-Tunable-subjectCropPadding = Subject crop padding
-# Description of a tunable parameter in settings
-Tunable-subjectCropPadding-description = Margin left around an automatically detected subject when a photo is cropped to it, as a fraction of the subject's size. 0 crops tight to the subject; 0.1 adds 10% on each side.
-# Label for a tunable parameter in settings
 Tunable-subjectDetectionConcurrency = Subject detections at once
 # Description of a tunable parameter in settings
 Tunable-subjectDetectionConcurrency-description = How many photos are checked at the same time to find their subject. Higher values finish a batch of photos sooner but use more memory and battery.

@@ -9,9 +9,6 @@ import queueSubjectDetection from "sharedHelpers/subjectDetectionQueue";
 
 const logger = log.extend( "detectSubjectInImage" );
 
-// No extra padding: the detector's bounds are already framed as we want them.
-const SUBJECT_DETECTION_PADDING = 0;
-
 // Bounds as the native detector returns them, with how long it took: in all,
 // per detector view (preprocessing included).
 export interface DetectedBounds extends NormalizedBounds {
@@ -70,7 +67,7 @@ export const subjectCropFromBounds = (
   imageWidth: number,
   imageHeight: number,
 ): NormalizedCrop => ( bounds
-  ? subjectBoundsToNormalizedCrop( bounds, imageWidth, imageHeight, SUBJECT_DETECTION_PADDING )
+  ? subjectBoundsToNormalizedCrop( bounds, imageWidth, imageHeight )
   : { ...WHOLE_IMAGE } );
 
 // Runs at once. Only for work already waiting its turn in

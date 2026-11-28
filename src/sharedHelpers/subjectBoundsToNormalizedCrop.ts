@@ -1,5 +1,4 @@
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 export interface NormalizedBounds {
   x: number;
@@ -8,13 +7,10 @@ export interface NormalizedBounds {
   height: number;
 }
 
-const DEFAULT_PADDING_FRACTION = getTunable( "subjectCropPadding" );
-
 export function subjectBoundsToNormalizedCrop(
   bounds: NormalizedBounds,
   imageWidth: number,
   imageHeight: number,
-  paddingFraction = DEFAULT_PADDING_FRACTION,
 ): NormalizedCrop {
   if (
     bounds.width <= 0
@@ -29,13 +25,10 @@ export function subjectBoundsToNormalizedCrop(
     };
   }
 
-  const paddedW = bounds.width * ( 1 + paddingFraction );
-  const paddedH = bounds.height * ( 1 + paddingFraction );
-
-  // Compute the square side in pixels so the subject fits in the square
-  // container. When the subject is very large, pixelSide may exceed the image
-  // dimensions; the caller is expected to letterbox rather than crop.
-  const pixelSide = Math.max( paddedW * imageWidth, paddedH * imageHeight );
+  // The square side in pixels that circumscribes the subject. When the
+  // subject is very large, pixelSide may exceed the image dimensions; the
+  // caller is expected to letterbox rather than crop.
+  const pixelSide = Math.max( bounds.width * imageWidth, bounds.height * imageHeight );
 
   const w = pixelSide / imageWidth;
   const h = pixelSide / imageHeight;

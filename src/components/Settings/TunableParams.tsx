@@ -58,10 +58,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-matchLikelyConfidence" ),
     t( "Tunable-matchLikelyConfidence-description" ),
   ],
-  subjectCropPadding: [
-    t( "Tunable-subjectCropPadding" ),
-    t( "Tunable-subjectCropPadding-description" ),
-  ],
   subjectCropFrameFraction: [
     t( "Tunable-subjectCropFrameFraction" ),
     t( "Tunable-subjectCropFrameFraction-description" ),
