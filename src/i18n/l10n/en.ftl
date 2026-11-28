@@ -2434,9 +2434,9 @@ Tunable-audioIdNonBirdGeoThreshold = Audio ID non-bird range threshold
 # Description of a tunable parameter in settings
 Tunable-audioIdNonBirdGeoThreshold-description = Like the bird range threshold, but for frogs, insects, mammals, and other non-birds. Usually kept much lower than the bird value, because range data for non-birds is sparser.
 # Label for a tunable parameter in settings
-Tunable-audioIdRealertHours = Audio ID re-alert after (hours)
+Tunable-audioIdRealertDays = Audio ID re-alert after (days)
 # Description of a tunable parameter in settings
-Tunable-audioIdRealertHours-description = After a species has made the phone vibrate, it will not vibrate again for this many hours, unless it is a species you have not observed recently (see the recent observation window).
+Tunable-audioIdRealertDays-description = After a species has made the phone vibrate, it will not vibrate again for this many days, unless it is a species you have not observed recently (see the recent observation window).
 # Label for a tunable parameter in settings
 Tunable-audioIdRecentObsDays = Audio ID recent observation window (days)
 # Description of a tunable parameter in settings
@@ -2603,10 +2603,6 @@ Tunable-uploadMaxRetries-description = How many more times a failed upload reque
 Tunable-uploadTimeoutMinutes = Upload timeout (minutes)
 # Description of a tunable parameter in settings
 Tunable-uploadTimeoutMinutes-description = How many minutes an observation can keep trying to upload before it stops and is marked as failed.
-# Label for a tunable parameter in settings
-Tunable-usbMaxPhotosPerScan = USB photos per scan
-# Description of a tunable parameter in settings
-Tunable-usbMaxPhotosPerScan-description = Largest number of new photos imported from a USB camera or card in one scan. Any remaining photos are imported on the next scan.
 # Label for a tunable parameter in settings
 Tunable-usbStagingRetentionDays = Days to keep USB originals
 # Description of a tunable parameter in settings

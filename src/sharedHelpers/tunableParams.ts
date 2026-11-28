@@ -49,8 +49,8 @@ export const TUNABLE_PARAMS = {
   audioIdVibrateThreshold: def( "audio", 0.7, 0, 1, false ),
   audioIdDimAfterSeconds: def( "audio", 30, 1, 600 ),
   audioIdNewCallGapSeconds: def( "audio", 6, 0.5, 60, false ),
-  audioIdRealertHours: def( "audio", 24, 0.1, 720, false ),
-  audioIdRecentObsDays: def( "audio", 30, 0, 365 ),
+  audioIdRealertDays: def( "audio", 7, 0.01, 30, false ),
+  audioIdRecentObsDays: def( "audio", 60, 0, 365 ),
   audioIdBirdGeoThreshold: def( "audio", 0.03, 0, 1, false ),
   audioIdNonBirdGeoThreshold: def( "audio", 0.0003, 0, 1, false ),
   audioIdCallLogit: def( "audio", 0, -20, 20, false ),
@@ -60,7 +60,7 @@ export const TUNABLE_PARAMS = {
   audioIdMinCallSeconds: def( "audio", 1, 0, 15, false ),
 
   maxPhotosPerObservation: def( "camera", 20, 1, 100 ),
-  maxPhotoInspectZoom: def( "camera", 20, 2, 100 ),
+  maxPhotoInspectZoom: def( "camera", 50, 2, 100 ),
 
   targetLocationAccuracyM: def( "location", 10, 1, 1000 ),
   locationAccuracyDeadlineSeconds: def( "location", 6, 1, 60 ),
@@ -70,7 +70,7 @@ export const TUNABLE_PARAMS = {
   locationHistoryMaxAccuracyM: def( "location", 100, 1, 10000 ),
   defaultObsLocationAccuracyM: def( "location", 1000, 1, 100000 ),
 
-  maxConcurrentUploads: def( "uploads", 3, 1, 10 ),
+  maxConcurrentUploads: def( "uploads", 5, 1, 10 ),
   uploadMaxDimension: def( "uploads", 2048, 512, 4096 ),
   uploadMaxMb: def( "uploads", 5, 1, 50 ),
   uploadMaxRetries: def( "uploads", 3, 0, 10 ),
@@ -85,7 +85,6 @@ export const TUNABLE_PARAMS = {
   cropPreloadConcurrency: def( "storage", 1, 1, 4 ),
   syncedPhotoFolderMaxGb: def( "storage", 5, 0.1, 100, false ),
 
-  usbMaxPhotosPerScan: def( "usb", 500, 1, 5000 ),
   usbStagingRetentionDays: def( "usb", 3, 0, 365, false ),
 
   placeSearchMaxSuggestions: def( "explore", 5, 1, 20 ),

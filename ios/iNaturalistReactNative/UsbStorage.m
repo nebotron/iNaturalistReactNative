@@ -367,7 +367,7 @@ static BOOL isVideoFile( NSString *name )
 }
 
 // Enumerates images and videos under the saved folder whose relative paths are
-// not in knownNames, newest first, capped at maxCount. Returns lightweight
+// not in knownNames, newest first, capped at maxCount (0 = no cap). Returns lightweight
 // metadata only ({ relativePath, fileSize, isVideo }) — nothing is copied
 // here, so a full card can be listed cheaply. Resolves with { available, reason, images, ...diag }.
 RCT_EXPORT_METHOD(listNewImages:(NSArray<NSString *> *)knownNames
@@ -455,7 +455,7 @@ RCT_EXPORT_METHOD(listNewImages:(NSArray<NSString *> *)knownNames
   }
 
   // Newest first, so a huge archive drive offloads its most recent photos
-  // within the per-scan cap rather than years-old ones.
+  // first when a cap is given rather than years-old ones.
   [candidates sortUsingComparator:^NSComparisonResult( NSDictionary *a, NSDictionary *b ) {
     return [b[@"modified"] compare:a[@"modified"]];
   }];

@@ -58,7 +58,7 @@ export const { AudioBirdId } = NativeModules as {
 const THRESHOLD = getTunable( "audioIdThreshold" );
 const VIBRATE_THRESHOLD = getTunable( "audioIdVibrateThreshold" );
 const NEW_CALL_GAP_MS = getTunable( "audioIdNewCallGapSeconds" ) * 1000;
-const REALERT_MS = getTunable( "audioIdRealertHours" ) * 3600000;
+const REALERT_MS = getTunable( "audioIdRealertDays" ) * 86400000;
 // Scores by output index, as the native module sends them
 type Scores = Record<number, number>;
 export const isHeard = ( s: number ) => s >= THRESHOLD;

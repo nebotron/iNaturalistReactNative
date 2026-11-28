@@ -1,6 +1,5 @@
 import { NativeModules, Platform } from "react-native";
 import { MMKV } from "react-native-mmkv";
-import { getTunable } from "sharedHelpers/tunableParams";
 import useUsbImportProgress from "stores/usbImportProgress";
 
 // JS side of the UsbStorage native module (iOS): the user grants access to a
@@ -95,10 +94,6 @@ const usbStorage = Platform.OS === "ios"
   ? ( NativeModules as { UsbStorage?: UsbStorageModule } ).UsbStorage
   : undefined;
 
-// How many images to offload per scan. We no longer bulk-copy up front, so this
-// can be generous; anything beyond it is handled by the next scan (the batch
-// just processed is deleted from the card first).
-const MAX_PHOTOS_PER_SCAN = getTunable( "usbMaxPhotosPerScan" );
 const IMPORTED_NAMES_KEY = "importedNames";
 
 // Files copied off the card that have not yet been deleted from it.
@@ -172,7 +167,8 @@ export const listNewUsbImages = async ( ): Promise<UsbListResult> => {
     return { available: false, reason: "no-folder-saved", images: [] };
   }
   const knownNames = getImportedNames( );
-  const result = await usbStorage.listNewImages( knownNames, MAX_PHOTOS_PER_SCAN );
+  // A maxCount of 0 means no cap: every new photo on the card is listed
+  const result = await usbStorage.listNewImages( knownNames, 0 );
   return { ...result, knownCount: knownNames.length };
 };
 

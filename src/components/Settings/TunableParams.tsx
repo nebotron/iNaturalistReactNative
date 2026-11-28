@@ -78,9 +78,9 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-audioIdNewCallGapSeconds" ),
     t( "Tunable-audioIdNewCallGapSeconds-description" ),
   ],
-  audioIdRealertHours: [
-    t( "Tunable-audioIdRealertHours" ),
-    t( "Tunable-audioIdRealertHours-description" ),
+  audioIdRealertDays: [
+    t( "Tunable-audioIdRealertDays" ),
+    t( "Tunable-audioIdRealertDays-description" ),
   ],
   audioIdRecentObsDays: [
     t( "Tunable-audioIdRecentObsDays" ),
@@ -201,10 +201,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   syncedPhotoFolderMaxGb: [
     t( "Tunable-syncedPhotoFolderMaxGb" ),
     t( "Tunable-syncedPhotoFolderMaxGb-description" ),
-  ],
-  usbMaxPhotosPerScan: [
-    t( "Tunable-usbMaxPhotosPerScan" ),
-    t( "Tunable-usbMaxPhotosPerScan-description" ),
   ],
   usbStagingRetentionDays: [
     t( "Tunable-usbStagingRetentionDays" ),
