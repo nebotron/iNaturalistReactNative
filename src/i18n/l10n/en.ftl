@@ -1460,6 +1460,8 @@ No-matching-camera-pairs = No matching pairs among photos with camera info saved
 No-Media = No Media
 # As in a machine learning model that powers automated suggestions
 No-model-found = No model found
+# Shown on the tunable parameters settings screen when no parameter matches the search
+No-parameters-match-search = No parameters match this search.
 No-photos-with-location-data-yet = No photos with location data yet
 No-projects-match-that-search = No projects match that search
 No-results-found = No results found
@@ -2008,6 +2010,8 @@ Search-for-a-project = Search for a project
 Search-for-a-taxon = Search for a taxon
 SEARCH-FOR-A-TAXON = SEARCH FOR A TAXON
 SEARCH-LOCATION = SEARCH LOCATION
+# Placeholder and accessibility label for the search field on the tunable parameters settings screen
+Search-parameters = Search parameters
 SEARCH-PROJECTS = SEARCH PROJECTS
 # Accessibility label for a saved search, combining what is being searched for with where,
 # e.g. "Fungi, California"

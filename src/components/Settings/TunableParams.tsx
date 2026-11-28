@@ -3,9 +3,11 @@ import {
   Body3,
   Button,
   Heading4,
+  INatIcon,
   ScrollViewWrapper,
+  SearchBar,
 } from "components/SharedComponents";
-import { TextInput, View } from "components/styledComponents";
+import { Pressable, TextInput, View } from "components/styledComponents";
 import type { TFunction } from "i18next";
 import React, { useState } from "react";
 import type { TunableKey, TunableSection } from "sharedHelpers/tunableParams";
@@ -296,44 +298,110 @@ const TunableRow = ( { paramKey, label, description }: RowProps ) => {
   );
 };
 
+// Every whitespace-separated term must appear in the label, description, or key
+const matchesSearch = ( haystack: string, query: string ) => query
+  .toLocaleLowerCase( )
+  .split( /\s+/ )
+  .filter( Boolean )
+  .every( term => haystack.includes( term ) );
+
 const TunableParams = ( ) => {
   const { t } = useTranslation( );
   // Remounts every row so they re-read their values after a reset
   const [resetCount, setResetCount] = useState( 0 );
+  const [query, setQuery] = useState( "" );
+  // Sections start collapsed; a search shows every matching section expanded
+  const [openSections, setOpenSections] = useState<Set<TunableSection>>( new Set( ) );
   const titles = sectionTitles( t );
   const text = paramText( t );
-  const keys = Object.keys( TUNABLE_PARAMS ) as TunableKey[];
+  const searching = query.trim( ) !== "";
+  const keys = ( Object.keys( TUNABLE_PARAMS ) as TunableKey[] ).filter( key => matchesSearch(
+    `${text[key][0]} ${text[key][1]} ${key}`.toLocaleLowerCase( ),
+    query,
+  ) );
+  const sections = ( Object.keys( titles ) as TunableSection[] )
+    .filter( section => keys.some( key => TUNABLE_PARAMS[key].section === section ) );
+
+  const toggleSection = ( section: TunableSection ) => {
+    setOpenSections( current => {
+      const next = new Set( current );
+      if ( next.has( section ) ) {
+        next.delete( section );
+      } else {
+        next.add( section );
+      }
+      return next;
+    } );
+  };
 
   return (
-    <ScrollViewWrapper>
-      <View className="p-4 pb-[40px]" key={resetCount}>
-        <Body3>{t( "Tunable-parameters-restart-note" )}</Body3>
-        <Button
-          className="mt-[15px]"
-          level="neutral"
-          text={t( "RESET-ALL-TO-DEFAULTS" )}
-          onPress={( ) => {
-            resetAllTunables( );
-            setResetCount( count => count + 1 );
-          }}
+    <View className="flex-1 bg-white">
+      <View className="px-4 pt-4">
+        <SearchBar
+          accessibilityLabel={t( "Search-parameters" )}
+          autoFocus={false}
+          clearSearch={( ) => setQuery( "" )}
+          handleTextChange={setQuery}
+          placeholder={t( "Search-parameters" )}
+          testID="TunableParams.search"
+          value={query}
         />
-        {( Object.keys( titles ) as TunableSection[] ).map( section => (
-          <View key={section} className="mt-[30px]">
-            <Heading4>{titles[section]}</Heading4>
-            {keys
-              .filter( key => TUNABLE_PARAMS[key].section === section )
-              .map( key => (
-                <TunableRow
-                  key={key}
-                  paramKey={key}
-                  label={text[key][0]}
-                  description={text[key][1]}
-                />
-              ) )}
-          </View>
-        ) )}
       </View>
-    </ScrollViewWrapper>
+      <ScrollViewWrapper>
+        <View className="p-4 pb-[40px]" key={resetCount}>
+          <Body3>{t( "Tunable-parameters-restart-note" )}</Body3>
+          <Button
+            className="mt-[15px]"
+            level="neutral"
+            text={t( "RESET-ALL-TO-DEFAULTS" )}
+            onPress={( ) => {
+              resetAllTunables( );
+              setResetCount( count => count + 1 );
+            }}
+          />
+          {sections.length === 0 && (
+            <Body1 className="mt-[30px] text-center">
+              {t( "No-parameters-match-search" )}
+            </Body1>
+          )}
+          {sections.map( section => {
+            const isOpen = searching || openSections.has( section );
+            return (
+              <View key={section} className="mt-[30px]">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={titles[section]}
+                  accessibilityHint={t( "Toggles-the-section-open-or-closed" )}
+                  accessibilityState={{ expanded: isOpen }}
+                  className="flex-row items-center justify-between"
+                  disabled={searching}
+                  onPress={( ) => toggleSection( section )}
+                  testID={`TunableParams.section.${section}`}
+                >
+                  <Heading4>{titles[section]}</Heading4>
+                  <INatIcon
+                    name={isOpen
+                      ? "caret-down"
+                      : "caret-up"}
+                    size={12}
+                  />
+                </Pressable>
+                {isOpen && keys
+                  .filter( key => TUNABLE_PARAMS[key].section === section )
+                  .map( key => (
+                    <TunableRow
+                      key={key}
+                      paramKey={key}
+                      label={text[key][0]}
+                      description={text[key][1]}
+                    />
+                  ) )}
+              </View>
+            );
+          } )}
+        </View>
+      </ScrollViewWrapper>
+    </View>
   );
 };
 
