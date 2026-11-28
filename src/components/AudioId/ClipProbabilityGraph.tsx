@@ -9,6 +9,7 @@ import colors from "styles/tailwindColors";
 import type { AudioIdSpecies } from "./audioIdModel";
 import { prepareAudioId, speciesOutput } from "./audioIdModel";
 import { AudioBirdId, BINS_PER_S } from "./audioIdSession";
+import SPECIES from "./audioIdSpecies.json";
 
 const logger = log.extend( "AudioId" );
 const HEIGHT = 56;
@@ -76,11 +77,24 @@ export const useClipTimeline = (
   return useTimeline( path, outputs, kept );
 };
 
+// Every species the model knows, wherever and whenever it was heard
+const ALL_OUTPUTS = SPECIES.map( ( _sp, output ) => output );
+
+// The timeline of whichever species the model finds most likely at each
+// moment of the clip at `path`, out of every species it knows. With no `path`,
+// none is scored.
+export const useAnySpeciesTimeline = ( path: string | null ) => useTimeline(
+  path ?? "",
+  path
+    ? ALL_OUTPUTS
+    : null,
+);
+
 // For a recorded sound, the timeline of whichever species likely at `place`
 // and `date` (any species, where the place is unknown) the model finds most
-// likely at each moment. With no `uri`, none is scored.
+// likely at each moment.
 export const useSoundTimeline = (
-  uri: string | null,
+  uri: string,
   place: { latitude: number; longitude: number } | null,
   date: Date,
 ) => {
@@ -89,13 +103,11 @@ export const useSoundTimeline = (
     queryFn: ( ) => ( AudioBirdId
       ? prepareAudioId( AudioBirdId.geo, place, date )
       : Promise.reject( new Error( "Audio ID is unavailable" ) ) ),
-    enabled: !!AudioBirdId && !!uri,
+    enabled: !!AudioBirdId,
     staleTime: Infinity,
     retry: false,
   } );
-  return useTimeline( uri ?? "", uri
-    ? setup?.outputs ?? null
-    : null );
+  return useTimeline( uri, setup?.outputs ?? null );
 };
 
 interface Props {
