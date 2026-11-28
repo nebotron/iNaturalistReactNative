@@ -3,14 +3,16 @@
 
     listing.py check
     listing.py preview SCREENSHOT_DIR OUT.html
-    listing.py upload SCREENSHOT_DIR [--apply]
+    listing.py upload SCREENSHOT_DIR [--build VERSION|latest] [--apply]
 
 check validates the text in appstore/metadata against App Store Connect's
 limits and lists what submission still needs. preview writes a single HTML
 page of the listing as it would read on the store, screenshots included.
 upload sets the listing's text, categories and screenshots on the version in
-config.json; without --apply it only prints what it would change. It never
-selects a build or submits for review.
+config.json, and with --build attaches that build (by build number, or the
+newest valid one); without --apply it only prints what it would change. It
+never submits for review: the version stays in Prepare for Submission until
+someone submits it in App Store Connect.
 
 upload reads the App Store Connect API key the same way
 scripts/testflight_crashes.py does.
@@ -196,7 +198,17 @@ def request(method: str, path: str, body: dict | None = None) -> dict:
         sys.exit(f"{method} {path}: {error.code} {error.read().decode()[:2000]}")
 
 
-def upload(shot_dir: Path, apply: bool) -> None:
+def build_id(app: str, wanted: str) -> tuple[str, str]:
+    params = "filter[processingState]=VALID&sort=-uploadedDate&limit=200"
+    if wanted != "latest":
+        params += f"&filter[version]={wanted}"
+    builds = request("GET", f"/v1/builds?filter[app]={app}&{params}")["data"]
+    if not builds:
+        sys.exit(f"No valid build {wanted}")
+    return builds[0]["id"], builds[0]["attributes"]["version"]
+
+
+def upload(shot_dir: Path, apply: bool, build: str | None = None) -> None:
     data = listing()
     issues = problems(data)
     for issue in issues:
@@ -271,9 +283,17 @@ def upload(shot_dir: Path, apply: bool) -> None:
             "attributes": {"copyright": data["copyright"]},
         }}))
 
+    if build:
+        build_ref, build_version = build_id(app, build)
+        print(f"attach build {build_version}")
+        changes.append(("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build", {
+            "data": {"type": "builds", "id": build_ref},
+        }))
+
     for method, path, body in changes:
-        print(method, path, json.dumps(body["data"].get("attributes")
-                                       or body["data"].get("relationships")))
+        data = body["data"]
+        print(method, path, json.dumps(
+            data.get("attributes") or data.get("relationships") or data))
         if apply:
             request(method, path, body)
 
@@ -333,8 +353,9 @@ def main() -> None:
     if args[:1] == ["preview"] and len(args) == 3:
         preview(Path(args[1]), Path(args[2]))
         return
-    if args[:1] == ["upload"] and len(args) in (2, 3):
-        upload(Path(args[1]), "--apply" in args)
+    if args[:1] == ["upload"] and len(args) >= 2:
+        build = args[args.index("--build") + 1] if "--build" in args else None
+        upload(Path(args[1]), "--apply" in args, build)
         return
     sys.exit(__doc__)
 

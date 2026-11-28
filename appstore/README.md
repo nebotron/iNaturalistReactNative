@@ -34,8 +34,8 @@ appstore/make.sh
 Then, to put the listing on App Store Connect:
 
 ```bash
-python3 appstore/bin/listing.py upload appstore/build/framed --apply
+python3 appstore/bin/listing.py upload appstore/build/framed --build latest --apply
 ```
 
-Upload never picks a build or submits for review. The age rating and the App
+`--build` attaches a build (a build number, or `latest`). Upload never submits for review: the version stays in Prepare for Submission until someone submits it in App Store Connect. The age rating and the App
 Privacy answers are set in App Store Connect itself.
