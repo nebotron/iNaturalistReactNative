@@ -210,11 +210,10 @@ const ObsImageZoomable = ( {
     detail = Math.ceil( framedPx / 256 ) * 256;
   }
   // Download only the size the framing needs too: an original is up to 2048px
-  // and often over a megabyte. The original loads once the user pinches, with
-  // CachedImage showing the smaller size meanwhile.
-  const loadUri = pinched
-    ? uri
-    : photoUriForPixelSize( uri, framedPx );
+  // and often over a megabyte. The original loads once the user pinches, as
+  // the sharper copy only: swapping the photo's own source would blank it
+  // until the original arrived, a flash as the pinch starts.
+  const loadUri = photoUriForPixelSize( uri, framedPx );
 
   return (
     <SharedZoomableImage
@@ -223,6 +222,9 @@ const ObsImageZoomable = ( {
       fullResolution={fullResolution}
       maxPixelSize={tilePx}
       detail={detail}
+      detailUri={pinched
+        ? uri
+        : undefined}
       onInteractionStart={handleInteractionStart}
       brightness={brightness}
       style={{ width: size, height: size }}
