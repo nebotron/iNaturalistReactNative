@@ -4,6 +4,7 @@
     listing.py check
     listing.py preview SCREENSHOT_DIR OUT.html
     listing.py upload SCREENSHOT_DIR [--build VERSION|latest] [--apply]
+    listing.py pull
 
 check validates the text in appstore/metadata against App Store Connect's
 limits and lists what submission still needs. preview writes a single HTML
@@ -14,7 +15,11 @@ newest valid one); without --apply it only prints what it would change. It
 never submits for review: the version stays in Prepare for Submission until
 someone submits it in App Store Connect.
 
-upload reads the App Store Connect API key the same way
+pull is the reverse of upload's text half: it reads the listing's fields
+from App Store Connect, as edited in the web portal, into appstore/metadata,
+and prints which files changed. Screenshots aren't pulled; make.sh makes them.
+
+upload and pull read the App Store Connect API key the same way
 scripts/testflight_crashes.py does.
 """
 import base64
@@ -343,6 +348,58 @@ def upload(shot_dir: Path, apply: bool, build: str | None = None) -> None:
         print(f"uploaded {path.name}")
 
 
+def pull() -> None:
+    app = CONFIG["app_store_app_id"]
+    locale = CONFIG["locale"]
+    info = next(
+        i for i in request("GET", f"/v1/apps/{app}/appInfos")["data"]
+        if i["attributes"]["state"] != "READY_FOR_DISTRIBUTION"
+    )
+    info_loc = next(
+        l["attributes"] for l in
+        request("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"]
+        if l["attributes"]["locale"] == locale
+    )
+    version = next(
+        v for v in request("GET", f"/v1/apps/{app}/appStoreVersions?filter[platform]=IOS")["data"]
+        if v["attributes"]["versionString"] == CONFIG["version"]
+    )
+    version_loc = next(
+        l["attributes"] for l in request(
+            "GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]
+        if l["attributes"]["locale"] == locale
+    )
+
+    def category(kind: str) -> str:
+        data = request("GET", f"/v1/appInfos/{info['id']}/{kind}")["data"]
+        return data["id"] if data else ""
+
+    meta = APPSTORE / "metadata"
+    fields = {
+        meta / locale / "name.txt": info_loc.get("name"),
+        meta / locale / "subtitle.txt": info_loc.get("subtitle"),
+        meta / locale / "privacy_url.txt": info_loc.get("privacyPolicyUrl"),
+        meta / locale / "description.txt": version_loc.get("description"),
+        meta / locale / "keywords.txt": version_loc.get("keywords"),
+        meta / locale / "promotional_text.txt": version_loc.get("promotionalText"),
+        meta / locale / "support_url.txt": version_loc.get("supportUrl"),
+        meta / locale / "marketing_url.txt": version_loc.get("marketingUrl"),
+        meta / "copyright.txt": version["attributes"].get("copyright"),
+        meta / "primary_category.txt": category("primaryCategory"),
+        meta / "secondary_category.txt": category("secondaryCategory"),
+    }
+    # A first version has no "what's new" in App Store Connect; keep the file
+    if version_loc.get("whatsNew"):
+        fields[meta / locale / "release_notes.txt"] = version_loc["whatsNew"]
+    changed = []
+    for path, value in fields.items():
+        value = ( value or "" ).strip()
+        if read(path) != value:
+            path.write_text(value + "\n" if "\n" in value else value)
+            changed.append(path.relative_to(REPO))
+    print("\n".join(f"updated {p}" for p in changed) or "Already up to date")
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args[:1] == ["check"]:
@@ -352,6 +409,9 @@ def main() -> None:
         sys.exit(1 if issues else 0)
     if args[:1] == ["preview"] and len(args) == 3:
         preview(Path(args[1]), Path(args[2]))
+        return
+    if args[:1] == ["pull"]:
+        pull()
         return
     if args[:1] == ["upload"] and len(args) >= 2:
         build = args[args.index("--build") + 1] if "--build" in args else None

@@ -9,7 +9,7 @@ that turns them into screenshots and a preview.
 | `metadata/` | The listing text, one file per App Store Connect field, plus categories and copyright |
 | `flows/` | Maestro flows: `onboarding.yaml` gets a fresh install to the tab bar, `link.yaml` shoots a screen opened by link, `cropper.yaml` imports the library photo and shoots the cropper |
 | `make.sh` | Builds the app (or takes `--app`), boots a fresh simulator, runs the flows, frames the shots and writes `preview.html` |
-| `bin/listing.py` | `check` the text against App Store Connect's limits, `preview` the listing, `upload` it (a dry run without `--apply`) |
+| `bin/listing.py` | `check` the text against App Store Connect's limits, `preview` the listing, `upload` it (a dry run without `--apply`), or `pull` the text back from App Store Connect after editing it in the portal |
 
 Screens are reached through iNaturalist web observation-search links, which
 the app opens in Explore (`src/components/hooks/exploreLink.ts`):
