@@ -4,8 +4,6 @@ import i18next from "i18next";
 import React from "react";
 import { renderComponent } from "tests/helpers/render";
 
-jest.useFakeTimers( );
-
 const fpsLabel = ( ) => i18next.t( "Tunable-aiCameraFps" );
 
 describe( "TunableParams", ( ) => {
@@ -23,18 +21,18 @@ describe( "TunableParams", ( ) => {
     expect( screen.queryByText( fpsLabel( ) ) ).toBeNull( );
   } );
 
-  it( "shows only matching parameters while searching", ( ) => {
+  it( "shows only matching parameters while searching", async ( ) => {
     renderComponent( <TunableParams /> );
     fireEvent.changeText( screen.getByTestId( "TunableParams.search" ), fpsLabel( ) );
-    jest.runOnlyPendingTimers( );
-    expect( screen.getByText( fpsLabel( ) ) ).toBeVisible( );
+    expect( await screen.findByText( fpsLabel( ) ) ).toBeVisible( );
     expect( screen.queryByText( i18next.t( "Tunable-section-uploads" ) ) ).toBeNull( );
   } );
 
-  it( "says when nothing matches", ( ) => {
+  it( "says when nothing matches", async ( ) => {
     renderComponent( <TunableParams /> );
     fireEvent.changeText( screen.getByTestId( "TunableParams.search" ), "zzzqqqxxx" );
-    jest.runOnlyPendingTimers( );
-    expect( screen.getByText( i18next.t( "No-parameters-match-search" ) ) ).toBeVisible( );
+    expect(
+      await screen.findByText( i18next.t( "No-parameters-match-search" ) ),
+    ).toBeVisible( );
   } );
 } );
