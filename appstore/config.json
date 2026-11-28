@@ -35,30 +35,30 @@
   ],
   "scenes": [
     {
-      "id": "01-identify",
-      "flow": "link.yaml",
-      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&taxon_ids=43130&d1=2026-07-31&d2=2026-07-31&view=identify",
-      "wait_id": "IdentifyView.agree",
-      "caption": "Identify observations, one at a time"
+      "id": "01-edit-photos",
+      "flow": "cropper.yaml",
+      "caption": "Edit your photos"
     },
     {
-      "id": "02-multi-taxon",
-      "flow": "link.yaml",
-      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&taxon_ids=12727,7576,18236,8234&d1=2026-01-01&d2=2026-11-27&view=observations",
-      "caption": "Search for several species at once",
-      "tap_text": "Filters"
-    },
-    {
-      "id": "03-hotspots",
+      "id": "02-hotspots",
       "flow": "link.yaml",
       "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&d1=2026-01-01&d2=2026-11-27&view=hotspots&route=47.6560,-122.2960,Seattle|47.6573,-122.4055,Seattle",
       "wait_id": "WildlifeHotspotsScreen.carousel",
       "caption": "Find wildlife hotspots"
     },
     {
-      "id": "04-cropper",
-      "flow": "cropper.yaml",
-      "caption": "Crop and brighten your photos"
+      "id": "03-identify",
+      "flow": "link.yaml",
+      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&taxon_ids=43130&d1=2026-07-31&d2=2026-07-31&view=identify",
+      "wait_id": "IdentifyView.agree",
+      "caption": "Help identify species"
+    },
+    {
+      "id": "04-multi-taxon",
+      "flow": "link.yaml",
+      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&taxon_ids=12727,7576,18236,8234&d1=2026-01-01&d2=2026-11-27&view=observations",
+      "caption": "Search for multiple species",
+      "tap_text": "Filters"
     }
   ],
   "frame": {

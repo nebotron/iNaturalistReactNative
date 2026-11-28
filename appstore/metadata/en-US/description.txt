@@ -1,15 +1,11 @@
-Photograph plants, animals and fungi, get instant identification suggestions, and share your sightings with a worldwide community of naturalists.
+This is a community-maintained fork of the iNaturalist React Native app. It is *not* maintained by the official iNaturalist team. There may be bugs or other issues - please do not complain about any such issues on the iNaturalist forum, since this is not the official app. Instead, open a pull request or issue on the GitHub project for this fork: https://github.com/nebotron/iNaturalistReactNative
 
-This is an independent build of the open-source iNaturalist app with extra tools for active observers. It works with your existing iNaturalist account.
-
-WHAT'S NEW
-• Identify view: review observations one at a time, swipe through their photos, and agree or move on with a tap.
+New features:
+• Basic image editing: crop each photo to its subject and brighten or darken it before you get suggestions.
 • Multi-species search: search Explore for several taxa at once, and exclude the ones you don't want.
+• Identify view: review observations one at a time, swipe through their photos, and agree or move on with a tap.
 • Hotspots: enter a route and see clusters of observations along it, with the species found at each stop.
-• Cropper and brightness editor: crop each photo to its subject and brighten or darken it before you get suggestions.
+• Life list: New view of when you first saw each new species.
 
-EVERYTHING ELSE YOU EXPECT
-• Identification suggestions from an on-device model, even offline
-• Record sounds and add multiple photos to an observation
-• Explore observations by place, species, person or date
-• Keep track of every species you have seen
+The original iNaturalist app's license explicitly allows modifying it and redistributing it as I am doing:
+https://github.com/inaturalist/iNaturalistReactNative/blob/main/MIT-LICENSE

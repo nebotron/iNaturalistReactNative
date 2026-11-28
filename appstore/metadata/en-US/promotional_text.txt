@@ -1,1 +1,1 @@
-Find wildlife hotspots along any route, search several species at once, and fine-tune your photos with the built-in cropper.
+Community-maintained fork of the iNaturalist app which adds image editing, multi-species search, a dedicated interface for identifying, and more!
