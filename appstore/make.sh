@@ -115,9 +115,11 @@ run_flow onboarding onboarding.yaml || failed+=( onboarding )
 "$PY" - "$CONFIG" > "$OUT/debug/scenes.tsv" <<'EOF'
 import json, sys
 for s in json.load(open(sys.argv[1]))["scenes"]:
-    print("\t".join([s["id"], s["flow"], s.get("link", ""), s.get("wait_id", ""), s.get("tap_text", "")]))
+    # Unit-separated, not tab-separated: read collapses runs of whitespace
+    # separators, so an empty field shifted the ones after it
+    print("\x1f".join([s["id"], s["flow"], s.get("link", ""), s.get("wait_id", ""), s.get("tap_text", "")]))
 EOF
-while IFS=$'\t' read -r id flow link wait_id tap_text; do
+while IFS=$'\x1f' read -r id flow link wait_id tap_text; do
   echo "== $id"
   run_flow "$id" "$flow" -e SHOT="$id" -e LINK="$link" -e WAIT_ID="$wait_id" -e TAP_TEXT="$tap_text" \
     < /dev/null || failed+=( "$id" )

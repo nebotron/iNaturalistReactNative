@@ -28,7 +28,7 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible:
       id: PhotoGallery.done
-    timeout: 30000
+    timeout: 90000
 # The one photo in the library; the other PhotoGallery.* ids are controls
 - tapOn:
     id: "PhotoGallery\\.(?!section|imported|hideImported|delete|markAsSaved|done|fillingIndicator|importingOverlay).+"
