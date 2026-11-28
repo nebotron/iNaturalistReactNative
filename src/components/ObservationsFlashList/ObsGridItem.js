@@ -150,10 +150,10 @@ const ObsGridItem = ( {
   return (
     <ObsImagePreview
       key={observation.uuid}
-      // Every grid photo starts framed on its detected subject, the user's own
-      // included, unless the detector isn't confident, when it's shown whole.
-      // A framing the user pinched to wins over both.
-      autoDetectSubject
+      // Other people's photos start framed on their detected subject, unless
+      // the detector isn't confident, when they're shown whole. The user's own
+      // start whole. A framing the user pinched to wins over both.
+      autoDetectSubject={explore && !isOwnObs}
       minSubjectConfidence={GRID_SUBJECT_MIN_CONFIDENCE}
       zoomable
       // Whole until detection resolves, so a low-confidence photo doesn't
