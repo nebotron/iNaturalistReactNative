@@ -1,8 +1,8 @@
 import { searchObservations } from "api/observations";
 import i18n from "i18next";
-import { useCallback, useRef, useState } from "react";
 import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
-import { preferCachedResponse, shouldFetchLatest } from "sharedHelpers/httpCache";
+import { preferCachedResponse } from "sharedHelpers/httpCache";
+import { useAuthenticatedQuery } from "sharedHooks";
 import type { HotspotSettings } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
 
@@ -56,33 +56,19 @@ interface OSRMRoute {
   durationSec: number;
 }
 
-// Options for a request this view makes. Like Explore's other views, it shows
-// any cached response at once, so reopening it, replanning the same trip, or
-// retyping an address is instant and works offline, and useRouteHotspots then
-// fetches the latest in the background. Every signal made is added to
-// `signals`, so the caller can tell whether any request was served from the
-// cache. With fromNetwork, requests go to the network first.
-type RequestOptions = ( ) => { signal: AbortSignal };
-export const cacheFirst = (
-  signals: AbortSignal[] = [],
-  fromNetwork = false,
-): RequestOptions => ( ) => {
-  const { signal } = new AbortController( );
-  signals.push( signal );
-  return {
-    signal: fromNetwork
-      ? signal
-      : preferCachedResponse( signal ),
-  };
-};
+// Options for a one-off request, answered with any response in the HTTP cache,
+// so retracing a route or retyping an address is instant and works offline
+export const cacheFirst = ( ) => ( {
+  signal: preferCachedResponse( new AbortController( ).signal ),
+} );
 
 export async function fetchOSRMRoute(
   waypoints: RoutePoint[],
-  requestOptions: RequestOptions = cacheFirst( ),
+  { signal }: { signal: AbortSignal } = cacheFirst( ),
 ): Promise<OSRMRoute> {
   const wStr = osrmCoords( waypoints );
   const url = `${OSRM_BASE}/${wStr}?overview=full&geometries=geojson`;
-  const response = await fetch( url, requestOptions( ) );
+  const response = await fetch( url, { signal } );
   if ( !response.ok ) {
     throw new Error( `Routing service error: ${response.status}` );
   }
@@ -100,12 +86,12 @@ export async function fetchOSRMRoute(
 // Driving times in seconds between every pair of points, Infinity where unroutable
 async function fetchOSRMDurationMatrix(
   points: RoutePoint[],
-  requestOptions: RequestOptions,
+  signal: AbortSignal,
 ): Promise<number[][]> {
   const wStr = osrmCoords( points );
   const response = await fetch(
     `${OSRM_TABLE_BASE}/${wStr}?annotations=duration`,
-    requestOptions( ),
+    { signal },
   );
   if ( !response.ok ) {
     throw new Error( `Routing service error: ${response.status}` );
@@ -150,7 +136,7 @@ const OSRM_TABLE_MAX_COORDS = 100;
 async function fetchDetoursSec(
   stops: RoutePoint[],
   candidates: RoutePoint[],
-  requestOptions: RequestOptions,
+  signal: AbortSignal,
 ): Promise<number[]> {
   const chunkSize = Math.max( 1, OSRM_TABLE_MAX_COORDS - stops.length );
   const chunks: RoutePoint[][] = [];
@@ -158,7 +144,7 @@ async function fetchDetoursSec(
     chunks.push( candidates.slice( i, i + chunkSize ) );
   }
   const results = await Promise.allSettled(
-    chunks.map( chunk => fetchOSRMDurationMatrix( [...stops, ...chunk], requestOptions ) ),
+    chunks.map( chunk => fetchOSRMDurationMatrix( [...stops, ...chunk], signal ) ),
   );
   if ( chunks.length > 0 && results.every( r => r.status === "rejected" ) ) {
     throw ( results[0] as PromiseRejectedResult ).reason;
@@ -453,218 +439,170 @@ function clusterByKMeans( observations: any[], maxRadiusKm: number ): Map<string
   return cells;
 }
 
-const sameJson = ( a: unknown, b: unknown ) => JSON.stringify( a ) === JSON.stringify( b );
+interface RouteHotspots {
+  hotspots: Hotspot[];
+  routeCoords: RoutePoint[];
+  routeDurationSec: number;
+}
 
-export function useRouteHotspots() {
-  const [hotspots, setHotspots] = useState<Hotspot[]>( [] );
-  const [routeCoords, setRouteCoords] = useState<RoutePoint[]>( [] );
-  const [routeDurationSec, setRouteDurationSec] = useState<number | null>( null );
-  const [loading, setLoading] = useState( false );
-  const [error, setError] = useState<string | null>( null );
-  // Only the latest search may set results, so a slow earlier one run with
-  // old params can't overwrite it.
-  const latestRequestRef = useRef( 0 );
+// The road route through every stop, in order, and the hotspots along it
+async function findRouteHotspots(
+  stops: RoutePoint[],
+  filterParams: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<RouteHotspots> {
+  // 1. Get the actual road route (through every stop, in order) and baseline travel time
+  const {
+    coords: routePoints,
+    durationSec: directDurationSec,
+  } = await fetchOSRMRoute( stops, { signal } );
 
-  const findHotspots = useCallback(
-    async (
-      stops: RoutePoint[],
-      filterParams: Record<string, unknown>,
-    ) => {
-      if ( stops.length < 2 ) return;
-      latestRequestRef.current += 1;
-      const requestId = latestRequestRef.current;
-      const isStale = () => requestId !== latestRequestRef.current;
-      setLoading( true );
-      setError( null );
-      setHotspots( [] );
-      setRouteCoords( [] );
-      setRouteDurationSec( null );
+  // Hotspot settings from filterParams, or their defaults
+  const setting = <K extends keyof HotspotSettings>( key: K ) => (
+    filterParams[key] as HotspotSettings[K] | undefined
+  ) ?? DEFAULT_HOTSPOT_SETTINGS[key];
+  const clusterRadiusKm = setting( "hotspotClusterRadiusKm" );
+  const maxDetourCandidates = setting( "hotspotMaxDetourCandidates" );
+  const parkingMinutes = setting( "hotspotParkingMinutes" );
+  const bboxPaddingKm = setting( "hotspotBboxPaddingKm" );
+  const totalObs = setting( "hotspotObsPerPage" );
+  const API_PAGE_SIZE = 200; // iNaturalist API cap
 
-      // Runs the search, cache-first unless fromNetwork. Returns whether it
-      // showed results served from the cache that should be replaced with
-      // the latest.
-      const search = async ( fromNetwork: boolean ): Promise<boolean> => {
-        const signals: AbortSignal[] = [];
-        const requestOptions = cacheFirst( signals, fromNetwork );
-
-        // 1. Get the actual road route (through every stop, in order) and baseline travel time
-        const {
-          coords: routePoints,
-          durationSec: directDurationSec,
-        } = await fetchOSRMRoute( stops, requestOptions );
-        if ( isStale() ) return false;
-        // The cached results stay up until the latest replace them
-        if ( !fromNetwork ) {
-          setRouteCoords( routePoints );
-          setRouteDurationSec( directDurationSec );
-        }
-
-        // Hotspot settings from filterParams, or their defaults
-        const setting = <K extends keyof HotspotSettings>( key: K ) => (
-          filterParams[key] as HotspotSettings[K] | undefined
-        ) ?? DEFAULT_HOTSPOT_SETTINGS[key];
-        const clusterRadiusKm = setting( "hotspotClusterRadiusKm" );
-        const maxDetourCandidates = setting( "hotspotMaxDetourCandidates" );
-        const parkingMinutes = setting( "hotspotParkingMinutes" );
-        const bboxPaddingKm = setting( "hotspotBboxPaddingKm" );
-        const totalObs = setting( "hotspotObsPerPage" );
-        const API_PAGE_SIZE = 200; // iNaturalist API cap
-
-        // 2. iNaturalist calls for the whole route bounding box, paginating until
-        // we reach the requested total (each page is capped at 200 by the API)
-        const bbox = roundBboxOutward( routeBbox( routePoints, bboxPaddingKm ) );
-        const nonApiParamKeys = [
-          "swlat", "swlng", "nelat", "nelng", "lat", "lng", "radius", "place_id",
-          "per_page", "page",
-          ...HOTSPOT_PARAM_KEYS,
-        ];
-        const nonLocationParams = Object.fromEntries(
-          Object.entries( filterParams ).filter( ( [key] ) => !nonApiParamKeys.includes( key ) ),
-        );
-        const fetchPage = ( page: number ) => searchObservations( {
-          ...bbox,
-          per_page: API_PAGE_SIZE,
-          page,
-          verifiable: true,
-          order_by: "observed_on",
-          order: "desc",
-          fields: {
-            uuid: true,
-            geojson: true,
-            time_observed_at: true,
-            observed_on: true,
-            taxon: {
-              id: true,
-              name: true,
-              preferred_common_name: true,
-              iconic_taxon_name: true,
-            },
-          },
-          ...nonLocationParams,
-        }, requestOptions( ) );
-        const numPages = Math.ceil( totalObs / API_PAGE_SIZE );
-        const pages = await Promise.all(
-          Array.from( { length: numPages }, ( _, i ) => fetchPage( i + 1 ) ),
-        );
-
-        if ( isStale() ) return false;
-        const observations = pages.flatMap( p => p?.results ?? [] ).slice( 0, totalObs );
-
-        // 3. Cluster observations with k-means (diameter ≤ 2× clusterRadiusKm per cluster)
-        const cells = clusterByKMeans( observations, clusterRadiusKm );
-
-        // 4. Filter to cells within MAX_ROUTE_DISTANCE_KM, take top candidates by obs count
-        const candidates: {
-          id: string;
-          centerLat: number;
-          centerLng: number;
-          area: Circle;
-          count: number;
-          speciesCount: number;
-          topSpecies: HotspotSpecies[];
-          observations: HotspotObservation[];
-        }[] = [];
-
-        cells.forEach( ( cell, key ) => {
-          const topSpecies: HotspotSpecies[] = [...cell.taxa.values()]
-            .sort( ( a, b ) => b.count - a.count )
-            .slice( 0, 3 );
-
-          candidates.push( {
-            id: `hotspot-${key}`,
-            centerLat: cell.centerLat,
-            centerLng: cell.centerLng,
-            area: cell.area,
-            count: cell.count,
-            speciesCount: cell.taxa.size,
-            topSpecies,
-            observations: cell.observations,
-          } );
-        } );
-
-        candidates.sort( ( a, b ) => b.count - a.count );
-        const topCandidates = candidates.slice( 0, maxDetourCandidates );
-
-        // Each candidate is routed to its center, which OSRM snaps to the
-        // nearest road
-        const centers = topCandidates.map( c => ( {
-          latitude: c.centerLat,
-          longitude: c.centerLng,
-        } ) );
-
-        // 5. Driving time added by visiting each candidate between the two stops it's
-        // inserted between: d(A,P) + d(P,B) - d(A,B). OSRM table requests cover every
-        // candidate in a few calls instead of one route request each.
-        const detoursSec = await fetchDetoursSec( stops, centers, requestOptions );
-        if ( isStale() ) return false;
-        const withDetours: Hotspot[] = [];
-        topCandidates.forEach( ( candidate, i ) => {
-          if ( !Number.isFinite( detoursSec[i] ) ) return;
-          withDetours.push( {
-            id: candidate.id,
-            centerLatitude: candidate.centerLat,
-            centerLongitude: candidate.centerLng,
-            area: candidate.area,
-            observationCount: candidate.count,
-            detourMinutes: Math.max( 0, Math.round( detoursSec[i] / 60 ) ),
-            speciesCount: candidate.speciesCount,
-            topSpecies: candidate.topSpecies,
-            observations: candidate.observations,
-          } );
-        } );
-
-        // 6. Rank by ratio of added travel time to observations (lower = better)
-        withDetours.sort( ( a, b ) => {
-          const ratioA = ( a.detourMinutes + parkingMinutes ) / a.observationCount;
-          const ratioB = ( b.detourMinutes + parkingMinutes ) / b.observationCount;
-          return ratioA - ratioB;
-        } );
-
-        if ( isStale() ) return false;
-        const top = withDetours.slice( 0, 10 );
-        if ( fromNetwork ) {
-          // Unchanged results keep their arrays, so the map doesn't move and
-          // the selected hotspot stays selected
-          setRouteCoords( prev => ( sameJson( prev, routePoints )
-            ? prev
-            : routePoints ) );
-          setRouteDurationSec( directDurationSec );
-          setHotspots( prev => ( sameJson( prev, top )
-            ? prev
-            : top ) );
-        } else {
-          setHotspots( top );
-        }
-        return signals.some( shouldFetchLatest );
-      };
-
-      let fetchLatest = false;
-      try {
-        fetchLatest = await search( false );
-      } catch ( err ) {
-        if ( isStale() ) return;
-        setError( err instanceof Error
-          ? err.message
-          : i18n.t( "Failed-to-load-hotspot-data" ) );
-      } finally {
-        if ( !isStale() ) setLoading( false );
-      }
-      if ( !fetchLatest || isStale() ) return;
-      try {
-        await search( true );
-      } catch {
-        // The cached results stay shown, as when offline
-      }
+  // 2. iNaturalist calls for the whole route bounding box, paginating until
+  // we reach the requested total (each page is capped at 200 by the API)
+  const bbox = roundBboxOutward( routeBbox( routePoints, bboxPaddingKm ) );
+  const nonApiParamKeys = [
+    "swlat", "swlng", "nelat", "nelng", "lat", "lng", "radius", "place_id",
+    "per_page", "page",
+    ...HOTSPOT_PARAM_KEYS,
+  ];
+  const nonLocationParams = Object.fromEntries(
+    Object.entries( filterParams ).filter( ( [key] ) => !nonApiParamKeys.includes( key ) ),
+  );
+  const fetchPage = ( page: number ) => searchObservations( {
+    ...bbox,
+    per_page: API_PAGE_SIZE,
+    page,
+    verifiable: true,
+    order_by: "observed_on",
+    order: "desc",
+    fields: {
+      uuid: true,
+      geojson: true,
+      time_observed_at: true,
+      observed_on: true,
+      taxon: {
+        id: true,
+        name: true,
+        preferred_common_name: true,
+        iconic_taxon_name: true,
+      },
     },
-    [],
+    ...nonLocationParams,
+  }, { signal } );
+  const numPages = Math.ceil( totalObs / API_PAGE_SIZE );
+  const pages = await Promise.all(
+    Array.from( { length: numPages }, ( _, i ) => fetchPage( i + 1 ) ),
+  );
+
+  const observations = pages.flatMap( p => p?.results ?? [] ).slice( 0, totalObs );
+
+  // 3. Cluster observations with k-means (diameter ≤ 2× clusterRadiusKm per cluster)
+  const cells = clusterByKMeans( observations, clusterRadiusKm );
+
+  // 4. Filter to cells within MAX_ROUTE_DISTANCE_KM, take top candidates by obs count
+  const candidates: {
+    id: string;
+    centerLat: number;
+    centerLng: number;
+    area: Circle;
+    count: number;
+    speciesCount: number;
+    topSpecies: HotspotSpecies[];
+    observations: HotspotObservation[];
+  }[] = [];
+
+  cells.forEach( ( cell, key ) => {
+    const topSpecies: HotspotSpecies[] = [...cell.taxa.values()]
+      .sort( ( a, b ) => b.count - a.count )
+      .slice( 0, 3 );
+
+    candidates.push( {
+      id: `hotspot-${key}`,
+      centerLat: cell.centerLat,
+      centerLng: cell.centerLng,
+      area: cell.area,
+      count: cell.count,
+      speciesCount: cell.taxa.size,
+      topSpecies,
+      observations: cell.observations,
+    } );
+  } );
+
+  candidates.sort( ( a, b ) => b.count - a.count );
+  const topCandidates = candidates.slice( 0, maxDetourCandidates );
+
+  // Each candidate is routed to its center, which OSRM snaps to the
+  // nearest road
+  const centers = topCandidates.map( c => ( {
+    latitude: c.centerLat,
+    longitude: c.centerLng,
+  } ) );
+
+  // 5. Driving time added by visiting each candidate between the two stops it's
+  // inserted between: d(A,P) + d(P,B) - d(A,B). OSRM table requests cover every
+  // candidate in a few calls instead of one route request each.
+  const detoursSec = await fetchDetoursSec( stops, centers, signal );
+  const withDetours: Hotspot[] = [];
+  topCandidates.forEach( ( candidate, i ) => {
+    if ( !Number.isFinite( detoursSec[i] ) ) return;
+    withDetours.push( {
+      id: candidate.id,
+      centerLatitude: candidate.centerLat,
+      centerLongitude: candidate.centerLng,
+      area: candidate.area,
+      observationCount: candidate.count,
+      detourMinutes: Math.max( 0, Math.round( detoursSec[i] / 60 ) ),
+      speciesCount: candidate.speciesCount,
+      topSpecies: candidate.topSpecies,
+      observations: candidate.observations,
+    } );
+  } );
+
+  // 6. Rank by ratio of added travel time to observations (lower = better)
+  withDetours.sort( ( a, b ) => {
+    const ratioA = ( a.detourMinutes + parkingMinutes ) / a.observationCount;
+    const ratioB = ( b.detourMinutes + parkingMinutes ) / b.observationCount;
+    return ratioA - ratioB;
+  } );
+
+  return {
+    hotspots: withDetours.slice( 0, 10 ),
+    routeCoords: routePoints,
+    routeDurationSec: directDurationSec,
+  };
+}
+
+// The hotspots along the route through these stops, or none without at least
+// two. Like Explore's other views, a search made before shows what the HTTP
+// cache holds at once, then the latest.
+export function useRouteHotspots(
+  stops: RoutePoint[] | null,
+  filterParams: Record<string, unknown>,
+) {
+  const { data, isLoading, error } = useAuthenticatedQuery(
+    ["routeHotspots", stops, filterParams],
+    ( { signal } ) => findRouteHotspots( stops ?? [], filterParams, signal ),
+    { enabled: !!stops && stops.length >= 2 },
   );
 
   return {
-    hotspots,
-    routeCoords,
-    routeDurationSec,
-    loading,
-    error,
-    findHotspots,
+    hotspots: data?.hotspots ?? [],
+    routeCoords: data?.routeCoords ?? [],
+    routeDurationSec: data?.routeDurationSec ?? null,
+    loading: isLoading,
+    error: error
+      ? error.message || i18n.t( "Failed-to-load-hotspot-data" )
+      : null,
   };
 }

@@ -1,15 +1,21 @@
-import { act, renderHook } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react-native";
 import { searchObservations } from "api/observations";
 import { useRouteHotspots } from "components/WildlifeHotspots/hooks/useRouteHotspots";
-import { shouldFetchLatest } from "sharedHelpers/httpCache";
+import React from "react";
+
+jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
+  getJWT: jest.fn( ( ) => Promise.resolve( null ) ),
+  isLoggedIn: jest.fn( ( ) => Promise.resolve( false ) ),
+} ) );
+
+const queryClient = new QueryClient( { defaultOptions: { queries: { retry: false } } } );
+const queryWrapper = ( { children }: { children: React.ReactNode } ) => (
+  React.createElement( QueryClientProvider, { client: queryClient }, children )
+);
 
 jest.mock( "api/observations", ( ) => ( {
   searchObservations: jest.fn( ( ) => Promise.resolve( { results: [] } ) ),
-} ) );
-
-jest.mock( "sharedHelpers/httpCache", ( ) => ( {
-  ...jest.requireActual( "sharedHelpers/httpCache" ),
-  shouldFetchLatest: jest.fn( ( ) => false ),
 } ) );
 
 const stops = [
@@ -33,6 +39,23 @@ const mockFetch = jest.fn( ( url: string ) => Promise.resolve( {
     } ),
 } ) );
 
+const mockPreferCached = new WeakSet<AbortSignal>( );
+jest.mock( "sharedHelpers/httpCache", ( ) => ( {
+  ...jest.requireActual( "sharedHelpers/httpCache" ),
+  preferCachedResponse: ( signal: AbortSignal ) => {
+    mockPreferCached.add( signal );
+    return signal;
+  },
+} ) );
+
+const renderRouteHotspots = ( initialProps: {
+  routeStops: typeof stops;
+  filterParams: Record<string, unknown>;
+} ) => renderHook(
+  ( { routeStops, filterParams } ) => useRouteHotspots( routeStops, filterParams ),
+  { initialProps, wrapper: queryWrapper },
+);
+
 describe( "useRouteHotspots", ( ) => {
   beforeAll( ( ) => {
     global.fetch = mockFetch as unknown as typeof fetch;
@@ -42,42 +65,25 @@ describe( "useRouteHotspots", ( ) => {
   // question is asked the same way, and asked cache-first
   it( "asks iNaturalist the same question for the same route", async ( ) => {
     const mockSearch = searchObservations as jest.Mock;
-    const { result } = renderHook( ( ) => useRouteHotspots( ) );
-    await act( async ( ) => {
-      await result.current.findHotspots( stops, { taxon_id: 3 } );
+    const { result, rerender } = renderRouteHotspots( {
+      routeStops: stops, filterParams: { taxon_id: 3 },
     } );
-    expect( mockSearch ).toHaveBeenCalledTimes( 1 );
+    await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalledTimes( 1 ) );
+    await waitFor( ( ) => expect( result.current.loading ).toBe( false ) );
     const [firstParams, firstOpts] = mockSearch.mock.calls[0];
-    expect( firstOpts.signal ).toBeInstanceOf( AbortSignal );
+    expect( mockPreferCached.has( firstOpts.signal ) ).toBe( true );
 
     // A slightly different start a few meters away, and a setting that only
     // changes clustering, still ask the same question
-    await act( async ( ) => {
-      await result.current.findHotspots(
-        [{ latitude: 37.77001, longitude: -122.42001 }, stops[1]],
-        { taxon_id: 3, hotspotClusterRadiusKm: 3 },
-      );
+    rerender( {
+      routeStops: [{ latitude: 37.77001, longitude: -122.42001 }, stops[1]],
+      filterParams: { taxon_id: 3, hotspotClusterRadiusKm: 3 },
     } );
+    await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalledTimes( 2 ) );
     expect( mockSearch.mock.calls[1][0] ).toEqual( firstParams );
 
-    await act( async ( ) => {
-      await result.current.findHotspots( stops, { taxon_id: 4 } );
-    } );
+    rerender( { routeStops: stops, filterParams: { taxon_id: 4 } } );
+    await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalledTimes( 3 ) );
     expect( mockSearch.mock.calls[2][0] ).not.toEqual( firstParams );
-  } );
-
-  // Like Explore's other views, a recent search shows what's cached at once,
-  // however old, and then the latest from the network
-  it( "fetches the latest after showing old cached results", async ( ) => {
-    const mockSearch = searchObservations as jest.Mock;
-    mockSearch.mockClear( );
-    ( shouldFetchLatest as jest.Mock ).mockReturnValueOnce( true );
-    const { result } = renderHook( ( ) => useRouteHotspots( ) );
-    await act( async ( ) => {
-      await result.current.findHotspots( stops, { taxon_id: 5 } );
-    } );
-    expect( mockSearch ).toHaveBeenCalledTimes( 2 );
-    expect( mockSearch.mock.calls[1][0] ).toEqual( mockSearch.mock.calls[0][0] );
-    expect( result.current.loading ).toBe( false );
   } );
 } );

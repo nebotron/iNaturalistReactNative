@@ -317,7 +317,7 @@ const WildlifeHotspotsScreen = ( {
   const programmaticScrollIndexRef = useRef<number | null>( null );
   // Memoized on content so the reference is stable across renders (the
   // embedded Explore view passes a new object every render). It's a dependency
-  // of the findHotspots effect below, which sets state, so a new reference each
+  // of the effect below that resets the selection, so a new reference each
   // render would loop ("Maximum update depth exceeded").
   const rawFilterParams = filterParamsProp;
   const filterParamsKey = JSON.stringify( rawFilterParams ?? {} );
@@ -377,10 +377,6 @@ const WildlifeHotspotsScreen = ( {
     state => state.layout.hotspotSettings.hotspotRecentAddresses,
   );
 
-  const {
-    hotspots, routeCoords, routeDurationSec, loading, error, findHotspots,
-  } = useRouteHotspots();
-
   // Rows shown in the dropdown before the user types: current location first,
   // then the most recent addresses.
   const presetSuggestions: PlaceResult[] = useMemo( () => [
@@ -401,6 +397,16 @@ const WildlifeHotspotsScreen = ( {
       latitude: ( s.point as LatLng ).latitude,
       longitude: ( s.point as LatLng ).longitude,
     } ) );
+
+  const routeReady = confirmedStopPoints.length === stops.length && stops.length >= 2;
+  const {
+    hotspots, routeCoords, routeDurationSec, loading, error,
+  } = useRouteHotspots(
+    routeReady
+      ? confirmedStopPoints
+      : null,
+    filterParams,
+  );
 
   useEffect( () => {
     const initializeLocation = async () => {
@@ -575,12 +581,11 @@ const WildlifeHotspotsScreen = ( {
   }, [] );
 
   useEffect( () => {
-    if ( confirmedStopPoints.length !== stops.length || stops.length < 2 ) return;
+    if ( !routeReady ) return;
     setSelectedHotspotId( null );
     setHotspotRouteCoords( [] );
-    findHotspots( confirmedStopPoints, filterParams );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stops, findHotspots, filterParams] );
+  }, [stops, filterParams] );
 
   const handleHotspotPress = useCallback( async ( hotspot: Hotspot ) => {
     const isDeselecting = selectedHotspotId === hotspot.id;
