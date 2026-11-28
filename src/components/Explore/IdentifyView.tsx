@@ -152,9 +152,9 @@ const IdentifyView = ( {
     ? sounds[selectedMediaIndex]
     : undefined;
   const {
-    brightness,
     brightnessStops,
-    handleBrightnessChange,
+    liveStops,
+    liveBrightness,
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
@@ -309,7 +309,7 @@ const IdentifyView = ( {
           ref={photoRef}
           uri={currentPhotoUrl}
           size={windowWidth}
-          brightness={brightness}
+          brightness={liveBrightness}
           onSingleTap={openObsDetails}
           onScaleChange={handleScaleChange}
           onLoad={handlePhotoLoad}
@@ -400,7 +400,7 @@ const IdentifyView = ( {
         exposureStopsMax={EXPOSURE_STOPS_MAX}
         onZoomChange={handleZoomChange}
         onZoomComplete={( ) => photoRef.current?.saveCrop( )}
-        onBrightnessChange={handleBrightnessChange}
+        brightnessLiveStops={liveStops}
         onBrightnessComplete={handleBrightnessComplete}
         zoomAccessibilityLabel={t( "Adjust-zoom" )}
         brightnessAccessibilityLabel={t( "Adjust-brightness" )}

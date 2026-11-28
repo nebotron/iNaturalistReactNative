@@ -12,6 +12,7 @@ import React, {
   useRef,
 } from "react";
 import { StyleSheet } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import type { GestureLock } from "sharedHelpers/gestureLock";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
@@ -20,6 +21,7 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeContainRect } from "sharedHelpers/normalizedCropTypes";
 import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
+import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 import {
   EXPOSURE_SNAP_THRESHOLD,
   EXPOSURE_STOPS_DEFAULT,
@@ -118,7 +120,7 @@ interface IdentifyPhotoProps {
   uri: string;
   displayUri?: string;
   size: number;
-  brightness?: number;
+  brightness?: BrightnessGain;
   onSingleTap?: ( ) => void;
   onScaleChange: ( scale: number ) => void;
   onLoad?: ( ) => void;
@@ -221,7 +223,8 @@ IdentifyPhoto.displayName = "IdentifyPhoto";
 
 interface BrightnessSliderProps {
   value: number;
-  onChange: ( value: number ) => void;
+  // Written on the UI thread while dragging; the photo's brightness follows it.
+  liveValue: SharedValue<number>;
   onComplete: ( value: number ) => void;
   accessibilityLabel: string;
   minimumValue?: number;
@@ -234,7 +237,7 @@ interface BrightnessSliderProps {
 // The sun icon + exposure slider (in stops) used for every brightness control.
 const BrightnessSlider = ( {
   value,
-  onChange,
+  liveValue,
   onComplete,
   accessibilityLabel,
   minimumValue = EXPOSURE_STOPS_MIN,
@@ -252,7 +255,7 @@ const BrightnessSlider = ( {
       value={value}
       snapValue={EXPOSURE_STOPS_DEFAULT}
       snapThreshold={EXPOSURE_SNAP_THRESHOLD}
-      onChange={onChange}
+      liveValue={liveValue}
       onComplete={onComplete}
       accessibilityLabel={accessibilityLabel}
       gestureLock={gestureLock}
@@ -267,7 +270,8 @@ interface ZoomBrightnessSlidersProps {
   exposureStopsMax: number;
   onZoomChange: ( pos: number ) => void;
   onZoomComplete: ( ) => void;
-  onBrightnessChange: ( value: number ) => void;
+  // The exposure in stops, written on the UI thread while the slider is dragged.
+  brightnessLiveStops: SharedValue<number>;
   onBrightnessComplete: ( value: number ) => void;
   zoomAccessibilityLabel: string;
   brightnessAccessibilityLabel: string;
@@ -290,7 +294,7 @@ export const ZoomBrightnessSliders = ( {
   exposureStopsMax,
   onZoomChange,
   onZoomComplete,
-  onBrightnessChange,
+  brightnessLiveStops,
   onBrightnessComplete,
   zoomAccessibilityLabel,
   brightnessAccessibilityLabel,
@@ -322,7 +326,7 @@ export const ZoomBrightnessSliders = ( {
       minimumValue={exposureStopsMin}
       maximumValue={exposureStopsMax}
       value={brightnessStops}
-      onChange={onBrightnessChange}
+      liveValue={brightnessLiveStops}
       onComplete={onBrightnessComplete}
       accessibilityLabel={brightnessAccessibilityLabel}
       iconColor={iconColor}

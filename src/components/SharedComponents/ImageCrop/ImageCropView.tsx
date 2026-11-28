@@ -284,7 +284,8 @@ const ImageCropView = ( {
   const {
     brightness,
     brightnessStops,
-    handleBrightnessChange,
+    liveStops,
+    liveBrightness,
     handleBrightnessComplete,
     handleScaleChange: syncZoomSlider,
     handleZoomChange,
@@ -515,7 +516,7 @@ const ImageCropView = ( {
               zoomRef={zoomRef}
               autoReset={!initialCrop}
               cropPanContext={cropPanContext}
-              brightness={brightness}
+              brightness={liveBrightness}
               // DESIGN REQUIREMENT: the cropper always shows the photo at full
               // resolution -- the plain image and the brightened preview alike
               // -- so the user can see the subject clearly while framing it.
@@ -575,7 +576,7 @@ const ImageCropView = ( {
           exposureStopsMax={EXPOSURE_STOPS_MAX}
           onZoomChange={handleZoomChange}
           onZoomComplete={updateDownsizeStatus}
-          onBrightnessChange={handleBrightnessChange}
+          brightnessLiveStops={liveStops}
           onBrightnessComplete={handleBrightnessComplete}
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}

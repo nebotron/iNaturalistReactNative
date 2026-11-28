@@ -329,9 +329,9 @@ const SpeciesGame = ( ) => {
   };
   const photoRef = useRef<IdentifyPhotoHandle | null>( null );
   const {
-    brightness,
     brightnessStops,
-    handleBrightnessChange,
+    liveStops,
+    liveBrightness,
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
@@ -1264,7 +1264,7 @@ const SpeciesGame = ( ) => {
                 ref={photoRef}
                 uri={currentPhotoUrl}
                 size={windowWidth}
-                brightness={brightness}
+                brightness={liveBrightness}
                 onScaleChange={handleScaleChange}
                 onLoad={() => setImageLoading( false )}
                 onError={() => setImageLoading( false )}
@@ -1295,7 +1295,7 @@ const SpeciesGame = ( ) => {
           exposureStopsMax={EXPOSURE_STOPS_MAX}
           onZoomChange={handleZoomChange}
           onZoomComplete={( ) => photoRef.current?.saveCrop( )}
-          onBrightnessChange={handleBrightnessChange}
+          brightnessLiveStops={liveStops}
           onBrightnessComplete={handleBrightnessComplete}
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}

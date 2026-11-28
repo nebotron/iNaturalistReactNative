@@ -13,6 +13,7 @@ import { normalizedCropToImageZoomTransform }
 import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
+import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 
 import type { SharedZoomableImageRef } from "./SharedZoomableImage";
 import SharedZoomableImage from "./SharedZoomableImage";
@@ -50,7 +51,7 @@ interface Props {
   // from the (possibly tone-mapped) display `uri`. Defaults to `uri`.
   detectUri?: string;
   cropPanContext?: CropPanContext;
-  brightness?: number;
+  brightness?: BrightnessGain;
   fullResolution?: boolean;
   onLongPress?: () => void;
   onInteractionEnd?: () => void;

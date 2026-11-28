@@ -121,9 +121,9 @@ const MainMediaDisplay = ( {
   // The same zoom + exposure sliders as the crop editor: brightness drives the
   // preview live and is recorded to the brightness log on release.
   const {
-    brightness,
     brightnessStops,
-    handleBrightnessChange,
+    liveStops,
+    liveBrightness,
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
@@ -230,7 +230,7 @@ const MainMediaDisplay = ( {
           restoreFramedCrop
           detectUri={uri}
           brightness={isSelected
-            ? brightness
+            ? liveBrightness
             : BRIGHTNESS_DEFAULT}
           zoomRef={( ref: SharedZoomableImageRef | null ) => {
             if ( photoIndex === selectedMediaIndex ) {
@@ -428,7 +428,7 @@ const MainMediaDisplay = ( {
           exposureStopsMax={EXPOSURE_STOPS_MAX}
           onZoomChange={handleZoomChange}
           onZoomComplete={handleInteractionEnd}
-          onBrightnessChange={handleBrightnessChange}
+          brightnessLiveStops={liveStops}
           onBrightnessComplete={handleBrightnessComplete}
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}

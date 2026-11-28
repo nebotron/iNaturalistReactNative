@@ -9,36 +9,21 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { LayoutChangeEvent, ViewProps } from "react-native";
-import {
-  NativeModules, requireNativeComponent, StyleSheet, View,
-} from "react-native";
+import type { LayoutChangeEvent } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
+  isSharedValue,
   runOnJS,
   useAnimatedReaction,
+  useAnimatedStyle,
 } from "react-native-reanimated";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import type { ImageZoomTransformRefs } from "sharedHooks/imageZoom/readImageZoomTransform";
 import readImageZoomTransform from "sharedHooks/imageZoom/readImageZoomTransform";
 import type { ImageZoomProps, ImageZoomRef } from "sharedHooks/imageZoom/types";
 import { useZoomable } from "sharedHooks/imageZoom/useZoomable";
-
-// The photo drawn with the same per-pixel brightness policy the crop editor
-// bakes into the saved file (ImageCropper.m's applyBrightnessMultiplyBuffer),
-// in place of the CSS brightness() filter, which clamps each channel on its
-// own and so shifts the colour of bright pixels. Registered once here:
-// requireNativeComponent throws when a name is registered twice.
-const BrightenedImage = NativeModules.ImageCropper
-  ? requireNativeComponent<ViewProps & {
-    uri: string;
-    brightness: number;
-    // Brighten every pixel rather than a downsampled copy. Required in the
-    // crop editor (see ImageCropView), which must never show anything but the
-    // full-resolution photo.
-    fullResolution: boolean;
-  }>( "BrightenedImage" )
-  : null;
+import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 
 export type SharedZoomableImageRef = ImageZoomRef & {
   readTransform: ( ) => ImageZoomTransform;
@@ -55,7 +40,9 @@ const styles = StyleSheet.create( {
 } );
 
 type SharedZoomableImageProps = ImageZoomProps & {
-  brightness?: number;
+  // Exposure gain, drawn with React Native's filter brightness() on the photo's
+  // layer. A shared value (the exposure slider's) updates on the UI thread.
+  brightness?: BrightnessGain;
   fullResolution?: boolean;
   // Decode the photo at most this many pixels on the long side (see
   // CachedImage), e.g. a grid tile at its own size
@@ -129,14 +116,19 @@ const SharedZoomableImage: ForwardRefRenderFunction<
 ) => {
   const transformRef = useRef<ImageZoomTransformRefs | null>( null );
   const viewSizeRef = useRef<{ width: number; height: number } | null>( null );
-  // Once a photo's brightness has been adjusted, keep its brightened copy
-  // mounted even when the slider passes back through 1, so it isn't decoded
-  // again on the next tick.
-  const [brightenedUri, setBrightenedUri] = useState<string | null>( null );
-  if ( brightness !== 1 && uri && brightenedUri !== uri ) {
-    setBrightenedUri( uri );
-  }
-  const showBrightened = !!BrightenedImage && !!uri && brightenedUri === uri;
+  // Always attached, so switching between a live and a fixed gain (paging
+  // the media viewer) never leaves a stale filter behind. A gain of 1 is an
+  // empty filter, which both platforms draw with no extra layer.
+  const brightnessStyle = useAnimatedStyle( ( ) => {
+    const gain = isSharedValue( brightness )
+      ? brightness.get( )
+      : brightness;
+    return {
+      filter: gain === 1
+        ? []
+        : [{ brightness: gain }],
+    };
+  }, [brightness] );
 
   const {
     animatedStyle,
@@ -255,7 +247,13 @@ const SharedZoomableImage: ForwardRefRenderFunction<
       <View style={[styles.image, style]} onLayout={handleLayout}>
         {renderImage
           ? (
-            <Animated.View style={[StyleSheet.absoluteFill, animatedStyle]}>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                animatedStyle,
+                brightnessStyle,
+              ]}
+            >
               {renderImage( )}
             </Animated.View>
           )
@@ -264,10 +262,14 @@ const SharedZoomableImage: ForwardRefRenderFunction<
             // the IDing game and the crop editor read from the same disk cache
             // as the grids that prefetched them. The transform stays on this
             // wrapper because CachedImage renders a native view underneath.
-            // The brightened copy sits over it in the same transformed layer,
-            // drawn aspect-fit like it, and is transparent until its first
-            // render, so the plain photo shows while it decodes.
-            <Animated.View style={[StyleSheet.absoluteFill, animatedStyle]}>
+            // Brightness filters this whole transformed layer.
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                animatedStyle,
+                brightnessStyle,
+              ]}
+            >
               <CachedImage
                 testID={testID}
                 className="w-full h-full"
@@ -300,15 +302,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                   maxPixelSize={detailMaxPixelSize}
                   resizeMode="contain"
                   onLoad={handleDetailLoad}
-                />
-              )}
-              {showBrightened && BrightenedImage && (
-                <BrightenedImage
-                  style={StyleSheet.absoluteFill}
-                  pointerEvents="none"
-                  uri={uri}
-                  brightness={brightness}
-                  fullResolution={!!fullResolution}
                 />
               )}
             </Animated.View>

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { StyleSheet } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { GestureLock } from "sharedHelpers/gestureLock";
@@ -73,7 +74,12 @@ const styles = StyleSheet.create( {
 interface Props {
   // Current value, within minimumValue..maximumValue.
   value: number;
-  onChange: ( value: number ) => void;
+  // Called at most once a frame while dragging. Leave it out when liveValue
+  // carries the drag, so the host screen doesn't re-render per frame.
+  onChange?: ( value: number ) => void;
+  // Written on the UI thread on every drag step, for views that follow the
+  // slider without going through JS (the exposure slider's photo).
+  liveValue?: SharedValue<number>;
   onComplete: ( value: number ) => void;
   accessibilityLabel: string;
   disabled?: boolean;
@@ -91,13 +97,14 @@ interface Props {
 // wherever the drag starts, and tapping never changes the value.
 //
 // The drag runs on the UI thread so the thumb keeps up with the finger even
-// while the JS thread is busy. onChange makes the host screen re-render (the
-// exposure slider re-filters the photo), so it is called at most once a frame,
-// with the latest value: touch events that arrive while a render is still
-// running are merged instead of queuing a backlog of renders.
+// while the JS thread is busy. liveValue follows it there too. onChange makes
+// the host screen re-render, so it is called at most once a frame, with the
+// latest value: touch events that arrive while a render is still running are
+// merged instead of queuing a backlog of renders.
 const FineSlider = ( {
   value,
   onChange,
+  liveValue,
   onComplete,
   accessibilityLabel,
   disabled = false,
@@ -172,7 +179,7 @@ const FineSlider = ( {
     const next = pendingRef.current;
     if ( next === null ) return;
     pendingRef.current = null;
-    onChangeRef.current( next );
+    onChangeRef.current?.( next );
   }, [] );
 
   const reportChange = useCallback( ( next: number ) => {
@@ -197,6 +204,7 @@ const FineSlider = ( {
     setTrackWidth( width );
   }, [trackWidthSV] );
 
+  const hasOnChange = !!onChange;
   const gesture = useMemo( ( ) => Gesture.Pan( )
     .enabled( !disabled && trackWidth > 0 )
     .minDistance( 0 )
@@ -215,7 +223,9 @@ const FineSlider = ( {
       if ( next === rawPos.get( ) ) return;
       rawPos.set( next );
       thumbPos.set( shownPos( next ) );
-      scheduleOnRN( reportChange, toValue( next ) );
+      const nextValue = toValue( next );
+      liveValue?.set( nextValue );
+      if ( hasOnChange ) scheduleOnRN( reportChange, nextValue );
     } )
     .onFinalize( ( ) => {
       if ( !ownsDrag.get( ) ) return;
@@ -227,8 +237,10 @@ const FineSlider = ( {
     disabled,
     finishDrag,
     gestureLock,
+    hasOnChange,
     isDragging,
     lastX,
+    liveValue,
     lockOwnerId,
     ownsDrag,
     rawPos,
@@ -266,7 +278,8 @@ const FineSlider = ( {
           const next = clamp01( rawPos.get( ) + step );
           rawPos.set( next );
           thumbPos.set( shownPos( next ) );
-          onChange( toValue( next ) );
+          liveValue?.set( toValue( next ) );
+          onChange?.( toValue( next ) );
           onComplete( toValue( next ) );
         }}
       >

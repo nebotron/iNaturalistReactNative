@@ -35,7 +35,7 @@ const useIdentifyPhotoControls = ( {
   const [zoomScale, setZoomScale] = useState( MIN_ZOOM );
 
   const {
-    brightness, brightnessStops, setBrightnessStops, handleBrightnessComplete,
+    brightness, brightnessStops, liveStops, liveBrightness, handleBrightnessComplete,
   } = useIdentifyPhotoBrightness( brightnessKey );
 
   // Held in refs so callers can pass inline closures without the returned
@@ -63,16 +63,13 @@ const useIdentifyPhotoControls = ( {
     applyZoomRef.current?.( scale );
   }, [] );
 
-  // Update the exposure override live; the image re-renders with the new
-  // brightness each tick.
-  const handleBrightnessChange = useCallback( ( value: number ) => {
-    setBrightnessStops( value );
-  }, [setBrightnessStops] );
-
   return {
     brightness,
     brightnessStops,
-    handleBrightnessChange,
+    // The exposure slider drives these on the UI thread while dragged: hand
+    // liveStops to the slider and liveBrightness to the photo.
+    liveStops,
+    liveBrightness,
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
