@@ -14,6 +14,7 @@ import type { Node } from "react";
 import React, { useMemo, useState } from "react";
 import Photo from "realmModels/Photo";
 import { withGearNicknames } from "sharedHelpers/gearNicknames";
+import { getTunable } from "sharedHelpers/tunableParams";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
@@ -42,6 +43,10 @@ type Props = {
   testID?: string,
   squareCorners?: boolean,
 };
+
+// Below this detector confidence a grid photo is shown whole rather than
+// framed on a subject the detector isn't sure of
+const GRID_SUBJECT_MIN_CONFIDENCE = getTunable( "gridSubjectMinConfidence" );
 
 const WhiteBody4 = ( { className, children } ) => (
   <Body4 className={classNames( "text-white", className )} numberOfLines={1}>
@@ -145,10 +150,15 @@ const ObsGridItem = ( {
   return (
     <ObsImagePreview
       key={observation.uuid}
-      // Every grid photo can be pinched to zoom, the user's own included;
-      // theirs start whole and keep whatever framing they pinch to.
+      // Every grid photo starts framed on its detected subject, the user's own
+      // included, unless the detector isn't confident, when it's shown whole.
+      // A framing the user pinched to wins over both.
+      autoDetectSubject
+      minSubjectConfidence={GRID_SUBJECT_MIN_CONFIDENCE}
       zoomable
-      fitImage={!explore || isOwnObs}
+      // Whole until detection resolves, so a low-confidence photo doesn't
+      // change framing when it does
+      fitImage
       source={{
         uri: Photo.displayLocalOrRemoteLargePhoto( photo ),
       }}

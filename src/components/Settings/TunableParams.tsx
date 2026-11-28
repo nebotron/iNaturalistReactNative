@@ -62,6 +62,10 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-subjectCropFrameFraction" ),
     t( "Tunable-subjectCropFrameFraction-description" ),
   ],
+  gridSubjectMinConfidence: [
+    t( "Tunable-gridSubjectMinConfidence" ),
+    t( "Tunable-gridSubjectMinConfidence-description" ),
+  ],
   audioIdThreshold: [
     t( "Tunable-audioIdThreshold" ),
     t( "Tunable-audioIdThreshold-description" ),

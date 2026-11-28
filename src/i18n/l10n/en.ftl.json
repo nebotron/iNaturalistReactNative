@@ -1445,6 +1445,8 @@
   "Tunable-gameLookalikeRadiusKm-description": "Lookalike species, used as the wrong answers in the species game, are chosen from observations within this many kilometers of you, so they are species you could mistake it for locally.",
   "Tunable-gamePoolSize": "Species game photos per round",
   "Tunable-gamePoolSize-description": "How many photos are downloaded at a time for each species in the species game. Higher values give more variety before photos repeat, but each download is bigger.",
+  "Tunable-gridSubjectMinConfidence": "Grid subject confidence",
+  "Tunable-gridSubjectMinConfidence-description": "Detector confidence needed to frame the subject in the observation grid. Below it, the whole photo is shown.",
   "Tunable-identifyPhotoPrefetchAhead": "Identify photos downloaded ahead",
   "Tunable-identifyPhotoPrefetchAhead-description": "How many of the next observations in Identify have their photos downloaded before you get to them. Higher values mean less waiting for photos, but use more data. 0 turns this off.",
   "Tunable-importMaxSectionSize": "Photo import max section size",

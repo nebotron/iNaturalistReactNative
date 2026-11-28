@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Image } from "react-native";
 
 import { getAnimalCrop, subscribeAnimalCropLog } from "./animalCropLog";
-import { detectSubjectInImageNow } from "./detectSubjectInImage";
+import { detectSubjectWithConfidenceNow } from "./detectSubjectInImage";
 import ensureLocalImageForCrop from "./ensureLocalImageForCrop";
 import type { NormalizedCrop } from "./normalizedCropTypes";
 import queueSubjectDetection, { prioritizeSubjectDetection } from "./subjectDetectionQueue";
@@ -11,6 +11,9 @@ interface DetectionResult {
   crop: NormalizedCrop;
   imageWidth: number;
   imageHeight: number;
+  // The AI detector's confidence in crop; undefined when the crop was framed
+  // by hand or no detector ran
+  confidence?: number;
 }
 
 const cache = new Map<string, DetectionResult>( );
@@ -48,7 +51,9 @@ interface SubjectDetectionOptions {
 const getCachedResult = ( uri: string ): DetectionResult | null => {
   const loggedCrop = getAnimalCrop( uri );
   const existing = cache.get( uri );
-  if ( loggedCrop && existing ) return { ...existing, crop: loggedCrop };
+  if ( loggedCrop && existing ) {
+    return { ...existing, crop: loggedCrop, confidence: undefined };
+  }
   return existing ?? null;
 };
 
@@ -59,7 +64,7 @@ const getLoggedResult = ( uri: string ): DetectionResult | null => {
   if ( !loggedCrop ) return null;
   const existing = cache.get( uri );
   return existing
-    ? { ...existing, crop: loggedCrop }
+    ? { ...existing, crop: loggedCrop, confidence: undefined }
     : null;
 };
 
@@ -115,9 +120,14 @@ export const resolveSubjectDetectionForUri = async (
       const localUri = await ensureLocalImageForCrop( uri );
       const imageSize = await getImageSize( localUri );
       if ( !imageSize ) return null;
-      const crop = await detectSubjectInImageNow( localUri, imageSize.w, imageSize.h );
+      const { crop, confidence } = await detectSubjectWithConfidenceNow(
+        localUri,
+        imageSize.w,
+        imageSize.h,
+      );
       const detection = {
         crop,
+        confidence,
         imageWidth: imageSize.w,
         imageHeight: imageSize.h,
       };

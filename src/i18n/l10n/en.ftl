@@ -2484,6 +2484,10 @@ Tunable-gamePoolSize = Species game photos per round
 # Description of a tunable parameter in settings
 Tunable-gamePoolSize-description = How many photos are downloaded at a time for each species in the species game. Higher values give more variety before photos repeat, but each download is bigger.
 # Label for a tunable parameter in settings
+Tunable-gridSubjectMinConfidence = Grid subject confidence
+# Description of a tunable parameter in settings
+Tunable-gridSubjectMinConfidence-description = Detector confidence needed to frame the subject in the observation grid. Below it, the whole photo is shown.
+# Label for a tunable parameter in settings
 Tunable-identifyPhotoPrefetchAhead = Identify photos downloaded ahead
 # Description of a tunable parameter in settings
 Tunable-identifyPhotoPrefetchAhead-description = How many of the next observations in Identify have their photos downloaded before you get to them. Higher values mean less waiting for photos, but use more data. 0 turns this off.

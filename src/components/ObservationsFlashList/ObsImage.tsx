@@ -15,6 +15,10 @@ import ObsImageZoomable from "./ObsImageZoomable";
 
 interface Props {
   autoDetectSubject?: boolean;
+  // With autoDetectSubject, a detection less confident than this shows the
+  // whole photo instead of framing the subject. A crop the user framed by
+  // hand is always honored.
+  minSubjectConfidence?: number;
   // Shrink a non-square photo to fit the square instead of cropping it
   fitImage?: boolean;
   iconicTaxonIconSize?: number;
@@ -58,6 +62,7 @@ const ObsImage = ( {
   uri,
   white = false,
   iconicTaxonIconSize,
+  minSubjectConfidence,
   zoomable = false,
   zoomCrop,
   onZoomCropChange,
@@ -84,6 +89,15 @@ const ObsImage = ( {
   );
 
   const displayUri = uri?.uri;
+
+  const lowConfidence = autoDetectSubject
+    && minSubjectConfidence !== undefined
+    && detection?.confidence !== undefined
+    && detection.confidence < minSubjectConfidence;
+  // No initial crop: the zoomable image starts with the whole photo fitted
+  const detectedCrop = lowConfidence
+    ? null
+    : detection?.crop;
 
   // The uri whose zoomable image has finished loading
   const [zoomLoadedUri, setZoomLoadedUri] = useState<string | null>( null );
@@ -184,7 +198,7 @@ const ObsImage = ( {
           imageHeight={detection?.imageHeight}
           initialCrop={cropControlled
             ? zoomCrop
-            : detection?.crop}
+            : detectedCrop}
           followCrop={cropControlled}
           onCropChange={onZoomCropChange}
           size={containerSize}

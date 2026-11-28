@@ -43,6 +43,7 @@ export const TUNABLE_PARAMS = {
   matchHighConfidence: def( "ai", 93, 0, 100 ),
   matchLikelyConfidence: def( "ai", 50, 0, 100 ),
   subjectCropFrameFraction: def( "ai", 0.8, 0.1, 1, false ),
+  gridSubjectMinConfidence: def( "ai", 0.45, 0, 1, false ),
   subjectDetectionConcurrency: def( "ai", 2, 1, 8 ),
 
   audioIdThreshold: def( "audio", 0.5, 0, 1, false ),

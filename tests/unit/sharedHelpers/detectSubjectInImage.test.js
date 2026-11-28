@@ -1,5 +1,7 @@
 import { NativeModules } from "react-native";
-import detectSubjectInImage from "sharedHelpers/detectSubjectInImage";
+import detectSubjectInImage, {
+  detectSubjectWithConfidenceNow,
+} from "sharedHelpers/detectSubjectInImage";
 
 describe( "detectSubjectInImage", ( ) => {
   const originalImageCropper = NativeModules.ImageCropper;
@@ -48,5 +50,33 @@ describe( "detectSubjectInImage", ( ) => {
     expect( crop.w * 2000 ).toBeCloseTo( crop.h * 1000, 5 );
     expect( crop.x ).toBeGreaterThanOrEqual( 0 );
     expect( crop.y ).toBeGreaterThanOrEqual( 0 );
+  } );
+
+  it( "reports the detector's confidence with the crop", async ( ) => {
+    mockDetectSubjectBounds.mockResolvedValue( {
+      x: 0.4,
+      y: 0.3,
+      width: 0.2,
+      height: 0.2,
+      confidence: 0.3,
+    } );
+
+    const { confidence } = await detectSubjectWithConfidenceNow(
+      "file:///tmp/photo.jpg",
+      2000,
+      1000,
+    );
+    expect( confidence ).toBe( 0.3 );
+  } );
+
+  it( "reports no confidence when the detector finds nothing", async ( ) => {
+    mockDetectSubjectBounds.mockResolvedValue( null );
+
+    const { confidence } = await detectSubjectWithConfidenceNow(
+      "file:///tmp/photo.jpg",
+      2000,
+      1000,
+    );
+    expect( confidence ).toBe( 0 );
   } );
 } );

@@ -607,7 +607,12 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
   float w = MAX( 0.01f, MIN( 1.0f - x, fused[best].x2 - fused[best].x1 ) );
   float h = MAX( 0.01f, MIN( 1.0f - y, fused[best].y2 - fused[best].y1 ) );
 
-  return @{ @"x": @(x), @"y": @(y), @"width": @(w), @"height": @(h) };
+  // The fused box's confidence, as the tuning scripts score it: the cluster's
+  // confidence sum over the number of views (cache_detections.py fuse_views).
+  float confidence = fused[best].conf / (float)YOLO_NUM_VIEWS;
+
+  return @{ @"x": @(x), @"y": @(y), @"width": @(w), @"height": @(h),
+            @"confidence": @(confidence) };
 }
 
 // ─── Brightness adjustment (linear multiply) ─────────────────────────────────

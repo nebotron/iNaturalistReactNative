@@ -28,6 +28,8 @@ const ICON_DROP_SHADOW = getShadow( {
 
 interface Props extends PropsWithChildren {
   autoDetectSubject?: boolean;
+  // Detector confidence below which the whole photo is shown (see ObsImage)
+  minSubjectConfidence?: number;
   fitImage?: boolean;
   className?: string;
   hasSound?: boolean;
@@ -90,6 +92,7 @@ const ObsImagePreview = ( {
   isBackground = true,
   isMultiplePhotosTop = false,
   isSmall = false,
+  minSubjectConfidence,
   obsPhotosCount = 0,
   onError,
   opaque = false,
@@ -368,6 +371,7 @@ const ObsImagePreview = ( {
       <View style={carouselWidthStyle} className="h-full">
         <ObsImage
           autoDetectSubject={autoDetectSubject}
+          minSubjectConfidence={minSubjectConfidence}
           fitImage={fitImage}
           initialContainerSize={containerWidth ?? undefined}
           uri={info.item ?? undefined}
@@ -390,6 +394,7 @@ const ObsImagePreview = ( {
       iconicTaxonName,
       isBackground,
       isSmall,
+      minSubjectConfidence,
       opaque,
       white,
       zoomable,
@@ -437,6 +442,7 @@ const ObsImagePreview = ( {
       <>
         <ObsImage
           autoDetectSubject={autoDetectSubject}
+          minSubjectConfidence={minSubjectConfidence}
           fitImage={fitImage}
           initialContainerSize={containerWidth ?? undefined}
           uri={source}

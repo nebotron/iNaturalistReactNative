@@ -6,12 +6,15 @@ import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import type { NormalizedBounds } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 import { subjectBoundsToNormalizedCrop } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 import queueSubjectDetection from "sharedHelpers/subjectDetectionQueue";
+import { getTunable } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "detectSubjectInImage" );
 
 // Bounds as the native detector returns them, with how long it took: in all,
 // per detector view (preprocessing included).
 export interface DetectedBounds extends NormalizedBounds {
+  // The fused box's confidence: its views' summed scores over the view count
+  confidence?: number;
   detectMs?: number;
   viewMs?: number[];
 }
@@ -24,6 +27,8 @@ interface ImageCropperModule {
 // every TIMING_BATCH detections rather than logged one by one
 const TIMING_BATCH = 100;
 let timings: DetectedBounds[] = [];
+// Detections the observation grid shows whole rather than framed
+const GRID_SUBJECT_MIN_CONFIDENCE = getTunable( "gridSubjectMinConfidence" );
 
 const mean = ( values: number[] ) => Math.round(
   values.reduce( ( sum, v ) => sum + v, 0 ) / Math.max( values.length, 1 ),
@@ -45,6 +50,9 @@ export const logSubjectDetectionTiming = ( bounds: DetectedBounds | null ) => {
     count: batch.length,
     meanMs: mean( detectMs ),
     maxMs: Math.max( ...detectMs ),
+    belowGridConfidence: batch.filter(
+      b => ( b.confidence ?? 0 ) < GRID_SUBJECT_MIN_CONFIDENCE,
+    ).length,
     meanViewMs: Array.from( { length: views }, ( _, i ) => mean(
       batch.flatMap( b => ( b.viewMs?.[i] === undefined
         ? []
@@ -70,27 +78,45 @@ export const subjectCropFromBounds = (
   ? subjectBoundsToNormalizedCrop( bounds, imageWidth, imageHeight )
   : { ...WHOLE_IMAGE } );
 
+export interface SubjectDetection {
+  crop: NormalizedCrop;
+  // How sure the detector is of the subject (0 when it found none); undefined
+  // when no detector ran, as on Android
+  confidence?: number;
+}
+
 // Runs at once. Only for work already waiting its turn in
 // queueSubjectDetection, which would otherwise take a second turn.
-export const detectSubjectInImageNow = async (
+export const detectSubjectWithConfidenceNow = async (
   imageUri: string,
   imageWidth: number,
   imageHeight: number,
-): Promise<NormalizedCrop> => {
+): Promise<SubjectDetection> => {
   const imageCropper = ( NativeModules as { ImageCropper?: ImageCropperModule } ).ImageCropper;
   if ( !imageCropper?.detectSubjectBounds ) {
-    return defaultSquareCrop( imageWidth, imageHeight );
+    return { crop: defaultSquareCrop( imageWidth, imageHeight ) };
   }
 
   try {
     const bounds = await imageCropper.detectSubjectBounds( stripFilePrefix( imageUri ) );
     logSubjectDetectionTiming( bounds );
-    return subjectCropFromBounds( bounds, imageWidth, imageHeight );
+    return {
+      crop: subjectCropFromBounds( bounds, imageWidth, imageHeight ),
+      confidence: bounds?.confidence ?? 0,
+    };
   } catch ( error ) {
     logger.warn( "Subject detection failed, showing the whole image", error );
-    return { ...WHOLE_IMAGE };
+    return { crop: { ...WHOLE_IMAGE }, confidence: 0 };
   }
 };
+
+export const detectSubjectInImageNow = async (
+  imageUri: string,
+  imageWidth: number,
+  imageHeight: number,
+): Promise<NormalizedCrop> => (
+  await detectSubjectWithConfidenceNow( imageUri, imageWidth, imageHeight )
+).crop;
 
 const detectSubjectInImage = (
   imageUri: string,
