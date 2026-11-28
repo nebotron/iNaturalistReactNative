@@ -12,6 +12,11 @@ import { MMKV } from "react-native-mmkv";
 // requests go to the network first, unless the caller marked the request's
 // signal with preferCachedResponse and a fresh enough copy is cached. A signal
 // marked with requireNetworkResponse never gets a cached response.
+//
+// This is the only cache JSON responses go into: on iOS, React Native's
+// networking is patched to keep them out of NSURLCache
+// (RCTHTTPRequestHandler willCacheResponse), which would otherwise store each
+// one again and serve it on its own for as long as the API's max-age allows.
 
 // Entries not fetched or read for this long are dropped
 export const HTTP_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;

@@ -145,3 +145,28 @@ diff --git a/node_modules/react-native/Libraries/Components/ScrollView/ScrollVie
    };
  
    /**
+diff --git a/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm b/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
+index 0303970..72ee78e 100644
+--- a/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
++++ b/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
+@@ -169,6 +169,20 @@ RCT_EXPORT_MODULE()
+   [delegate URLRequest:task didReceiveData:data];
+ }
+ 
++// JSON responses are cached in JS (sharedHelpers/httpCache.ts), which decides
++// when one is served, e.g. offline. Keeping them in NSURLCache too wrote each
++// one to disk twice and let iOS answer a fetch with a copy up to max-age old
++// (the API sends up to 5 minutes) that the JS cache didn't know about.
++- (void)URLSession:(NSURLSession *)session
++             dataTask:(NSURLSessionDataTask *)dataTask
++    willCacheResponse:(NSCachedURLResponse *)proposedResponse
++    completionHandler:(void (^)(NSCachedURLResponse *cachedResponse))completionHandler
++{
++  NSString *mimeType = proposedResponse.response.MIMEType;
++  BOOL isJSON = mimeType && [mimeType rangeOfString:@"json" options:NSCaseInsensitiveSearch].location != NSNotFound;
++  completionHandler(isJSON ? nil : proposedResponse);
++}
++
+ - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
+ {
+   id<RCTURLRequestDelegate> delegate;
