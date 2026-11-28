@@ -201,6 +201,14 @@ const AudioIdClip = ( ) => {
           onTrimChange={setTrim}
           sp={clip.sp}
           timeline={clip.timeline}
+          heard={clip.manual
+            ? {
+              place: location
+                ? { latitude: location.latitude, longitude: location.longitude }
+                : null,
+              time: clip.time,
+            }
+            : undefined}
         />
       )}
 

@@ -78,9 +78,9 @@ export const useClipTimeline = (
 
 // For a recorded sound, the timeline of whichever species likely at `place`
 // and `date` (any species, where the place is unknown) the model finds most
-// likely at each moment.
+// likely at each moment. With no `uri`, none is scored.
 export const useSoundTimeline = (
-  uri: string,
+  uri: string | null,
   place: { latitude: number; longitude: number } | null,
   date: Date,
 ) => {
@@ -89,11 +89,13 @@ export const useSoundTimeline = (
     queryFn: ( ) => ( AudioBirdId
       ? prepareAudioId( AudioBirdId.geo, place, date )
       : Promise.reject( new Error( "Audio ID is unavailable" ) ) ),
-    enabled: !!AudioBirdId,
+    enabled: !!AudioBirdId && !!uri,
     staleTime: Infinity,
     retry: false,
   } );
-  return useTimeline( uri, setup?.outputs ?? null );
+  return useTimeline( uri ?? "", uri
+    ? setup?.outputs ?? null
+    : null );
 };
 
 interface Props {
