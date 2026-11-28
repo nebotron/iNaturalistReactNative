@@ -45,27 +45,20 @@
       "id": "02-multi-taxon",
       "flow": "link.yaml",
       "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&taxon_ids=12727,7576,18236,8234&d1=2026-01-01&d2=2026-11-27&view=observations",
-      "wait_id": "ExploreObservationsList",
       "caption": "Search for several species at once",
-      "tap_text": "Grid"
+      "tap_text": "Filters"
     },
     {
       "id": "03-hotspots",
       "flow": "link.yaml",
-      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&d1=2026-01-01&d2=2026-11-27&view=hotspots&route=47.6560,-122.2960|47.6573,-122.4055",
+      "link": "inaturalistmobile://www.inaturalist.org/observations?user_id=ben142&d1=2026-01-01&d2=2026-11-27&view=hotspots&route=47.6560,-122.2960,Seattle|47.6573,-122.4055,Seattle",
       "wait_id": "WildlifeHotspotsScreen.carousel",
-      "caption": "Find wildlife hotspots along your route"
+      "caption": "Find wildlife hotspots"
     },
     {
       "id": "04-cropper",
       "flow": "cropper.yaml",
       "caption": "Crop and brighten your photos"
-    },
-    {
-      "id": "05-observation",
-      "flow": "link.yaml",
-      "link": "inaturalistmobile://www.inaturalist.org/observations/387561919",
-      "caption": "Every sighting, in detail"
     }
   ],
   "frame": {

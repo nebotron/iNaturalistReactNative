@@ -10,15 +10,15 @@ import type { ExploreTab } from "providers/ExploreContext";
 
 // An Explore search from a web observations-search link, e.g.
 // https://www.inaturalist.org/observations?user_id=ben142&taxon_ids=3,40151&view=identify
-// The web's params and view names, plus route=lat,lng|lat,lng for the
-// Hotspots view's stops, which the web has no equivalent of.
+// The web's params and view names, plus route=lat,lng[,label]|lat,lng[,label]
+// for the Hotspots view's stops, which the web has no equivalent of.
 export interface ExploreLink {
   userLogin: string | null;
   taxonIds: number[];
   d1: string | null;
   d2: string | null;
   view: ExploreTab | null;
-  route: { latitude: number; longitude: number }[];
+  route: { latitude: number; longitude: number; label: string | null }[];
 }
 
 const VIEWS: Record<string, ExploreTab> = {
@@ -34,10 +34,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const parseRoute = ( route: string | null ): ExploreLink["route"] => ( route || "" )
   .split( "|" )
-  .map( pair => pair.split( "," ).map( Number ) )
-  .filter( ( [lat, lng] ) => Number.isFinite( lat ) && Number.isFinite( lng )
-    && Math.abs( lat ) <= 90 && Math.abs( lng ) <= 180 )
-  .map( ( [latitude, longitude] ) => ( { latitude, longitude } ) );
+  .map( stop => {
+    const [lat, lng, ...label] = stop.split( "," );
+    return {
+      latitude: Number( lat ),
+      longitude: Number( lng ),
+      label: label.join( "," ).trim( ) || null,
+    };
+  } )
+  .filter( ( { latitude, longitude } ) => Number.isFinite( latitude )
+    && Number.isFinite( longitude )
+    && Math.abs( latitude ) <= 90 && Math.abs( longitude ) <= 180 );
 
 // Null for anything but an observations search: an observation's own page
 // (/observations/123) is handled separately

@@ -14,7 +14,7 @@ that turns them into screenshots and a preview.
 Screens are reached through iNaturalist web observation-search links, which
 the app opens in Explore (`src/components/hooks/exploreLink.ts`):
 `user_id`, `taxon_ids`, `d1`/`d2`, `view` (`observations`, `species`,
-`identify`, `hotspots`, `observers`, `identifiers`), and `route=lat,lng|lat,lng`
+`identify`, `hotspots`, `observers`, `identifiers`), and `route=lat,lng[,label]|…`
 for the Hotspots view's stops. Pinning a user, taxa and dates keeps each
 screen's results the same from run to run.
 

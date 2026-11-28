@@ -27,15 +27,15 @@ describe( "parseExploreLink", ( ) => {
     )?.taxonIds ).toEqual( [3] );
   } );
 
-  it( "reads a hotspots route", ( ) => {
+  it( "reads a hotspots route, with optional stop labels", ( ) => {
     const link = parse(
       "https://www.inaturalist.org/observations?view=hotspots"
-        + "&route=47.656,-122.296|47.6573,-122.4055",
+        + "&route=47.656,-122.296,Seattle%2C%20WA|47.6573,-122.4055",
     );
     expect( link?.view ).toBe( HOTSPOTS_TAB );
     expect( link?.route ).toEqual( [
-      { latitude: 47.656, longitude: -122.296 },
-      { latitude: 47.6573, longitude: -122.4055 },
+      { latitude: 47.656, longitude: -122.296, label: "Seattle, WA" },
+      { latitude: 47.6573, longitude: -122.4055, label: null },
     ] );
   } );
 

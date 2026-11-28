@@ -59,10 +59,10 @@ const useLinking = ( currentUser: UserPojo | null ) => {
         : [],
     ] );
     if ( link.route.length >= 2 ) {
-      useStore.getState( ).layout.setHotspotStops( link.route.map( ( point, index ) => ( {
+      useStore.getState( ).layout.setHotspotStops( link.route.map( ( stop, index ) => ( {
         id: `link-${index}`,
-        text: `${point.latitude}, ${point.longitude}`,
-        point,
+        text: stop.label || `${stop.latitude}, ${stop.longitude}`,
+        point: { latitude: stop.latitude, longitude: stop.longitude },
       } ) ) );
     }
     const params = {
