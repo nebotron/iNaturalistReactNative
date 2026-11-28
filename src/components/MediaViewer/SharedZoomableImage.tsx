@@ -2,6 +2,7 @@ import CachedImage, { decodesWithFasterImage } from "components/SharedComponents
 import type { ForwardRefRenderFunction, ReactNode } from "react";
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -64,6 +65,10 @@ type SharedZoomableImageProps = ImageZoomProps & {
   // A layer of its own so the photo underneath stays up while it decodes,
   // rather than the view blanking as it would on a new source.
   detail?: boolean | number;
+  // Where the sharper copy loads from, when it isn't uri (e.g. the original
+  // of a photo whose tile draws a smaller size). Changing it leaves the photo
+  // underneath, and any sharper copy already drawn, up until it loads.
+  detailUri?: string;
   onLongPress?: () => void;
   onScaleChange?: ( scale: number ) => void;
   onImageDimensionsChange?: ( dims: { width: number; height: number } ) => void;
@@ -112,6 +117,7 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     fullResolution,
     maxPixelSize,
     detail = false,
+    detailUri,
     onLongPress,
     onScaleChange,
     onImageDimensionsChange,
@@ -202,7 +208,23 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     readViewSize: ( ) => viewSizeRef.current,
   } ), [applyTransform, reset, zoom] );
 
-  const showDetail = !!detail && !!maxPixelSize && decodesWithFasterImage( uri, fullResolution );
+  const detailSource = detailUri || uri;
+  const showDetail = !!detail && !!maxPixelSize
+    && decodesWithFasterImage( detailSource, fullResolution );
+  const detailMaxPixelSize = detail === true
+    ? undefined
+    : detail || undefined;
+  const detailKey = `${detailSource}|${String( detail )}`;
+  // The sharper copy last drawn, kept up under a new one until that loads so
+  // the photo doesn't drop back to its tile-sized decode in between
+  const [drawnDetail, setDrawnDetail] = useState<{
+    key: string;
+    uri: string;
+    maxPixelSize?: number;
+  } | null>( null );
+  const handleDetailLoad = useCallback( ( ) => {
+    setDrawnDetail( { key: detailKey, uri: detailSource, maxPixelSize: detailMaxPixelSize } );
+  }, [detailKey, detailSource, detailMaxPixelSize] );
 
   const handleLayout = ( event: LayoutChangeEvent ) => {
     const { width, height } = event.nativeEvent.layout;
@@ -259,16 +281,25 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                 maxPixelSize={maxPixelSize}
                 onError={onError}
               />
+              {showDetail && drawnDetail && drawnDetail.key !== detailKey && (
+                <CachedImage
+                  key={drawnDetail.key}
+                  className="absolute inset-0"
+                  source={{ uri: drawnDetail.uri }}
+                  fullResolution={fullResolution}
+                  maxPixelSize={drawnDetail.maxPixelSize}
+                  resizeMode="contain"
+                />
+              )}
               {showDetail && (
                 <CachedImage
-                  key={String( detail )}
+                  key={detailKey}
                   className="absolute inset-0"
-                  source={{ uri }}
+                  source={{ uri: detailSource }}
                   fullResolution={fullResolution}
-                  maxPixelSize={detail === true
-                    ? undefined
-                    : detail || undefined}
+                  maxPixelSize={detailMaxPixelSize}
                   resizeMode="contain"
+                  onLoad={handleDetailLoad}
                 />
               )}
               {showBrightened && BrightenedImage && (
