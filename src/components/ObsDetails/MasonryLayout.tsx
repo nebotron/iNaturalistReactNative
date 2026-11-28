@@ -49,8 +49,10 @@ type EnrichedMediaItem = EnrichedPhoto | EnrichedSound;
 const numColumns = 2;
 const spacing = 6;
 
-const photoUrl = ( photo: PhotoItem ): string => (
-  Photo.displayLocalOrRemoteLargePhoto( photo )
+// The file PhotoContainer draws: the local copy when there is one
+const photoUrl = ( photo: PhotoItem ) => (
+  Photo.getLocalPhotoUri( photo.localFilePath )
+  || Photo.displayLargePhoto( photo.url )
 );
 
 const isSound = ( item: MediaItem ): item is SoundItem => "file_url" in item;
@@ -72,8 +74,17 @@ const MasonryLayout = ( { items, onImagePress, soundObservation }: Props ) => {
         if ( isSound( item ) ) {
           return item;
         }
-        const imageDimensions = await Image.getSize( photoUrl( item ) );
-        return { ...item, ...imageDimensions };
+        // getSize fetches over the network, so it fails offline even when
+        // the photo itself is cached. Lay the photo out square then rather
+        // than leaving the whole column empty.
+        try {
+          const url = photoUrl( item );
+          if ( !url ) throw new Error( "Photo has no file or URL" );
+          const imageDimensions = await Image.getSize( url );
+          return { ...item, ...imageDimensions };
+        } catch {
+          return { ...item, width: 1, height: 1 };
+        }
       } );
 
       const itemData = await Promise.all( itemPromises );

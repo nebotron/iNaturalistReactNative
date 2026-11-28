@@ -24,27 +24,15 @@ const mockPhotos = compact(
   Array.from( mockObservation.observationPhotos ).map( op => op.photo ),
 );
 
-const expectedImageSource = [
-  {
-    height: 75,
-    uri: mockObservation.observationPhotos[0].photo.url,
-    width: 75,
-  },
-  {
-    height: 240,
-    uri: mockObservation.observationPhotos[0].photo.url,
-    width: 240,
-  }, {
-    height: 500,
-    uri: mockObservation.observationPhotos[0].photo.url,
-    width: 500,
-  },
-  {
-    height: 1024,
-    uri: mockObservation.observationPhotos[0].photo.url,
-    width: 1024,
-  },
-];
+const photoUrl = mockObservation.observationPhotos[0].photo.url;
+
+// CachedImage puts the testID on a wrapper and the loader underneath, which
+// names the remote URL `url`
+const loadedUrl = photo => {
+  // eslint-disable-next-line testing-library/no-node-access
+  const { source } = photo.children[0].props;
+  return source.url || source.uri;
+};
 
 describe( "ObsMedia", () => {
   // it.todo( "should not have accessibility errors" );
@@ -57,7 +45,7 @@ describe( "ObsMedia", () => {
     render( <ObsMedia photos={mockPhotos} tablet={false} /> );
     const photo = await screen.findByTestId( "ObsMedia.photo" );
     await waitFor( () => {
-      expect( photo.props.source ).toStrictEqual( expectedImageSource );
+      expect( loadedUrl( photo ) ).toStrictEqual( photoUrl );
     } );
   } );
 
@@ -65,7 +53,7 @@ describe( "ObsMedia", () => {
     render( <ObsMedia photos={mockPhotos} tablet /> );
     const photo = await screen.findByTestId( "ObsMedia.photo" );
     await waitFor( () => {
-      expect( photo.props.source ).toStrictEqual( expectedImageSource );
+      expect( loadedUrl( photo ) ).toStrictEqual( photoUrl );
     } );
   } );
 } );

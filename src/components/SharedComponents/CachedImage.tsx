@@ -49,7 +49,9 @@ interface Props {
   // original-size photo otherwise decodes tens of megabytes to show a few
   // hundred pixels, for every cell on screen.
   maxPixelSize?: number;
-  onError?: ( ) => void;
+  // placeholderShown: a smaller cached copy of the photo is still drawn, so
+  // the failure needn't leave the view blank (e.g. offline)
+  onError?: ( details: { placeholderShown: boolean } ) => void;
   onLoad?: ( dimensions: { width: number; height: number } ) => void;
   // React Native's <Image> defaults to "cover" while FasterImageView defaults
   // to "contain". Match <Image> so this drops into existing call sites.
@@ -176,6 +178,10 @@ const CachedImage = ( {
     onLoad?.( { width, height } );
   }, [onLoad, remoteUri] );
 
+  const handleError = useCallback( ( ) => {
+    onError?.( { placeholderShown: !!placeholderUri } );
+  }, [onError, placeholderUri] );
+
   const handleImageLoad = useCallback( ( event: {
     nativeEvent: { source: { width: number; height: number } };
   } ) => {
@@ -229,7 +235,9 @@ const CachedImage = ( {
             onSuccess={onLoad || placeholderUri
               ? handleFasterImageSuccess
               : undefined}
-            onError={onError}
+            onError={onError
+              ? handleError
+              : undefined}
           />
         )
         : source && (
@@ -244,7 +252,9 @@ const CachedImage = ( {
             onLoad={onLoad
               ? handleImageLoad
               : undefined}
-            onError={onError}
+            onError={onError
+              ? handleError
+              : undefined}
           />
         )}
       {children}
