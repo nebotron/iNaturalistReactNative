@@ -26,6 +26,33 @@ function roundTrip( imageWidth, imageHeight, crop ) {
   );
 }
 
+describe( "normalizedCropToImageZoomTransform whole-image framing", ( ) => {
+  // When no subject is detected the cropper frames the whole photo, which on a
+  // non-square photo is smaller than the crop square along its shorter side.
+  it.each( [
+    ["landscape", 2000, 1000],
+    ["portrait", 1000, 2000],
+  ] )( "centers a %s photo inside the crop square", ( _label, imageWidth, imageHeight ) => {
+    const transform = normalizedCropToImageZoomTransform(
+      imageWidth,
+      imageHeight,
+      VIEWPORT,
+      VIEWPORT,
+      CROP_SIZE,
+      {
+        x: 0, y: 0, w: 1, h: 1,
+      },
+    );
+    const contain = computeContainRect( VIEWPORT, VIEWPORT, imageWidth, imageHeight );
+    // The longer side spans the crop square exactly...
+    expect( transform.scale * Math.max( contain.width, contain.height ) )
+      .toBeCloseTo( CROP_SIZE );
+    // ...and the photo's center sits at the square's center (the viewport's).
+    expect( transform.translateX + transform.focalX ).toBeCloseTo( 0 );
+    expect( transform.translateY + transform.focalY ).toBeCloseTo( 0 );
+  } );
+} );
+
 describe( "normalizedCropToImageZoomTransform round-trip", ( ) => {
   it( "round-trips a centered square crop on a square image", ( ) => {
     const crop = {

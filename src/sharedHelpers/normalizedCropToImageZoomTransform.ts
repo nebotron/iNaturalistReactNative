@@ -39,16 +39,19 @@ export function normalizedCropToImageZoomTransform(
   );
   const centerX = viewportWidth / 2;
   const centerY = viewportHeight / 2;
-  const half = cropSize / 2;
 
   const scaleFromWidth = cropSize / ( crop.w * contain.width );
   const scaleFromHeight = cropSize / ( crop.h * contain.height );
   const scale = Math.min( scaleFromWidth, scaleFromHeight );
 
-  const totalTranslateX = -half
-    - scale * ( contain.left + crop.x * contain.width - centerX );
-  const totalTranslateY = -half
-    - scale * ( contain.top + crop.y * contain.height - centerY );
+  // Center the crop region in the crop square. Along an axis the region fills
+  // this is the same as aligning its edge with the square's edge; along one it
+  // doesn't (the whole photo shown when no subject was detected), it puts the
+  // photo in the middle of the square instead of against its top or left edge.
+  const totalTranslateX = -scale
+    * ( contain.left + ( crop.x + crop.w / 2 ) * contain.width - centerX );
+  const totalTranslateY = -scale
+    * ( contain.top + ( crop.y + crop.h / 2 ) * contain.height - centerY );
 
   return {
     scale,
