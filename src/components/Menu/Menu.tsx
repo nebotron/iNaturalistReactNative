@@ -160,11 +160,15 @@ const Menu = ( ) => {
       navigation: "Help",
       icon: "help-circle",
     },
-    cropLog: {
-      label: t( "CROP-LOG" ),
-      navigation: "CropLogViewer",
-      icon: "clipboard",
-    },
+    ...( currentUser?.login === "ben142"
+      ? {
+        cropLog: {
+          label: t( "CROP-LOG" ),
+          navigation: "CropLogViewer",
+          icon: "clipboard",
+        },
+      }
+      : {} ),
     settings: {
       testID: "settings",
       label: t( "SETTINGS" ),
