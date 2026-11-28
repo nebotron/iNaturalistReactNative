@@ -29,9 +29,11 @@ import ProjectMembers from "components/ProjectDetails/ProjectMembers";
 import ProjectRequirements from "components/ProjectDetails/ProjectRequirements";
 import ProjectListContainer from "components/ProjectList/ProjectListContainer";
 import ProjectsContainer from "components/Projects/ProjectsContainer";
+import GearNicknamesSetting from "components/Settings/GearNicknamesSetting";
 import Settings from "components/Settings/Settings";
 import StorageUsage from "components/Settings/StorageUsage";
 import TunableParams from "components/Settings/TunableParams";
+import UsbImportSetting from "components/Settings/UsbImportSetting";
 import { Heading4 } from "components/SharedComponents";
 import FollowersList from "components/UserProfile/FollowersList";
 import FollowingList from "components/UserProfile/FollowingList";
@@ -95,6 +97,16 @@ const tunableParamsTitle = () => (
 const storageUsageTitle = () => (
   <Heading4 accessibilityRole="header" numberOfLines={1}>
     {t( "STORAGE-USAGE" )}
+  </Heading4>
+);
+const usbImportSettingsTitle = () => (
+  <Heading4 accessibilityRole="header" numberOfLines={1}>
+    {t( "USB-PHOTO-IMPORT" )}
+  </Heading4>
+);
+const gearNicknamesSettingsTitle = () => (
+  <Heading4 accessibilityRole="header" numberOfLines={1}>
+    {t( "CAMERA-AND-LENS-NICKNAMES" )}
   </Heading4>
 );
 const notificationsTitle = () => (
@@ -168,6 +180,8 @@ const FadeInProjectMembers = ( ) => fadeInComponent( <ProjectMembers /> );
 const FadeInSettings = ( ) => fadeInComponent( <Settings /> );
 const FadeInTunableParams = ( ) => fadeInComponent( <TunableParams /> );
 const FadeInStorageUsage = ( ) => fadeInComponent( <StorageUsage /> );
+const FadeInUsbImportSettings = ( ) => fadeInComponent( <UsbImportSetting /> );
+const FadeInGearNicknamesSettings = ( ) => fadeInComponent( <GearNicknamesSetting /> );
 const FadeInHelp = ( ) => fadeInComponent( <Help /> );
 const FadeInAbout = ( ) => fadeInComponent( <About /> );
 const FadeInDonate = ( ) => fadeInComponent( <Donate /> );
@@ -466,6 +480,20 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
             component={FadeInStorageUsage}
             options={{
               headerTitle: storageUsageTitle,
+            }}
+          />
+          <Stack.Screen
+            name="UsbImportSettings"
+            component={FadeInUsbImportSettings}
+            options={{
+              headerTitle: usbImportSettingsTitle,
+            }}
+          />
+          <Stack.Screen
+            name="GearNicknamesSettings"
+            component={FadeInGearNicknamesSettings}
+            options={{
+              headerTitle: gearNicknamesSettingsTitle,
             }}
           />
           <Stack.Screen

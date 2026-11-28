@@ -10,16 +10,15 @@ import {
   View,
 } from "react-native";
 import changeLanguage from "sharedHelpers/changeLanguage";
+import { isUsbImportSupported } from "sharedHelpers/usbStorage";
 import {
   useCurrentUser,
   useTranslation,
 } from "sharedHooks";
 
 import AdvancedSettings from "./AdvancedSettings";
-import GearNicknamesSetting from "./GearNicknamesSetting";
 import LanguageSetting from "./LanguageSetting";
 import LoggedInDefaultSettings from "./LoggedInDefaultSettings";
-import UsbImportSetting from "./UsbImportSetting";
 
 const Settings = ( ) => {
   const { t } = useTranslation();
@@ -37,10 +36,22 @@ const Settings = ( ) => {
               <LanguageSetting onChange={changeLanguage} />
             </View>
           )}
-        <UsbImportSetting />
-        <GearNicknamesSetting />
+        {isUsbImportSupported( ) && (
+          <Button
+            className="mt-[30px]"
+            level="neutral"
+            text={t( "USB-PHOTO-IMPORT" )}
+            onPress={( ) => navigation.navigate( "UsbImportSettings" )}
+          />
+        )}
         <Button
-          className="mt-[30px]"
+          className="mt-[15px]"
+          level="neutral"
+          text={t( "CAMERA-AND-LENS-NICKNAMES" )}
+          onPress={( ) => navigation.navigate( "GearNicknamesSettings" )}
+        />
+        <Button
+          className="mt-[15px]"
           level="neutral"
           text={t( "TUNABLE-PARAMETERS" )}
           onPress={( ) => navigation.navigate( "TunableParams" )}

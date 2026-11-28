@@ -454,6 +454,8 @@ export type BaseTabStackParamList = {
   Settings: undefined;
   TunableParams: undefined;
   StorageUsage: undefined;
+  UsbImportSettings: undefined;
+  GearNicknamesSettings: undefined;
   About: undefined;
   Donate: undefined;
   Help: undefined;

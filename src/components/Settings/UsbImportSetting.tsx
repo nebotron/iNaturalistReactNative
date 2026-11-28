@@ -1,8 +1,8 @@
 import {
   Body3,
   Button,
-  Heading4,
   RadioButtonRow,
+  ScrollViewWrapper,
 } from "components/SharedComponents";
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -63,48 +63,49 @@ const UsbImportSetting = ( ) => {
   };
 
   return (
-    <View className="mt-[30px]">
-      <Heading4 className="mb-[15px]">{t( "USB-PHOTO-IMPORT" )}</Heading4>
-      <Body3 className="mb-[15px]">{t( "USB-import-how-it-works" )}</Body3>
-      <Body3 className="mb-[15px]">{description( )}</Body3>
-      {cameraSubfolder && (
-        <Body3 className="mb-[15px] color-warningRed">
-          {t( "USB-import-folder-is-a-camera-subfolder", { folder: folder?.name } )}
-        </Body3>
-      )}
-      <Body3>{t( "USB-import-after-importing" )}</Body3>
-      <RadioButtonRow
-        classNames="ml-[6px] mt-[15px]"
-        smallLabel
-        checked={!deleteAfterImport}
-        onPress={( ) => setDeleteAfterImport( false )}
-        label={t( "Keep-on-drive" )}
-      />
-      <RadioButtonRow
-        classNames="ml-[6px] mt-[15px] mb-[15px]"
-        smallLabel
-        checked={deleteAfterImport}
-        onPress={( ) => setDeleteAfterImport( true )}
-        label={t( "Delete-from-drive" )}
-      />
-      <Button
-        level={cameraSubfolder || !configured
-          ? "primary"
-          : "neutral"}
-        text={configured
-          ? t( "CHANGE-USB-FOLDER" )
-          : t( "CHOOSE-USB-FOLDER" )}
-        onPress={chooseFolder}
-      />
-      {configured && (
-        <Button
-          className="mt-[15px]"
-          level="neutral"
-          text={t( "FORGET-USB-FOLDER" )}
-          onPress={forgetFolder}
+    <ScrollViewWrapper>
+      <View className="p-4">
+        <Body3 className="mb-[15px]">{t( "USB-import-how-it-works" )}</Body3>
+        <Body3 className="mb-[15px]">{description( )}</Body3>
+        {cameraSubfolder && (
+          <Body3 className="mb-[15px] color-warningRed">
+            {t( "USB-import-folder-is-a-camera-subfolder", { folder: folder?.name } )}
+          </Body3>
+        )}
+        <Body3>{t( "USB-import-after-importing" )}</Body3>
+        <RadioButtonRow
+          classNames="ml-[6px] mt-[15px]"
+          smallLabel
+          checked={!deleteAfterImport}
+          onPress={( ) => setDeleteAfterImport( false )}
+          label={t( "Keep-on-drive" )}
         />
-      )}
-    </View>
+        <RadioButtonRow
+          classNames="ml-[6px] mt-[15px] mb-[15px]"
+          smallLabel
+          checked={deleteAfterImport}
+          onPress={( ) => setDeleteAfterImport( true )}
+          label={t( "Delete-from-drive" )}
+        />
+        <Button
+          level={cameraSubfolder || !configured
+            ? "primary"
+            : "neutral"}
+          text={configured
+            ? t( "CHANGE-USB-FOLDER" )
+            : t( "CHOOSE-USB-FOLDER" )}
+          onPress={chooseFolder}
+        />
+        {configured && (
+          <Button
+            className="mt-[15px]"
+            level="neutral"
+            text={t( "FORGET-USB-FOLDER" )}
+            onPress={forgetFolder}
+          />
+        )}
+      </View>
+    </ScrollViewWrapper>
   );
 };
 

@@ -1,6 +1,6 @@
 import GearNicknameSheet from "components/GearNicknames/GearNicknameSheet";
 import {
-  Body3, Body4, Heading4,
+  Body3, Body4, ScrollViewWrapper,
 } from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
 import { RealmContext } from "providers/contexts";
@@ -51,45 +51,46 @@ const GearNicknamesSetting = ( ) => {
   const empty = gear.every( ( { names } ) => names.length === 0 );
 
   return (
-    <View className="mt-[30px]">
-      <Heading4 className="mb-[15px]">{t( "CAMERA-AND-LENS-NICKNAMES" )}</Heading4>
-      <Body3 className="mb-[15px]">
-        {empty
-          ? t( "Cameras-and-lenses-appear-here-once-you-add-photos" )
-          : t( "Give-your-cameras-and-lenses-nicknames" )}
-      </Body3>
-      {gear.filter( ( { names } ) => names.length > 0 ).map( ( { kind, names } ) => (
-        <View key={kind} className="mb-[15px]">
-          <Body3 className="font-bold mb-1">
-            {kind === "camera"
-              ? t( "Camera" )
-              : t( "Lens" )}
-          </Body3>
-          {names.map( name => {
-            const nickname = nicknames[kind]?.[name];
-            return (
-              <Pressable
-                key={name}
-                accessibilityRole="button"
-                accessibilityHint={t( "Renames-this-camera-or-lens" )}
-                className="py-2 border-b border-lightGray"
-                onPress={( ) => setEditing( { kind, name } )}
-              >
-                <Body3>{nickname || name}</Body3>
-                {nickname && <Body4 className="text-darkGrayDisabled">{name}</Body4>}
-              </Pressable>
-            );
-          } )}
-        </View>
-      ) )}
-      {editing && (
-        <GearNicknameSheet
-          kind={editing.kind}
-          name={editing.name}
-          onPressClose={( ) => setEditing( null )}
-        />
-      )}
-    </View>
+    <ScrollViewWrapper>
+      <View className="p-4">
+        <Body3 className="mb-[15px]">
+          {empty
+            ? t( "Cameras-and-lenses-appear-here-once-you-add-photos" )
+            : t( "Give-your-cameras-and-lenses-nicknames" )}
+        </Body3>
+        {gear.filter( ( { names } ) => names.length > 0 ).map( ( { kind, names } ) => (
+          <View key={kind} className="mb-[15px]">
+            <Body3 className="font-bold mb-1">
+              {kind === "camera"
+                ? t( "Camera" )
+                : t( "Lens" )}
+            </Body3>
+            {names.map( name => {
+              const nickname = nicknames[kind]?.[name];
+              return (
+                <Pressable
+                  key={name}
+                  accessibilityRole="button"
+                  accessibilityHint={t( "Renames-this-camera-or-lens" )}
+                  className="py-2 border-b border-lightGray"
+                  onPress={( ) => setEditing( { kind, name } )}
+                >
+                  <Body3>{nickname || name}</Body3>
+                  {nickname && <Body4 className="text-darkGrayDisabled">{name}</Body4>}
+                </Pressable>
+              );
+            } )}
+          </View>
+        ) )}
+        {editing && (
+          <GearNicknameSheet
+            kind={editing.kind}
+            name={editing.name}
+            onPressClose={( ) => setEditing( null )}
+          />
+        )}
+      </View>
+    </ScrollViewWrapper>
   );
 };
 
