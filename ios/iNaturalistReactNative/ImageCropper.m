@@ -627,12 +627,13 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
 // the slider shows is what is saved.
 // A pixel's output depends only on its brightest channel and the channel's own
 // value, so precompute all 256 x 256 outputs once and apply them with one
-// table lookup per channel.
-static void applyBrightnessMultiplyBuffer( unsigned char *raw, int pixelCount, float k )
+// table lookup per channel. The lookup is order-blind -- it reads bytes 0..2 as
+// the colour channels and leaves byte 3 alone -- so it serves RGBX and BGRX
+// buffers alike.
+static unsigned char *brightnessLut( float k )
 {
-  if ( k == 1.0f ) return;
   unsigned char *lut = malloc( 256 * 256 );
-  if ( !lut ) return;
+  if ( !lut ) return NULL;
   for ( int m = 0; m < 256; m++ ) {
     float g = m == 0 ? k : MIN( k, 255.0f / m );
     for ( int i = 0; i < 256; i++ ) {
@@ -640,15 +641,41 @@ static void applyBrightnessMultiplyBuffer( unsigned char *raw, int pixelCount, f
       lut[m * 256 + i] = v <= 0.0f ? 0 : ( v >= 255.0f ? 255 : (unsigned char)v );
     }
   }
+  return lut;
+}
 
-  for ( int i = 0; i < pixelCount; i++ ) {
-    unsigned char *px = raw + i * 4;
-    const unsigned char *row = lut + MAX( px[0], MAX( px[1], px[2] ) ) * 256;
-    px[0] = row[px[0]];
-    px[1] = row[px[1]];
-    px[2] = row[px[2]];
+// Writes src's pixelCount 4-byte pixels, brightened by gain k, to dst (which
+// may be src). Split into stripes across the cores: the live preview re-runs
+// this on every slider frame, over millions of pixels.
+static void applyBrightnessMultiply( const unsigned char *src, unsigned char *dst,
+                                     size_t pixelCount, float k )
+{
+  if ( k == 1.0f ) {
+    if ( dst != src ) memcpy( dst, src, pixelCount * 4 );
+    return;
   }
+  unsigned char *lut = brightnessLut( k );
+  if ( !lut ) return;
+  const size_t stripePixels = 256 * 1024;
+  size_t       stripes = ( pixelCount + stripePixels - 1 ) / stripePixels;
+  dispatch_apply( stripes, DISPATCH_APPLY_AUTO, ^( size_t stripe ) {
+    size_t end = MIN( pixelCount, ( stripe + 1 ) * stripePixels );
+    for ( size_t i = stripe * stripePixels; i < end; i++ ) {
+      const unsigned char *s = src + i * 4;
+      unsigned char       *d = dst + i * 4;
+      const unsigned char *row = lut + MAX( s[0], MAX( s[1], s[2] ) ) * 256;
+      d[0] = row[s[0]];
+      d[1] = row[s[1]];
+      d[2] = row[s[2]];
+      d[3] = s[3];
+    }
+  } );
   free( lut );
+}
+
+static void applyBrightnessMultiplyBuffer( unsigned char *raw, int pixelCount, float k )
+{
+  applyBrightnessMultiply( raw, raw, (size_t)pixelCount, k );
 }
 
 // ─── Public detection entry point ────────────────────────────────────────────
@@ -4311,6 +4338,13 @@ RCT_EXPORT_METHOD( saveCroppedAsset
 // enough that re-applying the gain on every slider tick keeps up.
 static const CGFloat kBrightnessPreviewMaxPixel = 2560;
 
+// The preview's pixel layout: 32-bit little-endian BGRX, the layout Core
+// Animation draws from directly. Big-endian RGBX made it convert the whole
+// bitmap on the main thread each time a slider frame set layer.contents,
+// stalling the thumb as well as the photo.
+static const CGBitmapInfo kBrightnessPreviewBitmapInfo =
+  kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst;
+
 // An 8-bit RGBX copy of the image in src, orientation applied, in the colour
 // space croppedJpegData's brightening draws in: at most maxPixel on its
 // longest side, or every pixel of the image when maxPixel is 0. NULL on
@@ -4338,8 +4372,7 @@ static NSData *brightnessPreviewPixels( CGImageSourceRef src, CGFloat maxPixel,
   CGColorSpaceRef space = drawingColorSpaceFor( image );
   NSMutableData *pixels = [NSMutableData dataWithLength:W * H * 4];
   CGContextRef bmp = pixels ? CGBitmapContextCreate(
-    pixels.mutableBytes, W, H, 8, 4 * W, space,
-    kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast ) : NULL;
+    pixels.mutableBytes, W, H, 8, 4 * W, space, kBrightnessPreviewBitmapInfo ) : NULL;
   if ( !bmp ) {
     CGImageRelease( image );
     CGColorSpaceRelease( space );
@@ -4544,11 +4577,14 @@ static dispatch_queue_t brightnessPreviewQueue( void )
   NSUInteger      generation = _sourceGeneration;
   __weak BrightenedImageView *weakSelf = self;
   dispatch_async( brightnessPreviewQueue( ), ^{
-    NSMutableData *pixels = [base mutableCopy];
-    applyBrightnessMultiplyBuffer( pixels.mutableBytes, (int)( W * H ), k );
-    CGDataProviderRef provider = CGDataProviderCreateWithCFData( (__bridge CFDataRef)pixels );
+    // Brightened straight from base into a fresh buffer, with no copy first.
+    NSMutableData *pixels = [NSMutableData dataWithLength:base.length];
+    if ( pixels ) applyBrightnessMultiply( base.bytes, pixels.mutableBytes, W * H, k );
+    CGDataProviderRef provider = pixels
+      ? CGDataProviderCreateWithCFData( (__bridge CFDataRef)pixels )
+      : NULL;
     CGImageRef image = provider ? CGImageCreate(
-      W, H, 8, 32, 4 * W, space, kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast,
+      W, H, 8, 32, 4 * W, space, kBrightnessPreviewBitmapInfo,
       provider, NULL, false, kCGRenderingIntentDefault ) : NULL;
     CGDataProviderRelease( provider );
     CGColorSpaceRelease( space );
