@@ -27,8 +27,10 @@ exports[`CustomTabBar with advanced user layout should render correctly 1`] = `
           "flexDirection": "row",
           "justifyContent": "space-around",
           "margin": 0,
-          "padding": 4,
           "paddingBottom": 0,
+          "paddingLeft": 16,
+          "paddingRight": 16,
+          "paddingTop": 4,
           "shadowColor": "rgba( 0, 0, 0, 0.25 )",
           "shadowOffset": {
             "height": -2,
