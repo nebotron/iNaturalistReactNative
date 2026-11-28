@@ -38,8 +38,9 @@ import type { ICarouselInstance } from "react-native-reanimated-carousel";
 import Carousel from "react-native-reanimated-carousel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import fetchAccurateUserLocation from "sharedHelpers/fetchAccurateUserLocation";
-import { EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
+import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
 import { getLatestTrackedLocation } from "sharedHelpers/locationHistoryTracker";
+import { log } from "sharedHelpers/logger";
 import { useTranslation } from "sharedHooks";
 import type { HotspotStop } from "stores/createLayoutSlice";
 import useStore, { zustandStorage } from "stores/useStore";
@@ -56,6 +57,8 @@ import {
 import HotspotListItem from "./HotspotListItem";
 import type { PlaceResult } from "./placeSearch";
 import { searchPlaces } from "./placeSearch";
+
+const logger = log.extend( "WildlifeHotspotsScreen" );
 
 // Synthetic place_id marking the "current location" row in the dropdown, which
 // resolves to the device location rather than a searched address.
@@ -412,10 +415,35 @@ const WildlifeHotspotsScreen = ( {
     const initializeLocation = async () => {
       // A recent tracked fix is available instantly; a fresh accurate fix can
       // take seconds
-      const loc = await getLatestTrackedLocation() ?? await fetchAccurateUserLocation();
+      const tracked = await getLatestTrackedLocation();
+      const loc = tracked ?? await fetchAccurateUserLocation();
+      if ( !loc ) {
+        logger.info( "hotspot_start_location {\"fix\":false}" );
+      }
       if ( loc ) {
         const latLng = roundToGrid( loc );
         setUserLocation( latLng );
+        // A restored "Current location" start that moves to another grid
+        // cell makes every request of the search new, so offline none of
+        // them can come from the HTTP cache. Only how far, never where.
+        const restored = useStore.getState( ).layout.hotspotStops
+          ?.find( s => s.text === t( "Current-location" ) && s.point );
+        if ( restored?.point ) {
+          const movedKm = distanceInKm(
+            restored.point.latitude,
+            restored.point.longitude,
+            latLng.latitude,
+            latLng.longitude,
+          );
+          logger.info( `hotspot_start_location ${JSON.stringify( {
+            fix: true,
+            source: tracked
+              ? "tracked"
+              : "fresh",
+            moved: !samePoint( restored.point, latLng ),
+            movedKm: Math.round( movedKm * 10 ) / 10,
+          } )}` );
+        }
         setStops( prev => {
           let changed = false;
           const next = prev.map( s => {

@@ -1,7 +1,9 @@
+import { onlineManager } from "@tanstack/react-query";
 import { searchObservations } from "api/observations";
 import i18n from "i18next";
 import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
-import { preferCachedResponse } from "sharedHelpers/httpCache";
+import { preferCachedResponse, wasServedFromCache } from "sharedHelpers/httpCache";
+import { log } from "sharedHelpers/logger";
 import { useAuthenticatedQuery } from "sharedHooks";
 import type { HotspotSettings } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
@@ -39,6 +41,8 @@ export interface Hotspot {
   topSpecies: HotspotSpecies[];
   observations: HotspotObservation[];
 }
+
+const logger = log.extend( "useRouteHotspots" );
 
 const OSRM_BASE = "https://router.project-osrm.org/route/v1/driving";
 const OSRM_TABLE_BASE = "https://router.project-osrm.org/table/v1/driving";
@@ -445,11 +449,16 @@ interface RouteHotspots {
   routeDurationSec: number;
 }
 
-// The road route through every stop, in order, and the hotspots along it
+// The requests a search makes, in order, for saying which one failed
+type SearchStep = "route" | "observations" | "driving_times";
+
+// The road route through every stop, in order, and the hotspots along it.
+// progress.step is the request being made, so a failure can say which.
 async function findRouteHotspots(
   stops: RoutePoint[],
   filterParams: Record<string, unknown>,
   signal: AbortSignal,
+  progress: { step: SearchStep },
 ): Promise<RouteHotspots> {
   // 1. Get the actual road route (through every stop, in order) and baseline travel time
   const {
@@ -501,6 +510,7 @@ async function findRouteHotspots(
     ...nonLocationParams,
   }, { signal } );
   const numPages = Math.ceil( totalObs / API_PAGE_SIZE );
+  progress.step = "observations";
   const pages = await Promise.all(
     Array.from( { length: numPages }, ( _, i ) => fetchPage( i + 1 ) ),
   );
@@ -552,6 +562,7 @@ async function findRouteHotspots(
   // 5. Driving time added by visiting each candidate between the two stops it's
   // inserted between: d(A,P) + d(P,B) - d(A,B). OSRM table requests cover every
   // candidate in a few calls instead of one route request each.
+  progress.step = "driving_times";
   const detoursSec = await fetchDetoursSec( stops, centers, signal );
   const withDetours: Hotspot[] = [];
   topCandidates.forEach( ( candidate, i ) => {
@@ -592,7 +603,28 @@ export function useRouteHotspots(
 ) {
   const { data, isLoading, error } = useAuthenticatedQuery(
     ["routeHotspots", stops, filterParams],
-    ( { signal } ) => findRouteHotspots( stops ?? [], filterParams, signal ),
+    async ( { signal } ) => {
+      const progress: { step: SearchStep } = { step: "route" };
+      try {
+        return await findRouteHotspots( stops ?? [], filterParams, signal, progress );
+      } catch ( searchError ) {
+        // Which request failed and whether offline, so a search that fails
+        // offline names the request the HTTP cache couldn't answer. Offline,
+        // every request is answered from the cache when it can be, so a
+        // failure there is a miss. No locations: the log can be read by anyone.
+        logger.warn( `hotspot_search_failed ${JSON.stringify( {
+          step: progress.step,
+          offline: !onlineManager.isOnline( ),
+          // Whether an earlier request in this search came from the cache
+          servedFromCache: wasServedFromCache( signal ),
+          stops: stops?.length ?? 0,
+          error: searchError instanceof Error
+            ? searchError.message
+            : String( searchError ),
+        } )}` );
+        throw searchError;
+      }
+    },
     { enabled: !!stops && stops.length >= 2 },
   );
 
