@@ -1,20 +1,15 @@
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react-native";
 import { searchObservations } from "api/observations";
 import { useRouteHotspots } from "components/WildlifeHotspots/hooks/useRouteHotspots";
 import React from "react";
-import { clearPersistedQueries, persistQueries } from "sharedHelpers/persistedQueries";
 
 jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
   getJWT: jest.fn( ( ) => Promise.resolve( null ) ),
   isLoggedIn: jest.fn( ( ) => Promise.resolve( false ) ),
 } ) );
 
-// Like the app's, whose queries run offline too so the HTTP cache can answer
-const makeQueryClient = ( ) => new QueryClient( {
-  defaultOptions: { queries: { retry: false, networkMode: "offlineFirst" } },
-} );
-let queryClient = makeQueryClient( );
+const queryClient = new QueryClient( { defaultOptions: { queries: { retry: false } } } );
 const queryWrapper = ( { children }: { children: React.ReactNode } ) => (
   React.createElement( QueryClientProvider, { client: queryClient }, children )
 );
@@ -90,58 +85,5 @@ describe( "useRouteHotspots", ( ) => {
     rerender( { routeStops: stops, filterParams: { taxon_id: 4 } } );
     await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalledTimes( 3 ) );
     expect( mockSearch.mock.calls[2][0] ).not.toEqual( firstParams );
-  } );
-
-  describe( "offline", ( ) => {
-    // As React Native's fetch fails offline
-    const offlineFetch = jest.fn( ( ) => Promise.reject(
-      new TypeError( "Network request failed" ),
-    ) );
-
-    beforeEach( ( ) => {
-      clearPersistedQueries( );
-      queryClient = makeQueryClient( );
-    } );
-
-    afterEach( ( ) => {
-      onlineManager.setOnline( true );
-      global.fetch = mockFetch as unknown as typeof fetch;
-    } );
-
-    it( "shows hotspots found before, after a restart, when they can't be fetched", async ( ) => {
-      const stopPersisting = persistQueries( queryClient, { writeDelayMs: 0 } );
-      const view = renderRouteHotspots( { routeStops: stops, filterParams: { taxon_id: 5 } } );
-      await waitFor( ( ) => expect( view.result.current.routeCoords ).toEqual( stops ) );
-      // Give the write its turn
-      await new Promise( resolve => { setTimeout( resolve, 10 ); } );
-      view.unmount( );
-      stopPersisting( );
-
-      // A restart, offline, with a request the HTTP cache can't answer
-      queryClient = makeQueryClient( );
-      onlineManager.setOnline( false );
-      global.fetch = offlineFetch as unknown as typeof fetch;
-      const { result } = renderRouteHotspots( {
-        routeStops: stops, filterParams: { taxon_id: 5 },
-      } );
-      await waitFor( ( ) => expect( result.current.routeCoords ).toEqual( stops ) );
-      expect( result.current.routeDurationSec ).toBe( 600 );
-      expect( result.current.error ).toBeNull( );
-    } );
-
-    it( "says it couldn't load hotspots it has never found, rather than nothing", async ( ) => {
-      onlineManager.setOnline( false );
-      global.fetch = offlineFetch as unknown as typeof fetch;
-      const { result } = renderRouteHotspots( {
-        routeStops: stops, filterParams: { taxon_id: 6 },
-      } );
-      // After the first retry's delay, when it waits to be back online
-      await waitFor(
-        ( ) => expect( result.current.error ).toBe( "Failed to load hotspot data" ),
-        { timeout: 5000 },
-      );
-      expect( result.current.loading ).toBe( false );
-      expect( result.current.routeCoords ).toEqual( [] );
-    } );
   } );
 } );

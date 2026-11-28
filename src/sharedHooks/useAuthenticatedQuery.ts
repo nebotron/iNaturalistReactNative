@@ -12,12 +12,6 @@ import { log } from "sharedHelpers/logger";
 import {
   createRequestTimeoutSignal, handleRetryDelay, reactQueryRetry,
 } from "sharedHelpers/logging";
-import {
-  PERSISTED_QUERY_META,
-  PERSISTED_QUERY_TTL_MS,
-  readPersistedQuery,
-  readPersistedQueryUpdatedAt,
-} from "sharedHelpers/persistedQueries";
 
 const LOGGED_IN_UNKNOWN = null;
 
@@ -36,10 +30,6 @@ export type AuthenticatedQueryOptions<Response> = Omit<
   // False to go to the network first, as for a query whose results are
   // written somewhere a cached copy shouldn't be
   cacheFirst?: boolean;
-  // Saves the results to disk and shows them again after a restart, offline
-  // too, for a query that the HTTP cache can't answer alone: one made of
-  // several requests, any of which can be missing
-  persist?: boolean;
 }
 
 const logger = log.extend( "useAuthenticatedQuery" );
@@ -72,7 +62,7 @@ const useAuthenticatedQuery = <Response>(
 ) => {
   const queryClient = useQueryClient( );
   const [userLoggedIn, setUserLoggedIn] = useState<boolean | null>( LOGGED_IN_UNKNOWN );
-  const { cacheFirst = true, persist = false, ...useQueryOptions } = queryOptions;
+  const { cacheFirst = true, ...useQueryOptions } = queryOptions;
 
   useEffect( ( ) => {
     const checkAuth = async ( ) => {
@@ -95,16 +85,6 @@ const useAuthenticatedQuery = <Response>(
     allowAnonymousJWT: queryOptions.allowAnonymousJWT,
     userLoggedIn,
   } );
-
-  // Read only when React Query first creates the query, so once per key
-  const persistOptions = persist
-    ? {
-      meta: PERSISTED_QUERY_META,
-      gcTime: PERSISTED_QUERY_TTL_MS,
-      initialData: ( ) => readPersistedQuery( authQueryKey ) as Response | undefined,
-      initialDataUpdatedAt: ( ) => readPersistedQueryUpdatedAt( authQueryKey ),
-    }
-    : {};
 
   return useQuery( {
     // cacheFirst only changes where the same results come from
@@ -144,7 +124,6 @@ const useAuthenticatedQuery = <Response>(
     // Results fetched in the last RECENT_RESULTS_MS aren't fetched again
     // when shown again
     ...( cacheFirst && { staleTime: RECENT_RESULTS_MS } ),
-    ...persistOptions,
     ...useQueryOptions,
     retry: queryOptions.retry !== false
       ? ( failureCount, error ) => reactQueryRetry( failureCount, error, {

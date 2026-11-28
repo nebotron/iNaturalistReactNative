@@ -585,36 +585,24 @@ async function findRouteHotspots(
 
 // The hotspots along the route through these stops, or none without at least
 // two. Like Explore's other views, a search made before shows what the HTTP
-// cache holds at once, then the latest. The hotspots found are also saved to
-// disk, since offline the search fails if any one of its many requests isn't
-// in the HTTP cache, and they're shown when it does.
+// cache holds at once, then the latest.
 export function useRouteHotspots(
   stops: RoutePoint[] | null,
   filterParams: Record<string, unknown>,
 ) {
-  const {
-    data, isLoading, error: queryError, failureReason, fetchStatus,
-  } = useAuthenticatedQuery(
+  const { data, isLoading, error } = useAuthenticatedQuery(
     ["routeHotspots", stops, filterParams],
     ( { signal } ) => findRouteHotspots( stops ?? [], filterParams, signal ),
-    { enabled: !!stops && stops.length >= 2, persist: true },
+    { enabled: !!stops && stops.length >= 2 },
   );
-
-  // Saved hotspots stay shown when they can't be fetched again. Offline, a
-  // failed search waits to retry until back online rather than failing, so
-  // with nothing to show it says it couldn't load instead of showing nothing.
-  let error: string | null = null;
-  if ( data === undefined && queryError ) {
-    error = queryError.message || i18n.t( "Failed-to-load-hotspot-data" );
-  } else if ( data === undefined && fetchStatus === "paused" && failureReason ) {
-    error = i18n.t( "Failed-to-load-hotspot-data" );
-  }
 
   return {
     hotspots: data?.hotspots ?? [],
     routeCoords: data?.routeCoords ?? [],
     routeDurationSec: data?.routeDurationSec ?? null,
     loading: isLoading,
-    error,
+    error: error
+      ? error.message || i18n.t( "Failed-to-load-hotspot-data" )
+      : null,
   };
 }
