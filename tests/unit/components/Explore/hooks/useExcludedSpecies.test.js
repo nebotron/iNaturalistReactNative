@@ -89,6 +89,47 @@ describe( "useExcludedSpecies", ( ) => {
     await waitFor( ( ) => expect( result.current.ids ).toEqual( [4] ) );
   } );
 
+  describe( "when Explore opens again in the same run of the app", ( ) => {
+    const client = ( ) => new QueryClient( { defaultOptions: { queries: { retry: false } } } );
+    const renderWith = queryClient => renderHook(
+      ( ) => useExcludedSpecies( SEARCH, { searchCount: 0, offline: false, currentUserId: 1 } ),
+      {
+        wrapper: ( { children } ) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+
+    afterEach( ( ) => {
+      jest.restoreAllMocks( );
+    } );
+
+    it( "applies the species resolved a moment ago without resolving them again", async ( ) => {
+      resolveExcludedSpeciesIds.mockResolvedValueOnce( [1, 2, 3] );
+      const queryClient = client( );
+      const view = renderWith( queryClient );
+      await waitFor( ( ) => expect( view.result.current.ids ).toEqual( [1, 2, 3] ) );
+
+      const { result } = renderWith( queryClient );
+      expect( result.current.ids ).toEqual( [1, 2, 3] );
+      expect( resolveExcludedSpeciesIds ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "resolves them again once they're more than a few minutes old", async ( ) => {
+      resolveExcludedSpeciesIds.mockResolvedValueOnce( [1, 2, 3] );
+      const queryClient = client( );
+      const view = renderWith( queryClient );
+      await waitFor( ( ) => expect( view.result.current.ids ).toEqual( [1, 2, 3] ) );
+
+      const later = Date.now( ) + 11 * 60 * 1000;
+      jest.spyOn( Date, "now" ).mockReturnValue( later );
+      resolveExcludedSpeciesIds.mockResolvedValueOnce( [4] );
+      const { result } = renderWith( queryClient );
+      expect( result.current.ids ).toBeUndefined( );
+      await waitFor( ( ) => expect( result.current.ids ).toEqual( [4] ) );
+    } );
+  } );
+
   it( "reports the error offline when nothing was resolved earlier", async ( ) => {
     resolveExcludedSpeciesIds.mockRejectedValueOnce(
       new ExcludedSavedSearchError( "offline", "Seen by me" ),

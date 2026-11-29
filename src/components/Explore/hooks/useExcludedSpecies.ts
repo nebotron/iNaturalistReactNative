@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NearbyCoords } from "components/Explore/helpers/buildQueryParams";
 import { excludesSpecies } from "components/Explore/helpers/buildQueryParams";
 import {
@@ -11,6 +12,7 @@ import { getJWT } from "components/LoginSignUp/AuthenticationService";
 import type { ExploreSearch } from "providers/ExploreContext";
 import { defaultExploreFilters } from "providers/ExploreContext";
 import { useEffect, useState } from "react";
+import { RECENT_RESULTS_MS } from "sharedHelpers/httpCache";
 import {
   PERSISTED_QUERY_META,
   PERSISTED_QUERY_TTL_MS,
@@ -52,6 +54,18 @@ const fetchNearbyCoords = async ( ): Promise<NearbyCoords | undefined> => {
     : undefined;
 };
 
+// When each exclusion was last resolved without error, per QueryClient, so
+// only what this run of the app resolved counts, never what's read from disk
+const resolvedAtByClient = new WeakMap<QueryClient, Map<string, number>>( );
+const resolvedAtFor = ( queryClient: QueryClient ) => {
+  let resolvedAt = resolvedAtByClient.get( queryClient );
+  if ( !resolvedAt ) {
+    resolvedAt = new Map( );
+    resolvedAtByClient.set( queryClient, resolvedAt );
+  }
+  return resolvedAt;
+};
+
 // Failures the saved species can stand in for: being offline or the request
 // failing, rather than the search itself being unresolvable
 const canUseSavedSpecies = ( error: Error ) => !( error instanceof ExcludedSavedSearchError )
@@ -88,6 +102,21 @@ const useExcludedSpecies = (
     nearbyCoords?.lat,
     nearbyCoords?.lng,
   ] );
+  const queryClient = useQueryClient( );
+  const resolvedAt = resolvedAtFor( queryClient );
+  const queryHash = hashKey( queryKey );
+  // Species resolved this recently, e.g. by the Explore just left to open a
+  // hotspot's link, are applied straight away rather than resolved again,
+  // which can take seconds. Decided once, when the screen mounts.
+  const [reusedHash] = useState( ( ) => {
+    const at = resolvedAt.get( queryHash );
+    return at !== undefined
+      && Date.now( ) - at < RECENT_RESULTS_MS
+      && queryClient.getQueryData( queryKey ) !== undefined
+      ? queryHash
+      : null;
+  } );
+  const reused = reusedHash === queryHash;
   const [fetchedFor, setFetchedFor] = useState( refetchWhen );
   // Until the refetch below starts, what's shown is for the old ones
   const refetchPending = fetchedFor !== refetchWhen;
@@ -105,20 +134,30 @@ const useExcludedSpecies = (
       const apiToken = await getJWT( ).catch( ( ) => null );
       // Rebuilt from the key and what refetches it, so nothing else can
       // change the result
-      return resolveExcludedSpeciesIds( {
-        filters: { ...defaultExploreFilters, excludeSpeciesInSavedSearch: savedSearchName },
-      }, {
-        savedSearches,
-        apiToken,
-        currentUserId,
-        offline,
-        getNearbyCoords: async ( ) => nearbyCoords ?? fetchNearbyCoords( ),
-      } );
+      try {
+        const ids = await resolveExcludedSpeciesIds( {
+          filters: { ...defaultExploreFilters, excludeSpeciesInSavedSearch: savedSearchName },
+        }, {
+          savedSearches,
+          apiToken,
+          currentUserId,
+          offline,
+          getNearbyCoords: async ( ) => nearbyCoords ?? fetchNearbyCoords( ),
+        } );
+        resolvedAt.set( queryHash, Date.now( ) );
+        return ids;
+      } catch ( resolveError ) {
+        resolvedAt.delete( queryHash );
+        throw resolveError;
+      }
     },
     enabled: active && enabled,
     // Resolved again each time Explore opens, showing nothing until then, so
-    // the saved copy only stands in when that fails
-    refetchOnMount: "always",
+    // the saved copy only stands in when that fails, unless it was resolved
+    // in the last few minutes
+    refetchOnMount: reused
+      ? false
+      : "always",
     meta: PERSISTED_QUERY_META,
     gcTime: PERSISTED_QUERY_TTL_MS,
     initialData: ( ) => readPersistedQuery( queryKey ) as number[] | undefined,
@@ -133,7 +172,7 @@ const useExcludedSpecies = (
     if ( active && enabled ) refetch( );
   }, [refetchPending, refetchWhen, active, enabled, refetch] );
 
-  const settled = isFetchedAfterMount && !isFetching && !refetchPending;
+  const settled = ( isFetchedAfterMount || reused ) && !isFetching && !refetchPending;
   // Offline or when the request fails, the species resolved last time, as
   // React Query keeps them, rather than an error
   const usable = !error || ( data && canUseSavedSpecies( error ) );
