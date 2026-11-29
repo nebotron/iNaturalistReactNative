@@ -1,4 +1,5 @@
 import queueSubjectDetection, {
+  cancelSubjectDetectionsAhead,
   prioritizeSubjectDetection,
 } from "sharedHelpers/subjectDetectionQueue";
 
@@ -67,5 +68,42 @@ describe( "queueSubjectDetection", ( ) => {
     await flush( );
     first.finish( );
     await expect( Promise.all( results ) ).resolves.toEqual( ["a", "b", "first", "second"] );
+  } );
+
+  it( "drops jobs queued in advance that are no longer wanted", async ( ) => {
+    const started: string[] = [];
+    const a = deferredJob( "a", started );
+    const b = deferredJob( "b", started );
+    const passed = deferredJob( "passed", started );
+    const onScreen = deferredJob( "onScreen", started );
+    const next = deferredJob( "next", started );
+
+    const results = [
+      queueSubjectDetection( a.work ),
+      queueSubjectDetection( b.work ),
+    ];
+    const passedResult = queueSubjectDetection(
+      passed.work,
+      { inAdvance: true, key: "passed" },
+    );
+    const onScreenResult = queueSubjectDetection(
+      onScreen.work,
+      { inAdvance: true, key: "onScreen" },
+    );
+    const nextResult = queueSubjectDetection( next.work, { inAdvance: true, key: "next" } );
+    prioritizeSubjectDetection( "onScreen" );
+    // A job moved ahead because its photo is on screen is kept
+    cancelSubjectDetectionsAhead( ["passed", "onScreen"] );
+    await expect( passedResult ).rejects.toThrow( "cancelled" );
+
+    a.finish( );
+    b.finish( );
+    await flush( );
+    expect( started ).toEqual( ["a", "b", "onScreen", "next"] );
+
+    onScreen.finish( );
+    next.finish( );
+    await expect( Promise.all( [...results, onScreenResult, nextResult] ) )
+      .resolves.toEqual( ["a", "b", "onScreen", "next"] );
   } );
 } );

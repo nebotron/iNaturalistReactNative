@@ -9,6 +9,7 @@ const MAX_CONCURRENT = getTunable( "subjectDetectionConcurrency" );
 
 interface Job {
   run: ( ) => void;
+  cancel: ( ) => void;
   key?: string;
 }
 
@@ -39,6 +40,7 @@ const queueSubjectDetection = <T>(
   work: ( ) => Promise<T>,
   { inAdvance = false, key }: { inAdvance?: boolean; key?: string } = {},
 ): Promise<T> => new Promise<T>( ( resolve, reject ) => {
+  const cancel = ( ) => reject( new Error( "Subject detection cancelled" ) );
   const run = ( ) => {
     work( )
       .then( resolve, reject )
@@ -49,7 +51,7 @@ const queueSubjectDetection = <T>(
   };
   ( inAdvance
     ? ahead
-    : urgent ).push( { run, key } );
+    : urgent ).push( { run, cancel, key } );
   runNext( );
 } );
 
@@ -62,3 +64,21 @@ export const prioritizeSubjectDetection = ( key: string ) => {
 };
 
 export default queueSubjectDetection;
+
+// Drops jobs queued in advance for these keys that haven't started, rejecting
+// their promises: the photos they were preparing have scrolled out of reach,
+// and leaving them queued in order made the ones coming up wait behind them.
+// Jobs already running, or moved ahead because their photo is on screen, are
+// left alone.
+export const cancelSubjectDetectionsAhead = ( keys: string[] ) => {
+  if ( keys.length === 0 ) return;
+  const drop = new Set( keys );
+  const cancelled: Job[] = [];
+  for ( let i = ahead.length - 1; i >= 0; i -= 1 ) {
+    const { key } = ahead[i];
+    if ( key && drop.has( key ) ) cancelled.push( ...ahead.splice( i, 1 ) );
+  }
+  if ( cancelled.length === 0 ) return;
+  noteQueue( );
+  cancelled.forEach( job => job.cancel( ) );
+};

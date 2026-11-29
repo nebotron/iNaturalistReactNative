@@ -168,14 +168,16 @@ index e1cb690..99dc5af 100644
      }
  }
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-index a8401df..477f2c7 100644
+index a8401df..f667897 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-@@ -12,4 +12,12 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
+@@ -12,4 +12,14 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
  
  RCT_EXTERN_METHOD(prefetch:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
  
 +RCT_EXTERN_METHOD(prefetchData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(stopPrefetchingData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
 +RCT_EXTERN_METHOD(cachedSources:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
@@ -185,7 +187,7 @@ index a8401df..477f2c7 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..05a77da 100644
+index d653e1c..6e2b591 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -198,7 +200,7 @@ index d653e1c..05a77da 100644
        DataLoader.sharedUrlCache.removeAllCachedResponses()
        URLSession.shared.invalidateAndCancel()
        DispatchQueue.main.async {
-@@ -23,14 +26,83 @@ final class FasterImageViewManager: RCTViewManager {
+@@ -23,14 +26,96 @@ final class FasterImageViewManager: RCTViewManager {
      }
    }
    
@@ -237,6 +239,19 @@ index d653e1c..05a77da 100644
 +    Self.dataPrefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
      resolve(true)
    }
++
++  // Drops prefetchData downloads the caller no longer needs, queued or under
++  // way. The prefetcher runs two at a time in the order asked, so a list that
++  // moves on (Identify, swiping past observations) otherwise keeps it busy
++  // with photos nobody will see while the ones coming up wait behind them. A
++  // view loading the same URL keeps its own request.
++  @objc(stopPrefetchingData:withResolver:withRejecter:)
++  func stopPrefetchingData(sources: [String],
++                           resolve: @escaping RCTPromiseResolveBlock,
++                           reject: @escaping RCTPromiseRejectBlock) {
++    Self.dataPrefetcher.stopPrefetching(with: sources.compactMap(URL.init(string:)))
++    resolve(true)
++  }
 +
 +  // The subset of `sources` already in the memory or disk cache, so JS can
 +  // show a cached lower-resolution variant while a larger one downloads.
@@ -284,7 +299,7 @@ index d653e1c..05a77da 100644
  }
  
  struct ImageOptions: Decodable {
-@@ -55,6 +127,11 @@ struct ImageOptions: Decodable {
+@@ -55,6 +140,11 @@ struct ImageOptions: Decodable {
    let colorMatrix: [[Double]]?
    let ignoreQueryParamsForCacheKey: Bool?
    let priority: String?
@@ -296,7 +311,7 @@ index d653e1c..05a77da 100644
  }
  
  struct BorderRadii {
-@@ -88,6 +165,37 @@ extension ImageRequest.Priority {
+@@ -88,6 +178,37 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -334,7 +349,7 @@ index d653e1c..05a77da 100644
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +205,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +218,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -342,7 +357,7 @@ index d653e1c..05a77da 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +215,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +228,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -355,7 +370,7 @@ index d653e1c..05a77da 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +232,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +245,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -373,7 +388,7 @@ index d653e1c..05a77da 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +302,7 @@ final class FasterImageView: UIView {
+@@ -176,6 +315,7 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -381,7 +396,7 @@ index d653e1c..05a77da 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +411,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +424,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -393,7 +408,7 @@ index d653e1c..05a77da 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +556,28 @@ final class FasterImageView: UIView {
+@@ -424,9 +569,28 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -423,7 +438,7 @@ index d653e1c..05a77da 100644
      }
    }
    
-@@ -436,15 +587,30 @@ final class FasterImageView: UIView {
+@@ -436,15 +600,30 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    

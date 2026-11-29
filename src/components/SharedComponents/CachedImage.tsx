@@ -87,6 +87,15 @@ export const prefetchImageData = ( urls: string[] ) => {
   return promise.catch( ( ) => null );
 };
 
+// Cancels prefetchImageData downloads that are no longer wanted, so ones still
+// to come aren't left waiting behind them. A view showing one of these URLs
+// keeps loading it. No-op where the native side can't cancel.
+export const stopPrefetchingImageData = ( urls: string[] ) => {
+  const stop = NativeModules.FasterImageViewManager?.stopPrefetchingData;
+  if ( !stop || urls.length === 0 ) return Promise.resolve( null );
+  return ( stop( urls ) as Promise<unknown> ).catch( ( ) => null );
+};
+
 // Whether CachedImage draws this uri with FasterImageView, i.e. whether
 // maxPixelSize applies to it
 export const decodesWithFasterImage = ( uri: string, fullResolution = false ) => (
