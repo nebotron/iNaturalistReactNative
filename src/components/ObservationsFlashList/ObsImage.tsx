@@ -40,6 +40,11 @@ interface Props {
   // and a pinch reports its new framing through onZoomCropChange rather than
   // logging it (Group Photos, which crops the file itself).
   zoomCrop?: NormalizedCrop | null;
+  // Identifies the photo when uri can move to another file of the same photo
+  // (Group Photos' first crop copies the original to keep it). The zoomable
+  // image stays mounted across that move, keeping what it has drawn up until
+  // the new file loads, rather than remounting blank. Defaults to the uri.
+  zoomKey?: string;
   onZoomCropChange?: ( crop: NormalizedCrop ) => void;
   // Exposure multiplier drawn over a zoomable photo (1 = unchanged)
   brightness?: number;
@@ -65,6 +70,7 @@ const ObsImage = ( {
   minSubjectConfidence,
   zoomable = false,
   zoomCrop,
+  zoomKey,
   onZoomCropChange,
   brightness,
 }: Props ) => {
@@ -187,7 +193,7 @@ const ObsImage = ( {
       ) }
       { showZoomable && displayUri && containerSize && (
         <ObsImageZoomable
-          key={uri?.uri}
+          key={zoomKey ?? uri?.uri}
           uri={displayUri}
           // Group Photos frames the file itself, so it's drawn at full resolution
           fullResolution={cropControlled}

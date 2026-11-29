@@ -57,6 +57,8 @@ export const duplicateGroupedPhotoItem = async (
     image: {
       ...photo.image,
       uri: newUri,
+      // A photo of its own on screen, not the one it was copied from
+      key: newUri,
       ...( cropOriginalUri
         ? { cropOriginalUri }
         : {}

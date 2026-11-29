@@ -37,6 +37,9 @@ interface Props {
   // original) framed to zoomCrop, and reports a pinch's framing of it through
   // onZoomCropChange.
   zoomSourceUri?: string;
+  // Identifies the photo when zoomSourceUri moves to another file of it (see
+  // ObsImage)
+  zoomKey?: string;
   zoomCrop?: NormalizedCrop | null;
   onZoomCropChange?: ( crop: NormalizedCrop ) => void;
   // Exposure multiplier drawn over the pinchable original (1 = unchanged)
@@ -62,6 +65,7 @@ const DevicePhotoImage = ( {
   testID,
   children,
   zoomSourceUri,
+  zoomKey,
   zoomCrop,
   onZoomCropChange,
   zoomBrightness,
@@ -125,6 +129,9 @@ const DevicePhotoImage = ( {
         hideGradientOverlay
         squareCorners
         style={style}
+        zoomKey={zoomable
+          ? zoomKey
+          : undefined}
         zoomCrop={zoomable
           ? zoomCrop
           : undefined}

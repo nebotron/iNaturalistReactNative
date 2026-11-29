@@ -217,7 +217,18 @@ const ObsImageZoomable = ( {
   // new framing, which changes framedPx, and a new source remounts the native
   // view blank until it loads, a flash wherever the sharper copy hasn't
   // covered it yet. The sharper copy on top follows the framing instead.
-  const [loadUri] = useState( ( ) => photoUriForPixelSize( uri, framedPx ) );
+  // A new uri (Group Photos moving the photo to the copy of its original
+  // that its first crop keeps) is the same photo: once pinched, the sharper
+  // copy follows it and covers the photo underneath, keeping its last copy up
+  // until the new one loads, so the photo underneath stays as it is.
+  const [base, setBase] = useState( ( ) => ( {
+    uri,
+    loadUri: photoUriForPixelSize( uri, framedPx ),
+  } ) );
+  if ( base.uri !== uri && !pinched ) {
+    setBase( { uri, loadUri: photoUriForPixelSize( uri, framedPx ) } );
+  }
+  const { loadUri } = base;
 
   return (
     <SharedZoomableImage

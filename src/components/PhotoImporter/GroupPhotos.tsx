@@ -23,6 +23,7 @@ import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
 
 import GroupPhotoImage from "./GroupPhotoImage";
+import groupedPhotoKey from "./helpers/groupedPhotoKey";
 import flattenAndOrderSelectedPhotos from "./helpers/groupPhotoHelpers";
 
 const DROP_SHADOW = getShadow( { offsetHeight: -2 } );
@@ -33,6 +34,7 @@ const TOOLBAR_HEIGHT = 82;
 interface PhotoItem {
   image: {
     uri: string;
+    key?: string;
     cropOriginalUri?: string;
     crop?: NormalizedCrop;
   };
@@ -98,7 +100,9 @@ const GroupPhotos = ( {
   // item below a deleted one a brand new key, so the whole rest of the grid was
   // treated as new items and recycled onto different photos at once.
   const extractKey = ( item: Item ) => (
-    item.photos?.[0]?.image.uri ?? item.soundUri ?? ""
+    item.photos?.[0]
+      ? groupedPhotoKey( item.photos[0] )
+      : item.soundUri ?? ""
   );
 
   const noObsSelected = selectedObservations.length === 0;

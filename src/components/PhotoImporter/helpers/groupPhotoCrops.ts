@@ -14,8 +14,11 @@ import { recordStagedImportCrop } from "sharedHelpers/usbStaging";
 import { resolveSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import useStore from "stores/useStore";
 
+import groupedPhotoKey from "./groupedPhotoKey";
+
 interface GroupedPhotoImage {
   uri: string;
+  key?: string;
   cropOriginalUri?: string;
   crop?: NormalizedCrop;
 }
@@ -42,8 +45,9 @@ const updateGroupedPhotoImages = (
       ...group,
       photos: group.photos.map( photo => {
         const update = updates.get( photo.image.uri );
+        // Still known on screen by its uri from before the crop
         return update
-          ? { ...photo, image: { ...photo.image, ...update } }
+          ? { ...photo, image: { ...photo.image, ...update, key: groupedPhotoKey( photo ) } }
           : photo;
       } ),
     };

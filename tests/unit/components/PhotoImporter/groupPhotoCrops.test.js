@@ -1,3 +1,4 @@
+import groupedPhotoKey from "components/PhotoImporter/helpers/groupedPhotoKey";
 import {
   applyGroupPhotosCrop,
   applyGroupPhotosPinchCrop,
@@ -77,6 +78,19 @@ describe( "applyGroupPhotosCrop", ( ) => {
     expect( cropImageFile ).toHaveBeenCalledWith( "file://original.jpg", crop, 100, 100, undefined, 1 );
     expect( firstPhotoImage( ).uri ).toBe( "file://cropped-2.jpg" );
     expect( firstPhotoImage( ).cropOriginalUri ).toBe( "file://original.jpg" );
+  } );
+
+  it( "keeps the key the photo had before its first crop", async ( ) => {
+    useStore.getState( ).setGroupedPhotos( [
+      { photos: [{ image: { uri: "file://photo.jpg" } }] },
+    ] );
+
+    await applyGroupPhotosCrop( crop, "file://photo.jpg", "file://photo.jpg", size );
+    cropImageFile.mockResolvedValueOnce( "file://cropped-3.jpg" );
+    await applyGroupPhotosCrop( crop, "file://cropped-2.jpg", "file://photo.jpg", size );
+
+    expect( firstPhotoImage( ).uri ).toBe( "file://cropped-3.jpg" );
+    expect( groupedPhotoKey( { image: firstPhotoImage( ) } ) ).toBe( "file://photo.jpg" );
   } );
 } );
 

@@ -38,6 +38,9 @@ export interface GroupedPhoto {
   photos?: {
     image: {
         uri: string;
+        // The uri the photo had before it was first cropped, which it's
+        // still known by on screen (see groupedPhotoKey)
+        key?: string;
         // Set once the photo has been cropped
         crop?: NormalizedCrop;
     };

@@ -61,6 +61,8 @@ interface Props extends PropsWithChildren {
   zoomable?: boolean;
   // Caller-controlled framing for a single photo (see ObsImage)
   zoomCrop?: NormalizedCrop | null;
+  // Identifies that photo across moves of its file (see ObsImage)
+  zoomKey?: string;
   onZoomCropChange?: ( crop: NormalizedCrop ) => void;
   // Exposure multiplier drawn over a zoomable photo (1 = unchanged)
   brightness?: number;
@@ -108,6 +110,7 @@ const ObsImagePreview = ( {
   width = "w-[62px]",
   zoomable = false,
   zoomCrop,
+  zoomKey,
   onZoomCropChange,
   brightness,
   hideGradientOverlay = false,
@@ -448,6 +451,7 @@ const ObsImagePreview = ( {
           uri={source}
           zoomable={zoomable}
           zoomCrop={zoomCrop}
+          zoomKey={zoomKey}
           onZoomCropChange={onZoomCropChange}
           brightness={brightness}
           onError={onError}

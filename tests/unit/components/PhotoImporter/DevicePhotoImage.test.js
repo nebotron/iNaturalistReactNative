@@ -5,6 +5,7 @@ import { Image } from "react-native";
 
 const GENERATED = "file://caches/directory/path/inatDeviceThumbnails/abc.jpg";
 const ORIGINAL = "ph://original-photo";
+const CELL_STYLE = { width: 100, height: 100 };
 
 const mockInvalidate = jest.fn( );
 
@@ -49,5 +50,39 @@ describe( "DevicePhotoImage", ( ) => {
     fireEvent( photoImage( ), "error" );
 
     expect( mockInvalidate ).not.toHaveBeenCalled( );
+  } );
+
+  describe( "pinchable", ( ) => {
+    const renderPinchable = ( zoomSourceUri, zoomKey ) => (
+      <DevicePhotoImage
+        uri="file://cropped.jpg"
+        cellWidth={100}
+        style={CELL_STYLE}
+        zoomSourceUri={zoomSourceUri}
+        zoomKey={zoomKey}
+        onZoomCropChange={jest.fn( )}
+      />
+    );
+
+    it( "keeps the drawn photo mounted when its original moves to a kept copy", ( ) => {
+      // A pinch's first crop copies the original to keep it, which moves the
+      // cell's source; remounting the photo would blank it until the copy
+      // loaded
+      render( renderPinchable( "file://original.jpg", "file://photo.jpg" ) );
+      const photo = screen.getByTestId( "ObsList.photo" );
+
+      screen.rerender( renderPinchable( "file://kept-original.jpg", "file://photo.jpg" ) );
+
+      expect( screen.getByTestId( "ObsList.photo" ) ).toBe( photo );
+    } );
+
+    it( "draws a new photo afresh", ( ) => {
+      render( renderPinchable( "file://original.jpg", "file://photo.jpg" ) );
+      const photo = screen.getByTestId( "ObsList.photo" );
+
+      screen.rerender( renderPinchable( "file://other.jpg", "file://other.jpg" ) );
+
+      expect( screen.getByTestId( "ObsList.photo" ) ).not.toBe( photo );
+    } );
   } );
 } );

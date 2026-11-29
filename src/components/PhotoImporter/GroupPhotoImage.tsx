@@ -1,4 +1,5 @@
 import DevicePhotoImage from "components/PhotoImporter/DevicePhotoImage";
+import groupedPhotoKey from "components/PhotoImporter/helpers/groupedPhotoKey";
 import { applyGroupPhotosPinchCrop } from "components/PhotoImporter/helpers/groupPhotoCrops";
 import {
   ActivityIndicator,
@@ -22,6 +23,7 @@ import colors from "styles/tailwindColors";
 interface PhotoItem {
   image: {
     uri: string;
+    key?: string;
     cropOriginalUri?: string;
     crop?: NormalizedCrop;
   };
@@ -95,6 +97,9 @@ const GroupPhotoCell = ( {
       // Two fingers pinch and pan the photo; the framing it's left at becomes
       // its crop, exactly as if it had been saved in the crop editor.
       zoomSourceUri={cropOriginalUri || uri}
+      // The first crop copies the original to keep it, so zoomSourceUri
+      // changes; the drawn photo doesn't
+      zoomKey={groupedPhotoKey( photo )}
       zoomCrop={zoomCrop}
       // The crop editor bakes its brightness into the cropped file, but the
       // cell draws the untouched original, so the adjustment is redrawn here.
@@ -130,12 +135,15 @@ const GroupPhotoImage = ( {
   const photos = item.photos ?? [];
   const firstPhoto = photos[0];
   const mediaUri = firstPhoto?.image.uri ?? item.soundUri;
+  const mediaKey = firstPhoto
+    ? groupedPhotoKey( firstPhoto )
+    : item.soundUri;
   const [photoIndex, setPhotoIndex] = useState( 0 );
-  const [prevMediaUri, setPrevMediaUri] = useState( mediaUri );
+  const [prevMediaKey, setPrevMediaKey] = useState( mediaKey );
 
   // Reset the pager when a recycled cell lands on a different observation
-  if ( prevMediaUri !== mediaUri ) {
-    setPrevMediaUri( mediaUri );
+  if ( prevMediaKey !== mediaKey ) {
+    setPrevMediaKey( mediaKey );
     setPhotoIndex( 0 );
   }
 
@@ -281,10 +289,10 @@ const GroupPhotoImage = ( {
         ? (
           <>
             <Carousel
-              key={mediaUri}
+              key={mediaKey}
               data={photos}
               renderItem={renderCarouselItem}
-              keyExtractor={photo => ( photo as PhotoItem ).image.uri}
+              keyExtractor={photo => groupedPhotoKey( photo as PhotoItem )}
               style={style}
               // Each page carries its own subject detection and thumbnail
               // work, so only the pages next to the visible one are mounted
