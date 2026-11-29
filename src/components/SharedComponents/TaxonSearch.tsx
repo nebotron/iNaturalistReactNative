@@ -51,6 +51,9 @@ interface Props {
   // When provided, searching for "unknown" offers an Unknown row that calls
   // this, so the observation can be explicitly left without a taxon
   onSelectUnknown?: ( ) => void;
+  // Accessibility hint for the Unknown row, for screens where it means
+  // something other than leaving an observation without a taxon
+  unknownAccessibilityHint?: string;
   renderItem: ListRenderItem<RealmTaxon>;
   taxa: RealmTaxon[];
 }
@@ -63,6 +66,7 @@ const TaxonSearch = ( {
   renderItem,
   setQuery,
   taxa = EMPTY_TAXA,
+  unknownAccessibilityHint,
 }: Props ) => {
   const { t } = useTranslation( );
   const { hasBottomTabBar } = useStackHost( );
@@ -118,7 +122,8 @@ const TaxonSearch = ( {
         }}
         accessibilityRole="button"
         accessibilityLabel={t( "Unknown--taxon" )}
-        accessibilityHint={t( "Leaves-this-observation-without-a-taxon" )}
+        accessibilityHint={unknownAccessibilityHint
+          ?? t( "Leaves-this-observation-without-a-taxon" )}
         testID="Search.taxa.unknown"
       >
         <IconicTaxonIcon imageClassName="w-[62px] h-[62px]" />

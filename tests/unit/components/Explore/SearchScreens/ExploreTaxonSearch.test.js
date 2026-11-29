@@ -63,4 +63,36 @@ describe( "ExploreTaxonSearch", ( ) => {
       ] ),
     );
   } );
+
+  it( "finds observations without a taxon when Unknown is chosen", async ( ) => {
+    const closeModal = jest.fn( );
+    const onSelectUnknown = jest.fn( );
+    const updateTaxonFilters = jest.fn( );
+    renderComponent(
+      <ExploreTaxonSearch
+        closeModal={closeModal}
+        onSelectUnknown={onSelectUnknown}
+        updateTaxonFilters={updateTaxonFilters}
+        taxonFilters={[]}
+      />,
+    );
+
+    fireEvent.changeText( screen.getByTestId( "SearchTaxon" ), "unkn" );
+    fireEvent.press( await screen.findByTestId( "Search.taxa.unknown" ) );
+
+    expect( onSelectUnknown ).toHaveBeenCalled( );
+    expect( closeModal ).toHaveBeenCalled( );
+    expect( updateTaxonFilters ).not.toHaveBeenCalled( );
+  } );
+
+  it( "does not offer Unknown without a handler", async ( ) => {
+    renderComponent(
+      <ExploreTaxonSearch closeModal={jest.fn( )} updateTaxonFilters={jest.fn( )} />,
+    );
+
+    fireEvent.changeText( screen.getByTestId( "SearchTaxon" ), "unkn" );
+
+    expect( await screen.findByTestId( `Search.taxa.${mockTaxon.id}` ) ).toBeVisible( );
+    expect( screen.queryByTestId( "Search.taxa.unknown" ) ).toBeNull( );
+  } );
 } );

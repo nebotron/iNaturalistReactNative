@@ -23,6 +23,9 @@ interface Props {
   closeModal: ( ) => void;
   hideInfoButton?: boolean;
   onPressInfo?: ( taxon: RealmTaxon | ApiTaxon ) => void;
+  // When provided, searching for "unknown" offers an Unknown row, which
+  // finds observations without a taxon
+  onSelectUnknown?: ( ) => void;
   taxonFilters?: ExploreTaxonFilter[];
   // Single-taxon pickers (project fields, Advanced Search) pass updateTaxon;
   // Explore's multi-taxon filter passes updateTaxonFilters
@@ -34,6 +37,7 @@ const ExploreTaxonSearch = ( {
   closeModal,
   hideInfoButton = false,
   onPressInfo,
+  onSelectUnknown,
   taxonFilters = [],
   updateTaxon,
   updateTaxonFilters,
@@ -70,6 +74,11 @@ const ExploreTaxonSearch = ( {
     closeModal( );
   }, [updateTaxon, updateTaxonFilters, closeModal] );
 
+  const selectUnknown = useCallback( ( ) => {
+    onSelectUnknown?.( );
+    closeModal( );
+  }, [onSelectUnknown, closeModal] );
+
   const getFilterForTaxon = useCallback( ( taxonId: number ) => (
     taxonFilters.find( filter => filter.taxon.id === taxonId )
   ), [taxonFilters] );
@@ -105,10 +114,14 @@ const ExploreTaxonSearch = ( {
       />
       <TaxonSearch
         isLoading={isLoading}
+        onSelectUnknown={onSelectUnknown
+          ? selectUnknown
+          : undefined}
         query={taxonQuery}
         renderItem={renderItem}
         setQuery={setTaxonQuery}
         taxa={taxa}
+        unknownAccessibilityHint={t( "Shows-observations-without-a-taxon" )}
       />
     </ViewWrapper>
   );

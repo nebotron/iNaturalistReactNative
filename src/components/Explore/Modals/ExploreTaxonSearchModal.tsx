@@ -10,6 +10,7 @@ interface Props {
   closeModal: ( ) => void;
   hideInfoButton?: boolean;
   onPressInfo?: ( ) => void;
+  onSelectUnknown?: ( ) => void;
   showModal: boolean;
   taxonFilters?: ExploreTaxonFilter[];
   updateTaxon?: ( taxon: RealmTaxon | null ) => void;
@@ -20,6 +21,7 @@ const ExploreTaxonSearchModal = ( {
   closeModal,
   hideInfoButton = false,
   onPressInfo,
+  onSelectUnknown,
   showModal,
   taxonFilters,
   updateTaxon,
@@ -43,6 +45,7 @@ const ExploreTaxonSearchModal = ( {
               onPressInfo( );
             }
           }}
+          onSelectUnknown={onSelectUnknown}
           taxonFilters={taxonFilters}
           updateTaxon={updateTaxon}
           updateTaxonFilters={updateTaxonFilters}

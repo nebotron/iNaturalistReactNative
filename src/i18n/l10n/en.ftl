@@ -2087,6 +2087,8 @@ Shows-identification-suggestions = Shows identification suggestions
 Shows-information-about-new-community-members = Shows information about new community members
 # Accessibility hint for button that shows observation creation options
 Shows-observation-creation-options = Shows observation creation options
+# Accessibility hint for the Unknown choice in Explore taxon search
+Shows-observations-without-a-taxon = Shows observations without a taxon.
 # Accessibility hint for a camera pairs preference bar; tapping it filters pairs to that camera/lens combination
 Shows-only-pairs-with-this-gear = Shows only pairs comparing this gear.
 # Label for a photo's exposure time in its camera settings

@@ -805,6 +805,7 @@ const AdvancedSearch = ( ) => {
         <ExploreTaxonSearchModal
           showModal
           closeModal={closePicker}
+          onSelectUnknown={filterByIconicTaxonUnknown}
           taxonFilters={taxonFilters}
           updateTaxonFilters={updateTaxonFilters}
         />
