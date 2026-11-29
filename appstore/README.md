@@ -20,8 +20,8 @@ screen's results the same from run to run.
 
 ## Running it
 
-On GitHub: the `App Store listing (iOS)` workflow runs on every push that
-touches `appstore/`, or by hand. Its `appstore` artifact holds `framed/`,
+On GitHub: run the `App Store listing (iOS)` workflow by hand (Actions, then
+Run workflow); it doesn't run on pushes. Its `appstore` artifact holds `framed/`,
 `preview.html`, the raw shots and Maestro's debug output. Pass `app_run_id`
 to reuse an earlier run's app and skip the build.
 

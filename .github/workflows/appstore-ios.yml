@@ -22,12 +22,6 @@ on:
         description: macOS runner image.
         type: string
         default: macos-26
-  # Lets a branch iterate on the flow without first landing it on main
-  push:
-    branches: ['claude/**']
-    paths:
-      - .github/workflows/appstore-ios.yml
-      - appstore/**
 
 concurrency:
   group: appstore-ios-${{ github.ref }}
