@@ -5,6 +5,7 @@ import { getAnimalCrop, subscribeAnimalCropLog } from "./animalCropLog";
 import { detectSubjectWithConfidenceNow } from "./detectSubjectInImage";
 import ensureLocalImageForCrop from "./ensureLocalImageForCrop";
 import type { NormalizedCrop } from "./normalizedCropTypes";
+import measureDetectionStages from "./subjectDetectionMemory";
 import queueSubjectDetection, { prioritizeSubjectDetection } from "./subjectDetectionQueue";
 
 interface DetectionResult {
@@ -116,15 +117,18 @@ export const resolveSubjectDetectionForUri = async (
     // Slow path: download to a local file and run the AI subject detector.
     // All of it waits its turn, not only the detector: the download and the
     // size read before it are what hold the full original.
-    return queueSubjectDetection( async ( ) => {
+    return queueSubjectDetection( ( ) => measureDetectionStages( async stageDone => {
       const localUri = await ensureLocalImageForCrop( uri );
+      await stageDone( "download" );
       const imageSize = await getImageSize( localUri );
+      await stageDone( "size" );
       if ( !imageSize ) return null;
       const { crop, confidence } = await detectSubjectWithConfidenceNow(
         localUri,
         imageSize.w,
         imageSize.h,
       );
+      await stageDone( "detect" );
       const detection = {
         crop,
         confidence,
@@ -133,7 +137,7 @@ export const resolveSubjectDetectionForUri = async (
       };
       cache.set( uri, detection );
       return detection;
-    }, { inAdvance, key: inflightKey } );
+    } ), { inAdvance, key: inflightKey } );
   } )( );
 
   inflight.set( inflightKey, promise );

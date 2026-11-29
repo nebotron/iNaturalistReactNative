@@ -61,6 +61,14 @@ const { ImageCropper } = NativeModules as {
 };
 const memoryStats = ( ): Promise<MemoryStats> | null => ImageCropper?.memoryStats?.( ) ?? null;
 
+// The footprint now, in MB; null where it can't be read (off iOS, in tests)
+export const readFootprintMB = async ( ): Promise<number | null> => {
+  const stats = await memoryStats( )?.catch( ( ) => null );
+  return stats && stats.footprintMB >= 0
+    ? stats.footprintMB
+    : null;
+};
+
 let screen = "unknown";
 // "Screen:footprintMB" for the screens visited, oldest first.
 const trail: string[] = [];
