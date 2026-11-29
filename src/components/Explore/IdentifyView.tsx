@@ -22,7 +22,10 @@ import {
   INatIconButton,
   OfflineNotice,
 } from "components/SharedComponents";
-import { prefetchImageData } from "components/SharedComponents/CachedImage";
+import {
+  prefetchImageData,
+  stopPrefetchingImageData,
+} from "components/SharedComponents/CachedImage";
 import DisplayTaxonName from "components/SharedComponents/DisplayTaxonName";
 import { Pressable, View } from "components/styledComponents";
 import React, {
@@ -35,6 +38,7 @@ import React, {
 import { Dimensions, StyleSheet } from "react-native";
 import Photo from "realmModels/Photo";
 import Taxon from "realmModels/Taxon";
+import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
@@ -171,13 +175,24 @@ const IdentifyView = ( {
 
   // Warm the image cache and subject detection for the current observation's
   // other photos and the first photo of upcoming observations, so advancing or
-  // paging shows them with no download/detection delay.
+  // paging shows them with no download/detection delay. Both queues work in
+  // the order asked, so what was warmed last time and is now out of the window
+  // is dropped first.
+  const warmedUrls = useRef<string[]>( [] );
   useEffect( ( ) => {
     const upcoming = observations
       .slice( currentIndex + 1, currentIndex + 1 + PHOTO_PREFETCH_LOOKAHEAD )
       .map( obs => photosForObs( obs )[0] )
       .filter( ( url ): url is string => !!url );
     const urls = [...photoUrls, ...upcoming];
+    const wanted = new Set( urls );
+    const stale = warmedUrls.current.filter( url => !wanted.has( url ) );
+    warmedUrls.current = urls;
+    // Swiping past observations left their photos queued ahead of the ones
+    // coming up, so the queues fell further behind the faster the user went
+    stopPrefetchingImageData( stale );
+    // A preload's queue key is its URL
+    cancelSubjectDetectionsAhead( stale );
     // Into Nuke's disk cache, which FasterImageView reads, and not decoded:
     // decoding every upcoming original into memory kept the image cache at its
     // ~500 MB limit and was part of the Nov 26 out-of-memory kill. (Not
@@ -188,6 +203,12 @@ const IdentifyView = ( {
     // so we don't re-prefetch on every re-render (e.g. during a pinch).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [observationUuid, currentIndex, observations.length] );
+
+  // Nothing warmed here is wanted once the view is gone
+  useEffect( ( ) => ( ) => {
+    stopPrefetchingImageData( warmedUrls.current );
+    cancelSubjectDetectionsAhead( warmedUrls.current );
+  }, [] );
 
   const goToNext = useCallback( ( ) => {
     setCurrentIndex( prev => {
