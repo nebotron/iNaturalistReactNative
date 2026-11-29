@@ -119,15 +119,17 @@ const SharedZoomableImage: ForwardRefRenderFunction<
   // Always attached, so switching between a live and a fixed gain (paging
   // the media viewer) never leaves a stale filter behind. A gain of 1 is an
   // empty filter, which both platforms draw with no extra layer.
+  // iOS draws brightness() as a multiply-blended layer over the whole view,
+  // which shows its own grey or white wherever nothing is beneath it, so
+  // while a filter is on the layer gets a black backing: the letterbox
+  // around a "contain" photo stays black at any exposure.
   const brightnessStyle = useAnimatedStyle( ( ) => {
     const gain = isSharedValue( brightness )
       ? brightness.get( )
       : brightness;
-    return {
-      filter: gain === 1
-        ? []
-        : [{ brightness: gain }],
-    };
+    return gain === 1
+      ? { filter: [], backgroundColor: "transparent" }
+      : { filter: [{ brightness: gain }], backgroundColor: "black" };
   }, [brightness] );
 
   const {
