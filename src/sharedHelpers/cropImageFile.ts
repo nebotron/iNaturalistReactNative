@@ -29,9 +29,9 @@ interface ImageCropperModule {
     width: number,
     height: number,
     outputPath: string,
-    // Gain multiplied into each channel before the one encode, capped per
-    // pixel once its brightest channel reaches 255 so its hue never shifts.
-    // 1 leaves pixels as is.
+    // Exposure gain (2^stops) applied before the one encode: a gain in
+    // linear light whose highlights roll off rather than clip, keeping hue
+    // (exposureFilteredImage in ImageCropper.m). 1 leaves pixels as is.
     brightness: number,
     // Longest side of what is written; a larger crop is scaled down with a
     // high-quality filter before the one encode. 0 keeps the crop's own size.

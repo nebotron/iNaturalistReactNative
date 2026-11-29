@@ -1,5 +1,6 @@
 #import <Accelerate/Accelerate.h>
 #import <AVFoundation/AVFoundation.h>
+#import <os/lock.h>
 #import <os/proc.h>
 #import <CoreImage/CoreImage.h>
 #import <CoreLocation/CoreLocation.h>
@@ -615,35 +616,129 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
             @"confidence": @(confidence) };
 }
 
-// ─── Brightness adjustment (linear multiply) ─────────────────────────────────
+// ─── Exposure adjustment (GPU, shared by the saved file and the preview) ─────
 
-// Brightness: multiplies each channel's encoded value by the gain k and clips
-// it at 255 on its own -- what React Native's filter brightness() draws for the
-// live slider preview on both platforms (a colour-matrix scale on Android, a
-// multiply layer on iOS), so the saved file matches the preview.
-// Split into stripes across the cores, since a photo has millions of pixels.
-static void applyBrightnessMultiplyBuffer( unsigned char *raw, int pixelCount, float k )
+// The brightness slider is an exposure control in stops: gain k = 2^stops. It
+// is applied the way photo editors apply Exposure, not as a multiply on the
+// encoded values clipped at 255 (which turned everything above 255/k white and
+// shifted the hue of partly clipped colours):
+//   1. sRGB-encoded values are decoded to linear light,
+//   2. each pixel is multiplied by k,
+//   3. a brightening gain rolls highlights off along a smooth shoulder above
+//      kExposureKnee instead of clipping, so the source's white still lands on
+//      white. The shoulder is driven by the pixel's brightest channel and all
+//      three channels are scaled by the same factor, so hue and saturation
+//      never shift,
+//   4. the result is encoded back.
+// It runs as a 3D colour lookup (CIColorCubeWithColorSpace) on the GPU through
+// one Metal-backed Core Image context, and the crop writer and the live
+// preview (ExposureImageView below) both draw through exposureFilteredImage,
+// so what's saved is what the slider showed.
+static const float kExposureKnee = 0.5f;  // linear light
+static const int   kExposureCubeSize = 32;
+
+static float exposureSrgbToLinear( float v )
 {
-  if ( k == 1.0f ) return;
-  unsigned char table[256];
-  for ( int i = 0; i < 256; i++ ) {
-    float v = roundf( i * k );
-    table[i] = v <= 0.0f ? 0 : ( v >= 255.0f ? 255 : (unsigned char)v );
-  }
-  // Blocks can't capture a C array, so the stripes read it through a pointer.
-  const unsigned char *lut = table;
-  const size_t stripePixels = 256 * 1024;
-  size_t       count = (size_t)pixelCount;
-  size_t       stripes = ( count + stripePixels - 1 ) / stripePixels;
-  dispatch_apply( stripes, DISPATCH_APPLY_AUTO, ^( size_t stripe ) {
-    size_t end = MIN( count, ( stripe + 1 ) * stripePixels );
-    for ( size_t i = stripe * stripePixels; i < end; i++ ) {
-      unsigned char *px = raw + i * 4;
-      px[0] = lut[px[0]];
-      px[1] = lut[px[1]];
-      px[2] = lut[px[2]];
-    }
+  return v <= 0.04045f ? v / 12.92f : powf( ( v + 0.055f ) / 1.055f, 2.4f );
+}
+
+static float exposureLinearToSrgb( float v )
+{
+  if ( v <= 0.0f ) return 0.0f;
+  if ( v >= 1.0f ) return 1.0f;
+  return v <= 0.0031308f ? v * 12.92f : 1.055f * powf( v, 1.0f / 2.4f ) - 0.055f;
+}
+
+// Where the brightest channel m (linear, already multiplied by k, so 0...k)
+// lands: unchanged up to the knee, then a rational curve that leaves the knee
+// with slope 1 and reaches 1 exactly at m = k.
+static float exposureShoulder( float m, float k )
+{
+  if ( k <= 1.0f || m <= kExposureKnee ) return m;
+  float a = ( k - kExposureKnee ) / ( 1.0f - kExposureKnee );
+  float u = fminf( 1.0f, ( m - kExposureKnee ) / ( k - kExposureKnee ) );
+  float g = a * u / ( 1.0f + ( a - 1.0f ) * u );
+  return kExposureKnee + ( 1.0f - kExposureKnee ) * g;
+}
+
+// The Metal-backed context every exposure render goes through. Intermediates
+// aren't cached: each render is of a different gain.
+static CIContext *exposureContext( void )
+{
+  static CIContext *context;
+  static dispatch_once_t once;
+  dispatch_once( &once, ^{
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice( );
+    NSDictionary *options = @{ kCIContextCacheIntermediates: @NO };
+    context = device
+      ? [CIContext contextWithMTLDevice:device options:options]
+      : [CIContext contextWithOptions:options];
   } );
+  return context;
+}
+
+// The lookup cube for gain k, red varying fastest, then green, then blue.
+static NSData *exposureCubeData( float k )
+{
+  const int n = kExposureCubeSize;
+  float axis[kExposureCubeSize];
+  for ( int i = 0; i < n; i++ ) axis[i] = exposureSrgbToLinear( (float)i / ( n - 1 ) ) * k;
+  NSMutableData *data = [NSMutableData dataWithLength:sizeof( float ) * 4 * n * n * n];
+  float *out = (float *)data.mutableBytes;
+  for ( int b = 0; b < n; b++ ) {
+    for ( int g = 0; g < n; g++ ) {
+      for ( int r = 0; r < n; r++ ) {
+        float lr = axis[r], lg = axis[g], lb = axis[b];
+        float m = fmaxf( lr, fmaxf( lg, lb ) );
+        float scale = m > 0.0f ? exposureShoulder( m, k ) / m : 1.0f;
+        *out++ = exposureLinearToSrgb( lr * scale );
+        *out++ = exposureLinearToSrgb( lg * scale );
+        *out++ = exposureLinearToSrgb( lb * scale );
+        *out++ = 1.0f;
+      }
+    }
+  }
+  return data;
+}
+
+// The cube for the last gain asked for, kept so a render per slider frame
+// doesn't rebuild it when the gain hasn't moved.
+static NSData *cachedExposureCubeData( float k )
+{
+  static NSData *cube;
+  static float cubeGain = NAN;
+  static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+  os_unfair_lock_lock( &lock );
+  if ( !cube || cubeGain != k ) {
+    cube = exposureCubeData( k );
+    cubeGain = k;
+  }
+  NSData *result = cube;
+  os_unfair_lock_unlock( &lock );
+  return result;
+}
+
+// image with gain k applied, drawn on the GPU into an 8-bit bitmap in colour
+// space cs (the photo's own, so the cube's encoded values are the photo's
+// encoded values and a wide-gamut photo keeps its gamut), or NULL. The caller
+// releases it.
+static CGImageRef exposureFilteredImage( CGImageRef image, float k, CGColorSpaceRef cs )
+  CF_RETURNS_RETAINED;
+static CGImageRef exposureFilteredImage( CGImageRef image, float k, CGColorSpaceRef cs )
+{
+  if ( !image || !cs ) return NULL;
+  CIImage *input = [CIImage imageWithCGImage:image];
+  CIFilter *cube = [CIFilter filterWithName:@"CIColorCubeWithColorSpace"];
+  [cube setValue:input forKey:kCIInputImageKey];
+  [cube setValue:@( kExposureCubeSize ) forKey:@"inputCubeDimension"];
+  [cube setValue:cachedExposureCubeData( k ) forKey:@"inputCubeData"];
+  [cube setValue:(__bridge id)cs forKey:@"inputColorSpace"];
+  CIImage *output = cube.outputImage;
+  if ( !output ) return NULL;
+  return [exposureContext( ) createCGImage:output
+                                  fromRect:input.extent
+                                    format:kCIFormatRGBA8
+                                colorSpace:cs];
 }
 
 // ─── Public detection entry point ────────────────────────────────────────────
@@ -1074,23 +1169,15 @@ static NSData *jpegDataFromCroppedImage(
   return jpegDataIsDecodable( data ) && !jpegDataIsBlack( data ) ? data : nil;
 }
 
-// An 8-bit RGB copy of image with applyBrightnessMultiplyBuffer's gain k
-// applied, or NULL. The caller releases it.
+// An 8-bit copy of image with exposure gain k applied (exposureFilteredImage),
+// or NULL. The caller releases it.
 static CGImageRef brightenedImage( CGImageRef image, float k )
 {
-  size_t W = CGImageGetWidth( image );
-  size_t H = CGImageGetHeight( image );
   // In the image's own colour space: device RGB here clipped a wide-gamut
   // photo to sRGB whenever the brightness slider was touched.
-  CGColorSpaceRef cs  = drawingColorSpaceFor( image );
-  CGContextRef    bmp = CGBitmapContextCreate(
-    NULL, W, H, 8, 4 * W, cs, kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast );
+  CGColorSpaceRef cs = drawingColorSpaceFor( image );
+  CGImageRef adjusted = exposureFilteredImage( image, k, cs );
   CGColorSpaceRelease( cs );
-  if ( !bmp ) return NULL;
-  CGContextDrawImage( bmp, CGRectMake( 0, 0, W, H ), image );
-  applyBrightnessMultiplyBuffer( (unsigned char *)CGBitmapContextGetData( bmp ), (int)( W * H ), k );
-  CGImageRef adjusted = CGBitmapContextCreateImage( bmp );
-  CGContextRelease( bmp );
   return adjusted;
 }
 
@@ -4299,3 +4386,251 @@ RCT_EXPORT_METHOD( saveCroppedAsset
 
 @end
 
+
+// ─── Exposure preview view ───────────────────────────────────────────────────
+
+// The photo at `uri` drawn with exposure gain `gain` through the same GPU
+// filter the crop writer bakes into the saved file (exposureFilteredImage),
+// laid over the plain photo while the gain isn't 1. It draws nothing at a gain
+// of 1, so the photo beneath (and its sharper zoom copies) shows through.
+// `maxPixelSize` caps the decode's long side; `preload` decodes the photo
+// before the gain first moves, for a slider that is about to be dragged.
+static const CGFloat kExposurePreviewDefaultMaxPixel = 2048;
+static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
+
+@interface ExposureImageView : UIView
+@property ( nonatomic, copy ) NSString *uri;
+@property ( nonatomic ) double gain;
+@property ( nonatomic ) double maxPixelSize;
+@property ( nonatomic ) BOOL preload;
+@end
+
+@implementation ExposureImageView {
+  CGImageRef _source;
+  CGColorSpaceRef _sourceSpace;
+  NSString *_sourceKey;   // uri|maxPixel the source was (or is being) decoded for
+  NSUInteger _loadGeneration;
+  BOOL _updateScheduled;
+  BOOL _rendering;
+  float _renderedGain;    // NAN until something is drawn
+  float _wantedGain;
+}
+
++ (dispatch_queue_t)renderQueue
+{
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once( &once, ^{
+    queue = dispatch_queue_create( "org.inaturalist.exposurePreview",
+      dispatch_queue_attr_make_with_qos_class( DISPATCH_QUEUE_SERIAL,
+                                               QOS_CLASS_USER_INTERACTIVE, 0 ) );
+  } );
+  return queue;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+  if ( ( self = [super initWithFrame:frame] ) ) {
+    _gain = 1;
+    _renderedGain = NAN;
+    _wantedGain = 1;
+    self.userInteractionEnabled = NO;
+    self.backgroundColor = UIColor.clearColor;
+    self.layer.contentsGravity = kCAGravityResizeAspect;
+    self.layer.minificationFilter = kCAFilterTrilinear;
+  }
+  return self;
+}
+
+- (void)dealloc
+{
+  if ( _source ) CGImageRelease( _source );
+  if ( _sourceSpace ) CGColorSpaceRelease( _sourceSpace );
+}
+
+- (void)setUri:(NSString *)uri { _uri = [uri copy]; [self scheduleUpdate]; }
+- (void)setGain:(double)gain { _gain = gain; [self scheduleUpdate]; }
+- (void)setMaxPixelSize:(double)maxPixelSize { _maxPixelSize = maxPixelSize; [self scheduleUpdate]; }
+- (void)setPreload:(BOOL)preload { _preload = preload; [self scheduleUpdate]; }
+
+// Props arrive one setter at a time; act once they've all landed.
+- (void)scheduleUpdate
+{
+  if ( _updateScheduled ) return;
+  _updateScheduled = YES;
+  dispatch_async( dispatch_get_main_queue( ), ^{
+    self->_updateScheduled = NO;
+    [self update];
+  } );
+}
+
+- (BOOL)isNeutral { return fabs( _gain - 1.0 ) < 1e-4; }
+
+- (CGFloat)decodeMaxPixel
+{
+  CGFloat max = _maxPixelSize > 0 ? _maxPixelSize : kExposurePreviewDefaultMaxPixel;
+  return MIN( max, kExposurePreviewLargestMaxPixel );
+}
+
+- (void)update
+{
+  if ( [self isNeutral] ) {
+    self.layer.contents = nil;
+    _renderedGain = NAN;
+  }
+  if ( _uri.length == 0 ) {
+    [self dropSource];
+    self.layer.contents = nil;
+    return;
+  }
+  if ( ![self isNeutral] || _preload ) {
+    NSString *key = [NSString stringWithFormat:@"%@|%.0f", _uri, [self decodeMaxPixel]];
+    if ( ![key isEqualToString:_sourceKey] ) {
+      [self dropSource];
+      self.layer.contents = nil;
+      _sourceKey = key;
+      [self loadSourceForKey:key uri:_uri maxPixel:[self decodeMaxPixel]];
+      return;
+    }
+  }
+  if ( ![self isNeutral] && _source ) [self renderGain:(float)_gain];
+}
+
+- (void)dropSource
+{
+  if ( _source ) CGImageRelease( _source );
+  if ( _sourceSpace ) CGColorSpaceRelease( _sourceSpace );
+  _source = NULL;
+  _sourceSpace = NULL;
+  _sourceKey = nil;
+  _renderedGain = NAN;
+  _loadGeneration++;
+}
+
+// Hands the encoded photo at uri to done, on any queue (nil on failure).
+static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef source ) )
+{
+  if ( [uri hasPrefix:@"ph://"] ) {
+    NSString *localId = [uri substringFromIndex:5];
+    PHAsset *asset = [PHAsset fetchAssetsWithLocalIdentifiers:@[localId] options:nil].firstObject;
+    if ( !asset ) { done( NULL ); return; }
+    PHImageRequestOptions *options = [PHImageRequestOptions new];
+    options.networkAccessAllowed = YES;
+    options.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
+    options.version = PHImageRequestOptionsVersionCurrent;
+    [[PHImageManager defaultManager]
+      requestImageDataAndOrientationForAsset:asset
+                                     options:options
+                               resultHandler:^( NSData *data, NSString *uti,
+                                                CGImagePropertyOrientation orientation,
+                                                NSDictionary *info ) {
+      CGImageSourceRef source = data
+        ? CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL )
+        : NULL;
+      done( source );
+      if ( source ) CFRelease( source );
+    }];
+    return;
+  }
+  NSURL *url = [uri containsString:@"://"]
+    ? [NSURL URLWithString:uri]
+    : [NSURL fileURLWithPath:uri];
+  if ( !url ) { done( NULL ); return; }
+  if ( url.isFileURL ) {
+    CGImageSourceRef source = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, NULL );
+    done( source );
+    if ( source ) CFRelease( source );
+    return;
+  }
+  [[[NSURLSession sharedSession] dataTaskWithURL:url
+                               completionHandler:^( NSData *data, NSURLResponse *response,
+                                                    NSError *error ) {
+    CGImageSourceRef source = data && !error
+      ? CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL )
+      : NULL;
+    done( source );
+    if ( source ) CFRelease( source );
+  }] resume];
+}
+
+- (void)loadSourceForKey:(NSString *)key uri:(NSString *)uri maxPixel:(CGFloat)maxPixel
+{
+  NSUInteger generation = _loadGeneration;
+  __weak ExposureImageView *weakSelf = self;
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_USER_INITIATED, 0 ), ^{
+    exposureLoadData( uri, ^( CGImageSourceRef imageSource ) {
+      // Oriented upright and no larger than maxPixel, as the photo beneath is
+      // drawn, so the two line up under "contain".
+      CGImageRef decoded = imageSource
+        ? CGImageSourceCreateThumbnailAtIndex( imageSource, 0, (__bridge CFDictionaryRef)@{
+            (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+            (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+            (id)kCGImageSourceShouldCacheImmediately: @YES,
+            (id)kCGImageSourceThumbnailMaxPixelSize: @( maxPixel ),
+          } )
+        : NULL;
+      CGColorSpaceRef space = decoded ? drawingColorSpaceFor( decoded ) : NULL;
+      dispatch_async( dispatch_get_main_queue( ), ^{
+        ExposureImageView *view = weakSelf;
+        if ( view && view->_loadGeneration == generation
+          && [view->_sourceKey isEqualToString:key] && decoded ) {
+          view->_source = CGImageRetain( decoded );
+          view->_sourceSpace = CGColorSpaceRetain( space );
+          [view update];
+        }
+        if ( decoded ) CGImageRelease( decoded );
+        if ( space ) CGColorSpaceRelease( space );
+      } );
+    } );
+  } );
+}
+
+// One render at a time; a gain that arrives meanwhile is drawn next, so a
+// dragged slider always ends on its last value without queueing every frame.
+- (void)renderGain:(float)gain
+{
+  _wantedGain = gain;
+  if ( _rendering || gain == _renderedGain ) return;
+  _rendering = YES;
+  CGImageRef source = CGImageRetain( _source );
+  CGColorSpaceRef space = CGColorSpaceRetain( _sourceSpace );
+  NSUInteger generation = _loadGeneration;
+  __weak ExposureImageView *weakSelf = self;
+  dispatch_async( [ExposureImageView renderQueue], ^{
+    CGImageRef drawn = exposureFilteredImage( source, gain, space );
+    CGImageRelease( source );
+    CGColorSpaceRelease( space );
+    dispatch_async( dispatch_get_main_queue( ), ^{
+      ExposureImageView *view = weakSelf;
+      if ( view ) {
+        view->_rendering = NO;
+        if ( view->_loadGeneration == generation && ![view isNeutral] && drawn ) {
+          view.layer.contents = (__bridge id)drawn;
+          view->_renderedGain = gain;
+        }
+        if ( ![view isNeutral] && view->_source && view->_wantedGain != view->_renderedGain ) {
+          [view renderGain:(float)view->_gain];
+        }
+      }
+      if ( drawn ) CGImageRelease( drawn );
+    } );
+  } );
+}
+
+@end
+
+@interface ExposureImageViewManager : RCTViewManager
+@end
+
+@implementation ExposureImageViewManager
+
+RCT_EXPORT_MODULE( )
+
+RCT_EXPORT_VIEW_PROPERTY( uri, NSString )
+RCT_EXPORT_VIEW_PROPERTY( gain, double )
+RCT_EXPORT_VIEW_PROPERTY( maxPixelSize, double )
+RCT_EXPORT_VIEW_PROPERTY( preload, BOOL )
+
+- (UIView *)view { return [ExposureImageView new]; }
+
+@end

@@ -25,6 +25,12 @@ import type { ImageZoomProps, ImageZoomRef } from "sharedHooks/imageZoom/types";
 import { useZoomable } from "sharedHooks/imageZoom/useZoomable";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 
+import ExposureImageOverlay, { exposureOverlaySupported } from "./ExposureImageOverlay";
+
+// The exposure preview's decode for a photo drawn at full resolution; the
+// native view caps any larger request at this.
+const EXPOSURE_FULL_PIXEL_SIZE = 4096;
+
 export type SharedZoomableImageRef = ImageZoomRef & {
   readTransform: ( ) => ImageZoomTransform;
   applyTransform: ( transform: ImageZoomTransform ) => void;
@@ -40,8 +46,9 @@ const styles = StyleSheet.create( {
 } );
 
 type SharedZoomableImageProps = ImageZoomProps & {
-  // Exposure gain, drawn with React Native's filter brightness() on the photo's
-  // layer. A shared value (the exposure slider's) updates on the UI thread.
+  // Exposure gain (2^stops), drawn by ExposureImageOverlay with the same GPU
+  // filter the saved crop is written with. A shared value (the exposure
+  // slider's) updates on the UI thread.
   brightness?: BrightnessGain;
   fullResolution?: boolean;
   // Decode the photo at most this many pixels on the long side (see
@@ -116,21 +123,27 @@ const SharedZoomableImage: ForwardRefRenderFunction<
 ) => {
   const transformRef = useRef<ImageZoomTransformRefs | null>( null );
   const viewSizeRef = useRef<{ width: number; height: number } | null>( null );
-  // Always attached, so switching between a live and a fixed gain (paging
-  // the media viewer) never leaves a stale filter behind. A gain of 1 is an
-  // empty filter, which both platforms draw with no extra layer.
-  // iOS draws brightness() as a multiply-blended layer over the whole view,
-  // which shows its own grey or white wherever nothing is beneath it, so
-  // while a filter is on the layer gets a black backing: the letterbox
-  // around a "contain" photo stays black at any exposure.
+  // Where the native exposure overlay is available (iOS) it draws the
+  // brightness, through the same GPU filter the saved crop is written with.
+  // Elsewhere (and for a custom renderImage) React Native's filter
+  // brightness() draws it, always attached so switching between a live and a
+  // fixed gain (paging the media viewer) never leaves a stale filter behind;
+  // a gain of 1 is an empty filter. iOS draws brightness() as a
+  // multiply-blended layer that shows its own grey or white wherever nothing
+  // is beneath it, so while that filter is on the layer gets a black backing.
+  const usesExposureOverlay = exposureOverlaySupported && !renderImage;
   const brightnessStyle = useAnimatedStyle( ( ) => {
     const gain = isSharedValue( brightness )
       ? brightness.get( )
       : brightness;
-    return gain === 1
+    return usesExposureOverlay || gain === 1
       ? { filter: [], backgroundColor: "transparent" }
       : { filter: [{ brightness: gain }], backgroundColor: "black" };
-  }, [brightness] );
+  }, [brightness, usesExposureOverlay] );
+  // Mounted only where a gain can apply, so plain photos cost nothing extra.
+  const showExposureOverlay = usesExposureOverlay
+    && !!uri
+    && ( isSharedValue( brightness ) || brightness !== 1 );
 
   const {
     animatedStyle,
@@ -312,6 +325,21 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                   />,
                 ]
               }
+              {showExposureOverlay && (
+                <ExposureImageOverlay
+                  uri={showDetail
+                    ? detailSource
+                    : uri}
+                  brightness={brightness}
+                  // As sharp as the sharpest copy beneath it; a whole-file
+                  // detail copy is capped natively.
+                  maxPixelSize={showDetail
+                    ? detailMaxPixelSize ?? EXPOSURE_FULL_PIXEL_SIZE
+                    : maxPixelSize ?? ( fullResolution
+                      ? EXPOSURE_FULL_PIXEL_SIZE
+                      : undefined )}
+                />
+              )}
             </Animated.View>
           )}
       </View>
