@@ -7,7 +7,7 @@ import {
 import type { ExifTags } from "@lodev09/react-native-exify";
 import * as Exify from "@lodev09/react-native-exify";
 import type { SoundObservation } from "components/AudioId/audioIdModel";
-import { WarningSheet } from "components/SharedComponents";
+import { TransparentCircleButton, WarningSheet } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import { format } from "date-fns";
 import { RealmContext } from "providers/contexts";
@@ -29,14 +29,16 @@ import type { CropRectangle } from "sharedHelpers/getCropRectangle";
 import imageFileSize from "sharedHelpers/imageFileSize";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
+import { openExternalWebBrowser } from "sharedHelpers/util";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
 import useTranslation from "sharedHooks/useTranslation";
 
+import AttributionButton from "./AttributionButton";
 import useEditLocalPhoto from "./hooks/useEditLocalPhoto";
+import type { MainMediaDisplayRef } from "./MainMediaDisplay";
 import MainMediaDisplay from "./MainMediaDisplay";
 import MediaSelector from "./MediaSelector";
 import MediaViewerHeader from "./MediaViewerHeader";
-import PhotoCameraInfo from "./PhotoCameraInfo";
 import PhotoCropper from "./PhotoCropper";
 
 const { useRealm } = RealmContext;
@@ -99,6 +101,7 @@ interface MediaToDelete {
 
 interface PhotoItem {
   attribution?: string;
+  id?: number;
   licenseCode?: string;
   localFilePath?: string;
   url?: string;
@@ -109,15 +112,20 @@ interface SoundItem {
   hidden: boolean;
 }
 
+export type MediaViewerHeaderRenderer = ( { onClose, photoCount, actions }: {
+  onClose: ( ) => void;
+  photoCount: number;
+  // Buttons for the shown photo, for the header to place
+  actions: React.ReactNode;
+} ) => React.JSX.Element;
+
 interface Props {
   autoPlaySound?: boolean; // automatically start playing a sound when it is visible
   autoDetectSubject?: boolean;
   editable?: boolean;
   deleting?: boolean;
   // Optional component to use as the header
-  header?: (
-    { onClose, photoCount }: { onClose: ( ) => void; photoCount: number}
-  ) => React.JSX.Element;
+  header?: MediaViewerHeaderRenderer;
   initialIndex?: number;
   latitude?: number | null;
   longitude?: number | null;
@@ -178,6 +186,7 @@ const MediaViewer = ( {
   const [mediaToDelete, setMediaToDelete] = useState<MediaToDelete | null>( null );
 
   const horizontalScroll = useRef<ICarouselInstance>( null );
+  const mainMediaDisplayRef = useRef<MainMediaDisplayRef>( null );
 
   const { screenWidth } = useDeviceOrientation( );
   const isLargeScreen = screenWidth > BREAKPOINTS.md;
@@ -382,6 +391,41 @@ const MediaViewer = ( {
     }
   }, [prepareSharePhoto] );
 
+  // Copyright, open in browser and share for the shown photo, in the header
+  // row. Editable viewers put their own controls on the photo instead.
+  const actions = !editable && currentPhoto && currentShareUri && !uriToCrop
+    ? (
+      <View className="flex-row items-center">
+        { !!currentPhoto.attribution && (
+          <AttributionButton
+            licenseCode={currentPhoto.licenseCode}
+            attribution={currentPhoto.attribution}
+            optionalClasses="mr-2"
+          />
+        ) }
+        { !!currentPhoto.id && (
+          <TransparentCircleButton
+            onPress={( ) => openExternalWebBrowser(
+              `https://www.inaturalist.org/photos/${currentPhoto.id}`,
+            )}
+            icon="open-in-new"
+            accessibilityLabel={t( "View-in-browser" )}
+            optionalClasses="mr-2"
+          />
+        ) }
+        <TransparentCircleButton
+          onPress={( ) => handleSharePhoto(
+            currentShareUri,
+            mainMediaDisplayRef.current?.readVisibleCrop( currentShareUri ),
+          )}
+          icon="share"
+          accessibilityLabel={t( "Share" )}
+          testID="MediaViewer.shareButton"
+        />
+      </View>
+    )
+    : null;
+
   return (
     <View
       className="flex-1 bg-black"
@@ -391,14 +435,8 @@ const MediaViewer = ( {
       <StatusBar barStyle="light-content" />
       {
         header
-          ? header( { onClose, photoCount: uris.length } )
-          : (
-            <MediaViewerHeader
-              onClose={onClose}
-              photoCount={photos.length}
-              soundCount={sounds.length}
-            />
-          )
+          ? header( { onClose, photoCount: uris.length, actions } )
+          : <MediaViewerHeader onClose={onClose} actions={actions} />
       }
       {uriToCrop
         ? (
@@ -414,6 +452,7 @@ const MediaViewer = ( {
             <MainMediaDisplay
               autoPlaySound={autoPlaySound}
               autoDetectSubject={autoDetectSubject}
+              displayRef={mainMediaDisplayRef}
               editable={editable}
               photos={photos}
               sounds={sounds}
@@ -434,19 +473,17 @@ const MediaViewer = ( {
                 ? rotatePhoto
                 : undefined}
             />
-            <PhotoCameraInfo
-              uri={Photo.getLocalPhotoUri( currentPhoto?.localFilePath )}
-              url={currentPhoto?.url}
-            />
-            <MediaSelector
-              editable={editable}
-              photos={photos}
-              sounds={sounds}
-              scrollToIndex={scrollToIndex}
-              onReorderPhotos={handleReorderPhotos}
-              isLargeScreen={isLargeScreen}
-              selectedMediaIndex={selectedMediaIndex}
-            />
+            {uris.length > 1 && (
+              <MediaSelector
+                editable={editable}
+                photos={photos}
+                sounds={sounds}
+                scrollToIndex={scrollToIndex}
+                onReorderPhotos={handleReorderPhotos}
+                isLargeScreen={isLargeScreen}
+                selectedMediaIndex={selectedMediaIndex}
+              />
+            )}
           </>
         )}
       {( mediaToDelete || deleting ) && (

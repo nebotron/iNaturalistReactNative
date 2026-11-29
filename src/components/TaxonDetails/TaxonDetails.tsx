@@ -359,8 +359,9 @@ const TaxonDetails = ( ) => {
     } );
   }, [exitObservationFlow, navigation, saveObservationFromSheet] );
 
-  const renderHeader = useCallback( ( { onClose } ) => (
+  const renderHeader = useCallback( ( { onClose, actions } ) => (
     <TaxonDetailsMediaViewerHeader
+      actions={actions}
       showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
       taxon={taxon}
       onClose={onClose}

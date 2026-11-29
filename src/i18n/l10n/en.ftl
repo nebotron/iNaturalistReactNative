@@ -275,8 +275,6 @@ Camera-nickname = Camera nickname
 # Menu item and screen title for comparing photos of a species taken with different cameras
 CAMERA-PAIRS = CAMERA PAIRS
 Camera-pairs-explanation = Same species, different camera or lens, similar distance to subject. Max distance difference:
-# Header of the table of a photo's camera metadata
-Camera-settings = Camera settings
 # Label for a button on the camera that opens tips for taking good photos
 Camera-tips = Camera tips
 # Settings text shown before any photo with a camera or lens was added
@@ -2091,8 +2089,6 @@ Shows-information-about-new-community-members = Shows information about new comm
 Shows-observation-creation-options = Shows observation creation options
 # Accessibility hint for a camera pairs preference bar; tapping it filters pairs to that camera/lens combination
 Shows-only-pairs-with-this-gear = Shows only pairs comparing this gear.
-# Accessibility hint for the camera summary under a photo
-Shows-the-camera-settings-of-this-photo = Shows the camera settings of this photo.
 # Label for a photo's exposure time in its camera settings
 Shutter-speed = Shutter speed
 # Accessibility label for a button that allows user to sign in with their Apple account
@@ -2960,12 +2956,6 @@ X-pairs =
     }
 X-percent = { $count }%
 X-percent-confidence = { $count }% confidence
-# Displays number of photos attached to an observation in the Media Viewer
-X-PHOTOS =
-    { $photoCount ->
-        [one] 1 PHOTO
-       *[other] { $photoCount } PHOTOS
-    }
 # Error message when photos were left out of an import because their metadata
 # (date, location) could not be read
 X-photos-could-not-be-imported-with-their-metadata =
@@ -2979,16 +2969,6 @@ X-Photos-Updated-With-Tracked-Location =
         [one] Updated { $count } photo with your tracked location.
        *[other] Updated { $count } photos with your tracked location.
     }
-# Displays number of photos and sounds attached to an observation in the Media
-# Viewer
-X-PHOTOS-Y-SOUNDS =
-    { $photoCount ->
-        [one] 1 PHOTO
-       *[other] { $photoCount } PHOTOS
-    }, { $soundCount ->
-        [one] 1 SOUND
-       *[other] { $soundCount } SOUNDS
-    }
 X-PROJECTS = { $projectCount } PROJECTS
 # Number of observations saved in ObsEdit multiple observation screen
 x-saved =
@@ -2998,12 +2978,6 @@ x-saved =
     }
 # Number of observations selected to combine
 X-selected = { $count } selected
-# Displays number of sounds attached to an observation in the Media Viewer
-X-SOUNDS =
-    { $count ->
-        [one] 1 SOUND
-       *[other] { $count } SOUNDS
-    }
 X-Species =
     { $count ->
         [one] { $count } Species

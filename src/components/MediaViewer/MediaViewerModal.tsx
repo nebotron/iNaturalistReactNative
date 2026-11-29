@@ -1,4 +1,5 @@
 import type { SoundObservation } from "components/AudioId/audioIdModel";
+import type { MediaViewerHeaderRenderer } from "components/MediaViewer/MediaViewer";
 import MediaViewer from "components/MediaViewer/MediaViewer";
 import Modal from "components/SharedComponents/Modal";
 import React from "react";
@@ -22,9 +23,7 @@ interface Props {
   editable?: boolean;
   deleting?: boolean;
   // Optional component to use as the header
-  header?: (
-    { onClose, photoCount }: { onClose: ( ) => void; photoCount: number}
-  ) => React.JSX.Element;
+  header?: MediaViewerHeaderRenderer;
   initialIndex?: number;
   latitude?: number;
   longitude?: number;

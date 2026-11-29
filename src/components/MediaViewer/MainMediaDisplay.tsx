@@ -6,7 +6,7 @@ import {
 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import React, {
-  useCallback, useEffect, useMemo, useRef, useState,
+  useCallback, useImperativeHandle, useMemo, useRef, useState,
 } from "react";
 import { StyleSheet } from "react-native";
 import type { PanGesture } from "react-native-gesture-handler";
@@ -24,19 +24,11 @@ import {
   imageZoomTransformToNormalizedRect,
 } from "sharedHelpers/imageZoomTransformToCrop";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { openExternalWebBrowser } from "sharedHelpers/util";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
-import {
-  EXPOSURE_STOPS_MAX,
-  EXPOSURE_STOPS_MIN,
-} from "sharedHooks/useIdentifyPhotoBrightness";
-import useIdentifyPhotoControls from "sharedHooks/useIdentifyPhotoControls";
 import useTranslation from "sharedHooks/useTranslation";
 import colors from "styles/tailwindColors";
 
-import AttributionButton from "./AttributionButton";
 import CustomImageZoom, { SUBJECT_CROP_FRAME_FRACTION } from "./CustomImageZoom";
-import { zoomAroundCentre, ZoomBrightnessSliders } from "./IdentifyPhoto";
 import type { SharedZoomableImageRef } from "./SharedZoomableImage";
 
 interface PhotoItem {
@@ -54,7 +46,12 @@ interface SoundItem {
   type: "sound";
 }
 
-const BRIGHTNESS_DEFAULT = 1.0;
+// Reads the part of a photo visible on screen, so actions outside the
+// carousel (e.g. share in the header) can act on exactly what is shown.
+export interface MainMediaDisplayRef {
+  readVisibleCrop: ( uri: string ) => NormalizedCrop | undefined;
+}
+
 const styles = StyleSheet.create( {
   gestureHandlerRoot: { flex: 1 },
 } );
@@ -69,6 +66,7 @@ interface Props {
   autoDetectSubject?: boolean;
   editable?: boolean;
   horizontalScroll: React.Ref<ICarouselInstance>;
+  displayRef?: React.Ref<MainMediaDisplayRef>;
   onCropPhoto?: Function;
   onDeletePhoto: ( uri: string ) => void;
   onClose: ( ) => void;
@@ -89,6 +87,7 @@ interface Props {
 const MainMediaDisplay = ( {
   autoPlaySound,
   autoDetectSubject = false,
+  displayRef,
   editable,
   horizontalScroll,
   onCropPhoto,
@@ -115,34 +114,6 @@ const MainMediaDisplay = ( {
     ...photos.map( photo => ( { ...photo, type: "photo" as const } ) ),
     ...sounds.map( sound => ( { ...sound, type: "sound" as const } ) ),
   ] ), [photos, sounds] );
-
-  const selectedPhoto = photos[selectedMediaIndex];
-
-  // The same zoom + exposure sliders as the crop editor: brightness drives the
-  // preview live and is recorded to the brightness log on release.
-  const {
-    brightnessStops,
-    liveStops,
-    liveBrightness,
-    handleBrightnessComplete,
-    handleScaleChange,
-    handleZoomChange,
-    zoomScale,
-  } = useIdentifyPhotoControls( {
-    brightnessKey: selectedPhoto?.url,
-    applyZoom: scale => {
-      const img = currentZoomRefRef.current;
-      if ( img ) zoomAroundCentre( img, scale, screenWidth / 2, screenHeight / 2 );
-    },
-    // Each photo keeps its own framing, so sync the slider to it on paging
-    // instead of resetting.
-    skipZoomReset: true,
-  } );
-
-  useEffect( ( ) => {
-    const img = currentZoomRefRef.current;
-    if ( img ) handleScaleChange( img.readTransform( ).scale );
-  }, [handleScaleChange, selectedMediaIndex] );
 
   // On the render right after a photo is removed, selectedMediaIndex can still
   // point at the deleted index
@@ -184,39 +155,39 @@ const MainMediaDisplay = ( {
     }
   }, [photos, selectedMediaIndex, screenWidth, screenHeight] );
 
-  // Share exactly what is on screen: the part of the photo inside the zoom
-  // viewport at its current pan and zoom.
-  const handleSharePress = useCallback( ( uri: string ) => {
-    if ( !onSharePhoto ) return;
+  // The part of the photo inside the zoom viewport at its current pan and
+  // zoom, so sharing shares exactly what is on screen.
+  const readVisibleCrop = useCallback( ( uri: string ): NormalizedCrop | undefined => {
     const zoomRef = currentZoomRefRef.current;
     const imageDims = imageDimensionsRef.current.get( uri );
     const viewSize = zoomRef?.readViewSize( );
-    if ( !zoomRef || !imageDims || !viewSize ) {
-      onSharePhoto( uri );
-      return;
-    }
-    const crop = imageZoomTransformToNormalizedRect(
-      imageDims.width,
-      imageDims.height,
-      viewSize.width,
-      viewSize.height,
-      viewSize.width,
-      viewSize.height,
-      zoomRef.readTransform( ),
-    );
-    onSharePhoto( uri, crop );
-  }, [onSharePhoto] );
+    return zoomRef && imageDims && viewSize
+      ? imageZoomTransformToNormalizedRect(
+        imageDims.width,
+        imageDims.height,
+        viewSize.width,
+        viewSize.height,
+        viewSize.width,
+        viewSize.height,
+        zoomRef.readTransform( ),
+      )
+      : undefined;
+  }, [] );
+
+  useImperativeHandle( displayRef, ( ) => ( { readVisibleCrop } ), [readVisibleCrop] );
+
+  const handleSharePress = useCallback( ( uri: string ) => {
+    onSharePhoto?.( uri, readVisibleCrop( uri ) );
+  }, [onSharePhoto, readVisibleCrop] );
 
   const renderPhoto = ( photo: PhotoItem, photoIndex: number ) => {
     const uri = Photo.displayLocalOrRemoteOriginalPhoto( photo );
-    const hasAttribution = photo?.attribution;
     const { localFilePath } = photo;
     // Editing is offered wherever the screen handles it, separately from
     // deleting for now, and only for photos that haven't been uploaded
     const canEditPhoto = ( !!onRotatePhoto || !!onCropLocalPhoto )
       && !photo.url
       && !!localFilePath;
-    const isSelected = photoIndex === selectedMediaIndex;
     return (
       <View className="flex-1">
         <CustomImageZoom
@@ -229,9 +200,6 @@ const MainMediaDisplay = ( {
           // photo shows it framed the way the user left it.
           restoreFramedCrop
           detectUri={uri}
-          brightness={isSelected
-            ? liveBrightness
-            : BRIGHTNESS_DEFAULT}
           zoomRef={( ref: SharedZoomableImageRef | null ) => {
             if ( photoIndex === selectedMediaIndex ) {
               currentZoomRefRef.current = ref;
@@ -240,9 +208,6 @@ const MainMediaDisplay = ( {
           onSwipeToClose={onClose}
           onImageDimensionsChange={dims => imageDimensionsRef.current.set( uri, dims )}
           onInteractionEnd={handleInteractionEnd}
-          onScaleChange={isSelected
-            ? handleScaleChange
-            : undefined}
         />
         {canEditPhoto && (
           <View className="absolute bottom-4 left-4 gap-[15px]">
@@ -262,62 +227,29 @@ const MainMediaDisplay = ( {
             )}
           </View>
         )}
-        {
-          editable
-            ? (
-              <View className="absolute bottom-4 right-4 flex-row items-center">
-                { onCropPhoto && (
-                  <TransparentCircleButton
-                    onPress={( ) => onCropPhoto( photo )}
-                    icon="crop"
-                    color={colors.white}
-                    accessibilityLabel={cropPhotoLabel}
-                    testID="EvidenceList.editSquareCrop"
-                    optionalClasses="mr-2"
-                  />
-                ) }
-                <TransparentCircleButton
-                  onPress={( ) => onDeletePhoto(
-                    Photo.getLocalPhotoUri( photo.localFilePath )
-                    || photo.url,
-                  )}
-                  icon="trash-outline"
-                  color={colors.white}
-                  accessibilityLabel={deletePhotoLabel}
-                />
-              </View>
-            )
-            : (
-              <View className="absolute top-4 right-4 flex-row items-center">
-                { hasAttribution && (
-                  <AttributionButton
-                    licenseCode={photo.licenseCode}
-                    attribution={photo.attribution}
-                    optionalClasses="mr-2"
-                  />
-                ) }
-                { photo.id && (
-                  <TransparentCircleButton
-                    onPress={( ) => openExternalWebBrowser(
-                      `https://www.inaturalist.org/photos/${photo.id}`,
-                    )}
-                    icon="open-in-new"
-                    color={colors.white}
-                    accessibilityLabel={t( "View-in-browser" )}
-                    optionalClasses="mr-2"
-                  />
-                ) }
-                { onSharePhoto && (
-                  <TransparentCircleButton
-                    onPress={( ) => handleSharePress( uri )}
-                    icon="share"
-                    accessibilityLabel={t( "Share" )}
-                    testID="MediaViewer.shareButton"
-                  />
-                ) }
-              </View>
-            )
-        }
+        {editable && (
+          <View className="absolute bottom-4 right-4 flex-row items-center">
+            { onCropPhoto && (
+              <TransparentCircleButton
+                onPress={( ) => onCropPhoto( photo )}
+                icon="crop"
+                color={colors.white}
+                accessibilityLabel={cropPhotoLabel}
+                testID="EvidenceList.editSquareCrop"
+                optionalClasses="mr-2"
+              />
+            ) }
+            <TransparentCircleButton
+              onPress={( ) => onDeletePhoto(
+                Photo.getLocalPhotoUri( photo.localFilePath )
+                || photo.url,
+              )}
+              icon="trash-outline"
+              color={colors.white}
+              accessibilityLabel={deletePhotoLabel}
+            />
+          </View>
+        )}
         { editable && onSharePhoto && (
           <View className="absolute bottom-4 left-4">
             <INatIconButton
@@ -418,23 +350,6 @@ const MainMediaDisplay = ( {
           onConfigurePanGesture={onConfigurePanGesture}
         />
       </GestureHandlerRootView>
-      {/* Zoom + brightness sliders below the photo, matching the crop editor */}
-      <View className="py-1">
-        <ZoomBrightnessSliders
-          disabled={!selectedPhoto}
-          zoomScale={zoomScale}
-          brightnessStops={brightnessStops}
-          exposureStopsMin={EXPOSURE_STOPS_MIN}
-          exposureStopsMax={EXPOSURE_STOPS_MAX}
-          onZoomChange={handleZoomChange}
-          onZoomComplete={handleInteractionEnd}
-          brightnessLiveStops={liveStops}
-          onBrightnessComplete={handleBrightnessComplete}
-          zoomAccessibilityLabel={t( "Adjust-zoom" )}
-          brightnessAccessibilityLabel={t( "Adjust-brightness" )}
-          iconColor={colors.white}
-        />
-      </View>
     </View>
   );
 };

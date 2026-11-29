@@ -7,6 +7,8 @@ import React from "react";
 import TaxonDetailsTitle from "./TaxonDetailsTitle";
 
 interface Props {
+  // Buttons for the shown photo, at the right end of the row
+  actions?: React.ReactNode;
   onClose: () => void;
   showSpeciesSeenCheckmark: boolean;
   taxon?: {
@@ -21,6 +23,7 @@ const BACK_BUTTON_STYLE = {
 };
 
 const TaxonDetailsMediaViewerHeader = ( {
+  actions,
   onClose,
   showSpeciesSeenCheckmark,
   taxon,
@@ -31,7 +34,10 @@ const TaxonDetailsMediaViewerHeader = ( {
       customStyles={BACK_BUTTON_STYLE}
       onPress={onClose}
     />
-    <TaxonDetailsTitle taxon={taxon} showSpeciesSeenCheckmark={showSpeciesSeenCheckmark} />
+    <View className="flex-1">
+      <TaxonDetailsTitle taxon={taxon} showSpeciesSeenCheckmark={showSpeciesSeenCheckmark} />
+    </View>
+    {actions}
   </View>
 );
 
