@@ -285,27 +285,33 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                 maxPixelSize={maxPixelSize}
                 onError={onError}
               />
-              {showDetail && drawnDetail && drawnDetail.key !== detailKey && (
-                <CachedImage
-                  key={drawnDetail.key}
-                  className="absolute inset-0"
-                  source={{ uri: drawnDetail.uri }}
-                  fullResolution={fullResolution}
-                  maxPixelSize={drawnDetail.maxPixelSize}
-                  resizeMode="contain"
-                />
-              )}
-              {showDetail && (
-                <CachedImage
-                  key={detailKey}
-                  className="absolute inset-0"
-                  source={{ uri: detailSource }}
-                  fullResolution={fullResolution}
-                  maxPixelSize={detailMaxPixelSize}
-                  resizeMode="contain"
-                  onLoad={handleDetailLoad}
-                />
-              )}
+              {
+                // One keyed list, so the copy being replaced keeps its native
+                // view (and its drawn pixels) as it moves from the top slot to
+                // the one beneath; as separate elements it would remount
+                // blank in between.
+                showDetail && [
+                  drawnDetail && drawnDetail.key !== detailKey && (
+                    <CachedImage
+                      key={drawnDetail.key}
+                      className="absolute inset-0"
+                      source={{ uri: drawnDetail.uri }}
+                      fullResolution={fullResolution}
+                      maxPixelSize={drawnDetail.maxPixelSize}
+                      resizeMode="contain"
+                    />
+                  ),
+                  <CachedImage
+                    key={detailKey}
+                    className="absolute inset-0"
+                    source={{ uri: detailSource }}
+                    fullResolution={fullResolution}
+                    maxPixelSize={detailMaxPixelSize}
+                    resizeMode="contain"
+                    onLoad={handleDetailLoad}
+                  />,
+                ]
+              }
             </Animated.View>
           )}
       </View>

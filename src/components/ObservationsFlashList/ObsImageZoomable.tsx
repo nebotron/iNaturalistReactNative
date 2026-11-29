@@ -213,7 +213,11 @@ const ObsImageZoomable = ( {
   // and often over a megabyte. The original loads once the user pinches, as
   // the sharper copy only: swapping the photo's own source would blank it
   // until the original arrived, a flash as the pinch starts.
-  const loadUri = photoUriForPixelSize( uri, framedPx );
+  // The photo underneath keeps the source it mounted with: a pinch saves a
+  // new framing, which changes framedPx, and a new source remounts the native
+  // view blank until it loads, a flash wherever the sharper copy hasn't
+  // covered it yet. The sharper copy on top follows the framing instead.
+  const [loadUri] = useState( ( ) => photoUriForPixelSize( uri, framedPx ) );
 
   return (
     <SharedZoomableImage
