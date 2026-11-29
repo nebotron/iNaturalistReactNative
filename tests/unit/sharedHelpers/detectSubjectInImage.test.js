@@ -36,6 +36,15 @@ describe( "detectSubjectInImage", ( ) => {
     } );
   } );
 
+  it( "shows the whole image when there is no native detector", async ( ) => {
+    NativeModules.ImageCropper = {};
+
+    const crop = await detectSubjectInImage( "file:///tmp/photo.jpg", 2000, 1000 );
+    expect( crop ).toEqual( {
+      x: 0, y: 0, w: 1, h: 1,
+    } );
+  } );
+
   it( "uses detected bounds when native detection succeeds", async ( ) => {
     mockDetectSubjectBounds.mockResolvedValue( {
       x: 0.4,
