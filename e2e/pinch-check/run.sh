@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pinches a photo in the Group Photos grid on an iOS Simulator and checks the
-# recording for a frame where the photo flashes black (see pinch.py). Run on
+# recording for a frame where the photo blanks (see pinch.py). Run on
 # a Mac with Xcode, Maestro and Java, with a simulator build of the app:
 #
 #   e2e/pinch-check/run.sh APP OUT_DIR

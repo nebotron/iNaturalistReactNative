@@ -1,5 +1,5 @@
 """Pinches the photo at the middle of the iOS Simulator's screen while
-recording it, then reports how much of the photo went black in any frame.
+recording it, then reports whether the photo blanked in any frame.
 
 Simulator.app turns an Option-drag into a two-finger pinch mirrored about the
 middle of the screen, which is a real multitouch gesture to the app.
@@ -26,8 +26,9 @@ import Quartz
 # cell's share of the screen's height
 DEVICE_W, DEVICE_H = 440, 956
 CELL_TOP, CELL_BOTTOM = 0.07, 0.50
-# A blanked photo (black, or the cell's grey backing) leaves the cell nearly
-# flat: its contrast falls well below the photo's
+# A blanked photo (black, or a grey placeholder) leaves the cell nearly flat:
+# its contrast falls from one frame to the next to well below the photo's.
+# Zooming into a plain patch of the photo lowers it too, but gradually.
 BLANK_CONTRAST = 0.4
 
 
@@ -146,7 +147,9 @@ def main( ):
             "first_to_last_change": round( changed, 2 ),
             "contrast_by_frame": [round( c, 1 ) for c in contrasts],
         }
-        result["flashed"] = contrasts[peak] < baseline * BLANK_CONTRAST
+        result["flashed"] = any(
+            contrasts[i] < contrasts[i - 1] * BLANK_CONTRAST for i in range( 1, len( contrasts ) )
+        )
         flashed = flashed or result["flashed"]
         report["pinches"].append( result )
         print( json.dumps( {k: v for k, v in result.items( ) if k != "contrast_by_frame"} ) )
