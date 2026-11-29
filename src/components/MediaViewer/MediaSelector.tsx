@@ -9,6 +9,8 @@ import DraggableFlatList, { ScaleDecorator } from "react-native-draggable-flatli
 import Photo from "realmModels/Photo";
 import useTranslation from "sharedHooks/useTranslation";
 
+import { OVERLAY_SHADOW } from "./OverlayIconButton";
+
 interface Props {
   editable?: boolean;
   isLargeScreen?: boolean;
@@ -29,6 +31,12 @@ interface Props {
 
 const SMALL_ITEM_CLASS = "rounded-sm w-[42px] h-[42px] mx-[6px] my-[12px]";
 const LARGE_ITEM_CLASS = "rounded-md w-[83px] h-[83px] mx-[10px] my-[20px]";
+
+// The row's height, from the item classes above, so whatever is drawn over
+// the photo can sit just above it
+export const mediaSelectorHeight = ( isLargeScreen?: boolean ) => ( isLargeScreen
+  ? 83 + 20 * 2
+  : 42 + 12 * 2 );
 
 const MediaSelector = ( {
   editable = false,
@@ -66,27 +74,28 @@ const MediaSelector = ( {
         {sounds.map( ( sound, index ) => {
           const mediaIndex = photos.length + index;
           return (
-            <Pressable
-              key={sound.file_url}
-              accessibilityRole="button"
-              accessibilityLabel={t( "Sound" )}
-              onPress={( ) => scrollToIndex( mediaIndex )}
-              className={classnames(
-                "overflow-hidden",
-                {
-                  "border border-white border-[3px]": selectedMediaIndex === mediaIndex,
-                },
-                itemClass,
-              )}
-            >
-              <View className="w-full h-full bg-darkGray items-center justify-center">
-                <INatIcon
-                  name="sound-outline"
-                  color="white"
-                  size={26}
-                />
-              </View>
-            </Pressable>
+            <View key={sound.file_url} style={OVERLAY_SHADOW}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t( "Sound" )}
+                onPress={( ) => scrollToIndex( mediaIndex )}
+                className={classnames(
+                  "overflow-hidden",
+                  {
+                    "border border-white border-[3px]": selectedMediaIndex === mediaIndex,
+                  },
+                  itemClass,
+                )}
+              >
+                <View className="w-full h-full bg-darkGray items-center justify-center">
+                  <INatIcon
+                    name="sound-outline"
+                    color="white"
+                    size={26}
+                  />
+                </View>
+              </Pressable>
+            </View>
           );
         } )}
       </View>
@@ -100,40 +109,44 @@ const MediaSelector = ( {
     sounds,
   ] );
 
+  // Drawn over the photo, so each thumbnail gets a shadow; on its own view
+  // because the thumbnail's overflow-hidden would clip it
   const renderMediaItem = useCallback( ( { item, index } ) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={item.type === "photo"
-        ? t( "View-photo" )
-        : t( "View-sound" )}
-      onPress={( ) => scrollToIndex( index )}
-      className={classnames(
-        "overflow-hidden",
+    <View style={OVERLAY_SHADOW}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.type === "photo"
+          ? t( "View-photo" )
+          : t( "View-sound" )}
+        onPress={( ) => scrollToIndex( index )}
+        className={classnames(
+          "overflow-hidden",
+          {
+            "border border-white border-[3px]": selectedMediaIndex === index,
+          },
+          itemClass,
+        )}
+      >
         {
-          "border border-white border-[3px]": selectedMediaIndex === index,
-        },
-        itemClass,
-      )}
-    >
-      {
-        item.type === "photo"
-          ? (
-            <CachedImage
-              source={{ uri: Photo.displayLocalOrRemoteSquarePhoto( item ) }}
-              className="w-full h-full"
-            />
-          )
-          : (
-            <View className="w-full h-full bg-darkGray items-center justify-center">
-              <INatIcon
-                name="sound-outline"
-                color="white"
-                size={26}
+          item.type === "photo"
+            ? (
+              <CachedImage
+                source={{ uri: Photo.displayLocalOrRemoteSquarePhoto( item ) }}
+                className="w-full h-full"
               />
-            </View>
-          )
-      }
-    </Pressable>
+            )
+            : (
+              <View className="w-full h-full bg-darkGray items-center justify-center">
+                <INatIcon
+                  name="sound-outline"
+                  color="white"
+                  size={26}
+                />
+              </View>
+            )
+        }
+      </Pressable>
+    </View>
   ), [
     itemClass,
     scrollToIndex,
@@ -146,25 +159,27 @@ const MediaSelector = ( {
 
     return (
       <ScaleDecorator>
-        <Pressable
-          onLongPress={drag}
-          accessibilityRole="button"
-          accessibilityLabel={t( "Select-or-drag-media" )}
-          onPress={( ) => scrollToIndex( index )}
-          className={classnames(
-            "overflow-hidden",
-            {
-              "border border-white border-[3px]": selectedMediaIndex === index,
-            },
-            itemClass,
-          )}
-          testID={`MediaSelector.${photoUri}`}
-        >
-          <CachedImage
-            source={{ uri: photoUri }}
-            className="w-full h-full"
-          />
-        </Pressable>
+        <View style={OVERLAY_SHADOW}>
+          <Pressable
+            onLongPress={drag}
+            accessibilityRole="button"
+            accessibilityLabel={t( "Select-or-drag-media" )}
+            onPress={( ) => scrollToIndex( index )}
+            className={classnames(
+              "overflow-hidden",
+              {
+                "border border-white border-[3px]": selectedMediaIndex === index,
+              },
+              itemClass,
+            )}
+            testID={`MediaSelector.${photoUri}`}
+          >
+            <CachedImage
+              source={{ uri: photoUri }}
+              className="w-full h-full"
+            />
+          </Pressable>
+        </View>
       </ScaleDecorator>
     );
   }, [

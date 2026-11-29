@@ -60,6 +60,8 @@ interface Props {
   onError?: () => void;
   onScaleChange?: ( scale: number ) => void;
   onSwipeToClose?: () => void;
+  // A single tap, told apart from a double tap (which zooms)
+  onSingleTap?: () => void;
   gestureLock?: GestureLock;
 }
 
@@ -87,6 +89,7 @@ const CustomImageZoom = ( {
   onError,
   onScaleChange,
   onSwipeToClose,
+  onSingleTap,
   gestureLock,
 }: Props ): Node => {
   const { screenWidth, screenHeight } = useDeviceOrientation( );
@@ -175,6 +178,8 @@ const CustomImageZoom = ( {
       minScale={IMAGE_ZOOM_MIN_SCALE}
       maxScale={IMAGE_ZOOM_MAX_SCALE}
       isDoubleTapEnabled
+      isSingleTapEnabled={!!onSingleTap}
+      onSingleTap={onSingleTap}
       onInteractionStart={() => setZooming?.( true )}
       onInteractionEnd={() => {
         setZooming?.( false );

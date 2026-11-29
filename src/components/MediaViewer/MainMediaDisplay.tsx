@@ -1,14 +1,10 @@
 import type { SoundObservation } from "components/AudioId/audioIdModel";
 import SoundContainer from "components/ObsDetailsSharedComponents/Media/SoundContainer";
-import {
-  INatIconButton,
-  TransparentCircleButton,
-} from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import React, {
   useCallback, useImperativeHandle, useMemo, useRef, useState,
 } from "react";
-import { StyleSheet } from "react-native";
+import { Animated, StyleSheet } from "react-native";
 import type { PanGesture } from "react-native-gesture-handler";
 import {
   Gesture,
@@ -26,9 +22,9 @@ import {
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
 import useTranslation from "sharedHooks/useTranslation";
-import colors from "styles/tailwindColors";
 
 import CustomImageZoom, { SUBJECT_CROP_FRAME_FRACTION } from "./CustomImageZoom";
+import OverlayIconButton from "./OverlayIconButton";
 import type { SharedZoomableImageRef } from "./SharedZoomableImage";
 
 interface PhotoItem {
@@ -55,7 +51,6 @@ export interface MainMediaDisplayRef {
 const styles = StyleSheet.create( {
   gestureHandlerRoot: { flex: 1 },
 } );
-const iconBtnClass = "bg-black/50 items-center justify-center rounded-full h-[40px] w-[40px]";
 
 interface Props {
   autoPlaySound?: boolean; // automatically start playing a sound when it is visible
@@ -64,12 +59,20 @@ interface Props {
   // enabled for other people's photos (Explore, taxon media, etc.). Own
   // images are still detected/cropped in the dedicated crop editor.
   autoDetectSubject?: boolean;
+  // How far up from the bottom of the screen the photo buttons go, to clear
+  // the home indicator and anything else drawn over the photo
+  controlsBottom?: number;
+  // The photo buttons fade with the rest of the viewer's controls
+  controlsOpacity?: Animated.Value;
+  controlsVisible?: boolean;
   editable?: boolean;
   horizontalScroll: React.Ref<ICarouselInstance>;
   displayRef?: React.Ref<MainMediaDisplayRef>;
   onCropPhoto?: Function;
   onDeletePhoto: ( uri: string ) => void;
   onClose: ( ) => void;
+  // A single tap on a photo
+  onTapPhoto?: ( ) => void;
   onDeleteSound: ( uri: string ) => void;
   // Only offered for photos that exist locally and have not been uploaded, for now
   onCropLocalPhoto?: ( localFilePath: string ) => void;
@@ -87,6 +90,9 @@ interface Props {
 const MainMediaDisplay = ( {
   autoPlaySound,
   autoDetectSubject = false,
+  controlsBottom = 0,
+  controlsOpacity,
+  controlsVisible = true,
   displayRef,
   editable,
   horizontalScroll,
@@ -94,6 +100,7 @@ const MainMediaDisplay = ( {
   onDeletePhoto,
   onDeleteSound,
   onClose,
+  onTapPhoto,
   onCropLocalPhoto,
   onRotatePhoto,
   onSharePhoto,
@@ -206,63 +213,68 @@ const MainMediaDisplay = ( {
             }
           }}
           onSwipeToClose={onClose}
+          onSingleTap={onTapPhoto}
           onImageDimensionsChange={dims => imageDimensionsRef.current.set( uri, dims )}
           onInteractionEnd={handleInteractionEnd}
         />
-        {canEditPhoto && (
-          <View className="absolute bottom-4 left-4 gap-[15px]">
-            {onRotatePhoto && (
-              <TransparentCircleButton
-                onPress={( ) => onRotatePhoto( localFilePath )}
-                icon="rotate-photo"
-                accessibilityLabel={t( "Rotate-photo" )}
-              />
-            )}
-            {onCropLocalPhoto && (
-              <TransparentCircleButton
-                onPress={( ) => onCropLocalPhoto( localFilePath )}
-                icon="crop"
-                accessibilityLabel={t( "Crop-photo" )}
-              />
-            )}
-          </View>
-        )}
-        {editable && (
-          <View className="absolute bottom-4 right-4 flex-row items-center">
-            { onCropPhoto && (
-              <TransparentCircleButton
-                onPress={( ) => onCropPhoto( photo )}
-                icon="crop"
-                color={colors.white}
-                accessibilityLabel={cropPhotoLabel}
-                testID="EvidenceList.editSquareCrop"
-                optionalClasses="mr-2"
-              />
-            ) }
-            <TransparentCircleButton
-              onPress={( ) => onDeletePhoto(
-                Photo.getLocalPhotoUri( photo.localFilePath )
-                || photo.url,
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { opacity: controlsOpacity }]}
+          pointerEvents={controlsVisible
+            ? "box-none"
+            : "none"}
+        >
+          {canEditPhoto && (
+            <View className="absolute left-2 gap-[7px]" style={{ bottom: controlsBottom + 8 }}>
+              {onRotatePhoto && (
+                <OverlayIconButton
+                  onPress={( ) => onRotatePhoto( localFilePath )}
+                  icon="rotate-photo"
+                  accessibilityLabel={t( "Rotate-photo" )}
+                />
               )}
-              icon="trash-outline"
-              color={colors.white}
-              accessibilityLabel={deletePhotoLabel}
-            />
-          </View>
-        )}
-        { editable && onSharePhoto && (
-          <View className="absolute bottom-4 left-4">
-            <INatIconButton
-              onPress={( ) => handleSharePress( uri )}
-              icon="share"
-              color={colors.white}
-              className={iconBtnClass}
-              accessibilityLabel={t( "Share" )}
-              testID="MediaViewer.shareButton"
-              size={20}
-            />
-          </View>
-        ) }
+              {onCropLocalPhoto && (
+                <OverlayIconButton
+                  onPress={( ) => onCropLocalPhoto( localFilePath )}
+                  icon="crop"
+                  accessibilityLabel={t( "Crop-photo" )}
+                />
+              )}
+            </View>
+          )}
+          {editable && (
+            <View
+              className="absolute right-2 flex-row items-center"
+              style={{ bottom: controlsBottom + 8 }}
+            >
+              { onCropPhoto && (
+                <OverlayIconButton
+                  onPress={( ) => onCropPhoto( photo )}
+                  icon="crop"
+                  accessibilityLabel={cropPhotoLabel}
+                  testID="EvidenceList.editSquareCrop"
+                />
+              ) }
+              <OverlayIconButton
+                onPress={( ) => onDeletePhoto(
+                  Photo.getLocalPhotoUri( photo.localFilePath )
+                  || photo.url,
+                )}
+                icon="trash-outline"
+                accessibilityLabel={deletePhotoLabel}
+              />
+            </View>
+          )}
+          { editable && onSharePhoto && (
+            <View className="absolute left-2" style={{ bottom: controlsBottom + 8 }}>
+              <OverlayIconButton
+                onPress={( ) => handleSharePress( uri )}
+                icon="share"
+                accessibilityLabel={t( "Share" )}
+                testID="MediaViewer.shareButton"
+              />
+            </View>
+          ) }
+        </Animated.View>
       </View>
     );
   };
@@ -295,8 +307,8 @@ const MainMediaDisplay = ( {
         />
         {
           editable && (
-            <View className="absolute bottom-4 right-4">
-              <TransparentCircleButton
+            <View className="absolute right-2" style={{ bottom: controlsBottom + 8 }}>
+              <OverlayIconButton
                 onPress={( ) => onDeleteSound( sound.file_url )}
                 icon="trash-outline"
                 accessibilityLabel={deleteSoundLabel}

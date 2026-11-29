@@ -7,7 +7,7 @@ import {
 import type { ExifTags } from "@lodev09/react-native-exify";
 import * as Exify from "@lodev09/react-native-exify";
 import type { SoundObservation } from "components/AudioId/audioIdModel";
-import { TransparentCircleButton, WarningSheet } from "components/SharedComponents";
+import { WarningSheet } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import { format } from "date-fns";
 import { RealmContext } from "providers/contexts";
@@ -18,7 +18,9 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Share, StatusBar } from "react-native";
+import {
+  Animated, Share, StatusBar, StyleSheet,
+} from "react-native";
 import type { ICarouselInstance } from "react-native-reanimated-carousel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Photo from "realmModels/Photo";
@@ -37,11 +39,24 @@ import AttributionButton from "./AttributionButton";
 import useEditLocalPhoto from "./hooks/useEditLocalPhoto";
 import type { MainMediaDisplayRef } from "./MainMediaDisplay";
 import MainMediaDisplay from "./MainMediaDisplay";
-import MediaSelector from "./MediaSelector";
+import MediaSelector, { mediaSelectorHeight } from "./MediaSelector";
 import MediaViewerHeader from "./MediaViewerHeader";
+import OverlayIconButton from "./OverlayIconButton";
 import PhotoCropper from "./PhotoCropper";
 
 const { useRealm } = RealmContext;
+
+// How long the controls take to fade out or in on a tap of the photo
+const CHROME_FADE_MS = 200;
+
+const styles = StyleSheet.create( {
+  bottomOverlay: {
+    bottom: 0, left: 0, position: "absolute", right: 0,
+  },
+  topOverlay: {
+    left: 0, position: "absolute", right: 0, top: 0,
+  },
+} );
 
 // A visible region at least this fraction of the photo on both sides is the
 // whole photo; share the original untouched rather than re-encode it.
@@ -391,6 +406,28 @@ const MediaViewer = ( {
     }
   }, [prepareSharePhoto] );
 
+  // Like Photos, a tap on the photo hides everything drawn over it (header,
+  // thumbnails, photo buttons and the status bar) and another brings it back.
+  const [chromeVisible, setChromeVisible] = useState( true );
+  // A sound has no photo to tap and its controls are its content, so they
+  // always show on one.
+  const showingSound = selectedMediaIndex >= photos.length;
+  const chromeShown = chromeVisible || showingSound;
+  const toggleChrome = useCallback( ( ) => setChromeVisible( !chromeShown ), [chromeShown] );
+  const [chromeOpacity] = useState( ( ) => new Animated.Value( 1 ) );
+  useEffect( ( ) => {
+    Animated.timing( chromeOpacity, {
+      toValue: chromeShown
+        ? 1
+        : 0,
+      duration: CHROME_FADE_MS,
+      useNativeDriver: true,
+    } ).start( );
+  }, [chromeOpacity, chromeShown] );
+  const chromePointerEvents = chromeShown
+    ? "box-none"
+    : "none";
+
   // Copyright, open in browser and share for the shown photo, in the header
   // row. Editable viewers put their own controls on the photo instead.
   const actions = !editable && currentPhoto && currentShareUri && !uriToCrop
@@ -400,20 +437,19 @@ const MediaViewer = ( {
           <AttributionButton
             licenseCode={currentPhoto.licenseCode}
             attribution={currentPhoto.attribution}
-            optionalClasses="mr-2"
+            overlay
           />
         ) }
         { !!currentPhoto.id && (
-          <TransparentCircleButton
+          <OverlayIconButton
             onPress={( ) => openExternalWebBrowser(
               `https://www.inaturalist.org/photos/${currentPhoto.id}`,
             )}
             icon="open-in-new"
             accessibilityLabel={t( "View-in-browser" )}
-            optionalClasses="mr-2"
           />
         ) }
-        <TransparentCircleButton
+        <OverlayIconButton
           onPress={( ) => handleSharePhoto(
             currentShareUri,
             mainMediaDisplayRef.current?.readVisibleCrop( currentShareUri ),
@@ -426,32 +462,51 @@ const MediaViewer = ( {
     )
     : null;
 
+  const renderedHeader = header
+    ? header( { onClose, photoCount: uris.length, actions } )
+    : <MediaViewerHeader onClose={onClose} actions={actions} />;
+  const showSelector = uris.length > 1;
+  // The photo buttons sit just above the thumbnails drawn over the photo
+  const photoControlsBottom = insets.bottom + ( showSelector
+    ? mediaSelectorHeight( isLargeScreen )
+    : 0 );
+
   return (
     <View
       className="flex-1 bg-black"
-      style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
       testID="MediaViewer"
     >
-      <StatusBar barStyle="light-content" />
-      {
-        header
-          ? header( { onClose, photoCount: uris.length, actions } )
-          : <MediaViewerHeader onClose={onClose} actions={actions} />
-      }
+      <StatusBar
+        barStyle="light-content"
+        hidden={!chromeShown && !uriToCrop}
+        showHideTransition="fade"
+      />
       {uriToCrop
         ? (
-          <PhotoCropper
-            uri={uriToCrop}
-            saving={savingCrop}
-            onCancel={closeCropper}
-            onCrop={cropPhoto}
-          />
+          <View
+            className="flex-1"
+            style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
+          >
+            {renderedHeader}
+            <PhotoCropper
+              uri={uriToCrop}
+              saving={savingCrop}
+              onCancel={closeCropper}
+              onCrop={cropPhoto}
+            />
+          </View>
         )
         : (
           <>
+            {/* The photo fills the whole screen, under the status bar, the
+                Dynamic Island and the home indicator, with the controls
+                drawn over it */}
             <MainMediaDisplay
               autoPlaySound={autoPlaySound}
               autoDetectSubject={autoDetectSubject}
+              controlsBottom={photoControlsBottom}
+              controlsOpacity={chromeOpacity}
+              controlsVisible={chromeShown}
               displayRef={mainMediaDisplayRef}
               editable={editable}
               photos={photos}
@@ -459,6 +514,7 @@ const MediaViewer = ( {
               soundObservation={soundObservation
                 ?? { latitude, longitude, time_observed_at: timeObservedAt }}
               onClose={onClose}
+              onTapPhoto={toggleChrome}
               selectedMediaIndex={selectedMediaIndex}
               horizontalScroll={horizontalScroll}
               setSelectedMediaIndex={setSelectedMediaIndex}
@@ -473,16 +529,30 @@ const MediaViewer = ( {
                 ? rotatePhoto
                 : undefined}
             />
-            {uris.length > 1 && (
-              <MediaSelector
-                editable={editable}
-                photos={photos}
-                sounds={sounds}
-                scrollToIndex={scrollToIndex}
-                onReorderPhotos={handleReorderPhotos}
-                isLargeScreen={isLargeScreen}
-                selectedMediaIndex={selectedMediaIndex}
-              />
+            <Animated.View
+              style={[styles.topOverlay, { paddingTop: insets.top, opacity: chromeOpacity }]}
+              pointerEvents={chromePointerEvents}
+            >
+              {renderedHeader}
+            </Animated.View>
+            {showSelector && (
+              <Animated.View
+                style={[
+                  styles.bottomOverlay,
+                  { paddingBottom: insets.bottom, opacity: chromeOpacity },
+                ]}
+                pointerEvents={chromePointerEvents}
+              >
+                <MediaSelector
+                  editable={editable}
+                  photos={photos}
+                  sounds={sounds}
+                  scrollToIndex={scrollToIndex}
+                  onReorderPhotos={handleReorderPhotos}
+                  isLargeScreen={isLargeScreen}
+                  selectedMediaIndex={selectedMediaIndex}
+                />
+              </Animated.View>
             )}
           </>
         )}
