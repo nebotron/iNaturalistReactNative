@@ -185,7 +185,7 @@ index a8401df..477f2c7 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..12e79f2 100644
+index d653e1c..2b1eae0 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -216,8 +216,8 @@ index d653e1c..12e79f2 100644
 -    let prefetcher = ImagePrefetcher()
 -    prefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
 +    Self.prefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
-     resolve(true)
-   }
++    resolve(true)
++  }
 +
 +  // Downloads into the disk cache only, without decoding. For lists whose
 +  // cells decode at their own size (maxPixelSize): a decoded full-size image
@@ -235,8 +235,8 @@ index d653e1c..12e79f2 100644
 +    FasterImageMemoryStats.add("dataPrefetchCalls")
 +    FasterImageMemoryStats.add("dataPrefetchUrls", sources.count)
 +    Self.dataPrefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
-+    resolve(true)
-+  }
+     resolve(true)
+   }
 +
 +  // The subset of `sources` already in the memory or disk cache, so JS can
 +  // show a cached lower-resolution variant while a larger one downloads.
@@ -342,18 +342,31 @@ index d653e1c..12e79f2 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -116,6 +225,10 @@ final class FasterImageView: UIView {
-   required init?(coder: NSCoder) {
+@@ -106,6 +215,12 @@ final class FasterImageView: UIView {
+       lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+     ])
+     lazyImageView.pipeline = .shared
++    // LazyImageView's default placeholder is an opaque secondarySystemBackground
++    // view (light grey, or near black in dark mode) shown until the image loads.
++    // A copy drawn over another image -- a sharper decode over a grid photo as
++    // a pinch starts, an image over its cached smaller variant -- then hid the
++    // image beneath it for the whole decode, a flash. Loading is transparent.
++    lazyImageView.placeholderView = nil
+     lazyImageView.onCompletion = { [weak self] result in
+       DispatchQueue.main.async {
+         self?.completionHandler(with: result)
+@@ -117,6 +232,10 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
-+
+ 
 +  deinit {
 +    FasterImageMemoryStats.add("liveViews", -1)
 +  }
-   
++  
    // MARK: - Views
    
-@@ -176,6 +289,7 @@ final class FasterImageView: UIView {
+   private lazy var lazyImageView = LazyImageView()
+@@ -176,6 +295,7 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -361,7 +374,7 @@ index d653e1c..12e79f2 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +398,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +404,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -373,7 +386,7 @@ index d653e1c..12e79f2 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +543,21 @@ final class FasterImageView: UIView {
+@@ -424,9 +549,21 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -480,10 +493,10 @@ index 210ca60..afe85d7 100644
      private var _priority: ImageRequest.Priority = .low
      let queue = OperationQueue() // internal for testing
 diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
-index 2f4b6b7..8b623a2 100644
+index 2f4b6b7..6e3649b 100644
 --- a/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
-@@ -18,13 +18,25 @@
+@@ -18,13 +18,25 @@ final class TaskLoadImage: AsyncPipelineTask<ImageResponse>, @unchecked Sendable
                  return // The final image is loaded
              }
          }
