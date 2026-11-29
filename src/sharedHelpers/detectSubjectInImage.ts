@@ -1,7 +1,6 @@
 import { NativeModules } from "react-native";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { defaultSquareCrop } from "sharedHelpers/normalizedCropTypes";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import type { NormalizedBounds } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 import { subjectBoundsToNormalizedCrop } from "sharedHelpers/subjectBoundsToNormalizedCrop";
@@ -94,7 +93,8 @@ export const detectSubjectWithConfidenceNow = async (
 ): Promise<SubjectDetection> => {
   const imageCropper = ( NativeModules as { ImageCropper?: ImageCropperModule } ).ImageCropper;
   if ( !imageCropper?.detectSubjectBounds ) {
-    return { crop: defaultSquareCrop( imageWidth, imageHeight ) };
+    // No detector (as on Android) means no subject, so the whole photo too
+    return { crop: { ...WHOLE_IMAGE } };
   }
 
   try {
