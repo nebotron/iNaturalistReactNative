@@ -185,7 +185,7 @@ index a8401df..477f2c7 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..2b1eae0 100644
+index d653e1c..05a77da 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -355,18 +355,25 @@ index d653e1c..2b1eae0 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +232,10 @@ final class FasterImageView: UIView {
+@@ -117,6 +232,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
- 
+   
 +  deinit {
 +    FasterImageMemoryStats.add("liveViews", -1)
++    if isLoading { FasterImageMemoryStats.add("loadsInFlight", -1) }
++    FasterImageMemoryStats.add("heldDecodedKB", -heldDecodedKB)
 +  }
++
++  // For the app's memory snapshots: whether this view's image is loading, and
++  // the decoded pixels it holds on to while it shows it
++  private var isLoading = false
++  private var heldDecodedKB = 0
 +  
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +295,7 @@ final class FasterImageView: UIView {
+@@ -176,6 +302,7 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -374,7 +381,7 @@ index d653e1c..2b1eae0 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +404,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +411,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -386,7 +393,7 @@ index d653e1c..2b1eae0 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +549,21 @@ final class FasterImageView: UIView {
+@@ -424,9 +556,28 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -406,9 +413,47 @@ index d653e1c..2b1eae0 100644
 +        priority: priority,
 +        userInfo: userInfo
 +      )
++      if !isLoading {
++        isLoading = true
++        FasterImageMemoryStats.add("loadsInFlight", 1)
++      }
++      if (maxPixelSize ?? 0) <= 0 {
++        FasterImageMemoryStats.add("fullSizeRequests", 1)
++      }
      }
    }
    
+@@ -436,15 +587,30 @@ final class FasterImageView: UIView {
+ 
+ fileprivate extension FasterImageView {
+   
++  // Counts this view's load as finished, and what its decoded image holds
++  func noteLoaded(_ image: UIImage?) {
++    if isLoading {
++      isLoading = false
++      FasterImageMemoryStats.add("loadsInFlight", -1)
++    }
++    guard let cgImage = image?.cgImage else { return }
++    let decodedKB = cgImage.bytesPerRow * cgImage.height / 1024
++    FasterImageMemoryStats.add("heldDecodedKB", decodedKB - heldDecodedKB)
++    FasterImageMemoryStats.add("decodedKB", decodedKB)
++    heldDecodedKB = decodedKB
++  }
++
+   func completionHandler(with result: Result<ImageResponse, Error>) {
+     switch result {
+     case .success(let value):
++      noteLoaded(value.image)
+       onSuccess?([
+         "width": value.image.size.width,
+         "height": value.image.size.height,
+         "source": value.urlResponse?.url?.absoluteString ?? ""
+       ])
+     case .failure(let error):
++      noteLoaded(nil)
+       onError?([
+         "error": error.localizedDescription,
+       ])
 diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
 index 8a63cf1..ba75366 100644
 --- a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift

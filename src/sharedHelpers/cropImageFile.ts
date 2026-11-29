@@ -2,6 +2,7 @@ import { mkdir } from "@dr.pogodin/react-native-fs";
 import { photoUploadPath } from "appConstants/paths";
 import { NativeModules } from "react-native";
 import { log } from "sharedHelpers/logger";
+import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import pixelCropFromNormalizedCrop from "sharedHelpers/pixelCropBounds";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
@@ -80,7 +81,8 @@ const cropImageFile = async (
   );
 
   try {
-    const result = await ImageCropper.cropImage(
+    // Decodes the full original natively, so the memory log counts them
+    const result = await trackMemoryWork( "cropImage", ImageCropper.cropImage(
       inputPath,
       pixelCrop.originX,
       pixelCrop.originY,
@@ -89,7 +91,7 @@ const cropImageFile = async (
       outputPath,
       brightness,
       maxSide,
-    );
+    ) );
     const croppedPath = result.path;
     // A crop that turned out black reached the grid with no error behind it.
     if (

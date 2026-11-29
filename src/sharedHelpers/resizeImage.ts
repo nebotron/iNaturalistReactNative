@@ -1,4 +1,5 @@
 import ImageResizer from "@bam.tech/react-native-image-resizer";
+import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 
 const resizeImage = async (
   pathOrUri: string,
@@ -23,7 +24,7 @@ const resizeImage = async (
 
   // Note that the default behavior of this library is to resize to contain,
   // i.e. it will not adjust aspect ratio
-  const resizedPhoto = await ImageResizer.createResizedImage(
+  const resizedPhoto = await trackMemoryWork( "resizeImage", ImageResizer.createResizedImage(
     pathOrUri,
     width, // maxWidth
     height || width, // maxHeight
@@ -33,7 +34,7 @@ const resizeImage = async (
     outputPath, // outputPath
     true, // keep metadata,
     imageOptions, // mode and scale options
-  );
+  ) );
 
   const { uri } = resizedPhoto;
 
