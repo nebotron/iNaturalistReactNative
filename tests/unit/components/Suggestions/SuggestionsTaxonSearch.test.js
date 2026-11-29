@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import SuggestionsTaxonSearch from "components/Suggestions/SuggestionsTaxonSearch";
 import i18next from "i18next";
 import React from "react";
@@ -53,24 +53,34 @@ describe( "TaxonSearch", ( ) => {
     expect( await screen.findByTestId( `Search.taxa.${taxon.id}` ) ).toBeTruthy();
   } );
 
-  it( "offers Unknown when searching for unknown", ( ) => {
+  it( "offers Unknown when searching for unknown", async ( ) => {
     jest.spyOn( useTaxonSearch, "default" ).mockImplementation( () => (
       { taxa: [], isLoading: false } ) );
     renderComponent( <SuggestionsTaxonSearch /> );
     const input = screen.getByTestId( "SearchTaxon" );
     fireEvent.changeText( input, "unk" );
-    expect( screen.getByTestId( "Search.taxa.unknown" ) ).toBeVisible( );
+    expect( await screen.findByTestId( "Search.taxa.unknown" ) ).toBeVisible( );
   } );
 
-  it( "does not offer Unknown for other searches", ( ) => {
+  it( "does not offer Unknown for other searches", async ( ) => {
     jest.spyOn( useTaxonSearch, "default" ).mockImplementation( () => (
       { taxa: mockTaxaList, isLoading: false } ) );
     renderComponent( <SuggestionsTaxonSearch /> );
     const input = screen.getByTestId( "SearchTaxon" );
-    fireEvent.changeText( input, "un" );
+    // Wait out the search bar's debounce so the query reaches the list
+    const typeAndWait = async text => {
+      fireEvent.changeText( input, text );
+      await act( async ( ) => {
+        await new Promise( resolve => { setTimeout( resolve, 400 ); } );
+      } );
+    };
+    await typeAndWait( "un" );
     expect( screen.queryByTestId( "Search.taxa.unknown" ) ).toBeNull( );
-    fireEvent.changeText( input, "Some taxon" );
+    await typeAndWait( "Some taxon" );
     expect( screen.queryByTestId( "Search.taxa.unknown" ) ).toBeNull( );
+    // Sanity check that the wait is long enough for the query to apply
+    await typeAndWait( "unknown" );
+    expect( screen.getByTestId( "Search.taxa.unknown" ) ).toBeVisible( );
   } );
 
   it( "should render with no initial comment state", ( ) => {
