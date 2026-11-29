@@ -77,6 +77,19 @@ export const subjectCropFromBounds = (
   ? subjectBoundsToNormalizedCrop( bounds, imageWidth, imageHeight )
   : { ...WHOLE_IMAGE } );
 
+// The framing a crop starts from: the detected subject, or the whole photo
+// when the detector is too unsure of it -- below the confidence at which the
+// observation grid stops framing a subject, the "subject" is as likely to be
+// background, and cutting the photo to it can hide what is really there. A
+// crop no detector made (framed by hand, or no detector) has no confidence
+// and is kept. Only for framing a crop: computer vision still gets the box.
+export const subjectCropForFraming = (
+  crop: NormalizedCrop,
+  confidence: number | undefined,
+): NormalizedCrop => ( confidence !== undefined && confidence < GRID_SUBJECT_MIN_CONFIDENCE
+  ? { ...WHOLE_IMAGE }
+  : crop );
+
 export interface SubjectDetection {
   crop: NormalizedCrop;
   // How sure the detector is of the subject (0 when it found none); undefined

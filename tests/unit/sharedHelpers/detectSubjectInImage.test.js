@@ -1,6 +1,7 @@
 import { NativeModules } from "react-native";
 import detectSubjectInImage, {
   detectSubjectWithConfidenceNow,
+  subjectCropForFraming,
 } from "sharedHelpers/detectSubjectInImage";
 
 describe( "detectSubjectInImage", ( ) => {
@@ -87,5 +88,25 @@ describe( "detectSubjectInImage", ( ) => {
       1000,
     );
     expect( confidence ).toBe( 0 );
+  } );
+
+  describe( "subjectCropForFraming", ( ) => {
+    const subject = {
+      x: 0.4, y: 0.3, w: 0.2, h: 0.4,
+    };
+
+    it( "frames a confident subject", ( ) => {
+      expect( subjectCropForFraming( subject, 0.9 ) ).toEqual( subject );
+    } );
+
+    it( "shows the whole image for a subject the detector is unsure of", ( ) => {
+      expect( subjectCropForFraming( subject, 0.1 ) ).toEqual( {
+        x: 0, y: 0, w: 1, h: 1,
+      } );
+    } );
+
+    it( "keeps a crop no detector made", ( ) => {
+      expect( subjectCropForFraming( subject, undefined ) ).toEqual( subject );
+    } );
   } );
 } );
