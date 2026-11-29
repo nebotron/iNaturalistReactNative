@@ -13,6 +13,7 @@ import { Pressable, View } from "components/styledComponents";
 import React, { memo, useCallback, useState } from "react";
 import type { ViewStyle } from "react-native";
 import { getBrightness } from "sharedHelpers/brightnessLog";
+import { subjectCropForFraming } from "sharedHelpers/detectSubjectInImage";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import useTranslation from "sharedHooks/useTranslation";
@@ -74,9 +75,9 @@ const GroupPhotoCell = ( {
   const detection = useSubjectDetectionForUri( needsDetection
     ? uri
     : undefined );
-  const zoomCrop = crop ?? ( pinchedUri === uri
+  const zoomCrop = crop ?? ( pinchedUri === uri || !detection
     ? undefined
-    : detection?.crop );
+    : subjectCropForFraming( detection.crop, detection.confidence ) );
 
   const handleZoomCropChange = useCallback( ( newCrop: NormalizedCrop ) => {
     setPinchedUri( uri );

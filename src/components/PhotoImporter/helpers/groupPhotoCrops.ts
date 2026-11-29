@@ -4,6 +4,7 @@ import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import { getBrightness, saveBrightness } from "sharedHelpers/brightnessLog";
 import cropImageFile from "sharedHelpers/cropImageFile";
 import { cropOriginalUriFromPath, preserveCropOriginalPath } from "sharedHelpers/cropPhotoMetadata";
+import { subjectCropForFraming } from "sharedHelpers/detectSubjectInImage";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import imageFileSize from "sharedHelpers/imageFileSize";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -182,7 +183,10 @@ export function applyGroupPhotosPinchCrop(
 
 const detectedCrop = async ( uri: string ): Promise<NormalizedCrop | null> => {
   try {
-    return ( await resolveSubjectDetectionForUri( uri ) )?.crop ?? null;
+    const detection = await resolveSubjectDetectionForUri( uri );
+    return detection
+      ? subjectCropForFraming( detection.crop, detection.confidence )
+      : null;
   } catch {
     return null;
   }
