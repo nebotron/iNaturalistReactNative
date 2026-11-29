@@ -2,9 +2,11 @@ import type { ParamListBase } from "@react-navigation/native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import EmptySearchResults from "components/Explore/SearchScreens/EmptySearchResults";
+import IconicTaxonIcon from "components/SharedComponents/IconicTaxonIcon";
 import SearchBar from "components/SharedComponents/SearchBar";
+import Body1 from "components/SharedComponents/Typography/Body1";
 import { ScreenShell } from "components/SharedComponents/ViewWrapper";
-import { View } from "components/styledComponents";
+import { Pressable, View } from "components/styledComponents";
 import { useStackHost } from "navigation/StackHostContext";
 import React, {
   useEffect, useEffectEvent, useMemo, useRef, useState,
@@ -13,7 +15,7 @@ import type { ListRenderItem, TextInput } from "react-native";
 import { FlatList, Keyboard } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { RealmTaxon } from "realmModels/types";
-import { useKeyboardInfo } from "sharedHooks";
+import { useKeyboardInfo, useTranslation } from "sharedHooks";
 import { getShadow } from "styles/global";
 
 const DROP_SHADOW = getShadow( {
@@ -21,6 +23,21 @@ const DROP_SHADOW = getShadow( {
 } );
 
 const EMPTY_TAXA: RealmTaxon[] = [];
+
+// Typing at least this much of "unknown" offers it as a choice, so short
+// queries like "u" don't put it above every result
+const MIN_UNKNOWN_QUERY_LENGTH = 3;
+
+const normalizeQuery = ( text: string ) => text.trim( ).toLocaleLowerCase( );
+
+// Whether the query is the start of the word "unknown", in English or the
+// user's language
+const queryMatchesUnknown = ( query: string, unknownLabel: string ) => {
+  const cleanedQuery = normalizeQuery( query );
+  if ( cleanedQuery.length < MIN_UNKNOWN_QUERY_LENGTH ) return false;
+  return [unknownLabel, "unknown"]
+    .some( label => normalizeQuery( label ).startsWith( cleanedQuery ) );
+};
 
 interface Props {
   query?: string;
@@ -31,6 +48,9 @@ interface Props {
   // component is rendered as its own navigation screen.
   focusAfterTransition?: boolean;
   isLoading?: boolean;
+  // When provided, searching for "unknown" offers an Unknown row that calls
+  // this, so the observation can be explicitly left without a taxon
+  onSelectUnknown?: ( ) => void;
   renderItem: ListRenderItem<RealmTaxon>;
   taxa: RealmTaxon[];
 }
@@ -38,11 +58,13 @@ interface Props {
 const TaxonSearch = ( {
   focusAfterTransition = false,
   isLoading = false,
+  onSelectUnknown,
   query = "",
   renderItem,
   setQuery,
   taxa = EMPTY_TAXA,
 }: Props ) => {
+  const { t } = useTranslation( );
   const { hasBottomTabBar } = useStackHost( );
   const { bottom } = useSafeAreaInsets( );
   const paddingBottom = !hasBottomTabBar
@@ -82,8 +104,31 @@ const TaxonSearch = ( {
     return unsubscribeTransitionEnd;
   }, [focusAfterTransition, navigation] );
 
+  const showUnknown = !!onSelectUnknown
+    && queryMatchesUnknown( query, t( "Unknown--taxon" ) );
+
+  const unknownHeader = showUnknown
+    ? (
+      <Pressable
+        className="flex-row items-center px-4 py-3 border-y-[1px] border-lightGray"
+        onPress={( ) => {
+          searchInputRef.current?.blur( );
+          Keyboard.dismiss( );
+          onSelectUnknown?.( );
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={t( "Unknown--taxon" )}
+        accessibilityHint={t( "Leaves-this-observation-without-a-taxon" )}
+        testID="Search.taxa.unknown"
+      >
+        <IconicTaxonIcon imageClassName="w-[62px] h-[62px]" />
+        <Body1 className="ml-3">{t( "Unknown--taxon" )}</Body1>
+      </Pressable>
+    )
+    : null;
+
   const emptyListComponent = useMemo( ( ) => (
-    query.length > 0
+    query.length > 0 && !showUnknown
       ? (
         <EmptySearchResults
           isLoading={isLoading}
@@ -92,7 +137,7 @@ const TaxonSearch = ( {
         />
       )
       : null
-  ), [query.length, isLoading] );
+  ), [query.length, isLoading, showUnknown] );
 
   // Make sure all of the results can be scrolled to even with the keyboard
   // up
@@ -125,6 +170,7 @@ const TaxonSearch = ( {
         onTouchCancel={( ) => setHeldTaxa( null )}
         renderItem={renderItem}
         keyExtractor={taxon => String( taxon.id )}
+        ListHeaderComponent={unknownHeader}
         ListEmptyComponent={emptyListComponent}
         ListFooterComponent={footerComponent}
       />

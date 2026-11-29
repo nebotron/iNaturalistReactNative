@@ -53,6 +53,26 @@ describe( "TaxonSearch", ( ) => {
     expect( await screen.findByTestId( `Search.taxa.${taxon.id}` ) ).toBeTruthy();
   } );
 
+  it( "offers Unknown when searching for unknown", ( ) => {
+    jest.spyOn( useTaxonSearch, "default" ).mockImplementation( () => (
+      { taxa: [], isLoading: false } ) );
+    renderComponent( <SuggestionsTaxonSearch /> );
+    const input = screen.getByTestId( "SearchTaxon" );
+    fireEvent.changeText( input, "unk" );
+    expect( screen.getByTestId( "Search.taxa.unknown" ) ).toBeVisible( );
+  } );
+
+  it( "does not offer Unknown for other searches", ( ) => {
+    jest.spyOn( useTaxonSearch, "default" ).mockImplementation( () => (
+      { taxa: mockTaxaList, isLoading: false } ) );
+    renderComponent( <SuggestionsTaxonSearch /> );
+    const input = screen.getByTestId( "SearchTaxon" );
+    fireEvent.changeText( input, "un" );
+    expect( screen.queryByTestId( "Search.taxa.unknown" ) ).toBeNull( );
+    fireEvent.changeText( input, "Some taxon" );
+    expect( screen.queryByTestId( "Search.taxa.unknown" ) ).toBeNull( );
+  } );
+
   it( "should render with no initial comment state", ( ) => {
     renderComponent( <SuggestionsTaxonSearch /> );
     const commentSection = screen.queryByText(

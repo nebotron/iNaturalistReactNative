@@ -1,7 +1,9 @@
+import { useRoute } from "@react-navigation/native";
 import {
   TaxonResult,
   TaxonSearch,
 } from "components/SharedComponents";
+import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
 import React, {
   useCallback,
   useState,
@@ -16,8 +18,20 @@ const SuggestionsTaxonSearch = ( ) => {
     taxa, isLoading, addRecentTaxon,
   } = useTaxonSearch( taxonQuery );
   const { t } = useTranslation( );
+  const { params } = useRoute<
+    NoBottomTabStackScreenProps<"SuggestionsTaxonSearch">["route"]
+    | TabStackScreenProps<"SuggestionsTaxonSearch">["route"]
+  >( );
 
   const navigateWithTaxonSelected = useNavigateWithTaxonSelected( { vision: false } );
+
+  // An identification needs a taxon, so Unknown is only offered when setting
+  // the observation's own taxon, not when adding an ID from ObsDetails
+  const canChooseUnknown = params?.lastScreen !== "ObsDetails";
+  const chooseUnknown = useCallback(
+    ( ) => navigateWithTaxonSelected( undefined ),
+    [navigateWithTaxonSelected],
+  );
 
   const renderTaxonResult = useCallback( ( { item: taxon, index } ) => (
     <TaxonResult
@@ -38,6 +52,9 @@ const SuggestionsTaxonSearch = ( ) => {
     <TaxonSearch
       focusAfterTransition
       isLoading={isLoading}
+      onSelectUnknown={canChooseUnknown
+        ? chooseUnknown
+        : undefined}
       query={taxonQuery}
       renderItem={renderTaxonResult}
       setQuery={setTaxonQuery}

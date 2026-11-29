@@ -1208,6 +1208,8 @@ Leave-your-observations-in-this-project = Leave your observations in this projec
 Leave-your-observations-revoke-hidden-coordinates = Leave your observations in this project but prevent curators from viewing their hidden coordinates
 # Title of a camera tip about plants
 Leaves = Leaves
+# Accessibility hint for the Unknown choice in taxon search
+Leaves-this-observation-without-a-taxon = Leaves this observation without a taxon.
 # Label for the lens a photo was taken with
 Lens = Lens
 # Header of the sheet for renaming a lens
