@@ -6,8 +6,8 @@ middle of the screen, which is a real multitouch gesture to the app.
 
   python3 pinch.py UDID OUT_DIR [--pinches N]
 
-Writes OUT_DIR/pinch-N.mp4, frames around the darkest moment, a contact
-sheet, and report.json; exits 1 if a frame flashed black.
+Writes OUT_DIR/pinch-N.mp4, frames around the flattest moment, a contact
+sheet, and report.json; exits 1 if the photo blanked in any frame.
 """
 import argparse
 import json
@@ -22,11 +22,13 @@ import numpy as np
 from PIL import Image
 import Quartz
 
-# Device size in points (iPhone 17 Pro Max) and the photo's band: the
-# full-width Group Photos cell covers the middle of the screen
+# Device size in points (iPhone 17 Pro Max), and the full-width Group Photos
+# cell's share of the screen's height
 DEVICE_W, DEVICE_H = 440, 956
-BAND_PTS = 40
-DARK_LUMA = 24
+CELL_TOP, CELL_BOTTOM = 0.07, 0.50
+# A blanked photo (black, or the cell's grey backing) leaves the cell nearly
+# flat: its contrast falls well below the photo's
+BLANK_CONTRAST = 0.4
 
 
 def simulator_window():
@@ -89,20 +91,18 @@ def frames( path ):
         yield np.frombuffer( raw, dtype=np.uint8 ).reshape( h, w, 3 )
 
 
-def dark_fraction( frame ):
-    h, w, _ = frame.shape
-    mid = h // 2
-    band = int( BAND_PTS * h / DEVICE_H )
-    region = frame[mid - band:mid + band].astype( np.float32 )
-    luma = 0.299 * region[..., 0] + 0.587 * region[..., 1] + 0.114 * region[..., 2]
-    return float( ( luma < DARK_LUMA ).mean( ) )
+def contrast( frame ):
+    h = frame.shape[0]
+    cell = frame[int( h * CELL_TOP ):int( h * CELL_BOTTOM )].astype( np.float32 )
+    luma = 0.299 * cell[..., 0] + 0.587 * cell[..., 1] + 0.114 * cell[..., 2]
+    return float( luma.std( ) )
 
 
 def main( ):
     parser = argparse.ArgumentParser( )
     parser.add_argument( "udid" )
     parser.add_argument( "out" )
-    parser.add_argument( "--pinches", type=int, default=2 )
+    parser.add_argument( "--pinches", type=int, default=3 )
     args = parser.parse_args( )
     os.makedirs( args.out, exist_ok=True )
     print( "Accessibility trusted:", Quartz.AXIsProcessTrusted( ) if hasattr( Quartz, "AXIsProcessTrusted" ) else "unknown" )
@@ -124,32 +124,32 @@ def main( ):
         recorder.send_signal( signal.SIGINT )
         recorder.wait( timeout=30 )
 
-        darks = []
+        contrasts = []
         kept = []
-        for i, frame in enumerate( frames( video ) ):
-            darks.append( dark_fraction( frame ) )
+        for frame in frames( video ):
+            contrasts.append( contrast( frame ) )
             kept.append( Image.fromarray( frame ).reduce( 6 ) )
-        if not darks:
+        if not contrasts:
             sys.exit( f"{video} has no frames" )
-        baseline = darks[0]
-        peak = int( np.argmax( darks ) )
+        baseline = contrasts[0]
+        peak = int( np.argmin( contrasts ) )
         first = np.asarray( kept[0], dtype=np.float32 )
         last = np.asarray( kept[-1], dtype=np.float32 )
         changed = float( np.abs( first - last ).mean( ) )
         result = {
             "video": os.path.basename( video ),
-            "frames": len( darks ),
-            "baseline_dark": round( baseline, 3 ),
-            "peak_dark": round( darks[peak], 3 ),
-            "peak_frame": peak,
+            "frames": len( contrasts ),
+            "baseline_contrast": round( baseline, 1 ),
+            "lowest_contrast": round( contrasts[peak], 1 ),
+            "lowest_frame": peak,
+            # Near 0 when the pinch didn't register
             "first_to_last_change": round( changed, 2 ),
-            "dark_by_frame": [round( d, 3 ) for d in darks],
+            "contrast_by_frame": [round( c, 1 ) for c in contrasts],
         }
-        # A flash: most of the photo's band goes black that wasn't before
-        result["flashed"] = darks[peak] - baseline > 0.5
+        result["flashed"] = contrasts[peak] < baseline * BLANK_CONTRAST
         flashed = flashed or result["flashed"]
         report["pinches"].append( result )
-        print( json.dumps( {k: v for k, v in result.items( ) if k != "dark_by_frame"} ) )
+        print( json.dumps( {k: v for k, v in result.items( ) if k != "contrast_by_frame"} ) )
 
         for i in range( max( 0, peak - 2 ), min( len( kept ), peak + 3 ) ):
             kept[i].save( os.path.join( args.out, f"pinch-{n + 1}-frame-{i:03d}.png" ) )
@@ -166,7 +166,7 @@ def main( ):
     report["flashed"] = flashed
     with open( os.path.join( args.out, "report.json" ), "w" ) as f:
         json.dump( report, f, indent=2 )
-    print( "FLASHED" if flashed else "No black flash" )
+    print( "FLASHED" if flashed else "No blank frame" )
     sys.exit( 1 if flashed else 0 )
 
 

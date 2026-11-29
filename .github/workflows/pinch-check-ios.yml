@@ -1,6 +1,6 @@
 ##
 # Pinches a photo in the Group Photos grid on an iOS Simulator, records the
-# screen, and fails if the photo flashes black (e2e/pinch-check). Runs on the
+# screen, and fails if the photo blanks (e2e/pinch-check). Runs on the
 # simulator-app artifact of an App Store listing run (appstore-ios.yml), so
 # no build of its own; uploads the recordings, frames and report as the
 # pinch-check artifact.
