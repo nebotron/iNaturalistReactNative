@@ -244,6 +244,10 @@ class Photo extends Realm.Object {
     return url?.replace( "square", "medium" );
   }
 
+  static displaySmallPhoto( url?: string ) {
+    return url?.replace( "square", "small" );
+  }
+
   static displayOriginalPhoto( url?: string ) {
     return url?.replace( "square", "original" );
   }
@@ -252,8 +256,9 @@ class Photo extends Realm.Object {
   // local file, and those URLs have never been fetched, so the newest
   // observations would all download bytes the device already has. Store the
   // uploaded file in the image cache under the sizes the app's photo-heavy
-  // screens load: original (observation lists and the media viewer), large
-  // (observation details) and medium (the Me tab's grids). The file is the
+  // screens load: original (Identify and the media viewer), large
+  // (observation details), medium (the Me tab's grids) and small (observation
+  // lists). The file is the
   // upload itself, so it is the same picture the server serves. Must finish
   // before the photo is marked synced, or a screen can request the remote URL
   // first. iOS only; a no-op elsewhere.
@@ -265,6 +270,7 @@ class Photo extends Realm.Object {
       Photo.displayOriginalPhoto( remoteUrl ),
       Photo.displayLargePhoto( remoteUrl ),
       Photo.displayMediumPhoto( remoteUrl ),
+      Photo.displaySmallPhoto( remoteUrl ),
     ];
     try {
       await seedCache( sources, stripFilePrefix( localUri ) );
@@ -293,6 +299,14 @@ class Photo extends Realm.Object {
     return (
       Photo.preferredLocalPhotoUri( photo )
       || Photo.displayMediumPhoto( photo?.url )
+      || Photo.getLocalPhotoUri( photo?.localFilePath )
+    );
+  }
+
+  static displayLocalOrRemoteSmallPhoto( photo: RealmPhoto ) {
+    return (
+      Photo.preferredLocalPhotoUri( photo )
+      || Photo.displaySmallPhoto( photo?.url )
       || Photo.getLocalPhotoUri( photo?.localFilePath )
     );
   }

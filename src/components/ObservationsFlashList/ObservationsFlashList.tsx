@@ -36,7 +36,7 @@ import {
 import useStore from "stores/useStore";
 
 import ObsPressable from "./ObsPressable";
-import { photoFromObservation, photosFromObservation } from "./util";
+import { photoFromObservation } from "./util";
 
 const { useRealm } = RealmContext;
 
@@ -348,10 +348,10 @@ const ObservationsFlashList = ( {
 
   // The URL each layout's tile draws its photo from (before ObsImage picks a
   // size for the tile), so a prefetch fills the cache entry the tile reads:
-  // ObsGridItem uses large, ObsListItem original.
+  // ObsGridItem uses large, ObsListItem small.
   const tilePhotoUri = useCallback( ( photo: RealmPhoto ) => ( layout === "grid"
     ? Photo.displayLocalOrRemoteLargePhoto( photo )
-    : Photo.displayLocalOrRemoteOriginalPhoto( photo ) ), [layout] );
+    : Photo.displayLocalOrRemoteSmallPhoto( photo ) ), [layout] );
 
   const handleViewableItemsChanged = useCallback(
     ( { viewableItems }: { viewableItems: ViewToken<unknown>[] } ) => {
@@ -363,7 +363,9 @@ const ObservationsFlashList = ( {
 
       const currentData = dataRef.current;
 
-      // Priority 1: first photo of the upcoming items in the vertical scroll
+      // The first photo of each upcoming item only. Every carousel photo of the
+      // items on screen too queued 434 photos in 10 s while scrolling the list
+      // on Nov 29, and memory climbed 2.5 GB in 30 s to an out-of-memory kill.
       const nextItemUrls: string[] = [];
       for (
         let i = maxVisibleIndex + 1;
@@ -381,28 +383,12 @@ const ObservationsFlashList = ( {
         }
       }
 
-      // Priority 2: carousel photos beyond the first for currently visible items
-      const carouselUrls: string[] = [];
-      for ( const token of viewableItems ) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const obs = token.item as any;
-        if ( !obs?.empty ) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const photos = photosFromObservation( obs );
-          for ( let i = 1; i < photos.length; i += 1 ) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const url = tilePhotoUri( photos[i] as any );
-            if ( url ) carouselUrls.push( url );
-          }
-        }
-      }
-
       // The sizes the grid tiles draw, so the prefetch fills the cache they read
       const tilePx = layout !== "list" && typeof gridItemStyle?.width === "number"
         ? Math.ceil( gridItemStyle.width * PixelRatio.get( ) )
         : null;
       // Local files are already on disk
-      const allUrls = [...nextItemUrls, ...carouselUrls]
+      const allUrls = nextItemUrls
         .filter( url => /^https?:\/\//i.test( url ) )
         .map( url => ( tilePx
           ? photoUriForPixelSize( url, tilePx )

@@ -94,8 +94,11 @@ const ObsListItem = ( {
     observation?.uuid,
   ] );
 
+  // The small size: the row draws its photos as thumbnails, and originals
+  // (up to 2048px, often over a megabyte) were most of what memory climbed on
+  // while scrolling the list
   const allPhotos = useMemo( ( ) => photosFromObservation( observation ).map(
-    p => ( { uri: Photo.displayLocalOrRemoteOriginalPhoto( p ) } ),
+    p => ( { uri: Photo.displayLocalOrRemoteSmallPhoto( p ) } ),
   ), [observation] );
 
   return (
@@ -108,7 +111,7 @@ const ObsListItem = ( {
           key={observation.uuid}
           autoDetectSubject={explore && !belongsToCurrentUser}
           source={{
-            uri: Photo.displayLocalOrRemoteOriginalPhoto(
+            uri: Photo.displayLocalOrRemoteSmallPhoto(
               photoFromObservation( observation ),
             ),
           }}
