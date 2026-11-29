@@ -17,7 +17,7 @@ const animalCropLog = createUrlKeyedFirebaseLog<NormalizedCrop>( {
   storageKey: "animalCropLog",
   firebasePath: "crop_log",
   // The same photo is framed under whichever size variant the screen happens to
-  // display (the media viewer saves the original URL, Suggestions looks the
+  // display (the crop editor saves the original URL, Suggestions looks the
   // medium one up), and the crop is normalized so it means the same thing at
   // every size. Key on the large URL both ways so a framing saved on one screen
   // is found on the next.
@@ -48,8 +48,8 @@ export const maintainAnimalCropLog = ( ) => animalCropLog.maintain( );
 export const getAnimalCrop = ( url: string ): NormalizedCrop | null => animalCropLog.get( url );
 
 // Notified whenever any crop is saved or removed, so screens showing a framed
-// photo can pick up a framing the user just made somewhere else (e.g. pinching
-// in the media viewer opened from the Add an ID screen).
+// photo can pick up a framing the user just made somewhere else (e.g. saving
+// in the crop editor opened from the Add an ID screen).
 export const subscribeAnimalCropLog = (
   listener: ( ) => void,
 ): ( ) => void => animalCropLog.subscribe( listener );

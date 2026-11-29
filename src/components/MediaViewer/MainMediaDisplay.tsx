@@ -14,16 +14,12 @@ import {
 import type { CarouselRenderItem, ICarouselInstance } from "react-native-reanimated-carousel";
 import Carousel from "react-native-reanimated-carousel";
 import Photo from "realmModels/Photo";
-import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
-import {
-  imageZoomTransformToNormalizedCrop,
-  imageZoomTransformToNormalizedRect,
-} from "sharedHelpers/imageZoomTransformToCrop";
+import { imageZoomTransformToNormalizedRect } from "sharedHelpers/imageZoomTransformToCrop";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
 import useTranslation from "sharedHooks/useTranslation";
 
-import CustomImageZoom, { SUBJECT_CROP_FRAME_FRACTION } from "./CustomImageZoom";
+import CustomImageZoom from "./CustomImageZoom";
 import OverlayIconButton from "./OverlayIconButton";
 import type { SharedZoomableImageRef } from "./SharedZoomableImage";
 
@@ -111,7 +107,7 @@ const MainMediaDisplay = ( {
   setSelectedMediaIndex,
 }: Props ) => {
   const { t } = useTranslation( );
-  const { screenWidth, screenHeight } = useDeviceOrientation( );
+  const { screenWidth } = useDeviceOrientation( );
   const [zooming, setZooming] = useState( false );
   // Keyed by uri: every photo the carousel has rendered reports its size, so a
   // single slot would hold whichever neighbour loaded last.
@@ -132,35 +128,6 @@ const MainMediaDisplay = ( {
   const deletePhotoLabel = t( "Delete-photo" );
   const deleteSoundLabel = t( "Delete-sound" );
   const cropPhotoLabel = t( "Crop-editor" );
-
-  const handleInteractionEnd = useCallback( ( ) => {
-    const currentIndex = selectedMediaIndex;
-    if ( currentIndex >= photos.length ) return;
-
-    const photo = photos[currentIndex];
-    const photoUrl = Photo.displayLocalOrRemoteOriginalPhoto( photo );
-    const zoomRef = currentZoomRefRef.current;
-    const imageDims = imageDimensionsRef.current.get( photoUrl );
-
-    if ( !zoomRef || !imageDims ) return;
-
-    try {
-      const transform = zoomRef.readTransform( );
-      // Convert zoom transform to normalized crop (0-1 range)
-      const crop = imageZoomTransformToNormalizedCrop(
-        imageDims.width,
-        imageDims.height,
-        screenWidth,
-        screenHeight,
-        // Must match the framing fraction so a framed subject round-trips.
-        Math.min( screenWidth, screenHeight ) * SUBJECT_CROP_FRAME_FRACTION,
-        transform,
-      );
-      saveAnimalCrop( photoUrl, crop );
-    } catch {
-      // Silently fail if we can't read the transform or save the crop
-    }
-  }, [photos, selectedMediaIndex, screenWidth, screenHeight] );
 
   // The part of the photo inside the zoom viewport at its current pan and
   // zoom, so sharing shares exactly what is on screen.
@@ -203,8 +170,9 @@ const MainMediaDisplay = ( {
           setZooming={setZooming}
           selectedMediaIndex={selectedMediaIndex}
           autoDetectSubject={autoDetectSubject}
-          // Pinching here logs the framing, so reopening or paging back to this
-          // photo shows it framed the way the user left it.
+          // Shows a framing the user made elsewhere (a grid pinch, the crop
+          // editor). Pinching here is only for a closer look: it isn't logged,
+          // so it never reframes the photo in a grid.
           restoreFramedCrop
           detectUri={uri}
           zoomRef={( ref: SharedZoomableImageRef | null ) => {
@@ -215,7 +183,6 @@ const MainMediaDisplay = ( {
           onSwipeToClose={onClose}
           onSingleTap={onTapPhoto}
           onImageDimensionsChange={dims => imageDimensionsRef.current.set( uri, dims )}
-          onInteractionEnd={handleInteractionEnd}
         />
         <Animated.View
           style={[StyleSheet.absoluteFill, { opacity: controlsOpacity }]}

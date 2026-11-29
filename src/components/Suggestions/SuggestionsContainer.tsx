@@ -393,9 +393,9 @@ const SuggestionsContainer = ( ) => {
     ],
   );
 
-  // Framing the selected photo by hand — pinching it in the media viewer this
-  // screen opens, or saving in the crop editor — is a request to identify that
-  // region, so the photo is scored again with the new framing.
+  // Framing the selected photo by hand — saving in the crop editor this screen
+  // opens — is a request to identify that region, so the photo is scored
+  // again with the new framing.
   const selectedCrop = useSyncExternalStore(
     subscribeAnimalCropLog,
     ( ) => cropSignature( selectedPhotoUri ),

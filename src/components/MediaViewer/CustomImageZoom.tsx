@@ -43,9 +43,8 @@ interface Props {
   // grid and crop editor.
   autoDetectSubject?: boolean;
   // Frame the image to a crop the user made by hand (a crop log entry), without
-  // ever running the detector. Pinching an image logs a crop, so this is what
-  // brings that framing back when the photo is shown again. Screens that do
-  // their own framing (the crop editor) leave it off.
+  // ever running the detector, e.g. a grid pinch or a crop editor save.
+  // Screens that do their own framing (the crop editor) leave it off.
   restoreFramedCrop?: boolean;
   // Canonical URL to run detection / crop-log lookup against, when it differs
   // from the (possibly tone-mapped) display `uri`. Defaults to `uri`.
