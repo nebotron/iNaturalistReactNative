@@ -140,6 +140,8 @@ export interface LayoutSlice {
     recentTaxonIds: number[];
     hotspotStops: HotspotStop[] | null;
     setHotspotStops: ( stops: HotspotStop[] ) => void;
+    hotspotSelectedId: string | null;
+    setHotspotSelectedId: ( id: string | null ) => void;
     addRecentTaxonId: ( taxonId: number ) => void;
   };
 }
@@ -429,6 +431,15 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         hotspotStops: stops,
+      },
+    } ) ),
+    // Hotspot selected on the Wildlife Hotspots screen, reselected when the
+    // screen remounts or its hotspots reload (e.g. back from a hotspot link)
+    hotspotSelectedId: null,
+    setHotspotSelectedId: id => set( state => ( {
+      layout: {
+        ...state.layout,
+        hotspotSelectedId: id,
       },
     } ) ),
     // Last viewport seen by the user in the Explore map

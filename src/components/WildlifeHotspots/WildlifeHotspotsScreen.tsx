@@ -347,6 +347,16 @@ const WildlifeHotspotsScreen = ( {
   }, [stops, setSavedStops] );
   const [userLocation, setUserLocation] = useState<LatLng | null>( null );
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>( null );
+  // The selection is kept across visits, so coming back (e.g. from a hotspot
+  // opened in Explore) reselects the hotspot the user left on
+  const setSavedSelectedHotspotId = useStore( state => state.layout.setHotspotSelectedId );
+  const selectionRestoredRef = useRef( false );
+  useEffect( () => {
+    // Not until the saved selection has been restored, or the initial null
+    // would overwrite it
+    if ( !selectionRestoredRef.current ) return;
+    setSavedSelectedHotspotId( selectedHotspotId );
+  }, [selectedHotspotId, setSavedSelectedHotspotId] );
   const [hotspotRouteCoords, setHotspotRouteCoords] = useState<RoutePoint[]>( [] );
   const [hotspotRouteDurationSec, setHotspotRouteDurationSec] = useState<number | null>( null );
   const [hotspotRouteLoading, setHotspotRouteLoading] = useState( false );
@@ -608,8 +618,17 @@ const WildlifeHotspotsScreen = ( {
     setActiveSuggestions( null );
   }, [] );
 
+  // Only on a change, not on mount, so a restored route keeps its saved
+  // selection
+  const lastSearchRef = useRef( { stops, filterParams } );
   useEffect( () => {
+    const last = lastSearchRef.current;
+    if ( last.stops === stops && last.filterParams === filterParams ) return;
+    lastSearchRef.current = { stops, filterParams };
     if ( !routeReady ) return;
+    // A different route or search has different hotspots
+    selectionRestoredRef.current = true;
+    setSavedSelectedHotspotId( null );
     setSelectedHotspotId( null );
     setHotspotRouteCoords( [] );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -647,8 +666,9 @@ const WildlifeHotspotsScreen = ( {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedHotspotId, stops] );
 
-  // Each newly loaded set of hotspots opens with hotspot 1 selected. Keyed on
-  // the array itself, so deselecting doesn't immediately reselect it.
+  // Each newly loaded set of hotspots opens with the hotspot selected before,
+  // if it's still among them, or else hotspot 1. Keyed on the array itself,
+  // so deselecting doesn't immediately reselect it.
   const handleHotspotPressRef = useRef( handleHotspotPress );
   handleHotspotPressRef.current = handleHotspotPress;
   const autoSelectedHotspotsRef = useRef<Hotspot[] | null>( null );
@@ -656,9 +676,14 @@ const WildlifeHotspotsScreen = ( {
     if ( loading || hotspots.length === 0 ) return;
     if ( autoSelectedHotspotsRef.current === hotspots ) return;
     autoSelectedHotspotsRef.current = hotspots;
-    // handleHotspotPress toggles, so it isn't called if 1 is already selected
-    if ( selectedHotspotId === hotspots[0].id ) return;
-    handleHotspotPressRef.current( hotspots[0] );
+    const savedId = selectionRestoredRef.current
+      ? selectedHotspotId
+      : useStore.getState( ).layout.hotspotSelectedId;
+    selectionRestoredRef.current = true;
+    const target = hotspots.find( h => h.id === savedId ) ?? hotspots[0];
+    // handleHotspotPress toggles, so it isn't called if it's already selected
+    if ( selectedHotspotId === target.id ) return;
+    handleHotspotPressRef.current( target );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, hotspots] );
 
