@@ -7,7 +7,6 @@ import React, {
   useState,
 } from "react";
 import { PixelRatio } from "react-native";
-import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import { computeCropPanTranslateLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
@@ -25,9 +24,6 @@ interface Props {
   uri: string;
   // Decode the local file at full resolution rather than at the tile's size
   fullResolution?: boolean;
-  // Where a pinch is logged as this photo's framing. Left out, the caller
-  // handles the new framing itself through onCropChange.
-  logUri?: string;
   // Known dimensions, e.g. from subject detection. Without them the tile
   // learns the dimensions from the image once it loads.
   imageWidth?: number;
@@ -91,7 +87,6 @@ const frameCropTransform = (
 const ObsImageZoomable = ( {
   uri,
   fullResolution,
-  logUri,
   imageWidth: knownImageWidth,
   imageHeight: knownImageHeight,
   initialCrop,
@@ -135,9 +130,8 @@ const ObsImageZoomable = ( {
   // one to apply.
   const knownCropsRef = useRef<NormalizedCrop[]>( [] );
 
-  // On gesture end, report the framed region. Logged by logUri (the canonical
-  // photo URL) rather than uri (which may be a tone-mapped or thumbnail file)
-  // so the entry is findable on lookup.
+  // On gesture end, report the framed region to a caller that owns the
+  // framing. A pinch is otherwise not saved anywhere.
   const handleInteractionEnd = useCallback( ( ) => {
     if ( !zoomRef.current ) return;
     if ( imageWidth <= 0 || imageHeight <= 0 ) return;
@@ -151,9 +145,8 @@ const ObsImageZoomable = ( {
       zoomRef.current.readTransform( ),
     );
     knownCropsRef.current = [...knownCropsRef.current.slice( -4 ), crop];
-    if ( logUri ) saveAnimalCrop( logUri, crop );
     onCropChange?.( crop, { width: imageWidth, height: imageHeight } );
-  }, [logUri, imageWidth, imageHeight, onCropChange, size] );
+  }, [imageWidth, imageHeight, onCropChange, size] );
 
   // Frame the starting crop once the image dimensions are known.
   // applyTransform only sets shared values, so it is safe to call regardless

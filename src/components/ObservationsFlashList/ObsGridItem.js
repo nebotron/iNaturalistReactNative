@@ -152,7 +152,8 @@ const ObsGridItem = ( {
       key={observation.uuid}
       // Other people's photos start framed on their detected subject, unless
       // the detector isn't confident, when they're shown whole. The user's own
-      // start whole. A framing the user pinched to wins over both.
+      // start whole. A framing saved in the crop editor wins over both;
+      // a pinch is only for a closer look and isn't kept.
       autoDetectSubject={explore && !isOwnObs}
       minSubjectConfidence={GRID_SUBJECT_MIN_CONFIDENCE}
       zoomable

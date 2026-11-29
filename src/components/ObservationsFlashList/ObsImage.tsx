@@ -33,12 +33,13 @@ interface Props {
   };
   white?: boolean;
   // Lets a two-finger pinch zoom and pan the photo even without subject
-  // detection; the photo starts whole (or at a framing the user logged
-  // earlier) and a pinch is logged as its framing.
+  // detection; the photo starts whole (or at a framing saved in the crop
+  // editor). A pinch is only for a closer look and isn't saved, so the photo
+  // is whole again the next time it's shown.
   zoomable?: boolean;
   // Hands the framing to the caller instead: the photo starts at zoomCrop
-  // and a pinch reports its new framing through onZoomCropChange rather than
-  // logging it (Group Photos, which crops the file itself).
+  // and a pinch reports its new framing through onZoomCropChange (Group
+  // Photos, which crops the file itself).
   zoomCrop?: NormalizedCrop | null;
   // Identifies the photo when uri can move to another file of the same photo
   // (Group Photos' first crop copies the original to keep it). The zoomable
@@ -197,9 +198,6 @@ const ObsImage = ( {
           uri={displayUri}
           // Group Photos frames the file itself, so it's drawn at full resolution
           fullResolution={cropControlled}
-          logUri={cropControlled
-            ? undefined
-            : uri.uri}
           imageWidth={detection?.imageWidth}
           imageHeight={detection?.imageHeight}
           initialCrop={cropControlled
