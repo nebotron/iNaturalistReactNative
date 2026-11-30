@@ -252,7 +252,8 @@ const ExploreResults = ( ) => {
   const needsPermission = isNearby && hasPermissions === false && !hasBlockedPermissions;
   const nearbyResolved = !isNearby || nearbyCoords !== undefined;
   // Excluded species ("Unobserved by me", or those in a saved search) can't be
-  // applied until they're resolved, and nothing is fetched until then
+  // applied until they're known, and nothing is fetched until then. Ones
+  // resolved before are applied while they're resolved again.
   const excludedSpecies = useExcludedSpecies( state, {
     searchCount: appliedSearchCount,
     offline: isConnected === false,
