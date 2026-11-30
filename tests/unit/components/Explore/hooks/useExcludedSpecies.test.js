@@ -84,8 +84,8 @@ describe( "useExcludedSpecies", ( ) => {
 
     resolveExcludedSpeciesIds.mockResolvedValueOnce( [4] );
     rerender( { searchCount: 1 } );
-    // Not the old ones while the new ones load
-    expect( result.current.ids ).toBeUndefined( );
+    // The old ones stay applied while the new ones load
+    expect( result.current.ids ).toEqual( [1, 2, 3] );
     await waitFor( ( ) => expect( result.current.ids ).toEqual( [4] ) );
   } );
 
@@ -125,9 +125,30 @@ describe( "useExcludedSpecies", ( ) => {
       jest.spyOn( Date, "now" ).mockReturnValue( later );
       resolveExcludedSpeciesIds.mockResolvedValueOnce( [4] );
       const { result } = renderWith( queryClient );
-      expect( result.current.ids ).toBeUndefined( );
+      // The old ones are applied until then
+      expect( result.current.ids ).toEqual( [1, 2, 3] );
       await waitFor( ( ) => expect( result.current.ids ).toEqual( [4] ) );
+      expect( resolveExcludedSpeciesIds ).toHaveBeenCalledTimes( 2 );
     } );
+  } );
+
+  it( "applies the species saved last run while they're resolved again", async ( ) => {
+    resolveExcludedSpeciesIds.mockResolvedValueOnce( [1, 2, 3] );
+    const view = renderExcludedSpecies( { offline: false } );
+    await waitFor( ( ) => expect( view.result.current.ids ).toEqual( [1, 2, 3] ) );
+    // Lets the write to disk, on a timer, happen
+    await new Promise( resolve => { setTimeout( resolve, 10 ); } );
+    view.unmount( );
+
+    let finishResolving;
+    resolveExcludedSpeciesIds.mockReturnValueOnce( new Promise( resolve => {
+      finishResolving = resolve;
+    } ) );
+    const { result } = renderExcludedSpecies( { offline: false } );
+    expect( result.current.ids ).toEqual( [1, 2, 3] );
+    await waitFor( ( ) => expect( resolveExcludedSpeciesIds ).toHaveBeenCalledTimes( 2 ) );
+    finishResolving( [4] );
+    await waitFor( ( ) => expect( result.current.ids ).toEqual( [4] ) );
   } );
 
   it( "reports the error offline when nothing was resolved earlier", async ( ) => {

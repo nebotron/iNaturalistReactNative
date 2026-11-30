@@ -40,8 +40,9 @@ interface Options {
 interface ExcludedSpecies {
   // Whether the search leaves any species out at all
   active: boolean;
-  // Undefined until resolved after this screen mounted (or the search was last
-  // applied), or when resolving failed
+  // The latest resolved, or while they're resolved again, the ones resolved
+  // before (in memory or saved to disk). Undefined until any are known, or
+  // when resolving failed and the saved ones can't stand in.
   ids?: number[];
   // Why they couldn't be resolved, e.g. a MissingSavedSearchError
   error: Error | null;
@@ -118,7 +119,7 @@ const useExcludedSpecies = (
   } );
   const reused = reusedHash === queryHash;
   const [fetchedFor, setFetchedFor] = useState( refetchWhen );
-  // Until the refetch below starts, what's shown is for the old ones
+  // Until the refetch below starts, an error is from the old request
   const refetchPending = fetchedFor !== refetchWhen;
 
   const {
@@ -152,9 +153,8 @@ const useExcludedSpecies = (
       }
     },
     enabled: active && enabled,
-    // Resolved again each time Explore opens, showing nothing until then, so
-    // the saved copy only stands in when that fails, unless it was resolved
-    // in the last few minutes
+    // Resolved again each time Explore opens, unless it was resolved in the
+    // last few minutes, with the saved copy applied meanwhile
     refetchOnMount: reused
       ? false
       : "always",
@@ -173,12 +173,13 @@ const useExcludedSpecies = (
   }, [refetchPending, refetchWhen, active, enabled, refetch] );
 
   const settled = ( isFetchedAfterMount || reused ) && !isFetching && !refetchPending;
-  // Offline or when the request fails, the species resolved last time, as
-  // React Query keeps them, rather than an error
+  // While they're resolved again, and offline or when the request fails, the
+  // species resolved last time, as React Query keeps them, so the results
+  // shown for them stay up rather than a spinner (or an error)
   const usable = !error || ( data && canUseSavedSpecies( error ) );
   return {
     active,
-    ids: settled && usable
+    ids: usable
       ? data
       : undefined,
     error: settled && !usable
