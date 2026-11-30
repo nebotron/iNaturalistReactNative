@@ -288,4 +288,37 @@ describe( "Photo Import", ( ) => {
     } );
     expect( screen.getByTestId( `PhotoGallery.${keptNode.image.uri}` ) ).toBeTruthy( );
   } );
+
+  it( "should ask for larger pages while every loaded photo is hidden", async ( ) => {
+    const hiddenNodes = [1, 2, 3].map( n => makeMockNode( `hidden_page_${n}`, 1234567890 - n ) );
+    const shownNode = makeMockNode( "shown_after_hidden_pages", 1234567800 );
+    const realm = global.mockRealms[__filename];
+    recordUploadedDevicePhotoUris( realm, hiddenNodes.map( node => `ph://${node.id}` ) );
+    const pages = {
+      start: { nodes: [hiddenNodes[0]], next: "page2" },
+      page2: { nodes: [hiddenNodes[1]], next: "page3" },
+      page3: { nodes: [hiddenNodes[2]], next: "page4" },
+      page4: { nodes: [shownNode], next: undefined },
+    };
+    const getPhotos = jest.spyOn( CameraRoll, "getPhotos" ).mockImplementation(
+      async ( { after } ) => {
+        const page = pages[after ?? "start"];
+        return {
+          page_info: { end_cursor: page.next, has_next_page: !!page.next },
+          edges: page.nodes.map( node => ( { node } ) ),
+        };
+      },
+    );
+    // The spy is shared with earlier tests
+    getPhotos.mockClear( );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    await waitFor( ( ) => {
+      expect( screen.getByTestId( `PhotoGallery.${shownNode.image.uri}` ) ).toBeVisible( );
+    }, { timeout: 10_000 } );
+    const pickerPageSizes = getPhotos.mock.calls
+      .filter( ( [params] ) => params.assetType === "All" )
+      .map( ( [params] ) => params.first );
+    expect( pickerPageSizes ).toEqual( [60, 120, 240, 480] );
+  } );
 } );

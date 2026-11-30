@@ -84,6 +84,12 @@ const { useRealm } = RealmContext;
 const logger = log.extend( "PhotoGallery" );
 
 const PAGE_SIZE = 60;
+// While every photo loaded so far is hidden as saved, each page asks for
+// twice as many as the last, up to this. Every page after the first makes
+// iOS walk the library from the top to find its cursor, and pickers for
+// people who save most of what they shoot read 19 pages of 96% hidden photos
+// before showing anything (2.4-3.7 s, photo_gallery_slow_open, Nov 28-29).
+const MAX_FILL_PAGE_SIZE = 960;
 
 type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["include"]>;
 
@@ -160,6 +166,7 @@ const PhotoGallery = ( {
   const [importedCount, setImportedCount] = useState( 0 );
   const [failedCount, setFailedCount] = useState( 0 );
   const isFetchingRef = useRef( false );
+  const pageSizeRef = useRef( PAGE_SIZE );
   const importingRef = useRef( false );
   // How long the picker took to show its first photo, and how many pages it
   // had to read to get there (see the slow-open report below).
@@ -230,9 +237,10 @@ const PhotoGallery = ( {
       return;
     }
     isFetchingRef.current = true;
+    if ( !after ) pageSizeRef.current = PAGE_SIZE;
     try {
       const result = await CameraRoll.getPhotos( {
-        first: PAGE_SIZE,
+        first: pageSizeRef.current,
         assetType: "All",
         after,
         // "location" is PHAsset.location, which is where a location set by
@@ -496,7 +504,10 @@ const PhotoGallery = ( {
   // is empty and onEndReached never fires, so keep fetching automatically
   // until a finalized section appears or there are no more photos.
   useEffect( ( ) => {
-    if ( !loading && hasNextPage && photos.length > 0 && galleryItems.length === 0 ) {
+    if ( galleryItems.length > 0 ) {
+      pageSizeRef.current = PAGE_SIZE;
+    } else if ( !loading && hasNextPage && photos.length > 0 && !isFetchingRef.current ) {
+      pageSizeRef.current = Math.min( pageSizeRef.current * 2, MAX_FILL_PAGE_SIZE );
       loadMore( );
     }
   }, [loading, hasNextPage, photos.length, galleryItems.length, loadMore] );
