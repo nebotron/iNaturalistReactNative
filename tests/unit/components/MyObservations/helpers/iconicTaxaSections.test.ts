@@ -384,16 +384,20 @@ describe( "buildIconicTaxaRows with held uploads", ( ) => {
     may: { id: 1, time_observed_at: "2026-05-01T12:00:00+00:00" },
     march: { id: 2, time_observed_at: "2026-03-01T12:00:00+00:00" },
     uploaded: { id: 3, observed_on_string: "2026-04-01T12:00:00" },
+    unsynced: { observed_on_string: "2026-04-15T12:00:00" },
+    undated: {},
   };
 
   const rowsWith = ( {
     sections,
     unsyncedByCategory = new Map( ),
     uploadsByCategory,
+    sort = OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST,
   }: {
     sections: Map<ICONIC_TAXA_GROUP, IconicTaxaSectionState>;
     unsyncedByCategory?: Map<ICONIC_TAXA_GROUP, string[]>;
     uploadsByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
+    sort?: OBSERVATIONS_SORT;
   } ) => buildIconicTaxaRows( {
     collapsedCategories: new Set( ),
     orderedCounts: [
@@ -403,19 +407,31 @@ describe( "buildIconicTaxaRows with held uploads", ( ) => {
     sections,
     unsyncedByCategory,
     uploadsByCategory,
-    sort: OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST,
+    sort,
     getObservationByUuid: uuid => observations[uuid] ?? null,
   } );
 
-  it( "keeps unsynced observations pinned at the top while placing a held upload by "
-    + "sort", ( ) => {
+  it( "places unsynced observations by their observed date under a date-observed sort, "
+    + "pinning one with no date at the top", ( ) => {
     const rows = rowsWith( {
       sections: new Map( [[ICONIC_TAXA_GROUP.AVES, section( { uuids: ["may", "march"] } )]] ),
-      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["unsynced"]]] ),
+      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["undated", "unsynced"]]] ),
       uploadsByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["uploaded"]]] ),
     } );
 
-    expect( tileKeys( rows ) ).toEqual( ["unsynced", "may", "uploaded", "march"] );
+    expect( tileKeys( rows ) )
+      .toEqual( ["undated", "may", "unsynced", "uploaded", "march"] );
+  } );
+
+  it( "keeps unsynced observations pinned at the top under a sort by server-only data", ( ) => {
+    const rows = rowsWith( {
+      sections: new Map( [[ICONIC_TAXA_GROUP.AVES, section( { uuids: ["march", "may"] } )]] ),
+      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["unsynced"]]] ),
+      uploadsByCategory: new Map( ),
+      sort: OBSERVATIONS_SORT.DATE_UPLOADED_OLDEST,
+    } );
+
+    expect( tileKeys( rows ) ).toEqual( ["unsynced", "march", "may"] );
   } );
 
   it( "shows a held upload only under its local category when the server still lists it "

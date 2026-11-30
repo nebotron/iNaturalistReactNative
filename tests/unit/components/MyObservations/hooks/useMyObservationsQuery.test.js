@@ -133,7 +133,7 @@ describe( "useMyObservationsQuery", ( ) => {
 
   it( "prepends unsynced local observations ahead of server results for non-default sort", ( ) => {
     useMyObservations.mockReturnValue( {
-      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST },
+      state: { observationsSort: OBSERVATIONS_SORT.MOST_FAVED },
     } );
     const serverObs = { uuid: factory( "LocalObservation" ).uuid };
     const serverFetchNextPage = jest.fn( );
@@ -162,9 +162,48 @@ describe( "useMyObservationsQuery", ( ) => {
     );
   } );
 
+  it( "places unsynced observations among server results by observed date", ( ) => {
+    useMyObservations.mockReturnValue( {
+      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST },
+    } );
+    const may = factory( "LocalObservation", {
+      needs_sync: false,
+      time_observed_at: "2026-05-01T12:00:00+00:00",
+    } );
+    const march = factory( "LocalObservation", {
+      needs_sync: false,
+      time_observed_at: "2026-03-01T12:00:00+00:00",
+    } );
+    const unsyncedApril = factory( "LocalObservation", {
+      needs_sync: true,
+      time_observed_at: null,
+      observed_on_string: "2026-04-01T12:00:00",
+    } );
+    const unsyncedJanuary = factory( "LocalObservation", {
+      needs_sync: true,
+      time_observed_at: null,
+      observed_on_string: "2026-01-01T12:00:00",
+    } );
+    [may, march, unsyncedApril, unsyncedJanuary].forEach( createObservation );
+    useServerOrderedObservations.mockReturnValue( {
+      ...defaultServerResult,
+      observationIds: [{ uuid: may.uuid }, { uuid: march.uuid }],
+      hasNextPage: false,
+    } );
+
+    const { result } = renderHook( ( ) => useMyObservationsQuery( ) );
+
+    expect( result.current.observationIds ).toEqual( [
+      { uuid: may.uuid },
+      { uuid: unsyncedApril.uuid },
+      { uuid: march.uuid },
+      { uuid: unsyncedJanuary.uuid },
+    ] );
+  } );
+
   it( "dedupes an observation that is both unsynced locally and present in server results", ( ) => {
     useMyObservations.mockReturnValue( {
-      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST },
+      state: { observationsSort: OBSERVATIONS_SORT.MOST_FAVED },
     } );
     const unsyncedObs = factory( "LocalObservation", { needs_sync: true } );
     const otherServerObs = { uuid: factory( "LocalObservation" ).uuid };
