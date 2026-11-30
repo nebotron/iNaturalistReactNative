@@ -23,6 +23,7 @@ import React, {
   useState,
 } from "react";
 import type { RealmObservation } from "realmModels/types";
+import { log } from "sharedHelpers/logger";
 import type { MyObservationsSort } from "sharedHelpers/observationsSort";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import type { SPECIES_SORT } from "sharedHelpers/speciesSort";
@@ -70,6 +71,11 @@ import MyObservationsSimple, {
 } from "./MyObservationsSimple";
 
 const { useRealm } = RealmContext;
+
+const logger = log.extend( "MyObservationsResults" );
+
+// How long after mounting a layout may still restore the saved scroll offset
+const RESTORE_WINDOW_MS = 5000;
 
 export enum ACTIVE_SHEET {
   NONE = "NONE",
@@ -337,11 +343,27 @@ const MyObservationsResults = ( ) => {
   // Scroll the list to the offset we need to restore, e.g. when you are
   // scrolled way down, edit an observation, and return. Entering ObsEdit
   // takes you into a parallel stack navigator, which will destroy MyObs, so
-  // we need to keep track of the scroll offset manually
+  // we need to keep track of the scroll offset manually.
+  // Only for a few seconds: this runs on every layout and the offset stays
+  // saved, so a later layout jumped the list back mid-scroll onto undrawn rows.
+  const restoreUntil = useRef<number | null>( null );
+  const scrollOffset = useRef( 0 );
+  const repeatRestoreLogged = useRef( false );
   const restoreScrollOffset = useCallback( ( ) => {
-    if ( listRef.current && myObsOffsetToRestore ) {
-      listRef.current.scrollToOffset( { offset: myObsOffsetToRestore } );
+    if ( !listRef.current || !myObsOffsetToRestore ) return;
+    if ( restoreUntil.current === null ) {
+      restoreUntil.current = Date.now( ) + RESTORE_WINDOW_MS;
+    } else if ( Date.now( ) > restoreUntil.current ) {
+      if ( !repeatRestoreLogged.current ) {
+        repeatRestoreLogged.current = true;
+        logger.info( "myobs_scroll_restore_repeat_skipped", {
+          restoreTo: Math.round( myObsOffsetToRestore ),
+          scrolledTo: Math.round( scrollOffset.current ),
+        } );
+      }
+      return;
     }
+    listRef.current.scrollToOffset( { offset: myObsOffsetToRestore } );
   }, [
     myObsOffsetToRestore,
   ] );
@@ -376,7 +398,10 @@ const MyObservationsResults = ( ) => {
         y: number;
       };
     };
-  } ) => setMyObsOffset( scrollEvent.nativeEvent.contentOffset.y );
+  } ) => {
+    scrollOffset.current = scrollEvent.nativeEvent.contentOffset.y;
+    setMyObsOffset( scrollEvent.nativeEvent.contentOffset.y );
+  };
 
   const numOfUserObservations = zustandStorage.getItem( "numOfUserObservations" );
   const numOfUserSpecies = zustandStorage.getItem( "numOfUserSpecies" );
