@@ -127,6 +127,10 @@ static NSArray *sortedKeys( NSDictionary<NSString *, NSNumber *> *counts )
 @property ( nonatomic ) NSMutableDictionary<NSString *, NSNumber *> *totalCounts;
 // keyed by the stack as reported, leaf first
 @property ( nonatomic ) NSMutableDictionary<NSString *, NSNumber *> *stackCounts;
+// Garbage collection samples, keyed by the JS functions that were running
+// when it started: "caller < its caller"
+@property ( nonatomic ) NSMutableDictionary<NSString *, NSNumber *> *gcCallerCounts;
+@property ( nonatomic ) NSInteger gcSamples;
 @property ( nonatomic ) NSInteger total;
 @property ( nonatomic ) NSInteger inJs;
 @end
@@ -138,6 +142,7 @@ static NSArray *sortedKeys( NSDictionary<NSString *, NSNumber *> *counts )
     _selfCounts = [NSMutableDictionary new];
     _totalCounts = [NSMutableDictionary new];
     _stackCounts = [NSMutableDictionary new];
+    _gcCallerCounts = [NSMutableDictionary new];
   }
   return self;
 }
@@ -166,6 +171,12 @@ static NSDictionary *describeSamples( INatJsSamples *samples )
   NSMutableString *out = [NSMutableString new];
   appendCounts( out, @"JS top self", samples.selfCounts, samples.inJs, 30 );
   appendCounts( out, @"JS top inclusive", samples.totalCounts, samples.inJs, 30 );
+  // Young-generation GC was 26-73% of JS samples in crop and Group Photos
+  // windows (builds 1128-1129), and the heaviest stacks name the caller of
+  // only a fraction of it. This names what allocated.
+  if ( samples.gcSamples > 0 ) {
+    appendCounts( out, @"JS GC by caller", samples.gcCallerCounts, samples.inJs, 15 );
+  }
   NSArray *stacks = sortedKeys( samples.stackCounts );
   [out appendString:@"JS heaviest stacks (leaf first):\n"];
   for ( NSUInteger i = 0; i < MIN( (NSUInteger) 10, stacks.count ); i++ ) {
@@ -271,7 +282,20 @@ static void addTrace( const std::string &json, INatJsSamples *samples )
     NSArray *path = sf ? pathOf( sf ) : @[];
     if ( path.count == 0 ) continue;
     samples.inJs += weight;
-    addCount( samples.selfCounts, [path.lastObject firstObject], weight );
+    NSString *leaf = [path.lastObject firstObject];
+    addCount( samples.selfCounts, leaf, weight );
+    if ( [leaf hasPrefix:@"[GC "] ) {
+      // The nearest two JavaScript functions under the collection, skipping
+      // native and host functions ("[Native] arrayFrom")
+      NSMutableArray<NSString *> *callers = [NSMutableArray new];
+      for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && callers.count < 2; j-- ) {
+        NSString *name = path[j][0];
+        if ( ![name hasPrefix:@"["] ) [callers addObject:name];
+      }
+      samples.gcSamples += weight;
+      addCount( samples.gcCallerCounts,
+        callers.count ? [callers componentsJoinedByString:@" < "] : @"(no JS caller)", weight );
+    }
     NSMutableSet *seen = [NSMutableSet new];
     for ( NSArray *frame in path ) {
       if ( [seen containsObject:frame[0]] ) continue;
