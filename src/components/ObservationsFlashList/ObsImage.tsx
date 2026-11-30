@@ -3,7 +3,7 @@ import { IconicTaxonIcon } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
 import { View } from "components/styledComponents";
 import React, {
-  useCallback, useState,
+  useCallback, useEffect, useState,
 } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { PixelRatio } from "react-native";
@@ -119,10 +119,24 @@ const ObsImage = ( {
   // two-finger gesture zooms and pans it exactly like the crop editor,
   // MediaViewer and IDing game. A zoomable photo without detection starts out
   // whole and picks up a hand-framed crop when it resolves.
+  //
+  // The zoom engine (gesture handlers, Reanimated worklets) is the costliest
+  // part of a grid tile to mount, so a tile draws the plain photo first and
+  // mounts it once JS is idle. Mounting it with every tile left the JS thread
+  // busy for 63% of the time on My Observations, too busy to render cells as
+  // they scrolled in, so whole screens of tiles showed blank. Tiles a fling
+  // passes over never mount it.
+  const [zoomIdle, setZoomIdle] = useState( cropControlled );
+  useEffect( ( ) => {
+    if ( zoomIdle || !zoomEnabled ) return ( ) => undefined;
+    const id = requestIdleCallback( ( ) => setZoomIdle( true ) );
+    return ( ) => cancelIdleCallback( id );
+  }, [zoomIdle, zoomEnabled] );
   const showZoomable = Boolean(
     ( autoDetectSubject
       ? detection
       : zoomable || cropControlled )
+    && zoomIdle
     && containerSize
     && uri?.uri,
   );
