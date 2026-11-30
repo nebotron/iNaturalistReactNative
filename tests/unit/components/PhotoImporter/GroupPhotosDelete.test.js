@@ -9,6 +9,7 @@ import {
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import {
   getRemovedGroupPhotoUris,
+  reloadRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import useStore, { zustandStorage } from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
@@ -44,6 +45,7 @@ describe( "GroupPhotos delete syncs to device", ( ) => {
   beforeEach( ( ) => {
     useStore.setState( initialStoreState, true );
     zustandStorage.removeItem( "removedGroupPhotoUris" );
+    reloadRemovedGroupPhotoUris( );
     jest.clearAllMocks( );
     mockGetState.mockImplementation( ( ) => groupPhotosOnlyState );
   } );

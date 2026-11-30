@@ -93,9 +93,18 @@ const GALLERY_INCLUDE: GalleryInclude = Platform.OS === "android"
 
 const getSelectionKey = ( node: PhotoNode ) => node.image.uri;
 
-const readRemovedGroupPhotoUris = ( ) => new Set(
-  getRemovedGroupPhotoUris( ).map( devicePhotoKey ),
-);
+// Keyed again only when the list changes: it holds tens of thousands of URIs,
+// and this runs on every focus
+let removedKeysFor: readonly string[] | null = null;
+let removedKeys = new Set<string>( );
+const readRemovedGroupPhotoUris = ( ) => {
+  const uris = getRemovedGroupPhotoUris( );
+  if ( uris !== removedKeysFor ) {
+    removedKeys = new Set( uris.map( devicePhotoKey ) );
+    removedKeysFor = uris;
+  }
+  return removedKeys;
+};
 
 const PhotoGallery = ( {
   maxPhotos,

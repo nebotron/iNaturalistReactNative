@@ -7,6 +7,7 @@ import {
 } from "sharedHelpers/cloudPhotoBackup";
 import { cloud, hash, wait } from "sharedHelpers/cloudStore";
 import { log } from "sharedHelpers/logger";
+import { reloadRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import useStore from "stores/useStore";
 import zustandMMKVBackingStorage, { hadDataAtLaunch } from "stores/zustandMMKVBackingStorage";
 
@@ -148,6 +149,7 @@ export const restore = ( values: Record<string, string> ) => {
   } );
   backupStore.set( MIRRORED_KEY, JSON.stringify( mirrored ) );
   useStore.persist.rehydrate( );
+  reloadRemovedGroupPhotoUris( );
   const locale = zustandMMKVBackingStorage.getString( "currentLocale" );
   if ( locale ) changeLanguage( locale );
   logger.info( `Restored ${Object.keys( mirrored ).length} values from iCloud` );

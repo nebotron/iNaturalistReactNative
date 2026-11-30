@@ -5,6 +5,7 @@ import React from "react";
 import { preloadCache } from "sharedHelpers/imageCropPreload";
 import {
   getRemovedGroupPhotoUris,
+  reloadRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import useStore, { zustandStorage } from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
@@ -33,6 +34,7 @@ describe( "ImageCropEditor delete from Group Photos", ( ) => {
   beforeEach( ( ) => {
     useStore.setState( initialStoreState, true );
     zustandStorage.removeItem( "removedGroupPhotoUris" );
+    reloadRemovedGroupPhotoUris( );
     // Seeds the editor so it renders the cropper instead of the spinner
     preloadCache.set( DISPLAY_URI, {
       localUri: DISPLAY_URI,
