@@ -175,25 +175,27 @@ function getCachedLookalikes(
   }
 }
 
-// Whether taxonId has any observations within LOOKALIKE_RADIUS_KM of location.
-// Fails open when there's no location or the request fails.
+interface UserLocation { latitude: number; longitude: number }
+
+// Whether taxonId has any observations within LOOKALIKE_RADIUS_KM of location, or null
+// when that can't be determined (no location, or the request failed).
 async function isFoundNear(
   taxonId: number,
-  location: { latitude: number; longitude: number } | null,
+  location: UserLocation | null,
   mediaType: MediaType,
-): Promise<boolean> {
-  if ( !location ) return true;
+): Promise<boolean | null> {
+  if ( !location ) return null;
   try {
     const res = await fetch(
       `${INATURALIST_API}/observations?taxon_id=${taxonId}${mediaQueryParam( mediaType )}`
         + `&lat=${location.latitude}&lng=${location.longitude}`
         + `&radius=${LOOKALIKE_RADIUS_KM}&per_page=0`,
     );
-    if ( !res.ok ) return true;
+    if ( !res.ok ) return null;
     const d = await res.json( );
     return ( d.total_results ?? 0 ) > 0;
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -301,7 +303,9 @@ const SpeciesGame = ( ) => {
   const lookalikeCandidatesRef = useRef<LookalikeCandidate[]>( [] );
   const targetAncestorIdsRef = useRef<number[]>( [] );
   const usedUuidsRef = useRef<Set<string>>( new Set( ) );
-  const userLocationRef = useRef<{ latitude: number; longitude: number } | null>( null );
+  const userLocationRef = useRef<UserLocation | null>( null );
+  // Known isFoundNear answers, keyed by media type, location and taxon id.
+  const nearbyCacheRef = useRef<Map<string, boolean>>( new Map( ) );
   // Next API page already loaded per taxon id, so refills fetch new observations.
   const poolPagesRef = useRef<Record<number, number>>( {} );
 
@@ -516,9 +520,31 @@ const SpeciesGame = ( ) => {
     upcoming.forEach( e => preloadSubjectDetectionForUri( e.url ) );
   }, [mediaType, taxonId, unusedIn, unusedWithRefill] );
 
+  // Keeps only the entries whose species has been observed within LOOKALIKE_RADIUS_KM of
+  // location, so every batch of misidentifications (the initial scan and each "search more"
+  // batch) offers only species found nearby. Entries whose check fails are kept (fail open),
+  // as are all entries when there's no location to check against.
+  const filterNearby = useCallback( async <T extends { taxonId: number }>(
+    entries: T[],
+    location: UserLocation | null,
+  ): Promise<T[]> => {
+    if ( !location ) return entries;
+    const checks = await Promise.all( entries.map( async ( { taxonId: id } ) => {
+      const key = `${mediaType}:${location.latitude},${location.longitude}:${id}`;
+      const known = nearbyCacheRef.current.get( key );
+      if ( known !== undefined ) return known;
+      const near = await isFoundNear( id, location, mediaType );
+      if ( near === null ) return true;
+      nearbyCacheRef.current.set( key, near );
+      return near;
+    } ) );
+    return entries.filter( ( _, i ) => checks[i] );
+  }, [mediaType] );
+
   // Scans up to 2000 random observations of taxonId near the user's location and returns all
   // species-level taxa that appeared as alternate identifications, sorted by frequency.
-  // Stops fetching early once lookalikes are found. Results are cached in persistent storage.
+  // Stops fetching early once lookalikes found near the user are found. Results are cached in
+  // persistent storage.
   const findMisidentifiedLookalikes = useCallback( async (
     id: number,
     targetAncestorIds: number[],
@@ -559,7 +585,8 @@ const SpeciesGame = ( ) => {
         }
       }
       const interim = computeLookalikesFromObs( allResults, id, targetAncestorIds );
-      if ( interim.entries.length > 0 ) break;
+      // eslint-disable-next-line no-await-in-loop
+      if ( ( await filterNearby( interim.entries, location ) ).length > 0 ) break;
     }
 
     const result = computeLookalikesFromObs( allResults, id, targetAncestorIds );
@@ -570,7 +597,7 @@ const SpeciesGame = ( ) => {
     setCachedLookalikes( id, mediaType, cacheEntry );
 
     return { ...result, obsScanned: allResults.length };
-  }, [mediaType] );
+  }, [mediaType, filterNearby] );
 
   // Fetches basic taxon info (name, common name) by ID.
   const fetchTaxonInfo = useCallback( async ( id: number ): Promise<TaxonInfo | null> => {
@@ -628,7 +655,8 @@ const SpeciesGame = ( ) => {
         obsScanned: newObsScanned,
       } );
       setObsScannedCount( newObsScanned );
-      setUsedMisidentifications( merged.entries.length > 0 );
+      const nearbyEntries = await filterNearby( merged.entries, location );
+      setUsedMisidentifications( nearbyEntries.length > 0 );
 
       // Add any newly discovered species to the game's candidate pool so the IDing
       // game actually uses every lookalike surfaced by the "? List", not just the
@@ -636,14 +664,13 @@ const SpeciesGame = ( ) => {
       const existingCandidateIds = new Set(
         lookalikeCandidatesRef.current.map( c => c.info.id ),
       );
-      const newWeightedCandidates = merged.entries.filter(
+      const newWeightedCandidates = nearbyEntries.filter(
         e => !isInTargetLineage( e.taxonId, taxonId, targetAncestorIdsRef.current )
           && !existingCandidateIds.has( e.taxonId ),
       );
       if ( newWeightedCandidates.length > 0 ) {
         const newCandidateResults = await Promise.all(
           newWeightedCandidates.map( async ( { taxonId: id, count } ) => {
-            if ( !await isFoundNear( id, location, mediaType ) ) return null;
             const [info, pool] = await Promise.all( [
               fetchTaxonInfo( id ),
               fetchMediaPool(
@@ -677,7 +704,7 @@ const SpeciesGame = ( ) => {
         lookalikesData.map( e => [e.taxonId, { name: e.name, commonName: e.commonName }] ),
       );
       const withNames = await Promise.all(
-        merged.entries.slice( 0, 10 ).map( async entry => {
+        nearbyEntries.slice( 0, 10 ).map( async entry => {
           const known = knownNames.get( entry.taxonId );
           if ( known ) return { ...entry, ...known };
           const info = await fetchTaxonInfo( entry.taxonId );
@@ -703,6 +730,7 @@ const SpeciesGame = ( ) => {
     selectedObsTypes,
     selectedSexes,
     mediaType,
+    filterNearby,
   ] );
 
   useEffect( ( ) => {
@@ -733,10 +761,7 @@ const SpeciesGame = ( ) => {
         } = await findMisidentifiedLookalikes( taxonId, targetAncestorIds, userLocation );
 
         // Filter misidentification candidates to species actually found nearby.
-        const nearbyChecks = await Promise.all(
-          misidentEntries.map( entry => isFoundNear( entry.taxonId, userLocation, mediaType ) ),
-        );
-        const nearbyMisidentEntries = misidentEntries.filter( ( _, i ) => nearbyChecks[i] );
+        const nearbyMisidentEntries = await filterNearby( misidentEntries, userLocation );
 
         // Build weighted candidate list from misidentified species only.
         // Exclude the target species itself from all candidate lists.
@@ -890,6 +915,7 @@ const SpeciesGame = ( ) => {
     fetchMediaPool,
     fetchTaxonInfo,
     findMisidentifiedLookalikes,
+    filterNearby,
     startRound,
     selectedObsTypes,
     selectedSexes,
