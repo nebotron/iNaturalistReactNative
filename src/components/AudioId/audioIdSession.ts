@@ -13,6 +13,7 @@ import * as uuid from "uuid";
 import { create } from "zustand";
 
 import useAudioIdHistory, { clipPath, contextClipPath, NO_SPECIES } from "./audioIdHistory";
+import { localCounts, withoutLocallyRare } from "./audioIdLocalSpecies";
 import type { AudioIdSetup, AudioIdSpecies } from "./audioIdModel";
 import { prepareAudioId, speciesOutput } from "./audioIdModel";
 
@@ -372,6 +373,23 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     scoringGeneration = generation;
     set( { setup: s } );
     logger.info( `scoring ${s.species.length} species, located ${s.located}` );
+    // Then, without holding up listening, leave out species iNaturalist
+    // users almost never observe near here (needs the network or a cache)
+    const settled = s;
+    if ( !settled.location ) return;
+    try {
+      const counts = await localCounts( settled.location.latitude, settled.location.longitude );
+      if ( !counts || !current( ) ) return;
+      const local = withoutLocallyRare( settled, counts );
+      if ( local === settled ) return;
+      const localGeneration = await AudioBirdId.setOutputs( local.outputs );
+      if ( !current( ) ) return;
+      scoringGeneration = localGeneration;
+      set( { setup: local } );
+      logger.info( `scoring ${local.species.length} species after local counts` );
+    } catch ( e ) {
+      logger.error( `local species filter failed: ${( e as Error ).message}` );
+    }
   },
   stop: ( ) => {
     sessionId += 1;

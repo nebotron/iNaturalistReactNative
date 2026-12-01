@@ -11,7 +11,8 @@ right and wrong detections it would still report. `--windows` adds the scoring v
 those, since they haven't helped so far. Report the current
 accuracy, then explore ways to improve it: scoring variants (offset averaging, consecutive
 runs, thresholds, loudness gates), the geomodel weighting in
-`src/components/AudioId/audioIdModel.ts`, and model changes (see
+`src/components/AudioId/audioIdModel.ts`, the iNaturalist local rarity filter
+(`audioIdLocalSpecies.ts`, checked by `scripts/bird_audio/eval_local.py`), and model changes (see
 `scripts/bird_audio/birdnet/README.md`). Only ship a change if it drops wrong detections
 without dropping right ones, and apply it in `audioIdSession.ts` / `AudioBirdId.m`. Leave
 notes of what did and did not work at the end of this skill.
@@ -164,4 +165,47 @@ notes of what did and did not work at the end of this skill.
   (58 MMAC) took 74% of the time. Count MACs or measure on device.
 - The fp32 model differs from the shipped fp16 one by up to 0.15 per score: the model is
   sensitive to precision, so compare variants against the fp16 model, not fp32.
+
+### Session 6: local iNaturalist data, time scoring, noise models
+
+- 528 labels: 225 right, 303 wrong (precision 0.43); 512 with audio (356 of them 15 s). Re-run
+  at 0.5: 193 right / 133 wrong still reported. 356 labels now carry a location (0.1 deg is
+  enough: they come from ~14 half-degree cells, mostly Seattle and LA/Ventura).
+- Red Fox is the biggest error: 85 labels, none right, 47 of the 133 still reported. Harbor
+  Seal is next (9). Right non-birds: 5 California Sea Lions (0.52-0.84).
+- **Shipped: local rarity filter** (`audioIdLocalSpecies.ts`, `RARE_PER_100K` =
+  10). After the session is located it fetches one
+  species_counts page (500) per group (birds, mammals, frogs, insects) within 50 km, cached per
+  0.1 deg cell for 30 days, and leaves out species under 10 per 100,000 of their group's
+  observations there. Exempt: split taxa (`modelName`), groups with < 10,000 observations
+  nearby, and species missing from a full page unless even its last species is rare.
+  Field (re-run >= 0.5, located): -0 right / -16 wrong; logged >= 0.5: -0 / -33. Holdout (300
+  research-grade sound observations from the eval_regions sets, own observation not counted):
+  1 true species lost (a vagrant Plumbeous Vireo in Seattle) at 5, 10 and 20 per 100k; 3 at 30.
+- Count cuts and 10 km radii don't generalize: field data is common species in well-sampled
+  cities. At 10 km, "< 5 observations nearby" dropped 76 wrong / 0 right in the field but
+  would have dropped the true species of 20% of holdout recordings (43% of European
+  insects). At 50 km, count < 5 loses 1%, < 20 loses 4%; the share (count / group total)
+  is what scales with sampling effort. A +-1 month window looked strong (50 km < 10: -66
+  wrong) but 44 of those were Red Fox in 2 cells; not holdout-checked, not shipped.
+- Time scoring on the 15 s clips (5 s windows every 0.5 s; app runs are 2.5 s apart), at a cut
+  that loses 5% of right (8 of 152): center score (= threshold) drops 36 of 137 wrong, max of
+  runs 35, area under 5 runs 51, neighbouring run 62, mean of 3 runs 47, fraction of 0.5 s
+  windows >= 0.5 73 (needs 5x inference), peak frame prob 57. Seconds of frames with logit > 0
+  barely separates (2 right / 27 wrong at its best cut). None drops wrong without losing right.
+- BirdNET v3's own human classes (`Homo sapiens_human`, `Human vocal`, cut from the bundled
+  heads) score ~0 on every clip, even with speech: useless as a noise gate.
+- YAMNet (AudioSet, 4 MB tflite, 20 s for all clips on CPU): speech, wind, rustle and
+  footsteps don't separate right from wrong. Breathing-type classes (Breathing, Sigh, Gasp,
+  Snoring) flag Red Fox false positives: the user's own breathing heard as a fox (top
+  clips 0.5-0.94 Breathing, all fox). "Sigh" above every right clip's max drops 28 wrong;
+  but most fox clips score low, a right crow hit 0.41 Snoring and a right jay 0.33
+  Breathing, so the margin is thin. Not shipped; a candidate if more fox labels confirm it.
+- Learned verifier (logistic regression on the BirdNET 1280-d embedding, species-grouped
+  CV): drops 45 wrong at 0 right lost, but 42 are Red Fox and its least confident rights are
+  the sea lions: it learned "non-birds are wrong". Not shipped.
+- A non-bird threshold of 0.7 leaves 13 of 69 wrong non-birds (7 of 47 foxes) but keeps only 3
+  of 5 right sea lions; 0.8: 5 wrong, 2 right. The user's call.
+- Not applied to Identify / Suggestions (`SoundSuggestionsContainer`), which still use the
+  geomodel alone.
 
