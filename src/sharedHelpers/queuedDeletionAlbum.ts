@@ -169,6 +169,16 @@ onRemovedGroupPhotoUris( uris => {
   startStagingClocks( uris );
 } );
 
+// A removal undone before the album was written to never reaches it. One
+// already filed stays filed: the photo is being imported again, and an
+// unfaved observation's photos are filed anyway.
+export const unqueueRemovedGroupPhotoUris = ( uris: string[] ) => {
+  uris.forEach( uri => {
+    const key = devicePhotoKey( uri );
+    if ( readJson<{ want: Want }>( outbox, key )?.want === "file" ) outbox.delete( key );
+  } );
+};
+
 // The Photos asset holding a device photo: one saved back after a refave, a
 // faved USB import's saved copy, or the photo itself.
 const libraryUriFor = ( uri: string ) => restoredUriFor( uri ) ?? libraryUriForDevicePhoto( uri );

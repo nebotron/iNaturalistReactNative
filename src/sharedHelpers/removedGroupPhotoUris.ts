@@ -117,18 +117,31 @@ export const onRemovedGroupPhotoUris = ( listener: Listener ): ( ) => void => {
   return ( ) => { listeners.delete( listener ); };
 };
 
-export const addRemovedGroupPhotoUris = ( uris: string[] ): void => {
+// Returns the URIs that weren't on the list already, which are what undoing
+// the removal takes back off it.
+export const addRemovedGroupPhotoUris = ( uris: string[] ): string[] => {
   if ( uris.length === 0 ) {
-    return;
+    return [];
   }
   const set = removed( );
-  const before = set.size;
-  uris.forEach( uri => set.add( uri ) );
-  if ( set.size !== before ) {
+  const added = [...new Set( uris )].filter( uri => !set.has( uri ) );
+  added.forEach( uri => set.add( uri ) );
+  if ( added.length > 0 ) {
     cachedList = null;
     saveTimer ??= setTimeout( flush, SAVE_DELAY_MS );
   }
   listeners.forEach( listener => listener( uris ) );
+  return added;
+};
+
+// Undoes a removal in Group Photos: the photos are back in the import, so
+// they're no longer "gone".
+export const restoreRemovedGroupPhotoUris = ( uris: string[] ): void => {
+  const set = removed( );
+  const restored = uris.filter( uri => set.delete( uri ) );
+  if ( restored.length === 0 ) return;
+  cachedList = null;
+  saveTimer ??= setTimeout( flush, SAVE_DELAY_MS );
 };
 
 // Drops photos no longer in the library. Nothing else ever takes one off, so

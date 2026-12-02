@@ -2644,6 +2644,9 @@ Tunable-usbStagingRetentionDays-description = How many days the app keeps its co
 Umbrella-Project = Umbrella Project
 # Title of a camera tip about fungi
 Underside = Underside
+# Accessibility label for the button in Group Photos that reverts the last
+# remove, combine, separate, or duplicate
+Undo-last-change = Undo last change
 UNFOLLOW = UNFOLLOW
 UNFOLLOW-USER = UNFOLLOW USER?
 # Country name, shown as the location of a story on the onboarding Impact screen

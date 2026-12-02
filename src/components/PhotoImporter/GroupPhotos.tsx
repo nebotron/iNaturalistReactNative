@@ -31,6 +31,11 @@ const DROP_SHADOW = getShadow( { offsetHeight: -2 } );
 // Button (58) plus the toolbar's vertical padding
 const TOOLBAR_HEIGHT = 82;
 
+// The rotate-right glyph turned to point back, so it reads as undo
+const UNDO_ICON_STYLE = { transform: [{ scaleX: -1 }] };
+// Floats just above the toolbar
+const UNDO_POSITION_STYLE = { bottom: TOOLBAR_HEIGHT + 12 };
+
 interface PhotoItem {
   image: {
     uri: string;
@@ -47,6 +52,7 @@ interface Item {
 }
 
 interface Props {
+  canUndo?: boolean;
   clearSelection: ( ) => void;
   combinePhotos: ( ) => void;
   discardImport: ( ) => void;
@@ -68,9 +74,11 @@ interface Props {
   selectedObservations: Item[];
   selectObservationPhotos: ( isSelected: boolean, item: Item ) => void;
   separateItem: ( item: Item ) => void;
+  undo?: ( ) => void;
 }
 
 const GroupPhotos = ( {
+  canUndo = false,
   clearSelection,
   combinePhotos,
   discardImport,
@@ -88,6 +96,7 @@ const GroupPhotos = ( {
   selectedObservations,
   selectObservationPhotos,
   separateItem,
+  undo,
 }: Props ) => {
   const { t } = useTranslation( );
   const navigation = useNavigation( );
@@ -254,6 +263,26 @@ const GroupPhotos = ( {
         renderItem={renderItem}
         testID="GroupPhotos.list"
       />
+      {canUndo && undo && (
+        <View
+          className="absolute right-4 z-50"
+          style={UNDO_POSITION_STYLE}
+        >
+          <INatIconButton
+            icon="rotate-right"
+            mode="contained"
+            size={22}
+            width={48}
+            height={48}
+            color={colors.white}
+            backgroundColor={colors.darkGray}
+            accessibilityLabel={t( "Undo-last-change" )}
+            onPress={undo}
+            style={UNDO_ICON_STYLE}
+            testID="GroupPhotos.undo"
+          />
+        </View>
+      )}
       {groupedPhotos.length > 0 && (
         <View
           className="absolute bottom-0 w-full bg-white z-50 items-center px-2 pt-2 pb-4"
