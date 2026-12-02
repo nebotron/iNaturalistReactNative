@@ -314,6 +314,8 @@ CHANGE-END-DATE = CHANGE END DATE
 Change-hotspot-settings = Change hotspot settings
 # Accessibility label for a button that allows users to sort observations
 Change-observations-sort-order = Change observations sort order
+# Accessibility label for a button that allows users to sort observers in Explore
+Change-observers-sort-order = Change observers sort order
 Change-project = Change project
 # Accessibility label for the row in Advanced Search naming the saved search whose species are excluded; opens a picker to choose another
 Change-saved-search-to-exclude = Change saved search to exclude
@@ -1346,10 +1348,14 @@ More-info = More info
 # Onboarding Impact screen: shown below the headline. Text in <1> tags is bold
 More-than-8000-scientific-studies-have-relied-on-iNaturalist = <1>8,000+ scientific studies</1><0> have relied on iNaturalist observations!</0>
 Most-faved = Most faved
+# Label for observers sort order, this option is selected by default
+Most-Observations-Default = Most Observations (Default)
 # Label for species sort order, this option is selected by default
 Most-Observed-Default = Most Observed (Default)
 # Accessibility label for the thumbnail of the last photo taken in the camera
 Most-recent-photo = Most recent photo
+# Label for observers sort order
+Most-Species = Most Species
 # Onboarding Impact screen: title of a story about a moth rediscovered in New Zealand
 Moth-presumed-extinct-for-decades-rediscovered-by-tourist = Moth presumed extinct for decades rediscovered by tourist
 must-be-captive-cultivated = must be captive / cultivated
@@ -1585,6 +1591,10 @@ observer-must-allow-project-curators-to-view-coordinates = observer must allow p
 Observers = Observers
 # Section in Explore that shows people who added observations given a set of search filters
 Observers-View = Observers View
+# Description of an observers sort order
+Observers-with-the-most-observations-appear-first = Observers with the most observations appear first
+# Description of an observers sort order
+Observers-with-the-most-species-appear-first = Observers with the most species appear first
 # Month of October
 October = October
 # Onboarding observation story screen: checklist item completing "An
@@ -2126,6 +2136,8 @@ Sorry-we-dont-know-how-to-open-that-URL = Sorry, we don't know how to open that 
 # Accessibility label for a button that allows users to sort observations
 # Label for observations sort menu
 SORT-OBSERVATIONS = SORT OBSERVATIONS
+# Label for observers sort menu
+SORT-OBSERVERS = SORT OBSERVERS
 # Label for species sort menu
 SORT-SPECIES = SORT SPECIES
 # Accessibility label for a sound in the media viewer's thumbnails
@@ -2925,6 +2937,15 @@ X-observations-uploaded =
     { $count ->
         [one] 1 observation uploaded
        *[other] { $count } observations uploaded
+    }
+# Shows an observer's number of observations and of species observed, in a list of observers
+X-Observations-Y-Species =
+    { $observationCount ->
+        [one] 1 Observation
+       *[other] { $observationCount } Observations
+    } · { $speciesCount ->
+        [one] 1 Species
+       *[other] { $speciesCount } Species
     }
 X-Observers =
     { $count ->

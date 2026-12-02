@@ -49,14 +49,21 @@ const UserList = ( {
       ? item
       : { user: item };
     const observationCount = item?.observation_count || item?.observations_count;
+    const countText = ( ) => {
+      if ( item?.count ) return t( "X-Identifications", { count: item.count } );
+      // Explore's observers, which wrap the user, also have how many species they observed
+      if ( item === userItem && typeof item?.species_count === "number" ) {
+        return t( "X-Observations-Y-Species", {
+          observationCount,
+          speciesCount: item.species_count,
+        } );
+      }
+      return t( "X-Observations", { count: observationCount } );
+    };
     return (
       <UserListItem
         item={userItem}
-        countText={
-          item?.count
-            ? t( "X-Identifications", { count: item?.count } )
-            : t( "X-Observations", { count: observationCount } )
-        }
+        countText={countText( )}
         onPress={( ) => {
           if ( onPress ) {
             onPress( item );

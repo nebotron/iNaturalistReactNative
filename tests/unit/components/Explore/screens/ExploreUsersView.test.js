@@ -91,6 +91,24 @@ describe( "ExploreUsersView", ( ) => {
       expect( params.taxon_id ).toBe( 12 );
       expect( params.place_id ).toBe( 1 );
     } );
+
+    it( "queries observers sorted by species count when that sort is chosen", ( ) => {
+      renderUsers( { observersSortBy: "species_count" } );
+
+      const [, , params] = mockUseInfiniteScroll.mock.calls.at( -1 );
+      expect( params.order_by ).toBe( "species_count" );
+    } );
+
+    it( "shows species counts alongside observation counts when the API returns them", ( ) => {
+      mockResults( [{
+        observation_count: 22,
+        species_count: 7,
+        user: { id: 1, login: "carrieseltzer" },
+      }] );
+      renderUsers( );
+
+      expect( screen.getByText( "22 Observations · 7 Species" ) ).toBeVisible( );
+    } );
   } );
 
   describe( "identifiers tab", ( ) => {
