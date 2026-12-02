@@ -329,15 +329,20 @@ RCT_EXPORT_MODULE( );
 // their boxes are fused. A box found in every view outranks one found in only
 // one, averaging the views steadies the box's edges, the zoomed-in view sees
 // small subjects at a scale the detector handles better, and the zoomed-out
-// view sees large ones whole. The model takes any input size, so each view is
-// drawn on the smallest canvas that holds it: most of a square letterbox's
-// grey is never computed. Together they cost ~1.9 640×640 inferences, where
-// the four 640×640 views they replaced cost 4, for the same score on photos
-// the model never trained on (scripts/sweep_views.py). Mirrored in
-// scripts/cache_detections.py (VIEWS, fuse_views).
-//   mirrored, longer edge at 640, tight canvas            (h640t640)
-//   zoomed in: longer edge at 914, middle 576×576 of it    (o914t576)
+// view sees large ones whole. Mirrored in scripts/cache_detections.py (VIEWS,
+// fuse_views).
+//   mirrored, longer edge at 640 on a 640×640 grey square   (h640sq640)
+//   zoomed in: longer edge at 914, middle 576×576 of it     (o914sq576)
 //   zoomed out: longer edge at 320 on a 384×384 grey square (o320sq384)
+//
+// Every view is a fixed square, so the model only ever sees three input
+// shapes. The first two used to be drawn on the smallest canvas holding the
+// photo, a shape per aspect ratio, which saved ~12% of the compute. But ONNX
+// Runtime's ARM convolution appears to keep working buffers per input shape
+// (unconfirmed against its source; this bounds them either way): at a 1.7GB
+// memory high water on the Explore Identify grid (Dec 2), 1.15GB of the 1.31GB
+// of live malloc was allocated by MlasConv under detectSubjectBoundsForImage
+// (native_heap_profile). See also initYOLOSession, which turns KleidiAI off.
 #define YOLO_NUM_VIEWS   3
 #define YOLO_FUSION_IOU  0.40f
 typedef struct {
@@ -347,8 +352,8 @@ typedef struct {
   BOOL  square;         // or a fixed canvasMax × canvasMax square
 } YOLOView;
 static const YOLOView kYOLOViews[YOLO_NUM_VIEWS] = {
-  { YES, 640.0f, 640, NO },
-  { NO,  914.0f, 576, NO },
+  { YES, 640.0f, 640, YES },
+  { NO,  914.0f, 576, YES },
   { NO,  320.0f, 384, YES },
 };
 
@@ -375,8 +380,14 @@ static void initYOLOSession( void )
     if ( ort->CreateSessionOptions( &opts ) ) { s_yoloFailed = YES; return; }
     ort->SetIntraOpNumThreads( opts, 2 );
     ort->SetInterOpNumThreads( opts, 1 );
+    // ONNX Runtime 1.26's KleidiAI convolution (ArmKleidiAI::MlasConv, used
+    // where the CPU has SME) held 1.15GB of working buffers at a 1.7GB memory
+    // high water, all under this detector (native_heap_profile, Dec 2). MLAS's
+    // own convolution runs the same model without them.
+    OrtStatus *status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
+    if ( status ) ort->ReleaseStatus( status );
 
-    OrtStatus *status = ort->CreateSession( s_ortEnv, [path UTF8String], opts, &s_ortSession );
+    status = ort->CreateSession( s_ortEnv, [path UTF8String], opts, &s_ortSession );
     ort->ReleaseSessionOptions( opts );
     if ( status ) { ort->ReleaseStatus( status ); s_yoloFailed = YES; return; }
   } );

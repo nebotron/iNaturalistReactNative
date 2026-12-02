@@ -13,6 +13,41 @@ def node_require( script )
 end
 
 node_require( "react-native/scripts/react_native_pods.rb" )
+
+# With INAT_HERMES_MEMORY_INSTRUMENTATION=1 (TestFlight builds), Release builds
+# get React Native's Debug Hermes artifact, the same version built with memory
+# instrumentation, so the JS heap profiler (HeapProfiler.mm) can sample. The
+# Release artifact answers "Cannot perform heap sampling if Hermes isn't built
+# with memory instrumentation". The Debug one is about 1MB larger and also has
+# debugger support compiled in, which React Native leaves off in Release.
+#
+# hermes-engine's "Replace Hermes" build phase extracts
+# hermes-ios-<version>-release.tar.gz for Release builds, so this puts the
+# Debug tarball under that name, keeping the real one to put back when the
+# variable is unset (App Store builds share the cached Pods tree). Removing
+# .last_build_configuration makes the next build extract it again.
+def use_instrumented_hermes_for_release( enabled )
+  pods_root = Pod::Config.instance.project_pods_root
+  artifacts = File.join( pods_root, "hermes-engine-artifacts" )
+  Dir[File.join( artifacts, "hermes-ios-*-debug.tar.gz" )].each do | debug |
+    release = debug.sub( /-debug\.tar\.gz\z/, "-release.tar.gz" )
+    original = debug.sub( /-debug\.tar\.gz\z/, "-release-original.tar.gz" )
+    next unless File.exist?( release )
+
+    if enabled
+      next if FileUtils.compare_file( debug, release )
+
+      FileUtils.cp( release, original ) unless File.exist?( original )
+      FileUtils.cp( debug, release )
+    else
+      next unless File.exist?( original )
+
+      FileUtils.mv( original, release, force: true )
+    end
+    FileUtils.rm_f( File.join( pods_root, ".last_build_configuration" ) )
+    Pod::UI.puts "[Hermes] Release builds use the #{enabled ? 'Debug' : 'Release'} artifact"
+  end
+end
 node_require( "react-native-permissions/scripts/setup.rb" )
 
 # Prebuilt React-Core headers are not a clang module when use_frameworks! is
@@ -91,6 +126,8 @@ target "iNaturalistReactNative" do
       mac_catalyst_enabled: false
       # :ccache_enabled => true
     )
+
+    use_instrumented_hermes_for_release( ENV["INAT_HERMES_MEMORY_INSTRUMENTATION"] == "1" )
 
     installer.pods_project.targets.each do | target |
       target.build_configurations.each do | build_config |

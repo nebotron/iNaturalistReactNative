@@ -230,7 +230,11 @@ jobs:
     # Note that pod install rewrites Podfile.lock under these — the prebuilt
     # pods replace RCT-Folly, boost, glog and fmt — which is why the cache key
     # for the installed Pods has to know which mode produced the tree.
+    # INAT_HERMES_MEMORY_INSTRUMENTATION: TestFlight builds ship the Debug
+    # Hermes artifact, which can sample the JS heap (see the Podfile)
     - name: Update Pods
+      env:
+        INAT_HERMES_MEMORY_INSTRUMENTATION: '1'
       run: |
         cd ios && pod install
 

@@ -42,14 +42,16 @@ MAX_DETS = 16
 # or tight (t): each side the drawn photo's side rounded up to a multiple of 32
 # and capped at S, so most of the grey letterbox is never computed. L > S zooms
 # in (the canvas clips the photo), L < S zooms out. The model takes any H×W.
-#   h640t640   the mirrored photo, its longer edge at 640
-#   o914t576   zoomed in 1/0.7×, the middle 576×576 of that (centre 63%)
+#   h640sq640  the mirrored photo, its longer edge at 640 on a 640×640 square
+#   o914sq576  zoomed in 1/0.7×, the middle 576×576 of that (centre 63%)
 #   o320sq384  zoomed out 2×, with a grey margin on a 384×384 square
-# Together they cost ~1.9 640×640 inferences per photo, against 4.0 for the
-# four 640×640 views they replaced, for the same score on unseen photos
-# (scripts/sweep_views.py). Boxes from all of them are fused by weighted box
-# fusion, so a box found in only one view keeps a third of its confidence.
-VIEWS = ( "h640t640", "o914t576", "o320sq384" )
+# All squares: the app gives the model fixed input shapes, since ONNX Runtime
+# keeps working buffers per shape (ImageCropper.m). They replaced the tight
+# h640t640 and o914t576, which cost ~12% less compute; scripts/sweep_views.py
+# compares their scores. Boxes from all of them are
+# fused by weighted box fusion, so a box found in only one view keeps a third
+# of its confidence.
+VIEWS = ( "h640sq640", "o914sq576", "o320sq384" )
 FUSION_IOU = 0.40
 
 _sess = None
