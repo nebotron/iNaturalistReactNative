@@ -1,4 +1,4 @@
-import { exists } from "@dr.pogodin/react-native-fs";
+import { exists, stat } from "@dr.pogodin/react-native-fs";
 import { createOrUpdateEvidence } from "api/observations";
 import inatjs from "inaturalistjs";
 import type Realm from "realm";
@@ -18,6 +18,7 @@ import prepareMediaForUpload from "uploaders/dataTransformation/prepareMediaForU
 import { trackEvidenceUpload } from "uploaders/utils/progressTracker";
 import markRecordUploaded from "uploaders/utils/realmSync";
 import withRetry from "uploaders/utils/retry";
+import { noteMediaUploaded } from "uploaders/utils/uploadStats";
 
 const logger = log.extend( "mediaUploader" );
 
@@ -100,6 +101,17 @@ interface MediaItems {
   unsyncedObservationSounds: RealmObservationSound[];
 }
 
+// The size of the file about to be sent, for the slow-upload line; 0 when it
+// can't be read
+const uploadFileBytes = async ( uri: string | null | undefined ): Promise<number> => {
+  if ( !uri ) return 0;
+  try {
+    return Number( ( await stat( stripFilePrefix( uri ) ) ).size ) || 0;
+  } catch {
+    return 0;
+  }
+};
+
 const uploadSingleEvidence = async (
   evidence: Evidence,
   type: EvidenceType,
@@ -146,11 +158,20 @@ const uploadSingleEvidence = async (
   const isAttachOperation = observationId != null;
   const evidenceProgress = trackEvidenceUpload( observationUUID );
 
+  const uploadBytes = action === "upload"
+    ? await uploadFileBytes( type === "Photo"
+      ? Photo.getLocalPhotoUri( localFilePath ?? undefined )
+      : Sound.getLocalSoundUri( localFilePath ?? undefined ) )
+    : 0;
+  const sendStartedAt = Date.now( );
   const response = await withRetry( () => createOrUpdateEvidence(
     apiEndpoint,
     params,
     options,
   ) );
+  if ( action === "upload" ) {
+    noteMediaUploaded( observationUUID, uploadBytes, Date.now( ) - sendStartedAt );
+  }
 
   if ( !response ) {
     throw new Error( `Failed to upload ${type} ${evidenceUUID}: no response from server` );
