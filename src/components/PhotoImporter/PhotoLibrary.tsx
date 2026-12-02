@@ -150,6 +150,7 @@ const PhotoLibrary = ( ) => {
     state => state.addImportedPhotoDeviceUriMappings,
   );
   const setGroupedPhotos = useStore( state => state.setGroupedPhotos );
+  const clearGroupPhotosUndo = useStore( state => state.clearGroupPhotosUndo );
   const resolveGroupedPhotoPlaceholder = useStore(
     state => state.resolveGroupedPhotoPlaceholder,
   );
@@ -530,6 +531,8 @@ const PhotoLibrary = ( ) => {
         setGroupedPhotos( sortGroupsByTime( fromGroupPhotos
           ? [...groupedPhotos, ...placeholders]
           : placeholders ) );
+        // Undoing an edit from before these were added would drop them again
+        clearGroupPhotosUndo( );
         navigation.setParams( { fromGroupPhotos: false } );
         navigation.navigate( "GroupPhotos" );
         // Straight on into the cropper for the batch just picked, with Group
@@ -654,6 +657,7 @@ const PhotoLibrary = ( ) => {
     addOriginalDevicePhotoUris,
     copyImagesFromCameraRoll,
     currentObservation,
+    clearGroupPhotosUndo,
     currentObservationIndex,
     evidenceToAdd,
     exitObservationFlow,

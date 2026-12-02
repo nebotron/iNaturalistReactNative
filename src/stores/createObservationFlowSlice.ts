@@ -97,6 +97,68 @@ export const dropPendingGroupPhotos = ( groups: GroupedPhoto[] ): GroupedPhoto[]
   return output;
 };
 
+// Swaps the pending photo with placeholderUri for the media it was standing in
+// for, leaving everything else where it is. With no resolution photos the
+// placeholder just goes, and so does its group if that leaves it empty.
+// Returns the groups unchanged if no group holds the placeholder.
+export const resolvePlaceholderInGroups = (
+  groups: GroupedPhoto[],
+  placeholderUri: string,
+  resolution: GroupedPhotoResolution | null,
+): GroupedPhoto[] => {
+  const index = groups.findIndex(
+    group => group.photos?.some(
+      photo => photo.pending && photo.image?.uri === placeholderUri,
+    ),
+  );
+  if ( index < 0 ) { return groups; }
+  const group = groups[index];
+  const photos = ( group.photos || [] ).flatMap( photo => (
+    photo.pending && photo.image?.uri === placeholderUri
+      ? resolution?.photos || []
+      : [photo] ) );
+  const resolved = [...groups];
+  // A copy that failed, or a video that yielded neither a GIF nor audio,
+  // leaves nothing behind and its cell goes away.
+  const keepGroup = photos.length > 0 || !!group.soundUri;
+  if ( keepGroup ) {
+    resolved[index] = { ...group, photos };
+  } else {
+    resolved.splice( index, 1 );
+  }
+  // Inserted next to the item they came from rather than re-sorted, so
+  // nothing already on screen moves under the user mid-import.
+  if ( resolution?.extraItems?.length ) {
+    resolved.splice(
+      keepGroup
+        ? index + 1
+        : index,
+      0,
+      ...resolution.extraItems,
+    );
+  }
+  return resolved;
+};
+
+// What one Group Photos edit (remove, combine, separate, duplicate) changed,
+// so the undo button can put it back.
+export interface GroupPhotosUndoEntry {
+  // The grid as it was just before the edit
+  groups: GroupedPhoto[];
+  // Photos (by groupedPhotoKey) and sounds (by soundUri) the edit removed:
+  // the only things missing from the grid now that undoing may bring back.
+  // Anything else missing went some other way (the cropper's delete) and
+  // stays gone.
+  removedKeys?: string[];
+  // Device URIs the removal newly recorded as removed, and newly staged for
+  // deletion, to be taken back out when it's undone
+  removedDeviceUris?: string[];
+  pendingDeletionUris?: string[];
+}
+
+// Undo is for the last few edits, not the whole session
+const MAX_GROUP_PHOTOS_UNDO = 50;
+
 interface LastLocationPickerState {
   region: {
     latitude: number;
@@ -143,6 +205,8 @@ interface ObservationFlowState {
   removedOriginalDevicePhotoUris: string[];
   pendingGroupPhotoDeletionUris: string[];
   groupedPhotos: GroupedPhoto[];
+  // Not persisted: undo lasts as long as the Group Photos screen does
+  groupPhotosUndoStack: GroupPhotosUndoEntry[];
   // Where the Group Photos cropper was left with photos still to crop, so
   // opening it again picks up there
   groupCropResume: GroupCropResume | null;
@@ -206,6 +270,10 @@ interface ObservationFlowActions {
   setRollbackSnapshot: ( ) => void;
   setLastLocationPickerState: ( state: LastLocationPickerState | null ) => void;
   addPendingGroupPhotoDeletionUris: ( uris: string[] ) => void;
+  removePendingGroupPhotoDeletionUris: ( uris: string[] ) => void;
+  pushGroupPhotosUndo: ( entry: GroupPhotosUndoEntry ) => void;
+  popGroupPhotosUndo: ( ) => GroupPhotosUndoEntry | undefined;
+  clearGroupPhotosUndo: ( ) => void;
 }
 
 export type ObservationFlowSlice = ObservationFlowState & ObservationFlowActions;
@@ -222,6 +290,7 @@ const DEFAULT_STATE: ObservationFlowState = {
   removedOriginalDevicePhotoUris: [],
   pendingGroupPhotoDeletionUris: [],
   groupedPhotos: [],
+  groupPhotosUndoStack: [],
   groupCropResume: null,
   observations: [],
   // Track when any obs was last marked as viewed so we know when to update
@@ -442,6 +511,25 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
       ...new Set( [...state.pendingGroupPhotoDeletionUris, ...uris] ),
     ],
   } ) ),
+  removePendingGroupPhotoDeletionUris: ( uris: string[] ) => set( state => {
+    const restored = new Set( uris );
+    return {
+      pendingGroupPhotoDeletionUris: state.pendingGroupPhotoDeletionUris
+        .filter( uri => !restored.has( uri ) ),
+    };
+  } ),
+  pushGroupPhotosUndo: ( entry: GroupPhotosUndoEntry ) => set( state => ( {
+    groupPhotosUndoStack: [...state.groupPhotosUndoStack, entry].slice( -MAX_GROUP_PHOTOS_UNDO ),
+  } ) ),
+  popGroupPhotosUndo: ( ) => {
+    const stack = get( ).groupPhotosUndoStack;
+    const entry = stack[stack.length - 1];
+    if ( entry ) set( { groupPhotosUndoStack: stack.slice( 0, -1 ) } );
+    return entry;
+  },
+  clearGroupPhotosUndo: ( ) => set( state => ( state.groupPhotosUndoStack.length > 0
+    ? { groupPhotosUndoStack: [] }
+    : state ) ),
   addCameraRollUris: ( uris: string[] ) => set( state => {
     const savedUris = state.cameraRollUris;
     // A placeholder uri means we don't know the real URI, probably b/c we
@@ -602,38 +690,34 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
     placeholderUri: string,
     resolution: GroupedPhotoResolution | null,
   ): boolean => {
-    const index = get( ).groupedPhotos.findIndex(
+    // The grids the undo button can go back to are kept in step, so undoing
+    // past the moment a photo landed doesn't bring back a placeholder that
+    // nothing will ever fill in.
+    const undoStack = get( ).groupPhotosUndoStack;
+    const found = get( ).groupedPhotos.some(
       group => group.photos?.some(
         photo => photo.pending && photo.image?.uri === placeholderUri,
       ),
     );
-    if ( index < 0 ) { return false; }
+    if ( !found ) {
+      // Removed while it was copying: it goes from undo too, since nothing
+      // would be left to fill it in.
+      if ( undoStack.length > 0 ) {
+        set( {
+          groupPhotosUndoStack: undoStack.map( entry => ( {
+            ...entry,
+            groups: resolvePlaceholderInGroups( entry.groups, placeholderUri, null ),
+          } ) ),
+        } );
+      }
+      return false;
+    }
     set( state => {
-      const group = state.groupedPhotos[index];
-      const photos = ( group.photos || [] ).flatMap( photo => (
-        photo.pending && photo.image?.uri === placeholderUri
-          ? resolution?.photos || []
-          : [photo] ) );
-      const groupedPhotos = [...state.groupedPhotos];
-      // A copy that failed, or a video that yielded neither a GIF nor audio,
-      // leaves nothing behind and its cell goes away.
-      const keepGroup = photos.length > 0 || !!group.soundUri;
-      if ( keepGroup ) {
-        groupedPhotos[index] = { ...group, photos };
-      } else {
-        groupedPhotos.splice( index, 1 );
-      }
-      // Inserted next to the item they came from rather than re-sorted, so
-      // nothing already on screen moves under the user mid-import.
-      if ( resolution?.extraItems?.length ) {
-        groupedPhotos.splice(
-          keepGroup
-            ? index + 1
-            : index,
-          0,
-          ...resolution.extraItems,
-        );
-      }
+      const groupedPhotos = resolvePlaceholderInGroups(
+        state.groupedPhotos,
+        placeholderUri,
+        resolution,
+      );
       const importedPhotoDeviceUriByLocalUri = {
         ...state.importedPhotoDeviceUriByLocalUri,
       };
@@ -652,6 +736,10 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
       } );
       return {
         groupedPhotos,
+        groupPhotosUndoStack: state.groupPhotosUndoStack.map( entry => ( {
+          ...entry,
+          groups: resolvePlaceholderInGroups( entry.groups, placeholderUri, resolution ),
+        } ) ),
         photoLibraryUris: [
           ...state.photoLibraryUris,
           ...( resolution?.photos || [] ).map( photo => photo.image?.uri ).filter( Boolean ),
@@ -688,6 +776,10 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
     savingPhoto: options?.savingPhoto || state.savingPhoto,
     evidenceToAdd: options?.evidenceToAdd || state.evidenceToAdd,
     groupedPhotos: options?.groupedPhotos || state.groupedPhotos,
+    // A new set of grouped photos is a new import, with nothing to undo
+    groupPhotosUndoStack: options?.groupedPhotos
+      ? []
+      : state.groupPhotosUndoStack,
     observations: options?.observations || state.observations,
     currentObservation: observationToJSON(
       options?.observations?.[state.currentObservationIndex]

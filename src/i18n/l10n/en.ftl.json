@@ -1526,6 +1526,7 @@
   "Tunable-usbStagingRetentionDays-description": "How many days the app keeps its copies of photos imported from USB, counted from when they finish uploading to iNaturalist or from when you delete them in the photo picker or Group Photos. Photos that are neither uploaded nor deleted are kept until they are. Photos on observations you fave are also saved to your photo library.",
   "Umbrella-Project": "Umbrella Project",
   "Underside": "Underside",
+  "Undo-last-change": "Undo last change",
   "UNFOLLOW": "UNFOLLOW",
   "UNFOLLOW-USER": "UNFOLLOW USER?",
   "United-Kingdom": "United Kingdom",

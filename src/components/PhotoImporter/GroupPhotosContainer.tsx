@@ -3,7 +3,9 @@ import type { FlashListRef } from "@shopify/flash-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { duplicateGroupedMediaGroups } from
   "components/PhotoImporter/helpers/duplicateGroupedMedia";
+import groupedPhotoKey from "components/PhotoImporter/helpers/groupedPhotoKey";
 import { frameUncroppedGroupPhotos } from "components/PhotoImporter/helpers/groupPhotoCrops";
+import restoreGroupedPhotos from "components/PhotoImporter/helpers/groupPhotosUndo";
 import {
   createObservationFromGroupedMedia,
 } from "components/PhotoImporter/helpers/photoLibraryMediaHelpers";
@@ -41,11 +43,17 @@ import type { PrefetchTimings } from "sharedHelpers/prefetchObservationSuggestio
 import {
   prefetchSuggestionsForObservations,
 } from "sharedHelpers/prefetchObservationSuggestions";
-import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
+import {
+  requestQueuedDeletionAlbumSync,
+  unqueueRemovedGroupPhotoUris,
+} from "sharedHelpers/queuedDeletionAlbum";
 import logRawImportMetadata, {
   localFileUrisForObservations,
 } from "sharedHelpers/rawImportMetadataLog";
-import { addRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
+import {
+  addRemovedGroupPhotoUris,
+  restoreRemovedGroupPhotoUris,
+} from "sharedHelpers/removedGroupPhotoUris";
 import { moveSharedGroupedPhotos } from "sharedHelpers/shareExtensionFiles";
 import { useExitObservationFlow, useGridLayout, useTranslation } from "sharedHooks";
 import useStableCallback from "sharedHooks/useStableCallback";
@@ -97,6 +105,12 @@ const GroupPhotosContainer = ( ) => {
   const addPendingGroupPhotoDeletionUris = useStore(
     state => state.addPendingGroupPhotoDeletionUris,
   );
+  const removePendingGroupPhotoDeletionUris = useStore(
+    state => state.removePendingGroupPhotoDeletionUris,
+  );
+  const pushGroupPhotosUndo = useStore( state => state.pushGroupPhotosUndo );
+  const popGroupPhotosUndo = useStore( state => state.popGroupPhotosUndo );
+  const canUndo = useStore( state => state.groupPhotosUndoStack.length > 0 );
   const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
   const setMyObsOffset = useStore( state => state.setMyObsOffset );
 
@@ -253,6 +267,7 @@ const GroupPhotosContainer = ( ) => {
       newObsList.push( { soundUri: selectedSoundUris[i] } );
     }
 
+    pushGroupPhotosUndo( { groups: currentGroupedPhotos( ) } );
     setPendingScrollOffset( findScrollTargetIndex(
       newObsList,
       firstVisibleItemUri.current,
@@ -301,6 +316,7 @@ const GroupPhotosContainer = ( ) => {
     } );
 
     const sortedSeparatedItems = sortGroupsByTime( separatedItems );
+    pushGroupPhotosUndo( { groups: currentGroupedPhotos( ) } );
     setPendingScrollOffset( findScrollTargetIndex(
       sortedSeparatedItems,
       firstVisibleItemUri.current,
@@ -333,6 +349,7 @@ const GroupPhotosContainer = ( ) => {
           newGroupedPhotos.push( indexToDuplicate[index] );
         }
       } );
+      pushGroupPhotosUndo( { groups } );
       setGroupedPhotos( newGroupedPhotos );
       setSelectedIndices( [] );
     } finally {
@@ -363,9 +380,15 @@ const GroupPhotosContainer = ( ) => {
       .filter( photo => !isVideoDerivedPhoto( photo ) )
       .map( photo => resolveDevicePhotoUriFromGroupedPhoto( photo ) )
       .filter( ( uri ): uri is string => !!uri );
+    // Only what this removal newly recorded is taken back out if it's undone
+    let removedDeviceUris: string[] = [];
+    let pendingDeletionUris: string[] = [];
     if ( deviceUrisToDelete.length > 0 ) {
+      const alreadyPending = new Set( useStore.getState( ).pendingGroupPhotoDeletionUris );
+      pendingDeletionUris = [...new Set( deviceUrisToDelete )]
+        .filter( uri => !alreadyPending.has( uri ) );
       addPendingGroupPhotoDeletionUris( deviceUrisToDelete );
-      addRemovedGroupPhotoUris( deviceUrisToDelete );
+      removedDeviceUris = addRemovedGroupPhotoUris( deviceUrisToDelete );
       removedAnyPhotos.current = true;
     }
 
@@ -376,7 +399,8 @@ const GroupPhotosContainer = ( ) => {
     // Groups the removal doesn't touch are kept as the same objects, so their
     // cells don't all re-render as if they held new photos.
     const removedFromGroup: GroupedPhoto[] = [];
-    currentGroupedPhotos( ).forEach( obs => {
+    const groupsBefore = currentGroupedPhotos( );
+    groupsBefore.forEach( obs => {
       if ( obs.soundUri !== undefined ) {
         if ( !observations.includes( obs ) ) {
           removedFromGroup.push( obs );
@@ -392,6 +416,17 @@ const GroupPhotosContainer = ( ) => {
       }
     } );
 
+    pushGroupPhotosUndo( {
+      groups: groupsBefore,
+      removedKeys: [
+        ...orderedPhotos.map( photo => groupedPhotoKey( photo ) ),
+        ...observations
+          .map( obs => obs.soundUri )
+          .filter( ( uri ): uri is string => !!uri ),
+      ],
+      removedDeviceUris,
+      pendingDeletionUris,
+    } );
     setPendingScrollOffset( findScrollTargetIndex(
       removedFromGroup,
       firstVisibleItemUri.current,
@@ -432,6 +467,34 @@ const GroupPhotosContainer = ( ) => {
     ( item: GroupedPhoto ) => removeObservations( [item] ),
   );
   const clearSelection = useCallback( ( ) => setSelectedIndices( [] ), [] );
+
+  // Puts the grid back the way it was before the last remove, combine,
+  // separate, or duplicate. A removal undone also takes its photos back off
+  // the removed list, so they aren't hidden from the picker or filed in the
+  // imported album.
+  const undo = useStableCallback( ( ) => {
+    const entry = popGroupPhotosUndo( );
+    if ( !entry ) return;
+    const restored = restoreGroupedPhotos(
+      entry.groups,
+      currentGroupedPhotos( ),
+      entry.removedKeys,
+    );
+    if ( entry.removedDeviceUris?.length ) {
+      restoreRemovedGroupPhotoUris( entry.removedDeviceUris );
+      unqueueRemovedGroupPhotoUris( entry.removedDeviceUris );
+    }
+    if ( entry.pendingDeletionUris?.length ) {
+      removePendingGroupPhotoDeletionUris( entry.pendingDeletionUris );
+    }
+    setPendingScrollOffset( findScrollTargetIndex(
+      restored,
+      firstVisibleItemUri.current,
+      firstVisibleItemIndex.current,
+    ) );
+    setGroupedPhotos( restored );
+    setSelectedIndices( [] );
+  } );
 
   // Backing out of Group Photos abandons the import entirely: nothing here has
   // been saved yet, and the grouped photos are persisted (see
@@ -722,6 +785,7 @@ const GroupPhotosContainer = ( ) => {
 
   return (
     <GroupPhotos
+      canUndo={canUndo}
       clearSelection={clearSelection}
       combinePhotos={combinePhotos}
       discardImport={discardImport}
@@ -739,6 +803,7 @@ const GroupPhotosContainer = ( ) => {
       selectObservationPhotos={selectObservationPhotos}
       selectedObservations={selectedObservations}
       separateItem={separateItem}
+      undo={undo}
     />
   );
 };
