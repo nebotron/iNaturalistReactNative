@@ -40,6 +40,7 @@ const AddEvidenceSheet = ( {
           <EvidenceButton
             icon="camera"
             handlePress={( ) => {
+              onClose( );
               navigation.navigate( "NoBottomTabStackNavigator", {
                 screen: "Camera",
                 params: {
@@ -58,6 +59,7 @@ const AddEvidenceSheet = ( {
               // Show photo library, but skip group photos phase. Unqualified
               // so it opens in whichever stack this ObsEdit lives in, keeping
               // the bottom tab bar when there is one.
+              onClose( );
               navigation.navigate( "PhotoLibrary", { skipGroupPhotos: true } );
             }}
             disabled={disableAddingMoreEvidence}
@@ -67,6 +69,7 @@ const AddEvidenceSheet = ( {
           <EvidenceButton
             icon="microphone"
             handlePress={( ) => {
+              onClose( );
               navigation.navigate(
                 "NoBottomTabStackNavigator",
                 { screen: "SoundRecorder", params: { addEvidence: true } },
