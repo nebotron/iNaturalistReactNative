@@ -1,6 +1,10 @@
 import {
   buildGalleryResume,
+  getLastGalleryResume,
+  parseGalleryResume,
   resumeInvalidReason,
+  serializeGalleryResume,
+  setLastGalleryResume,
 } from "components/PhotoImporter/helpers/galleryResume";
 
 const node = ( timestamp, hidden ) => ( {
@@ -90,5 +94,41 @@ describe( "resumeInvalidReason", ( ) => {
 
   it( "rejects a skipped photo that is no longer hidden", ( ) => {
     expect( resumeInvalidReason( resume, [], key => key !== "ph://400" ) ).toBe( "unhidden" );
+  } );
+} );
+
+describe( "saving the resume", ( ) => {
+  const resume = {
+    token: "token",
+    newestTimestamp: 500.5,
+    resumeTimestamp: 300,
+    skipped: new Map( [
+      ["ph://A/L0/001", "ph://A/L0/001"],
+      ["ph://B/L0/001", "usbStaging/B.JPG"],
+    ] ),
+  };
+
+  it( "reads back what it wrote", ( ) => {
+    expect( parseGalleryResume( serializeGalleryResume( resume ) ) ).toEqual( resume );
+  } );
+
+  it( "stores a URI once when it is also its device key", ( ) => {
+    expect( JSON.parse( serializeGalleryResume( resume ) ).skipped ).toEqual( [
+      "ph://A/L0/001",
+      ["ph://B/L0/001", "usbStaging/B.JPG"],
+    ] );
+  } );
+
+  it( "ignores anything it can't read", ( ) => {
+    expect( parseGalleryResume( undefined ) ).toBeNull( );
+    expect( parseGalleryResume( "not json" ) ).toBeNull( );
+    expect( parseGalleryResume( JSON.stringify( { token: "t" } ) ) ).toBeNull( );
+  } );
+
+  it( "keeps the last resume set, and forgets it when cleared", ( ) => {
+    setLastGalleryResume( resume );
+    expect( getLastGalleryResume( ) ).toEqual( resume );
+    setLastGalleryResume( null );
+    expect( getLastGalleryResume( ) ).toBeNull( );
   } );
 } );

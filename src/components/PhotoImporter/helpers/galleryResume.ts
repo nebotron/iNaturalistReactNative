@@ -1,4 +1,5 @@
 import { NativeModules } from "react-native";
+import { MMKV } from "react-native-mmkv";
 
 // Lets a reopened photo picker start at the first photo it showed last time
 // instead of reading every saved (hidden) photo above it again. Pages after
@@ -43,12 +44,92 @@ export interface GalleryResume {
   skipped: Map<string, string>;
 }
 
-// Kept for the app session only
-let lastResume: GalleryResume | null = null;
+// Saved, so the first open after a relaunch resumes too. In its own store,
+// left out of the iCloud backup: a change token only means anything to the
+// library that issued it, and the skipped list runs to thousands of URIs.
+const STORAGE_KEY = "resume";
+let storage: MMKV | null = null;
+const store = ( ) => {
+  storage ??= new MMKV( { id: "photo-gallery-resume" } );
+  return storage;
+};
 
-export const getLastGalleryResume = ( ) => lastResume;
+// skipped is stored as a list of URIs, or [uri, deviceKey] where they differ
+type StoredSkipped = ( string | [string, string] )[];
+
+const isNumber = ( value: unknown ): value is number => typeof value === "number"
+  && Number.isFinite( value );
+
+export const parseGalleryResume = ( raw: string | undefined ): GalleryResume | null => {
+  if ( !raw ) return null;
+  try {
+    const parsed = JSON.parse( raw );
+    if ( typeof parsed?.token !== "string"
+      || !isNumber( parsed.newestTimestamp )
+      || !isNumber( parsed.resumeTimestamp )
+      || !Array.isArray( parsed.skipped ) ) {
+      return null;
+    }
+    const skipped = new Map<string, string>( );
+    ( parsed.skipped as unknown[] ).forEach( entry => {
+      if ( typeof entry === "string" ) {
+        skipped.set( entry, entry );
+      } else if ( Array.isArray( entry )
+        && typeof entry[0] === "string"
+        && typeof entry[1] === "string" ) {
+        skipped.set( entry[0], entry[1] );
+      }
+    } );
+    return {
+      token: parsed.token,
+      newestTimestamp: parsed.newestTimestamp,
+      resumeTimestamp: parsed.resumeTimestamp,
+      skipped,
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const serializeGalleryResume = ( resume: GalleryResume ): string => {
+  const skipped: StoredSkipped = [...resume.skipped].map( ( [uri, deviceKey] ) => (
+    uri === deviceKey
+      ? uri
+      : [uri, deviceKey]
+  ) );
+  return JSON.stringify( {
+    token: resume.token,
+    newestTimestamp: resume.newestTimestamp,
+    resumeTimestamp: resume.resumeTimestamp,
+    skipped,
+  } );
+};
+
+// Read once, then kept in step with what is saved
+let lastResume: GalleryResume | null | undefined;
+
+export const getLastGalleryResume = ( ): GalleryResume | null => {
+  if ( lastResume === undefined ) {
+    try {
+      lastResume = parseGalleryResume( store( ).getString( STORAGE_KEY ) );
+    } catch {
+      lastResume = null;
+    }
+  }
+  return lastResume;
+};
+
 export const setLastGalleryResume = ( resume: GalleryResume | null ) => {
   lastResume = resume;
+  try {
+    if ( resume ) {
+      store( ).set( STORAGE_KEY, serializeGalleryResume( resume ) );
+    } else {
+      store( ).delete( STORAGE_KEY );
+    }
+  } catch {
+    // Still used for the rest of this session
+  }
 };
 
 export const getPhotoLibraryChangeToken = async ( ): Promise<string | null> => {
