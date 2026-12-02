@@ -217,10 +217,10 @@ interface PreloadRequest {
 
 // Each preload runs a heavy native full-resolution decode + subject detection.
 // Every load, the photo on screen included, goes through this queue in the
-// order it was asked for, this many at a time (Settings > Tunable Parameters).
-// The native prepare queue is concurrent, so this is the only limit; camera
-// raws are still decoded one at a time under the native raw decode lock.
-export const PRELOAD_CONCURRENCY = getTunable( "cropPreloadConcurrency" );
+// order it was asked for, one at a time: two full-resolution decodes at once
+// are what ran the app out of memory mid bulk crop. The native prepare queue is
+// concurrent, so this is the only limit.
+export const PRELOAD_CONCURRENCY = 1;
 const preloadQueue: PreloadRequest[] = [];
 const preloadQueued = new Map<string, Promise<PreloadResult | null>>( );
 let activePreloadCount = 0;

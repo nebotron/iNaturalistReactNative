@@ -123,20 +123,14 @@ export const detectSubjectWithConfidenceNow = async (
   }
 };
 
-export const detectSubjectInImageNow = async (
-  imageUri: string,
-  imageWidth: number,
-  imageHeight: number,
-): Promise<NormalizedCrop> => (
-  await detectSubjectWithConfidenceNow( imageUri, imageWidth, imageHeight )
-).crop;
-
 const detectSubjectInImage = (
   imageUri: string,
   imageWidth: number,
   imageHeight: number,
 ): Promise<NormalizedCrop> => queueSubjectDetection(
-  ( ) => detectSubjectInImageNow( imageUri, imageWidth, imageHeight ),
+  async ( ) => (
+    await detectSubjectWithConfidenceNow( imageUri, imageWidth, imageHeight )
+  ).crop,
 );
 
 export default detectSubjectInImage;

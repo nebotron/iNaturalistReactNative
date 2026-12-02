@@ -28,8 +28,8 @@ interface ScoreImageApiParams extends ApiParams {
   locale?: string;
 }
 
-// `source` and `attempt` only label the timing log line so slow, failed, and
-// retried requests can be told apart in the app log.
+// `source` and `attempt` only label the log line, which is written for failed
+// and retried requests; a first-try success isn't logged.
 const scoreImage = async <T = ApiDefaultResult>(
   params: ScoreImageApiParams = {},
   opts: ApiOpts = {},
@@ -40,9 +40,11 @@ const scoreImage = async <T = ApiDefaultResult>(
     // Must await so a rejected request is caught here and routed through
     // handleError; a bare `return` would leak the raw inatjs error.
     const response = await inatjs.computervision.score_image( { ...PARAMS, ...params }, opts );
-    logger.info(
-      `score_image ok ms=${Date.now( ) - start} attempt=${attempt} source=${source}`,
-    );
+    if ( attempt > 1 ) {
+      logger.info(
+        `score_image ok ms=${Date.now( ) - start} attempt=${attempt} source=${source}`,
+      );
+    }
     if ( !response ) { return null; }
     return response;
   } catch ( e ) {

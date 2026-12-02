@@ -83,7 +83,7 @@ const contexts: Record<string, MemoryContext> = {};
 // with the image pipeline and map tiles accounted for.
 const jsCounters: Record<string, number> = {};
 
-export const countMemoryWork = ( key: string, delta: number ) => {
+const countMemoryWork = ( key: string, delta: number ) => {
   jsCounters[key] = ( jsCounters[key] ?? 0 ) + delta;
 };
 

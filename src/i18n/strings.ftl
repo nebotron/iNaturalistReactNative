@@ -2462,10 +2462,6 @@ Tunable-cropPreloadAhead = Photos to preload for cropping
 # Description of a tunable parameter in settings
 Tunable-cropPreloadAhead-description = How many photos are prepared at full resolution in advance so cropping opens without waiting: the next photos in a bulk crop, the first ones in Group Photos, and the ones the photo picker opens on. Prepared photos are kept across restarts. 0 turns this off.
 # Label for a tunable parameter in settings
-Tunable-cropPreloadConcurrency = Photos prepared at once for cropping
-# Description of a tunable parameter in settings
-Tunable-cropPreloadConcurrency-description = How many photos are prepared for cropping at the same time. Higher values prepare photos sooner but use more memory.
-# Label for a tunable parameter in settings
 Tunable-cropSourcesCacheMb = Crop source cache size (MB)
 # Description of a tunable parameter in settings
 Tunable-cropSourcesCacheMb-description = Most space, in megabytes, used for full-size copies of photos prepared for cropping. The oldest unused copies are removed when the limit is reached.

@@ -107,6 +107,10 @@ export const formatCameraInfo = ( tags?: ExifTags | null ): PhotoCameraInfo | nu
     : info;
 };
 
+// Each model and reason is logged once a session: the same camera misses the
+// same way on every photo.
+const loggedMisses = new Set<string>( );
+
 // Canon keeps the focus distance in its MakerNote, which Exify doesn't read,
 // so read it from the file: the local copy when copyFocusDistance couldn't
 // (photos imported from ph:// uris), or the library original behind one.
@@ -125,8 +129,10 @@ const readCanonFocusDistance = async ( uri: string, model: string ): Promise<num
     const distance = path
       ? await readFocusDistanceFromFile( path, miss => { reason = miss; } )
       : null;
-    if ( distance === null ) {
-      logger.info( `photo_focus_distance_missing: ${model} ${source} ${reason || "no_path"}` );
+    const miss = `${model} ${source} ${reason || "no_path"}`;
+    if ( distance === null && !loggedMisses.has( miss ) ) {
+      loggedMisses.add( miss );
+      logger.info( `photo_focus_distance_missing: ${miss}` );
     }
     return distance;
   } catch ( error ) {
@@ -163,8 +169,6 @@ export const readCameraInfo = async ( uri: string ): Promise<PhotoCameraInfo | n
     if ( /canon/i.test( model ) ) {
       const distance = await readCanonFocusDistance( uri, model );
       if ( distance ) tags = { ...tags, SubjectDistance: distance };
-    } else {
-      logger.info( `photo_focus_distance_missing: ${model || "unknown"} not_canon` );
     }
   }
   const info = formatCameraInfo( tags );
