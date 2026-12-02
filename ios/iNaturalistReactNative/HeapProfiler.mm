@@ -291,9 +291,14 @@ static const uint32_t kTypeMapped = 128;
 // Live sampled allocations, by address: open addressing, linear probing
 static const uint32_t kSlotCount = 1u << 17;
 static const uint32_t kMaxLiveSamples = kSlotCount / 4 * 3;
-// Distinct stacks; past this, new ones are counted as "(stack table full)"
+// Distinct stacks; past this, new ones are counted as "(stack table full)".
+// Stacks are only added by the hook, so compactStacks drops the ones no live
+// sample uses any more: without that, after a few hours of use 50-99% of the
+// live estimate in each report was "(stack table full)" (build 7d29ef6).
 static const uint32_t kStackCount = 1u << 14;
 static const uint32_t kStackIndexCount = 1u << 15;
+// compactStacks runs once the table is this full
+static const uint32_t kCompactStacksAt = kStackCount / 4 * 3;
 static const int kMaxFrames = 32;
 // The hook itself and its caller in libmalloc
 static const int kSkipFrames = 2;
@@ -317,6 +322,7 @@ struct HpStack {
 static HpSlot *hpSlots;
 static HpStack *hpStacks;
 static uint32_t *hpStackIndex; // stack id + 1, 0 when empty
+static uint32_t *hpStackRemap; // compactStacks' old id -> new id + 1
 static uint32_t hpLiveSamples;
 static uint32_t hpStacksUsed = 1; // stack 0: "(stack table full)"
 static uint64_t hpDroppedSamples;
@@ -512,6 +518,44 @@ static uint64_t hpJumpBytes;
 static const double kJumpCooldownSec = 10 * 60;
 static const int kMaxJumps = 6;
 
+// On hpQueue, so never during a report, which reads stacks unlocked: keeps
+// only the stacks some live sample uses, renumbered in order, and points the
+// samples at their new ids. Takes the lock for a pass over the slots and the
+// stacks, a few milliseconds.
+static void compactStacks( void )
+{
+  HP_ENTER_HOOK();
+  os_unfair_lock_lock( &hpLock );
+  HP_TAKE_LOCK();
+  memset( hpStackRemap, 0, sizeof( uint32_t ) * kStackCount );
+  for ( uint32_t i = 0; i < kSlotCount; i++ ) {
+    if ( hpSlots[i].ptr ) hpStackRemap[hpSlots[i].stack] = 1;
+  }
+  // Stack 0 stays "(stack table full)"
+  hpStackRemap[0] = 1;
+  uint32_t used = 1;
+  memset( hpStackIndex, 0, sizeof( uint32_t ) * kStackIndexCount );
+  for ( uint32_t id = 1; id < hpStacksUsed; id++ ) {
+    if ( !hpStackRemap[id] ) continue;
+    // used <= id, so moving down never overwrites a stack still to come
+    if ( used != id ) hpStacks[used] = hpStacks[id];
+    uint32_t i = (uint32_t) hpStacks[used].hash & ( kStackIndexCount - 1 );
+    while ( hpStackIndex[i] ) i = ( i + 1 ) & ( kStackIndexCount - 1 );
+    hpStackIndex[i] = used + 1;
+    hpStackRemap[id] = used + 1;
+    used++;
+  }
+  for ( uint32_t i = 0; i < kSlotCount; i++ ) {
+    if ( hpSlots[i].ptr && hpSlots[i].stack ) {
+      hpSlots[i].stack = hpStackRemap[hpSlots[i].stack] - 1;
+    }
+  }
+  hpStacksUsed = used;
+  HP_DROP_LOCK();
+  os_unfair_lock_unlock( &hpLock );
+  HP_LEAVE_HOOK();
+}
+
 // On hpQueue: the sampled allocations still alive that were made after
 // sinceSeq, as folded stacks
 static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *context )
@@ -586,6 +630,14 @@ static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *cont
 // its lowest point since the last one, of what was allocated since that point
 static void watchForJump( void )
 {
+  // Not again until a few thousand more stacks have come in, in case most of
+  // them are still live
+  static uint32_t usedAfterCompacting;
+  if ( hpStacksUsed >= kCompactStacksAt
+       && hpStacksUsed >= usedAfterCompacting + kStackCount / 8 ) {
+    compactStacks();
+    usedAfterCompacting = hpStacksUsed;
+  }
   uint64_t live = hpLiveBytes.load();
   if ( live < hpLowBytes ) {
     hpLowBytes = live;
@@ -617,10 +669,16 @@ static bool startNativeSampling( uint64_t sampleEvery, uint64_t jumpMB )
   void *slots = mmap( nullptr, slotBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
   void *stacks = mmap( nullptr, stackBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
   void *index = mmap( nullptr, indexBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
-  if ( slots == MAP_FAILED || stacks == MAP_FAILED || index == MAP_FAILED ) return false;
+  void *remap = mmap( nullptr, sizeof( uint32_t ) * kStackCount, PROT_READ | PROT_WRITE,
+                      MAP_ANON | MAP_PRIVATE, -1, 0 );
+  if ( slots == MAP_FAILED || stacks == MAP_FAILED || index == MAP_FAILED
+       || remap == MAP_FAILED ) {
+    return false;
+  }
   hpSlots = (HpSlot *) slots;
   hpStacks = (HpStack *) stacks;
   hpStackIndex = (uint32_t *) index;
+  hpStackRemap = (uint32_t *) remap;
   hpSampleEvery = every;
   hpSampleMask = (uint32_t) ( every - 1 );
   hpJumpBytes = jumpMB * 1048576;
