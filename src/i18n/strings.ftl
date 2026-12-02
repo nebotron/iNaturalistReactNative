@@ -750,6 +750,8 @@ Every-observation-needs = Every observation needs a location, date, and time to 
 # Onboarding observation story screen: headline. The word "observation" is
 # underlined for emphasis
 Every-observation-tells-a-story = <0>Every </0><1>observation</1><0> tells a story.</0>
+# Description of the Explore poster view
+Every-species-as-a-photo-sticker-on-the-tree-of-life = Every species as a photo sticker, arranged by its place in the tree of life
 Every-time-a-collection-project = Every time a collection project's page is loaded, iNaturalist will perform a quick search and display all observations that match the project's requirements. It is an easy way to display a set of observations, such as for a class project, a park, or a bioblitz without making participants take the extra step of manually adding their observations to a project.
 EVIDENCE = EVIDENCE
 # Tips how to take good photos
@@ -792,6 +794,8 @@ EXPLORE-IDENTIFIERS = EXPLORE IDENTIFIERS
 EXPLORE-LIFE-LIST = EXPLORE LIFE LIST
 EXPLORE-OBSERVATIONS = EXPLORE OBSERVATIONS
 EXPLORE-OBSERVERS = EXPLORE OBSERVERS
+# Button text for switching Explore to the poster of species on the tree of life
+EXPLORE-POSTER = EXPLORE POSTER
 EXPLORE-SPECIES = EXPLORE SPECIES
 # Button that renders and saves the stabilized video
 EXPORT = EXPORT
@@ -1674,6 +1678,10 @@ PEOPLE--title = PEOPLE
 Percent-sign = %
 # Header for a project rule requiring an observation to have a photo
 Photo--project-rule = Photo
+# Header for the list of who took each photo on the Explore poster
+PHOTO-CREDITS = PHOTO CREDITS
+# Accessibility label for the button that lists who took each photo on the Explore poster
+Photo-credits = Photo credits
 Photo-importer = Photo importer
 PHOTO-LICENSING = PHOTO LICENSING
 # Legend label for the marker showing a photo's EXIF location
@@ -1735,6 +1743,24 @@ Please-make-sure-your-password-is-at-least-6-characters = Please make sure your 
 Please-try-again-when-you-are-connected-to-the-internet = Please try again when you are connected to the Internet.
 Please-try-again-when-you-are-online = Please try again when you are online!
 Point-the-camera-at-an-animal-plant-or-fungus = Point the camera at an animal, plant, or fungus
+# Name of the Explore view showing every species as a sticker on the tree of life
+Poster = Poster
+# Accessibility label for the Explore poster as a whole
+Poster-of-X-species-arranged-by-taxonomy =
+    { $count ->
+        [one] Poster of 1 species arranged by taxonomy. Tap a sticker to open its species.
+       *[other] Poster of { $count } species arranged by taxonomy. Tap a sticker to open its species.
+    }
+# Explains where the Explore poster's photos come from, above the list of photo credits
+Poster-photos-are-shared-under-Creative-Commons-licenses = Photos are by iNaturalist users, who shared them under Creative Commons licenses that allow them to be adapted. Species without such a photo appear as an outline.
+# Shown when more species match the search than fit on the Explore poster
+Poster-shows-the-X-most-observed-species =
+    { $count ->
+        [one] Showing the most observed species
+       *[other] Showing the { $count } most observed species
+    }
+# Accessibility label for the Explore poster view
+Poster-View = Poster View
 POTENTIAL-DISAGREEMENT = POTENTIAL DISAGREEMENT
 Potential-disagreement-description = <0>Is the evidence enough to confirm this is </0><1></1><0>?<0>
 Potential-disagreement-disagree = <0>No, but this is a member of </0><1></1>
@@ -2091,6 +2117,8 @@ Shows-observation-creation-options = Shows observation creation options
 Shows-observations-without-a-taxon = Shows observations without a taxon.
 # Accessibility hint for a camera pairs preference bar; tapping it filters pairs to that camera/lens combination
 Shows-only-pairs-with-this-gear = Shows only pairs comparing this gear.
+# Accessibility hint for the button that lists who took each photo on the Explore poster
+Shows-who-took-each-photo-on-the-poster = Shows who took each photo on the poster.
 # Label for a photo's exposure time in its camera settings
 Shutter-speed = Shutter speed
 # Accessibility label for a button that allows user to sign in with their Apple account

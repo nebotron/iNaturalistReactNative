@@ -10,6 +10,7 @@ import {
   LIFELIST_TAB,
   OBSERVATIONS_TAB,
   OBSERVERS_TAB,
+  POSTER_TAB,
   SPECIES_TAB,
 } from "appConstants/tabs";
 import ExcludedSpeciesError
@@ -36,6 +37,7 @@ import useInfiniteExploreScroll
 import IdentifyView from "components/Explore/IdentifyView";
 import LifeListView from "components/Explore/LifeListView";
 import ObservationsViewBar from "components/Explore/ObservationsViewBar";
+import PosterView from "components/Explore/PosterView";
 import ExploreIdentificationsView
   from "components/Explore/screens/ExploreIdentificationsView";
 import ExploreSpeciesView
@@ -120,6 +122,7 @@ const EXPLORE_VIEW_ICONS: Record<ExploreTab, string> = {
   [IDENTIFIERS_TAB]: "identifiers",
   [LIFELIST_TAB]: "list",
   [IDENTIFICATIONS_TAB]: "id-agree",
+  [POSTER_TAB]: "flower",
 };
 
 const noop = ( ) => undefined;
@@ -160,6 +163,7 @@ const ExploreResults = ( ) => {
   );
   const [identificationsCount, setIdentificationsCount] = useState<number | null>( null );
   const [observersCount, setObserversCount] = useState<number | null>( null );
+  const [posterCount, setPosterCount] = useState<number | null>( null );
   const observationsSortLabels = useObservationsSortLabels( );
   const speciesSortLabels = useSpeciesSortLabels( );
   const { layout, writeLayoutToStorage } = useStoredLayout( useExploreLayoutKey( ) );
@@ -535,6 +539,13 @@ const ExploreResults = ( ) => {
       text: t( "Identifications-people-have-added-to-observations" ),
       value: IDENTIFICATIONS_TAB,
     },
+    [POSTER_TAB]: {
+      buttonText: t( "EXPLORE-POSTER" ),
+      icon: "flower",
+      label: t( "Poster" ),
+      text: t( "Every-species-as-a-photo-sticker-on-the-tree-of-life" ),
+      value: POSTER_TAB,
+    },
   };
   const exploreViewA11yLabels: Record<ExploreTab, string> = {
     [OBSERVATIONS_TAB]: t( "Observations-View" ),
@@ -545,6 +556,7 @@ const ExploreResults = ( ) => {
     [IDENTIFIERS_TAB]: t( "Identifiers-View" ),
     [LIFELIST_TAB]: t( "Life-List-View" ),
     [IDENTIFICATIONS_TAB]: t( "Identifications-View" ),
+    [POSTER_TAB]: t( "Poster-View" ),
   };
 
   const renderPermissionPrompt = ( ) => (
@@ -713,6 +725,16 @@ const ExploreResults = ( ) => {
             scrollRestoreKey={scrollRestoreKey( "lifelist", baseSearchParams )}
           />
         );
+      case POSTER_TAB:
+        return (
+          <PosterView
+            key={listKey}
+            canFetch={canFetch}
+            isConnected={Boolean( isConnected )}
+            queryParams={baseSearchParams}
+            onCount={setPosterCount}
+          />
+        );
       case OBSERVERS_TAB:
       case IDENTIFIERS_TAB:
         return (
@@ -789,6 +811,8 @@ const ExploreResults = ( ) => {
         && t( "X-Identifications", { count: identificationsCount } ),
       [OBSERVERS_TAB]: typeof observersCount === "number"
         && t( "X-Observers", { count: observersCount } ),
+      [POSTER_TAB]: typeof posterCount === "number"
+        && t( "X-Species", { count: posterCount } ),
     }[state.activeTab as string];
     // Results that aren't the latest stay shown, saying so above them
     const showConnectionBanner = state.activeTab === OBSERVATIONS_TAB

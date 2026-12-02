@@ -1,7 +1,8 @@
 import type { ApiProjectSummary, ApiTotalBounds, ApiUser } from "api/types";
 import {
   HOTSPOTS_TAB, IDENTIFICATIONS_TAB, IDENTIFIERS_TAB, IDENTIFY_TAB, LIFELIST_TAB,
-  OBSERVATIONS_TAB, OBSERVERS_TAB, SPECIES_TAB,
+  OBSERVATIONS_TAB, OBSERVERS_TAB, POSTER_TAB,
+  SPECIES_TAB,
 } from "appConstants/tabs";
 import type { ExploreTaxonFilter } from "components/Explore/helpers/taxonFilters";
 import type { ExploreEntryParams } from "navigation/types";
@@ -171,11 +172,12 @@ export type ExploreTab =
   | typeof HOTSPOTS_TAB
   | typeof LIFELIST_TAB
   | typeof IDENTIFY_TAB
-  | typeof IDENTIFICATIONS_TAB;
+  | typeof IDENTIFICATIONS_TAB
+  | typeof POSTER_TAB;
 
 const EXPLORE_TABS: readonly string[] = [
   OBSERVATIONS_TAB, SPECIES_TAB, OBSERVERS_TAB, IDENTIFIERS_TAB, HOTSPOTS_TAB, LIFELIST_TAB,
-  IDENTIFY_TAB, IDENTIFICATIONS_TAB,
+  IDENTIFY_TAB, IDENTIFICATIONS_TAB, POSTER_TAB,
 ];
 
 // Saved and recent searches can hold a view that has since been removed
