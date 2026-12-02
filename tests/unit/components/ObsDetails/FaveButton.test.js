@@ -1,8 +1,11 @@
 import { faker } from "@faker-js/faker";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import {
+  act, fireEvent, screen, waitFor,
+} from "@testing-library/react-native";
 import { INatApiError } from "api/error";
 import { faveObservation } from "api/observations";
 import FaveButton from "components/ObsDetails/FaveButton";
+import { INatIconButton } from "components/SharedComponents";
 import i18next from "i18next";
 import React from "react";
 import { Alert } from "react-native";
@@ -86,6 +89,34 @@ describe( "FaveButton", () => {
         expect.anything( ),
       );
     } );
+  } );
+
+  it( "sends one fave for taps that queue up before it re-renders", async ( ) => {
+    faveObservation.mockClear( );
+    let resolveFave;
+    faveObservation.mockImplementation( ( ) => new Promise( resolve => {
+      resolveFave = resolve;
+    } ) );
+    renderComponent(
+      <FaveButton
+        observation={factory( "RemoteObservation", { votes: [] } )}
+        currentUser={factory( "LocalUser" )}
+      />,
+    );
+    // Taps delivered while the JS thread is busy all run the press handler of
+    // the button as last rendered, with no re-render in between, so call it
+    // directly rather than through fireEvent, which re-renders after each.
+    const { onPress } = screen.UNSAFE_getByType( INatIconButton ).props;
+    act( ( ) => {
+      onPress( );
+      onPress( );
+      onPress( );
+      onPress( );
+    } );
+    await waitFor( ( ) => expect( faveObservation ).toHaveBeenCalled( ) );
+    resolveFave( {} );
+    expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+    expect( faveObservation ).toHaveBeenCalledTimes( 1 );
   } );
 
   describe( "retrying a 404", ( ) => {

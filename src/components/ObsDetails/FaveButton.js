@@ -10,7 +10,9 @@ import {
 } from "components/SharedComponents";
 import { RealmContext } from "providers/contexts";
 import type { Node } from "react";
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback, useMemo, useRef, useState,
+} from "react";
 import { Alert } from "react-native";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
@@ -93,7 +95,18 @@ const FaveButton = ( {
     isUnuploaded,
   ] );
 
-  const [isFaved, setIsFaved] = useState( observationFaved || false );
+  const [isFaved, setIsFavedState] = useState( observationFaved || false );
+  // Taps that queue up while the JS thread is busy all run before the button
+  // re-renders, so they would all see the same `isFaved` and the spinner
+  // wouldn't be up yet to block them. Each one then sent its own fave, and the
+  // server, which doesn't dedupe concurrent faves, stored every one. These refs
+  // update synchronously, so a queued tap sees the state the one before it set.
+  const isFavedRef = useRef( isFaved );
+  const requestInFlightRef = useRef( false );
+  const setIsFaved = useCallback( faved => {
+    isFavedRef.current = faved;
+    setIsFavedState( faved );
+  }, [] );
 
   const showErrorAlert = error => {
     let msg = apiErrorText( error?.json?.errors?.map( err => err?.message ) )
@@ -157,10 +170,12 @@ const FaveButton = ( {
     ( params, optsWithAuth ) => callFaveApi( unfaveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( false );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( true );
         writeLocalFave( true );
@@ -173,10 +188,12 @@ const FaveButton = ( {
     ( params, optsWithAuth ) => callFaveApi( faveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( true );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( false );
         writeLocalFave( false );
@@ -186,7 +203,8 @@ const FaveButton = ( {
   );
 
   const toggleFave = useCallback( ( ) => {
-    const newIsFaved = !isFaved;
+    if ( requestInFlightRef.current ) return;
+    const newIsFaved = !isFavedRef.current;
     // Decide from Realm at tap time, not from the prop: an upload can finish
     // while this screen is open without the prop changing identity, and a
     // fave stored locally after the uploader's last look at it never reaches
@@ -207,6 +225,7 @@ const FaveButton = ( {
       return;
     }
     if ( !currentUser ) return;
+    requestInFlightRef.current = true;
     setLoading( true );
     setIsFaved( newIsFaved );
     // Optimistic: the server is the source of truth, but Realm has to reflect
@@ -226,7 +245,7 @@ const FaveButton = ( {
     currentUser,
     createFaveMutate,
     createUnfaveMutate,
-    isFaved,
+    setIsFaved,
     uuid,
     realm,
     isUnuploaded,
