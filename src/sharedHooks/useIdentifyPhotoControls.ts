@@ -21,6 +21,8 @@ interface Options {
   // frame each new photo themselves (the crop editor applies a stored crop)
   // opt out, so the slider is never briefly wrong before that framing lands.
   skipZoomReset?: boolean;
+  // Scale at the far left of the zoom slider (defaults to MIN_ZOOM).
+  minZoom?: number;
 }
 
 // The zoom-slider and exposure-slider wiring shared by the identify screens and
@@ -31,6 +33,7 @@ const useIdentifyPhotoControls = ( {
   applyZoom,
   onScaleChange,
   skipZoomReset = false,
+  minZoom = MIN_ZOOM,
 }: Options = {} ) => {
   const [zoomScale, setZoomScale] = useState( MIN_ZOOM );
 
@@ -44,6 +47,8 @@ const useIdentifyPhotoControls = ( {
   applyZoomRef.current = applyZoom;
   const onScaleChangeRef = useRef( onScaleChange );
   onScaleChangeRef.current = onScaleChange;
+  const minZoomRef = useRef( minZoom );
+  minZoomRef.current = minZoom;
 
   useEffect( ( ) => {
     if ( skipZoomReset ) return;
@@ -52,13 +57,13 @@ const useIdentifyPhotoControls = ( {
 
   // Keep the zoom slider in sync with pinch/double-tap/subject-framing zoom.
   const handleScaleChange = useCallback( ( scale: number ) => {
-    setZoomScale( clampZoom( scale ) );
+    setZoomScale( clampZoom( scale, minZoomRef.current ) );
     onScaleChangeRef.current?.( scale );
   }, [] );
 
   // Slider position 0..1 -> scale, driven back into the image.
   const handleZoomChange = useCallback( ( pos: number ) => {
-    const scale = zoomPosToScale( pos );
+    const scale = zoomPosToScale( pos, minZoomRef.current );
     setZoomScale( scale );
     applyZoomRef.current?.( scale );
   }, [] );

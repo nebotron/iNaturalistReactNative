@@ -221,12 +221,15 @@ const useObsDetailsSharedLogic = ( {
     || observation?.observation_sounds?.length > 0;
 
   const { data: subscriptions, refetch: refetchSubscriptions } = useAuthenticatedQuery(
-    [
-      "fetchSubscriptions",
-    ],
+    // Keyed by observation: a shared key would show the menu item for
+    // whichever observation was fetched last
+    ["fetchSubscriptions", uuid],
     optsWithAuth => fetchSubscriptions( { uuid, fields: "user_id" }, optsWithAuth ),
     {
       enabled: !!( currentUser ) && !belongsToCurrentUser,
+      // Identifying or commenting subscribes the user, so an HTTP-cached
+      // answer can be out of date
+      cacheFirst: false,
     },
   );
 

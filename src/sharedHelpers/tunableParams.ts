@@ -84,7 +84,6 @@ export const TUNABLE_PARAMS = {
   decodedImageCacheMb: def( "storage", 150, 20, 2000 ),
   cropSourcesCacheMb: def( "storage", 1024, 10, 20000 ),
   cropPreloadAhead: def( "storage", 10, 0, 100 ),
-  cropPreloadConcurrency: def( "storage", 1, 1, 4 ),
   syncedPhotoFolderMaxGb: def( "storage", 5, 0.1, 100, false ),
 
   usbStagingRetentionDays: def( "usb", 3, 0, 365, false ),

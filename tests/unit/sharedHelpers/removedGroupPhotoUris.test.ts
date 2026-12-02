@@ -1,8 +1,12 @@
+import { NativeModules } from "react-native";
 import {
   addRemovedGroupPhotoUris,
   getRemovedGroupPhotoUris,
   onRemovedGroupPhotoUris,
+  packUri,
+  pruneRemovedGroupPhotoUris,
   reloadRemovedGroupPhotoUris,
+  unpackUri,
 } from "sharedHelpers/removedGroupPhotoUris";
 import { zustandStorage } from "stores/useStore";
 
@@ -69,5 +73,54 @@ describe( "removedGroupPhotoUris", ( ) => {
     addRemovedGroupPhotoUris( ["ph://B"] );
     expect( listener ).toHaveBeenCalledWith( ["ph://B"] );
     unsubscribe( );
+  } );
+
+  const PH1 = "ph://ED7AC36B-A150-4C38-BB8C-B6D696F4F2ED/L0/001";
+  const PH2 = "ph://00000000-0000-0000-0000-00000000000F/L0/001";
+
+  it( "stores a Photos URI as 22 characters and reads it back exactly", ( ) => {
+    expect( packUri( PH1 ) ).toHaveLength( 22 );
+    expect( unpackUri( packUri( PH1 ) ) ).toBe( PH1 );
+    expect( unpackUri( packUri( PH2 ) ) ).toBe( PH2 );
+    addRemovedGroupPhotoUris( [PH1] );
+    jest.advanceTimersByTime( 1000 );
+    expect( stored( ) ).toEqual( ["ph://A", packUri( PH1 )] );
+    reloadRemovedGroupPhotoUris( );
+    expect( getRemovedGroupPhotoUris( ) ).toEqual( ["ph://A", PH1] );
+  } );
+
+  it( "leaves anything but an uppercase Photos URI as it is", ( ) => {
+    const lower = PH1.toLowerCase( );
+    expect( packUri( lower ) ).toBe( lower );
+    expect( packUri( "file:///staged/IMG_1.CR3" ) ).toBe( "file:///staged/IMG_1.CR3" );
+  } );
+
+  describe( "pruneRemovedGroupPhotoUris", ( ) => {
+    const native = NativeModules as { ImageCropper?: { existingAssets?: jest.Mock } };
+    const original = native.ImageCropper;
+
+    afterEach( ( ) => {
+      native.ImageCropper = original;
+    } );
+
+    it( "drops the photos no longer in the library and saves at once", async ( ) => {
+      native.ImageCropper = { existingAssets: jest.fn( async ( ) => [PH2] ) };
+      zustandStorage.setItem( KEY, JSON.stringify( [PH1, PH2, "file:///x.jpg"] ) );
+      reloadRemovedGroupPhotoUris( );
+      await pruneRemovedGroupPhotoUris( );
+      expect( native.ImageCropper.existingAssets ).toHaveBeenCalledWith( [PH1, PH2] );
+      expect( getRemovedGroupPhotoUris( ) ).toEqual( [PH2, "file:///x.jpg"] );
+      expect( stored( ) ).toEqual( [packUri( PH2 ), "file:///x.jpg"] );
+    } );
+
+    it( "keeps everything when Photos access isn't full", async ( ) => {
+      native.ImageCropper = {
+        existingAssets: jest.fn( async ( ) => { throw new Error( "PHOTOS_ACCESS_NOT_FULL" ); } ),
+      };
+      zustandStorage.setItem( KEY, JSON.stringify( [PH1] ) );
+      reloadRemovedGroupPhotoUris( );
+      await pruneRemovedGroupPhotoUris( );
+      expect( getRemovedGroupPhotoUris( ) ).toEqual( [PH1] );
+    } );
   } );
 } );

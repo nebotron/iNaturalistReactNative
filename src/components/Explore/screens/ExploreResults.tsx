@@ -88,7 +88,7 @@ import useSpeciesCount from "sharedHooks/useSpeciesCount";
 import useStoredLayout from "sharedHooks/useStoredLayout";
 import useSubjectDistances, { sortBySubjectDistance } from "sharedHooks/useSubjectDistances";
 import { useLineages } from "sharedHooks/useTaxonomicLineages";
-import type { HotspotSettings } from "stores/createLayoutSlice";
+import type { HotspotSettings, ObserversSort } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
@@ -163,6 +163,20 @@ const ExploreResults = ( ) => {
   const observationsSortLabels = useObservationsSortLabels( );
   const speciesSortLabels = useSpeciesSortLabels( );
   const { layout, writeLayoutToStorage } = useStoredLayout( useExploreLayoutKey( ) );
+  const observersSortBy = useStore( s => s.layout.exploreObserversSortBy );
+  const setObserversSortBy = useStore( s => s.layout.setExploreObserversSortBy );
+  const observersSortOptions: Record<ObserversSort, SortOption<ObserversSort>> = {
+    observation_count: {
+      label: t( "Most-Observations-Default" ),
+      text: t( "Observers-with-the-most-observations-appear-first" ),
+      value: "observation_count",
+    },
+    species_count: {
+      label: t( "Most-Species" ),
+      text: t( "Observers-with-the-most-species-appear-first" ),
+      value: "species_count",
+    },
+  };
 
   const showMap = layout === "map";
 
@@ -714,6 +728,30 @@ const ExploreResults = ( ) => {
           />
         );
       case OBSERVERS_TAB:
+        return (
+          <>
+            <ExploreUsersView
+              key={`${state.activeTab}:${listKey}`}
+              enabled={canFetch}
+              isConnected={isConnected}
+              observersSortBy={observersSortBy}
+              params={baseSearchParams}
+              scrollRestoreKey={scrollRestoreKey(
+                `${state.activeTab}:${observersSortBy}`,
+                baseSearchParams,
+              )}
+              tab={state.activeTab}
+              onCount={setObserversCount}
+            />
+            {/* Nothing to sort when there are no results */}
+            {observersCount !== 0 && (
+              <SortButton
+                onPress={() => setShowSortSheet( true )}
+                accessibilityLabel={t( "Change-observers-sort-order" )}
+              />
+            )}
+          </>
+        );
       case IDENTIFIERS_TAB:
         return (
           <ExploreUsersView
@@ -723,9 +761,6 @@ const ExploreResults = ( ) => {
             params={baseSearchParams}
             scrollRestoreKey={scrollRestoreKey( state.activeTab, baseSearchParams )}
             tab={state.activeTab}
-            onCount={state.activeTab === OBSERVERS_TAB
-              ? setObserversCount
-              : undefined}
           />
         );
       case IDENTIFICATIONS_TAB:
@@ -851,6 +886,19 @@ const ExploreResults = ( ) => {
               type: EXPLORE_ACTION.SET_SPECIES_SORT,
               speciesSortBy: speciesSortBy as SpeciesCountsSort,
             } );
+            setShowSortSheet( false );
+          }}
+          onPressClose={() => setShowSortSheet( false )}
+        />
+      )}
+      {showSortSheet && state.activeTab === OBSERVERS_TAB && (
+        <RadioButtonSheet
+          headerText={t( "SORT-OBSERVERS" )}
+          immediate
+          radioValues={observersSortOptions}
+          selectedValue={observersSortBy}
+          confirm={sortBy => {
+            setObserversSortBy( sortBy as ObserversSort );
             setShowSortSheet( false );
           }}
           onPressClose={() => setShowSortSheet( false )}

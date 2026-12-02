@@ -1,10 +1,47 @@
-import { AppState } from "react-native";
+import { AppState, NativeModules, Platform } from "react-native";
+import { log } from "sharedHelpers/logger";
 import { zustandStorage } from "stores/useStore";
+
+const logger = log.extend( "removedGroupPhotoUris" );
 
 const STORAGE_KEY = "removedGroupPhotoUris";
 // Removals arriving together (a bulk delete, one tap per photo in the
 // cropper) are saved once
 const SAVE_DELAY_MS = 1000;
+
+// The list is backed up to iCloud, which allows 1 MB for everything, so a
+// Photos URI (ph://<UUID>/L0/001, 48 chars) is stored as its UUID's 16 bytes in
+// URL-safe base64 (22 chars). Only an uppercase UUID is packed, so unpacking
+// gives back exactly the URI that was packed; anything else is stored as is,
+// which also reads lists saved as plain URIs.
+const PH_URI = /^ph:\/\/([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})\/L0\/001$/;
+const PACKED = /^[A-Za-z0-9_-]{22}$/;
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+export const packUri = ( uri: string ): string => {
+  const match = PH_URI.exec( uri );
+  if ( !match ) return uri;
+  // 32 hex digits are 128 bits; 22 base64 digits hold 132, the last 4 zero
+  const bits = `${match[1].replace( /-/g, "" ).split( "" )
+    .map( digit => parseInt( digit, 16 ).toString( 2 ).padStart( 4, "0" ) )
+    .join( "" )}0000`;
+  let packed = "";
+  for ( let i = 0; i < 132; i += 6 ) packed += B64[parseInt( bits.slice( i, i + 6 ), 2 )];
+  return packed;
+};
+
+export const unpackUri = ( stored: string ): string => {
+  if ( !PACKED.test( stored ) ) return stored;
+  const bits = stored.split( "" )
+    .map( digit => B64.indexOf( digit ).toString( 2 ).padStart( 6, "0" ) )
+    .join( "" );
+  let hex = "";
+  for ( let i = 0; i < 128; i += 4 ) {
+    hex += parseInt( bits.slice( i, i + 4 ), 2 ).toString( 16 ).toUpperCase( );
+  }
+  return `ph://${hex.slice( 0, 8 )}-${hex.slice( 8, 12 )}-${hex.slice( 12, 16 )}-`
+    + `${hex.slice( 16, 20 )}-${hex.slice( 20 )}/L0/001`;
+};
 
 const load = ( ): string[] => {
   const raw = zustandStorage.getItem( STORAGE_KEY );
@@ -14,16 +51,16 @@ const load = ( ): string[] => {
   try {
     const parsed = JSON.parse( raw );
     return Array.isArray( parsed )
-      ? parsed.filter( ( uri ): uri is string => typeof uri === "string" )
+      ? parsed.filter( ( uri ): uri is string => typeof uri === "string" ).map( unpackUri )
       : [];
   } catch {
     return [];
   }
 };
 
-// The list is read once and kept here. It holds tens of thousands of URIs
-// (1.2M chars, Nov 28-30) and only ever grows, and parsing, copying and
-// rewriting all of it on every removal was the top named JS function in
+// The list is read once and kept here. It held tens of thousands of URIs
+// (1.2M chars, Nov 28-30) before pruneRemovedGroupPhotoUris, and parsing,
+// copying and rewriting all of it on every removal was the top named JS function in
 // Group Photos and crop profiles, half of one burst, with young-generation
 // GC on top of it.
 let cache: Set<string> | null = null;
@@ -40,7 +77,7 @@ const flush = ( ) => {
     clearTimeout( saveTimer );
     saveTimer = null;
   }
-  if ( cache ) zustandStorage.setItem( STORAGE_KEY, JSON.stringify( [...cache] ) );
+  if ( cache ) zustandStorage.setItem( STORAGE_KEY, JSON.stringify( [...cache].map( packUri ) ) );
 };
 
 // Backgrounding may be the last chance to save before the process is killed
@@ -92,4 +129,34 @@ export const addRemovedGroupPhotoUris = ( uris: string[] ): void => {
     saveTimer ??= setTimeout( flush, SAVE_DELAY_MS );
   }
   listeners.forEach( listener => listener( uris ) );
+};
+
+// Drops photos no longer in the library. Nothing else ever takes one off, so
+// the list kept every photo ever removed (about 24,000 by Nov 30, 1.2M chars,
+// too big for the iCloud backup) long after the imported album's deletion
+// pass had deleted them. A deleted photo is already out of the picker and the
+// album. Skipped without full Photos access, where existingAssets can't tell
+// a deleted photo from one the user didn't share.
+export const pruneRemovedGroupPhotoUris = async ( ): Promise<void> => {
+  const { ImageCropper } = NativeModules as {
+    ImageCropper?: { existingAssets?: ( phUris: string[] ) => Promise<string[]> };
+  };
+  if ( Platform.OS !== "ios" || !ImageCropper?.existingAssets ) return;
+  const candidates = [...removed( )].filter( uri => uri.startsWith( "ph://" ) );
+  if ( candidates.length === 0 ) return;
+  let existing: Set<string>;
+  try {
+    existing = new Set( await ImageCropper.existingAssets( candidates ) );
+  } catch ( error ) {
+    logger.info( "removed_group_photos_prune_skipped", error );
+    return;
+  }
+  // The cache read again: a removal or an iCloud restore may have come in
+  // while Photos was being asked, and only what was asked about is dropped.
+  const set = removed( );
+  const gone = candidates.filter( uri => !existing.has( uri ) && set.delete( uri ) );
+  if ( gone.length === 0 ) return;
+  cachedList = null;
+  flush( );
+  logger.info( `removed_group_photos_pruned gone=${gone.length} kept=${set.size}` );
 };

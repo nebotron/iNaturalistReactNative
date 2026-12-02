@@ -31,14 +31,24 @@ import {
 import colors from "styles/tailwindColors";
 
 // Zoom slider: exponential mapping so equal slider travel is equal zoom ratio.
-// Slider position runs 0..1; scale runs MIN_ZOOM..MAX_ZOOM as MIN * (MAX/MIN)^pos.
+// Slider position runs 0..1; scale runs minZoom..MAX_ZOOM as MIN * (MAX/MIN)^pos.
+// minZoom defaults to MIN_ZOOM; the crop editor lowers it so the far left of
+// the slider fits the whole photo inside the crop square.
 export const MIN_ZOOM = 1;
 const MAX_ZOOM = getTunable( "maxPhotoInspectZoom" );
-export const clampZoom = ( scale: number ) => Math.min( MAX_ZOOM, Math.max( MIN_ZOOM, scale ) );
-export const zoomPosToScale = ( pos: number ) => MIN_ZOOM * ( MAX_ZOOM / MIN_ZOOM ) ** pos;
-const zoomScaleToPos = ( scale: number ) => Math.min(
+export const clampZoom = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
+  MAX_ZOOM,
+  Math.max( minZoom, scale ),
+);
+export const zoomPosToScale = ( pos: number, minZoom = MIN_ZOOM ) => (
+  minZoom * ( MAX_ZOOM / minZoom ) ** pos
+);
+const zoomScaleToPos = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
   1,
-  Math.max( 0, Math.log( clampZoom( scale ) / MIN_ZOOM ) / Math.log( MAX_ZOOM / MIN_ZOOM ) ),
+  Math.max(
+    0,
+    Math.log( clampZoom( scale, minZoom ) / minZoom ) / Math.log( MAX_ZOOM / minZoom ),
+  ),
 );
 
 // Slider positions (0..1) this close to the zoom snap point snap to it.
@@ -85,30 +95,39 @@ const cropToZoomTransform = (
 // letterboxed -- e.g. by aspect ratio, or by panning past the image edge --
 // which would otherwise throw off the fixed point and make the image drift as
 // the slider moves.
+export const transformZoomedAroundCentre = (
+  current: ImageZoomTransform,
+  scale: number,
+  centreX: number,
+  centreY: number,
+): ImageZoomTransform => {
+  if ( current.scale <= 0 ) {
+    return {
+      scale, translateX: 0, translateY: 0, focalX: 0, focalY: 0,
+    };
+  }
+  const totalTx = current.translateX + current.focalX;
+  const totalTy = current.translateY + current.focalY;
+  const localX = centreX - totalTx / current.scale;
+  const localY = centreY - totalTy / current.scale;
+  return {
+    scale,
+    translateX: 0,
+    translateY: 0,
+    focalX: ( centreX - localX ) * scale,
+    focalY: ( centreY - localY ) * scale,
+  };
+};
+
 export const zoomAroundCentre = (
   img: SharedZoomableImageRef,
   scale: number,
   centreX: number,
   centreY: number,
 ) => {
-  const current = img.readTransform( );
-  if ( current.scale <= 0 ) {
-    img.applyTransform( {
-      scale, translateX: 0, translateY: 0, focalX: 0, focalY: 0,
-    } );
-    return;
-  }
-  const totalTx = current.translateX + current.focalX;
-  const totalTy = current.translateY + current.focalY;
-  const localX = centreX - totalTx / current.scale;
-  const localY = centreY - totalTy / current.scale;
-  img.applyTransform( {
-    scale,
-    translateX: 0,
-    translateY: 0,
-    focalX: ( centreX - localX ) * scale,
-    focalY: ( centreY - localY ) * scale,
-  } );
+  img.applyTransform(
+    transformZoomedAroundCentre( img.readTransform( ), scale, centreX, centreY ),
+  );
 };
 
 export interface IdentifyPhotoHandle {
@@ -278,6 +297,8 @@ interface ZoomBrightnessSlidersProps {
   iconColor?: string;
   // Zoom scale the zoom slider snaps to and marks with a tick, if in range.
   zoomSnapScale?: number;
+  // Scale at the far left of the zoom slider (defaults to MIN_ZOOM).
+  minZoom?: number;
   // Nothing to zoom or brighten (e.g. a sound-only observation), so the sliders
   // stay in the layout but don't respond.
   disabled?: boolean;
@@ -300,6 +321,7 @@ export const ZoomBrightnessSliders = ( {
   brightnessAccessibilityLabel,
   iconColor = colors.darkGray,
   zoomSnapScale,
+  minZoom = MIN_ZOOM,
   disabled = false,
   gestureLock,
 }: ZoomBrightnessSlidersProps ) => (
@@ -308,11 +330,11 @@ export const ZoomBrightnessSliders = ( {
       <INatIcon name="magnifying-glass" size={18} color={iconColor} />
       <FineSlider
         disabled={disabled}
-        value={zoomScaleToPos( zoomScale )}
+        value={zoomScaleToPos( zoomScale, minZoom )}
         snapValue={zoomSnapScale !== undefined
-          && zoomSnapScale >= MIN_ZOOM
+          && zoomSnapScale >= minZoom
           && zoomSnapScale <= MAX_ZOOM
-          ? zoomScaleToPos( zoomSnapScale )
+          ? zoomScaleToPos( zoomSnapScale, minZoom )
           : undefined}
         snapThreshold={ZOOM_SNAP_THRESHOLD}
         onChange={onZoomChange}
