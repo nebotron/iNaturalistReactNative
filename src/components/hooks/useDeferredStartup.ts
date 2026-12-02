@@ -41,6 +41,7 @@ import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
 import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
+import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import getStorageMetrics from "sharedHelpers/storageMetrics";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
@@ -175,6 +176,7 @@ const useDeferredStartup = ( ) => {
       clearRetiredMmkvData( );
     } );
     const id14 = deferTask( "logThumbnailDiagnostics", logThumbnailDiagnostics );
+    const idRemoved = deferTask( "pruneRemovedGroupPhotoUris", pruneRemovedGroupPhotoUris );
     // Camera settings of every observation photo still without them, newest
     // first, a few at a time: originals in iCloud are downloaded to be read,
     // which is what made the media viewer slow to show them.
@@ -227,6 +229,7 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id12 );
       cancelIdleCallback( id13 );
       cancelIdleCallback( id14 );
+      cancelIdleCallback( idRemoved );
       cancelIdleCallback( idCameraInfo );
       cancelIdleCallback( id15 );
       cancelIdleCallback( id16 );
