@@ -184,6 +184,9 @@ const saveCallClip = (
   score: number,
   isNewCall: boolean,
   windowFrame: number,
+  // The newest run's windowFrame: later than windowFrame for a detection the
+  // next run confirmed
+  newestFrame: number,
 ) => {
   const history = useAudioIdHistory.getState( );
   const existing = callClips.get( sp.taxonId );
@@ -212,11 +215,13 @@ const saveCallClip = (
   callClips.set( sp.taxonId, id );
   AudioBirdId?.saveClip( clipPath( id ), 5, windowFrame )
     .catch( ( e: Error ) => logger.error( `saving clip failed: ${e.message}` ) );
-  // 5 s on, 15 s centered on this window can be saved, with where the call is in it.
+  // Once the 5 s after this window are in, 15 s centered on it can be saved,
+  // with where the call is in it. Any later and the start of it has left the
+  // 16 s buffer.
+  const endFrame = windowFrame + 5 * 32000;
   clearTimeout( contextTimers.get( id ) );
   contextTimers.set( id, setTimeout( ( ) => {
     contextTimers.delete( id );
-    const endFrame = windowFrame + 5 * 32000;
     AudioBirdId?.saveClip( contextClipPath( id ), CONTEXT_S, endFrame )
       .then( ( ) => AudioBirdId?.timeline( output, endFrame, CONTEXT_S ) )
       .then( timeline => {
@@ -239,7 +244,7 @@ const saveCallClip = (
         if ( score != null ) history.updateClip( id, { callConfidence: score } );
       } )
       .catch( ( e: Error ) => logger.error( `saving context clip failed: ${e.message}` ) );
-  }, 5000 ) );
+  }, ( endFrame - newestFrame ) / 32 ) );
 };
 
 // Saves the last 15 s heard as a clip of its own, whether or not anything was
@@ -658,7 +663,7 @@ const onScores = ( event: ScoresEvent ) => {
     if ( !sp ) return;
     const old = next[sp.taxonId];
     const isNewCall = !old || now - old.lastHeard > NEW_CALL_GAP_MS;
-    saveCallClip( sp, i, s, isNewCall, windowFrame );
+    saveCallClip( sp, i, s, isNewCall, windowFrame, event.windowFrame );
     const confident = s >= VIBRATE_THRESHOLD;
     const lastConfident = old
       ? old.lastConfident ?? old.lastHeard
