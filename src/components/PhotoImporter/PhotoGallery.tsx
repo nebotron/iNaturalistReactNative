@@ -90,6 +90,13 @@ const PAGE_SIZE = 60;
 // people who save most of what they shoot read 19 pages of 96% hidden photos
 // before showing anything (2.4-3.7 s, photo_gallery_slow_open, Nov 28-29).
 const MAX_FILL_PAGE_SIZE = 960;
+// How many library photos the last open had to read before it could show
+// anything. The next open asks for that many in its first page, since one
+// page of N is far cheaper than the doubling pages that add up to N (each
+// re-walks the library to its cursor), and the same person reopening the
+// picker, often seconds later, usually needs the same again.
+const MAX_FIRST_PAGE_SIZE = 2000;
+let lastFillPhotoCount = PAGE_SIZE;
 
 type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["include"]>;
 
@@ -172,6 +179,7 @@ const PhotoGallery = ( {
   // had to read to get there (see the slow-open report below).
   const openedAtRef = useRef( 0 );
   const pagesFetchedRef = useRef( 0 );
+  const firstPageMsRef = useRef( 0 );
   const reportedOpenRef = useRef( false );
   // Photos the user removed from a Group Photos import previously (see
   // removedGroupPhotoUris.ts) — the device deletion may have silently failed
@@ -237,7 +245,7 @@ const PhotoGallery = ( {
       return;
     }
     isFetchingRef.current = true;
-    if ( !after ) pageSizeRef.current = PAGE_SIZE;
+    if ( !after ) pageSizeRef.current = lastFillPhotoCount;
     try {
       const result = await CameraRoll.getPhotos( {
         first: pageSizeRef.current,
@@ -270,6 +278,7 @@ const PhotoGallery = ( {
       setHasNextPage( result.page_info.has_next_page );
       setEndCursor( result.page_info.end_cursor );
       pagesFetchedRef.current += 1;
+      if ( !after ) firstPageMsRef.current = Date.now( ) - openedAtRef.current;
     } catch ( error ) {
       // Nothing changes after a failed page, so nothing would ever ask for
       // the next one: with more pages assumed, the auto-fill below would leave
@@ -489,7 +498,11 @@ const PhotoGallery = ( {
   }, [isFocused, visiblePhotos, selectedUris] );
 
   const galleryItems = useMemo( ( ) => {
-    const items = buildSectionedGalleryItems( visiblePhotos, getSelectionKey, hasNextPage );
+    // Every photo on a later page is at or before the oldest loaded so far
+    const morePhotosFrom = hasNextPage
+      ? libraryPhotos[libraryPhotos.length - 1]?.timestamp ?? Infinity
+      : undefined;
+    const items = buildSectionedGalleryItems( visiblePhotos, getSelectionKey, morePhotosFrom );
     if ( !usbImportingKey ) return items;
     const partial = items.find( item => item.type === "header"
       && item.nodes.some( node => getSelectionKey( node ) === usbImportingKey ) );
@@ -497,7 +510,7 @@ const PhotoGallery = ( {
     const hidden = new Set( partial.nodes.map( getSelectionKey ) );
     return items.filter( item => item !== partial
       && !( item.type === "photo" && hidden.has( item.id ) ) );
-  }, [visiblePhotos, hasNextPage, usbImportingKey] );
+  }, [visiblePhotos, hasNextPage, libraryPhotos, usbImportingKey] );
 
   // The last section is withheld while more pages remain, since it may
   // still grow or split further. If that leaves nothing to show, the list
@@ -521,10 +534,18 @@ const PhotoGallery = ( {
   useEffect( ( ) => {
     if ( reportedOpenRef.current || loading || fillingFirstScreen ) return;
     reportedOpenRef.current = true;
+    if ( libraryPhotos.length > 0 ) {
+      lastFillPhotoCount = Math.min(
+        Math.max( libraryPhotos.length, PAGE_SIZE ),
+        MAX_FIRST_PAGE_SIZE,
+      );
+    }
     const ms = Date.now( ) - openedAtRef.current;
     if ( ms > 2000 ) {
       logger.infoWithExtra( "photo_gallery_slow_open", {
         ms,
+        // Permission and the first page; the rest is later pages and render
+        firstPageMs: firstPageMsRef.current,
         pages: pagesFetchedRef.current,
         loaded: photos.length,
         hidden: photos.length - visiblePhotos.length,
@@ -534,6 +555,7 @@ const PhotoGallery = ( {
     loading,
     fillingFirstScreen,
     photos.length,
+    libraryPhotos.length,
     visiblePhotos.length,
   ] );
 
