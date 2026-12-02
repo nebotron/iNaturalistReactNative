@@ -5,6 +5,15 @@ import {
 } from "@react-native-camera-roll/camera-roll";
 import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import DevicePhotoGrid from "components/PhotoImporter/DevicePhotoGrid";
+import type { GalleryResume } from "components/PhotoImporter/helpers/galleryResume";
+import {
+  buildGalleryResume,
+  getAssetsChangedSince,
+  getLastGalleryResume,
+  getPhotoLibraryChangeToken,
+  resumeInvalidReason,
+  setLastGalleryResume,
+} from "components/PhotoImporter/helpers/galleryResume";
 import type { PhotoGalleryListItem } from "components/PhotoImporter/helpers/photoGallerySections";
 import buildSectionedGalleryItems from "components/PhotoImporter/helpers/photoGallerySections";
 import {
@@ -90,6 +99,9 @@ const PAGE_SIZE = 60;
 // people who save most of what they shoot read 19 pages of 96% hidden photos
 // before showing anything (2.4-3.7 s, photo_gallery_slow_open, Nov 28-29).
 const MAX_FILL_PAGE_SIZE = 960;
+// Photos newer than the last open's newest are read in one page ahead of the
+// resume point (see galleryResume.ts). More than this and it reads from the top.
+const MAX_NEWER_PHOTOS = 500;
 
 type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["include"]>;
 
@@ -98,6 +110,10 @@ const GALLERY_INCLUDE: GalleryInclude = Platform.OS === "android"
   : ["filename", "fileSize", "imageSize", "location"];
 
 const getSelectionKey = ( node: PhotoNode ) => node.image.uri;
+
+const readImportedKeys = ( realm: Realm ) => new Set(
+  [...getPreviouslyUploadedDevicePhotoUrisSet( realm )].map( devicePhotoKey ),
+);
 
 // Keyed again only when the list changes: it holds tens of thousands of URIs,
 // and this runs on every focus
@@ -158,7 +174,8 @@ const PhotoGallery = ( {
   }, [libraryPhotos, stagedPhotos, hasNextPage] );
   const [endCursor, setEndCursor] = useState<string | undefined>( undefined );
   const [selectedUris, setSelectedUris] = useState<Set<string>>( new Set( ) );
-  const [importedUris, setImportedUris] = useState<Set<string>>( new Set( ) );
+  // Read up front, since a reopen checks its skipped photos against it
+  const [importedUris, setImportedUris] = useState( ( ) => readImportedKeys( realm ) );
   const [hideImported, setHideImported] = useState( true );
   // Photos queued for deletion from this screen; hidden unless showing all photos.
   const [deletedUris, setDeletedUris] = useState<Set<string>>( new Set( ) );
@@ -172,6 +189,19 @@ const PhotoGallery = ( {
   // had to read to get there (see the slow-open report below).
   const openedAtRef = useRef( 0 );
   const pagesFetchedRef = useRef( 0 );
+  const firstPageMsRef = useRef( 0 );
+  // Where this open started reading (see galleryResume.ts): the resume it
+  // started from, the change token read before it read anything, the toTime
+  // every page then asks for, and the newer photos read ahead of those pages.
+  // resumeStatus says which, for the slow-open report.
+  const resumeRef = useRef<GalleryResume | null>( null );
+  const changeTokenRef = useRef<string | null>( null );
+  const toTimeRef = useRef<number | undefined>( undefined );
+  const newerNodesRef = useRef<PhotoNode[]>( [] );
+  const resumeStatusRef = useRef( "none" );
+  // Bumped when reading restarts from the top, so a page still in flight from
+  // before is dropped
+  const generationRef = useRef( 0 );
   const reportedOpenRef = useRef( false );
   // Photos the user removed from a Group Photos import previously (see
   // removedGroupPhotoUris.ts) — the device deletion may have silently failed
@@ -191,10 +221,6 @@ const PhotoGallery = ( {
   // at a time, since recomputing the whole set means walking every saved
   // observation.
   useEffect( ( ) => {
-    setImportedUris( new Set(
-      [...getPreviouslyUploadedDevicePhotoUrisSet( realm )].map( devicePhotoKey ),
-    ) );
-
     const addUris = ( uris: ( string | null )[] ) => {
       const newUris = uris.filter( ( uri ): uri is string => !!uri ).map( devicePhotoKey );
       if ( newUris.length === 0 ) return;
@@ -233,16 +259,21 @@ const PhotoGallery = ( {
   }, [realm] );
 
   const loadPhotos = useCallback( async ( after?: string ) => {
-    if ( isFetchingRef.current ) {
+    // A restart from the top goes ahead even with a page in flight; that
+    // page is dropped when it lands
+    if ( isFetchingRef.current && after ) {
       return;
     }
     isFetchingRef.current = true;
+    if ( !after ) generationRef.current += 1;
+    const generation = generationRef.current;
     if ( !after ) pageSizeRef.current = PAGE_SIZE;
     try {
       const result = await CameraRoll.getPhotos( {
         first: pageSizeRef.current,
         assetType: "All",
         after,
+        toTime: toTimeRef.current,
         // "location" is PHAsset.location, which is where a location set by
         // hand in the Photos app lives — the photo file itself is never
         // rewritten, so that location is not in the EXIF we import.
@@ -252,9 +283,17 @@ const PhotoGallery = ( {
         // GPS-stripping (see PhotoLibrary and videoImportHelpers).
         include: GALLERY_INCLUDE,
       } );
+      if ( generation !== generationRef.current ) return;
       const nodes = result.edges.map( e => e.node );
       setPhotos( prev => {
-        if ( !after ) return nodes;
+        if ( !after ) {
+          if ( newerNodesRef.current.length === 0 ) return nodes;
+          // The two reads can share a second at their edges
+          const newer = newerNodesRef.current;
+          const seen = new Set( newer.map( getSelectionKey ) );
+          return [...newer, ...nodes.filter( node => !seen.has( getSelectionKey( node ) ) )]
+            .sort( ( a, b ) => b.timestamp - a.timestamp );
+        }
         // CameraRoll's cursor-based pages overlap when the library changes
         // mid-pagination — which it does constantly here, since importing
         // deletes device photos and rewrites asset locations. A duplicated
@@ -270,7 +309,9 @@ const PhotoGallery = ( {
       setHasNextPage( result.page_info.has_next_page );
       setEndCursor( result.page_info.end_cursor );
       pagesFetchedRef.current += 1;
+      if ( !after ) firstPageMsRef.current = Date.now( ) - openedAtRef.current;
     } catch ( error ) {
+      if ( generation !== generationRef.current ) return;
       // Nothing changes after a failed page, so nothing would ever ask for
       // the next one: with more pages assumed, the auto-fill below would leave
       // the grid empty (or the newest-first sections withheld) for good. Treat
@@ -278,10 +319,83 @@ const PhotoGallery = ( {
       logger.error( "Could not load photos from the device library", error );
       setHasNextPage( false );
     } finally {
-      isFetchingRef.current = false;
-      setLoading( false );
+      if ( generation === generationRef.current ) {
+        isFetchingRef.current = false;
+        setLoading( false );
+      }
     }
   }, [] );
+
+  // Reads from the top, as every open did before resuming
+  const loadFromTop = useCallback( ( ) => {
+    toTimeRef.current = undefined;
+    newerNodesRef.current = [];
+    resumeRef.current = null;
+    return loadPhotos( );
+  }, [loadPhotos] );
+
+  // Whether a photo's device key is hidden as saved; read through a ref by
+  // the one-time start below
+  const isHiddenKeyRef = useRef( ( _key: string ) => false );
+  const hideImportedRef = useRef( hideImported );
+  useEffect( ( ) => {
+    isHiddenKeyRef.current = key => importedUris.has( key ) || removedGroupPhotoUris.has( key );
+    hideImportedRef.current = hideImported;
+  }, [importedUris, removedGroupPhotoUris, hideImported] );
+
+  // Starts at the last open's first shown photo when nothing has appeared
+  // above it since (see galleryResume.ts), otherwise at the top
+  const startLoading = useCallback( async ( ) => {
+    // Before reading anything, so a change made while this open reads shows
+    // up in the next open's check
+    changeTokenRef.current = await getPhotoLibraryChangeToken( );
+    const resume = getLastGalleryResume( );
+    if ( !resume || !changeTokenRef.current ) {
+      loadFromTop( );
+      return;
+    }
+    const { assets, reason } = await getAssetsChangedSince( resume.token );
+    const invalid = assets
+      ? resumeInvalidReason( resume, assets, isHiddenKeyRef.current )
+      : reason ?? "unavailable";
+    if ( invalid ) {
+      resumeStatusRef.current = invalid;
+      loadFromTop( );
+      return;
+    }
+    try {
+      // CameraRoll compares in whole seconds: creationDate > floor(fromTime)
+      // and <= floor(toTime). Rounding outward re-reads a few photos at the
+      // edges rather than missing any.
+      const newer = await CameraRoll.getPhotos( {
+        first: MAX_NEWER_PHOTOS,
+        assetType: "All",
+        fromTime: Math.floor( resume.newestTimestamp ) * 1000,
+        include: GALLERY_INCLUDE,
+      } );
+      if ( newer.page_info.has_next_page ) {
+        resumeStatusRef.current = "too_many_newer";
+        loadFromTop( );
+        return;
+      }
+      newerNodesRef.current = newer.edges.map( e => e.node );
+    } catch ( error ) {
+      logger.error( "Could not load photos newer than the last picker open", error );
+      resumeStatusRef.current = "newer_failed";
+      loadFromTop( );
+      return;
+    }
+    // Show all photos was turned on while this checked, and needs them all
+    if ( !hideImportedRef.current ) {
+      resumeStatusRef.current = "showing_all";
+      loadFromTop( );
+      return;
+    }
+    resumeStatusRef.current = "used";
+    resumeRef.current = resume;
+    toTimeRef.current = ( Math.floor( resume.resumeTimestamp ) + 1 ) * 1000;
+    loadPhotos( );
+  }, [loadFromTop, loadPhotos] );
 
   // Read through a ref so the permission request and first page run once per
   // mount. onCancel changes whenever the screen's params do (PhotoLibrary sets
@@ -298,7 +412,7 @@ const PhotoGallery = ( {
     if ( Platform.OS === "ios" ) {
       iosRequestReadWriteGalleryPermission( ).then( status => {
         if ( status === "granted" || status === "limited" ) {
-          loadPhotos( );
+          startLoading( );
         } else {
           // The screen closes itself here, which to the user is the picker
           // failing to open, so leave a trace of why.
@@ -307,12 +421,19 @@ const PhotoGallery = ( {
         }
       } ).catch( error => {
         logger.error( "Could not request photo library permission", error );
-        loadPhotos( );
+        loadFromTop( );
       } );
     } else {
-      loadPhotos( );
+      loadFromTop( );
     }
-  }, [loadPhotos] );
+  }, [loadFromTop, startLoading] );
+
+  // Show all photos needs the saved photos a resumed open skipped
+  useEffect( ( ) => {
+    if ( !hideImported && toTimeRef.current !== undefined ) {
+      loadFromTop( );
+    }
+  }, [hideImported, loadFromTop] );
 
   const loadMore = useCallback( ( ) => {
     if ( hasNextPage && !isFetchingRef.current ) {
@@ -489,7 +610,11 @@ const PhotoGallery = ( {
   }, [isFocused, visiblePhotos, selectedUris] );
 
   const galleryItems = useMemo( ( ) => {
-    const items = buildSectionedGalleryItems( visiblePhotos, getSelectionKey, hasNextPage );
+    // Every photo on a later page is at or before the oldest loaded so far
+    const morePhotosFrom = hasNextPage
+      ? libraryPhotos[libraryPhotos.length - 1]?.timestamp ?? Infinity
+      : undefined;
+    const items = buildSectionedGalleryItems( visiblePhotos, getSelectionKey, morePhotosFrom );
     if ( !usbImportingKey ) return items;
     const partial = items.find( item => item.type === "header"
       && item.nodes.some( node => getSelectionKey( node ) === usbImportingKey ) );
@@ -497,7 +622,7 @@ const PhotoGallery = ( {
     const hidden = new Set( partial.nodes.map( getSelectionKey ) );
     return items.filter( item => item !== partial
       && !( item.type === "photo" && hidden.has( item.id ) ) );
-  }, [visiblePhotos, hasNextPage, usbImportingKey] );
+  }, [visiblePhotos, hasNextPage, libraryPhotos, usbImportingKey] );
 
   // The last section is withheld while more pages remain, since it may
   // still grow or split further. If that leaves nothing to show, the list
@@ -521,10 +646,31 @@ const PhotoGallery = ( {
   useEffect( ( ) => {
     if ( reportedOpenRef.current || loading || fillingFirstScreen ) return;
     reportedOpenRef.current = true;
+    const shownKeys = new Set( visiblePhotos.map( getSelectionKey ) );
+    setLastGalleryResume( hideImported
+      ? buildGalleryResume(
+        changeTokenRef.current,
+        libraryPhotos.map( node => {
+          const deviceUri = getDeviceUriFromNode( node );
+          return {
+            timestamp: node.timestamp,
+            uri: getSelectionKey( node ),
+            deviceKey: deviceUri
+              ? devicePhotoKey( deviceUri )
+              : null,
+            hidden: !shownKeys.has( getSelectionKey( node ) ),
+          };
+        } ),
+        resumeRef.current,
+      )
+      : null );
     const ms = Date.now( ) - openedAtRef.current;
     if ( ms > 2000 ) {
       logger.infoWithExtra( "photo_gallery_slow_open", {
         ms,
+        // Permission and the first page; the rest is later pages and render
+        firstPageMs: firstPageMsRef.current,
+        resume: resumeStatusRef.current,
         pages: pagesFetchedRef.current,
         loaded: photos.length,
         hidden: photos.length - visiblePhotos.length,
@@ -534,7 +680,9 @@ const PhotoGallery = ( {
     loading,
     fillingFirstScreen,
     photos.length,
-    visiblePhotos.length,
+    libraryPhotos,
+    visiblePhotos,
+    hideImported,
   ] );
 
   const toggleSectionSelection = useCallback( ( nodes: PhotoNode[] ) => {
