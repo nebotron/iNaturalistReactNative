@@ -51,8 +51,8 @@ const UserList = ( {
     const observationCount = item?.observation_count || item?.observations_count;
     const countText = ( ) => {
       if ( item?.count ) return t( "X-Identifications", { count: item.count } );
-      // Observers in Explore also have how many species they observed
-      if ( typeof item?.species_count === "number" ) {
+      // Explore's observers, which wrap the user, also have how many species they observed
+      if ( item === userItem && typeof item?.species_count === "number" ) {
         return t( "X-Observations-Y-Species", {
           observationCount,
           speciesCount: item.species_count,
