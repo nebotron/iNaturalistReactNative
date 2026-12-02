@@ -3,7 +3,7 @@ import {
   act, fireEvent, screen, waitFor,
 } from "@testing-library/react-native";
 import { INatApiError } from "api/error";
-import { faveObservation } from "api/observations";
+import { faveObservation, unfaveObservation } from "api/observations";
 import FaveButton from "components/ObsDetails/FaveButton";
 import { INatIconButton } from "components/SharedComponents";
 import i18next from "i18next";
@@ -117,6 +117,53 @@ describe( "FaveButton", () => {
     resolveFave( {} );
     expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
     expect( faveObservation ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  // TEMPORARY: remove with the duplicate-fave cleanup in FaveButton.
+  describe( "duplicate faves", ( ) => {
+    const renderWithOwnFaves = count => {
+      const currentUser = factory( "LocalUser" );
+      const votes = Array.from( { length: count }, ( ) => factory( "RemoteVote", {
+        user_id: currentUser.id,
+        vote_scope: null,
+      } ) );
+      renderComponent(
+        <FaveButton
+          observation={factory( "RemoteObservation", { votes } )}
+          currentUser={currentUser}
+        />,
+      );
+    };
+
+    beforeEach( ( ) => {
+      faveObservation.mockReset( );
+      unfaveObservation.mockReset( );
+    } );
+
+    it( "unfaves once and faves once to leave a single fave", async ( ) => {
+      faveObservation.mockResolvedValue( {} );
+      unfaveObservation.mockResolvedValue( {} );
+      renderWithOwnFaves( 3 );
+      expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+      expect( unfaveObservation ).toHaveBeenCalledTimes( 1 );
+      expect( faveObservation ).toHaveBeenCalledTimes( 1 );
+      expect( unfaveObservation.mock.invocationCallOrder[0] )
+        .toBeLessThan( faveObservation.mock.invocationCallOrder[0] );
+    } );
+
+    it( "leaves a single fave alone", async ( ) => {
+      renderWithOwnFaves( 1 );
+      expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+      expect( unfaveObservation ).not.toHaveBeenCalled( );
+      expect( faveObservation ).not.toHaveBeenCalled( );
+    } );
+
+    it( "shows the observation unfaved if the fave after the unfave fails", async ( ) => {
+      unfaveObservation.mockResolvedValue( {} );
+      faveObservation.mockRejectedValue( new INatApiError( { status: 422 }, 422 ) );
+      renderWithOwnFaves( 2 );
+      expect( await screen.findByLabelText( i18next.t( "Add-favorite" ) ) ).toBeVisible( );
+    } );
   } );
 
   describe( "retrying a 404", ( ) => {
