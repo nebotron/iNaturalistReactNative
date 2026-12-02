@@ -1,5 +1,9 @@
 import CustomImageZoom from "components/MediaViewer/CustomImageZoom";
-import { zoomAroundCentre, ZoomBrightnessSliders } from "components/MediaViewer/IdentifyPhoto";
+import {
+  MIN_ZOOM,
+  transformZoomedAroundCentre,
+  ZoomBrightnessSliders,
+} from "components/MediaViewer/IdentifyPhoto";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
 import { BackButton, INatIconButton } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
@@ -20,6 +24,10 @@ import {
 } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  computeCropMinScale,
+  computeCropPanTranslateLimits,
+} from "sharedHelpers/cropPanTranslateLimits";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
 import { log } from "sharedHelpers/logger";
 import {
@@ -265,16 +273,71 @@ const ImageCropView = ( {
     setWillBeDownsized( prev => isDownsized( sizePx, prev ) );
   }, [cropSidePxFromScale] );
 
+  const cropPanContext = useMemo( ( ) => (
+    boxSize <= 0 || cropAreaHeight <= 0
+      ? undefined
+      : {
+        imageWidth,
+        imageHeight,
+        viewportWidth: windowWidth,
+        viewportHeight: cropAreaHeight,
+        cropSize: boxSize,
+      }
+  ), [boxSize, cropAreaHeight, imageHeight, imageWidth, windowWidth] );
+
+  // The far left of the zoom slider is the scale at which the photo's longer
+  // side spans the crop square, so the whole photo sits inside it -- the same
+  // floor pinching out stops at.
+  const minZoom = useMemo( ( ) => {
+    const cropMin = cropPanContext
+      ? computeCropMinScale( cropPanContext )
+      : 0;
+    return cropMin > 0
+      ? Math.min( MIN_ZOOM, cropMin )
+      : MIN_ZOOM;
+  }, [cropPanContext] );
+
   // Rescale the image while keeping whatever sits at the crop-box centre (the
   // viewport centre) fixed there, rather than snapping back to the image
-  // centre. Mirrors the identify screen's slider zoom.
+  // centre. Mirrors the identify screen's slider zoom. Then keep the crop
+  // square within the photo the way panning does, so zooming out recentres
+  // the photo instead of leaving part of it outside the square.
   const applyZoom = useCallback( ( scale: number ) => {
     const img = zoomRef.current;
     if ( !img || windowWidth <= 0 || cropAreaHeight <= 0 ) {
       return;
     }
-    zoomAroundCentre( img, scale, windowWidth / 2, cropAreaHeight / 2 );
-  }, [cropAreaHeight, windowWidth] );
+    const zoomed = transformZoomedAroundCentre(
+      img.readTransform( ),
+      scale,
+      windowWidth / 2,
+      cropAreaHeight / 2,
+    );
+    if ( !cropPanContext ) {
+      img.applyTransform( zoomed );
+      return;
+    }
+    const limits = computeCropPanTranslateLimits( cropPanContext, zoomed );
+    const clamp = ( value: number, min: number, max: number ) => Math.min(
+      max,
+      Math.max( min, value ),
+    );
+    img.applyTransform( {
+      scale: zoomed.scale,
+      translateX: 0,
+      translateY: 0,
+      focalX: clamp(
+        zoomed.translateX + zoomed.focalX,
+        limits.minTotalTranslateX,
+        limits.maxTotalTranslateX,
+      ),
+      focalY: clamp(
+        zoomed.translateY + zoomed.focalY,
+        limits.minTotalTranslateY,
+        limits.maxTotalTranslateY,
+      ),
+    } );
+  }, [cropAreaHeight, cropPanContext, windowWidth] );
 
   // Zoom slider plus exposure. Brightness drives the preview live, is
   // recorded to the brightness log on release, and is baked into the cropped
@@ -295,6 +358,7 @@ const ImageCropView = ( {
     applyZoom,
     onScaleChange: updateDownsizeWarning,
     skipZoomReset: true,
+    minZoom,
   } );
 
   useEffect( ( ) => {
@@ -473,18 +537,6 @@ const ImageCropView = ( {
     height: boxSize,
   } ), [boxLeft, boxSize, boxTop] );
 
-  const cropPanContext = useMemo( ( ) => (
-    boxSize <= 0 || cropAreaHeight <= 0
-      ? undefined
-      : {
-        imageWidth,
-        imageHeight,
-        viewportWidth: windowWidth,
-        viewportHeight: cropAreaHeight,
-        cropSize: boxSize,
-      }
-  ), [boxSize, cropAreaHeight, imageHeight, imageWidth, windowWidth] );
-
   return (
     <View className="flex-1 bg-black">
       <View
@@ -582,6 +634,7 @@ const ImageCropView = ( {
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}
           iconColor={colors.white}
           zoomSnapScale={cropSidePxFromScale( 1 ) / UPLOAD_MAX_SIDE}
+          minZoom={minZoom}
           gestureLock={gestureLock}
         />
 
