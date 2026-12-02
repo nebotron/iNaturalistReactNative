@@ -14,7 +14,9 @@ import SPLITS from "./audioIdSplits.json";
 // threshold that only drops species from the wrong region. Their scores are
 // not weighted by the geomodel: that tripled Harbor Seal odds near Puget Sound,
 // and every non-bird users labeled was wrong (see
-// scripts/bird_audio/birdnet/README.md). All of it runs offline.
+// scripts/bird_audio/birdnet/README.md). All of it runs offline. While
+// listening, audioIdLocalSpecies.ts then also leaves out species iNaturalist
+// users almost never observe near the user.
 //
 // BirdNET predates some of iNaturalist's splits, so a BirdNET species can
 // cover several iNaturalist species (Marsh Wren is now Eastern and Western

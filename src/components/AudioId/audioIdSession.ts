@@ -13,6 +13,7 @@ import * as uuid from "uuid";
 import { create } from "zustand";
 
 import useAudioIdHistory, { clipPath, contextClipPath, NO_SPECIES } from "./audioIdHistory";
+import { localCounts, withoutLocallyRare } from "./audioIdLocalSpecies";
 import type { AudioIdSetup, AudioIdSpecies } from "./audioIdModel";
 import { prepareAudioId, speciesOutput } from "./audioIdModel";
 
@@ -62,6 +63,18 @@ const REALERT_MS = getTunable( "audioIdRealertDays" ) * 86400000;
 // Scores by output index, as the native module sends them
 type Scores = Record<number, number>;
 export const isHeard = ( s: number ) => s >= THRESHOLD;
+// A run's detection only counts when the run before or after it also scores
+// CONFIRM_SCORE for the species: a real call repeats or spans two windows,
+// while a noise that fools the model rarely does. On users' labeled
+// detections (cut tuned on other species) it kept about 184 of 194 right ones
+// and dropped about 78 of 133 wrong ones. One the run before doesn't back up
+// waits for the next run, 2.5 s. See .claude/skills/sound/SKILL.md, session 7.
+const CONFIRM_SCORE = 0.45;
+// The last run's scores and its detections waiting on the next, by output
+let lastRun: { generation: number; scores: Scores } | null = null;
+let waiting = new Map<number, { score: number; windowFrame: number }>( );
+// Detections the next run didn't back up, since the last summary line
+let unconfirmed = 0;
 
 const logger = log.extend( "AudioId" );
 // Runs summarized per log line, so field problems show up in the app log.
@@ -171,6 +184,9 @@ const saveCallClip = (
   score: number,
   isNewCall: boolean,
   windowFrame: number,
+  // The newest run's windowFrame: later than windowFrame for a detection the
+  // next run confirmed
+  newestFrame: number,
 ) => {
   const history = useAudioIdHistory.getState( );
   const existing = callClips.get( sp.taxonId );
@@ -199,11 +215,13 @@ const saveCallClip = (
   callClips.set( sp.taxonId, id );
   AudioBirdId?.saveClip( clipPath( id ), 5, windowFrame )
     .catch( ( e: Error ) => logger.error( `saving clip failed: ${e.message}` ) );
-  // 5 s on, 15 s centered on this window can be saved, with where the call is in it.
+  // Once the 5 s after this window are in, 15 s centered on it can be saved,
+  // with where the call is in it. Any later and the start of it has left the
+  // 16 s buffer.
+  const endFrame = windowFrame + 5 * 32000;
   clearTimeout( contextTimers.get( id ) );
   contextTimers.set( id, setTimeout( ( ) => {
     contextTimers.delete( id );
-    const endFrame = windowFrame + 5 * 32000;
     AudioBirdId?.saveClip( contextClipPath( id ), CONTEXT_S, endFrame )
       .then( ( ) => AudioBirdId?.timeline( output, endFrame, CONTEXT_S ) )
       .then( timeline => {
@@ -226,7 +244,7 @@ const saveCallClip = (
         if ( score != null ) history.updateClip( id, { callConfidence: score } );
       } )
       .catch( ( e: Error ) => logger.error( `saving context clip failed: ${e.message}` ) );
-  }, 5000 ) );
+  }, ( endFrame - newestFrame ) / 32 ) );
 };
 
 // Saves the last 15 s heard as a clip of its own, whether or not anything was
@@ -326,6 +344,8 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     const id = sessionId;
     set( { error: null, starting: true } );
     callClips.clear( );
+    lastRun = null;
+    waiting = new Map( );
     // The mic starts at once, scoring every species, while the user's place
     // and the species likely there are worked out (a location fix can take
     // seconds); runs until then only move the level meter.
@@ -335,7 +355,8 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     let mic: Awaited<ReturnType<typeof AudioBirdId.start>>;
     try {
       allSpecies ||= await prepareAudioId( AudioBirdId.geo, null );
-      mic = await AudioBirdId.start( allSpecies.outputs, THRESHOLD );
+      // Low enough for the scores that confirm a detection
+      mic = await AudioBirdId.start( allSpecies.outputs, Math.min( THRESHOLD, CONFIRM_SCORE ) );
     } catch ( e ) {
       logger.error( `start failed: ${( e as Error ).message}` );
       set( { error: ( e as Error ).message } );
@@ -372,6 +393,23 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     scoringGeneration = generation;
     set( { setup: s } );
     logger.info( `scoring ${s.species.length} species, located ${s.located}` );
+    // Then, without holding up listening, leave out species iNaturalist
+    // users almost never observe near here (needs the network or a cache)
+    const settled = s;
+    if ( !settled.location ) return;
+    try {
+      const counts = await localCounts( settled.location.latitude, settled.location.longitude );
+      if ( !counts || !current( ) ) return;
+      const local = withoutLocallyRare( settled, counts );
+      if ( local === settled ) return;
+      const localGeneration = await AudioBirdId.setOutputs( local.outputs );
+      if ( !current( ) ) return;
+      scoringGeneration = localGeneration;
+      set( { setup: local } );
+      logger.info( `scoring ${local.species.length} species after local counts` );
+    } catch ( e ) {
+      logger.error( `local species filter failed: ${( e as Error ).message}` );
+    }
   },
   stop: ( ) => {
     sessionId += 1;
@@ -584,7 +622,8 @@ const onScores = ( event: ScoresEvent ) => {
         runs.filter( r => r.error ).length} ${runs.find( r => r.error )?.error || ""}, `
       + `screen ${screenState( )}${useScreenPaused.getState( )
         ? " paused"
-        : ""} renders ${screenRenders}` );
+        : ""} renders ${screenRenders}, unconfirmed ${unconfirmed}` );
+    unconfirmed = 0;
     if ( useAudioIdSession.getState( ).listening ) {
       markListening( `started ${sessionStarted}, last summary ${new Date( ).toISOString( )}: `
         + `mem ${mb( last.memMB )} MB (malloc ${mb( last.heapUsedMB )}/${
@@ -599,12 +638,32 @@ const onScores = ( event: ScoresEvent ) => {
   // grade recently.
   const alerts: AudioIdSpecies[] = [];
   let next = heard;
-  Object.entries( scores ).forEach( ( [i, s] ) => {
-    const sp = sps[Number( i )];
-    if ( !isHeard( s ) || !sp ) return;
+  // [output, score, windowFrame] of the detections that count
+  const confirmed: [number, number, number][] = [];
+  const sameOutputs = lastRun?.generation === event.outputsGeneration;
+  const before: Scores = sameOutputs && lastRun
+    ? lastRun.scores
+    : {};
+  ( sameOutputs
+    ? waiting
+    : new Map( ) ).forEach( ( w, i ) => {
+    if ( ( scores[i] || 0 ) >= CONFIRM_SCORE ) confirmed.push( [i, w.score, w.windowFrame] );
+    else unconfirmed += 1;
+  } );
+  waiting = new Map( );
+  lastRun = { generation: event.outputsGeneration, scores };
+  Object.entries( scores ).forEach( ( [key, s] ) => {
+    const i = Number( key );
+    if ( !isHeard( s ) ) return;
+    if ( ( before[i] || 0 ) >= CONFIRM_SCORE ) confirmed.push( [i, s, event.windowFrame] );
+    else waiting.set( i, { score: s, windowFrame: event.windowFrame } );
+  } );
+  confirmed.forEach( ( [i, s, windowFrame] ) => {
+    const sp = sps[i];
+    if ( !sp ) return;
     const old = next[sp.taxonId];
     const isNewCall = !old || now - old.lastHeard > NEW_CALL_GAP_MS;
-    saveCallClip( sp, Number( i ), s, isNewCall, event.windowFrame );
+    saveCallClip( sp, i, s, isNewCall, windowFrame, event.windowFrame );
     const confident = s >= VIBRATE_THRESHOLD;
     const lastConfident = old
       ? old.lastConfident ?? old.lastHeard

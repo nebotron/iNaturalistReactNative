@@ -10,8 +10,11 @@ import {
 } from "components/SharedComponents";
 import { RealmContext } from "providers/contexts";
 import type { Node } from "react";
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
 import { Alert } from "react-native";
+import { log } from "sharedHelpers/logger";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
   useAuthenticatedMutation,
@@ -21,6 +24,8 @@ import colors from "styles/tailwindColors";
 import withRetry from "uploaders/utils/retry";
 
 const { useRealm } = RealmContext;
+
+const logger = log.extend( "FaveButton" );
 
 const OBS_IMAGE_ACTION_ICON_SIZE = 50;
 
@@ -32,6 +37,27 @@ const JUST_UPLOADED_MS = 2 * 60 * 1000;
 const callFaveApi = ( apiFn, { uuid, justUploaded }, optsWithAuth ) => ( justUploaded
   ? withRetry( ( ) => apiFn( { uuid }, optsWithAuth ), { alsoRetryStatuses: [404] } )
   : apiFn( { uuid }, optsWithAuth ) );
+
+// TEMPORARY: remove the duplicate-fave cleanup (this, ownFaveCount, the
+// dedupeFaves mutation and the effect that calls it) once duplicates already
+// on the server have been cleaned up. Before toggleFave's in-flight guard,
+// taps that queued up while the JS thread was busy each sent a fave, and the
+// server stored every one (observation 416051144 got four from one user).
+// The server's unfave deletes all of a user's faves on an observation, so one
+// unfave and then one fave leaves exactly one. Each observation gets one try
+// per app session, so a failure doesn't loop.
+const dedupedFaveUuids = new Set( );
+
+const dedupeFaves = async ( { uuid }, optsWithAuth ) => {
+  await unfaveObservation( { uuid }, optsWithAuth );
+  try {
+    await withRetry( ( ) => faveObservation( { uuid }, optsWithAuth ) );
+  } catch ( error ) {
+    // Their faves are gone from the server now, so the button has to show that.
+    error.faveRemoved = true;
+    throw error;
+  }
+};
 
 // handleError JSON-parses API error messages, so a message can be a string, an
 // array, or a nested object like { error: "..." } or { errors: { base: [...] } }.
@@ -93,7 +119,26 @@ const FaveButton = ( {
     isUnuploaded,
   ] );
 
-  const [isFaved, setIsFaved] = useState( observationFaved || false );
+  // TEMPORARY: see dedupedFaveUuids.
+  const ownFaveCount = useMemo( ( ) => {
+    if ( !observation || !currentUser || isUnuploaded ) return 0;
+    return ( observation.votes || [] ).filter(
+      vote => vote?.vote_scope === null && vote?.user_id === currentUser.id,
+    ).length;
+  }, [currentUser, observation, isUnuploaded] );
+
+  const [isFaved, setIsFavedState] = useState( observationFaved || false );
+  // Taps that queue up while the JS thread is busy all run before the button
+  // re-renders, so they would all see the same `isFaved` and the spinner
+  // wouldn't be up yet to block them. Each one then sent its own fave, and the
+  // server, which doesn't dedupe concurrent faves, stored every one. These refs
+  // update synchronously, so a queued tap sees the state the one before it set.
+  const isFavedRef = useRef( isFaved );
+  const requestInFlightRef = useRef( false );
+  const setIsFaved = useCallback( faved => {
+    isFavedRef.current = faved;
+    setIsFavedState( faved );
+  }, [] );
 
   const showErrorAlert = error => {
     let msg = apiErrorText( error?.json?.errors?.map( err => err?.message ) )
@@ -157,10 +202,12 @@ const FaveButton = ( {
     ( params, optsWithAuth ) => callFaveApi( unfaveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( false );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( true );
         writeLocalFave( true );
@@ -173,10 +220,12 @@ const FaveButton = ( {
     ( params, optsWithAuth ) => callFaveApi( faveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( true );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( false );
         writeLocalFave( false );
@@ -185,8 +234,42 @@ const FaveButton = ( {
     },
   );
 
+  // TEMPORARY: see dedupedFaveUuids.
+  const { mutate: dedupeFavesMutate } = useAuthenticatedMutation(
+    ( params, optsWithAuth ) => dedupeFaves( params, optsWithAuth ),
+    {
+      onSuccess: ( ) => {
+        requestInFlightRef.current = false;
+        // Collapses this user's local faves to one as well.
+        writeLocalFave( true );
+        setLoading( false );
+        afterToggleFave( true );
+      },
+      onError: error => {
+        requestInFlightRef.current = false;
+        logger.error( `Removing duplicate faves on ${uuid || ""} failed`, error );
+        if ( error?.faveRemoved ) {
+          setIsFaved( false );
+          writeLocalFave( false );
+          afterToggleFave( false );
+        }
+        setLoading( false );
+      },
+    },
+  );
+
+  useEffect( ( ) => {
+    if ( ownFaveCount < 2 || !uuid || dedupedFaveUuids.has( uuid ) ) return;
+    if ( requestInFlightRef.current ) return;
+    dedupedFaveUuids.add( uuid );
+    requestInFlightRef.current = true;
+    setLoading( true );
+    dedupeFavesMutate( { uuid } );
+  }, [ownFaveCount, uuid, dedupeFavesMutate] );
+
   const toggleFave = useCallback( ( ) => {
-    const newIsFaved = !isFaved;
+    if ( requestInFlightRef.current ) return;
+    const newIsFaved = !isFavedRef.current;
     // Decide from Realm at tap time, not from the prop: an upload can finish
     // while this screen is open without the prop changing identity, and a
     // fave stored locally after the uploader's last look at it never reaches
@@ -207,6 +290,7 @@ const FaveButton = ( {
       return;
     }
     if ( !currentUser ) return;
+    requestInFlightRef.current = true;
     setLoading( true );
     setIsFaved( newIsFaved );
     // Optimistic: the server is the source of truth, but Realm has to reflect
@@ -226,7 +310,7 @@ const FaveButton = ( {
     currentUser,
     createFaveMutate,
     createUnfaveMutate,
-    isFaved,
+    setIsFaved,
     uuid,
     realm,
     isUnuploaded,

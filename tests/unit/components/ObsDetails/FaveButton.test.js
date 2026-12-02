@@ -1,8 +1,11 @@
 import { faker } from "@faker-js/faker";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import {
+  act, fireEvent, screen, waitFor,
+} from "@testing-library/react-native";
 import { INatApiError } from "api/error";
-import { faveObservation } from "api/observations";
+import { faveObservation, unfaveObservation } from "api/observations";
 import FaveButton from "components/ObsDetails/FaveButton";
+import { INatIconButton } from "components/SharedComponents";
 import i18next from "i18next";
 import React from "react";
 import { Alert } from "react-native";
@@ -85,6 +88,81 @@ describe( "FaveButton", () => {
         expect.anything( ),
         expect.anything( ),
       );
+    } );
+  } );
+
+  it( "sends one fave for taps that queue up before it re-renders", async ( ) => {
+    faveObservation.mockClear( );
+    let resolveFave;
+    faveObservation.mockImplementation( ( ) => new Promise( resolve => {
+      resolveFave = resolve;
+    } ) );
+    renderComponent(
+      <FaveButton
+        observation={factory( "RemoteObservation", { votes: [] } )}
+        currentUser={factory( "LocalUser" )}
+      />,
+    );
+    // Taps delivered while the JS thread is busy all run the press handler of
+    // the button as last rendered, with no re-render in between, so call it
+    // directly rather than through fireEvent, which re-renders after each.
+    const { onPress } = screen.UNSAFE_getByType( INatIconButton ).props;
+    act( ( ) => {
+      onPress( );
+      onPress( );
+      onPress( );
+      onPress( );
+    } );
+    await waitFor( ( ) => expect( faveObservation ).toHaveBeenCalled( ) );
+    resolveFave( {} );
+    expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+    expect( faveObservation ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  // TEMPORARY: remove with the duplicate-fave cleanup in FaveButton.
+  describe( "duplicate faves", ( ) => {
+    const renderWithOwnFaves = count => {
+      const currentUser = factory( "LocalUser" );
+      const votes = Array.from( { length: count }, ( ) => factory( "RemoteVote", {
+        user_id: currentUser.id,
+        vote_scope: null,
+      } ) );
+      renderComponent(
+        <FaveButton
+          observation={factory( "RemoteObservation", { votes } )}
+          currentUser={currentUser}
+        />,
+      );
+    };
+
+    beforeEach( ( ) => {
+      faveObservation.mockReset( );
+      unfaveObservation.mockReset( );
+    } );
+
+    it( "unfaves once and faves once to leave a single fave", async ( ) => {
+      faveObservation.mockResolvedValue( {} );
+      unfaveObservation.mockResolvedValue( {} );
+      renderWithOwnFaves( 3 );
+      expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+      expect( unfaveObservation ).toHaveBeenCalledTimes( 1 );
+      expect( faveObservation ).toHaveBeenCalledTimes( 1 );
+      expect( unfaveObservation.mock.invocationCallOrder[0] )
+        .toBeLessThan( faveObservation.mock.invocationCallOrder[0] );
+    } );
+
+    it( "leaves a single fave alone", async ( ) => {
+      renderWithOwnFaves( 1 );
+      expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+      expect( unfaveObservation ).not.toHaveBeenCalled( );
+      expect( faveObservation ).not.toHaveBeenCalled( );
+    } );
+
+    it( "shows the observation unfaved if the fave after the unfave fails", async ( ) => {
+      unfaveObservation.mockResolvedValue( {} );
+      faveObservation.mockRejectedValue( new INatApiError( { status: 422 }, 422 ) );
+      renderWithOwnFaves( 2 );
+      expect( await screen.findByLabelText( i18next.t( "Add-favorite" ) ) ).toBeVisible( );
     } );
   } );
 
