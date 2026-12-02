@@ -71,4 +71,44 @@ describe( "starting Audio ID", ( ) => {
     expect( useAudioIdSession.getState( ).current ).toEqual( { 0: 0.01 } );
     useAudioIdSession.getState( ).stop( );
   } );
+
+  it( "counts a detection only when the run before or after backs it up", async ( ) => {
+    const started = useAudioIdSession.getState( ).start( );
+    await flush( );
+    resolveLocation( {
+      latitude: 47.6, longitude: -122.3, positional_accuracy: 1000,
+    } );
+    await started;
+    const { taxonId } = useAudioIdSession.getState( ).setup.species[0];
+    const emit = ( score: number ) => DeviceEventEmitter.emit( "AudioBirdIdScores", {
+      scores: { 0: score },
+      level: 0.5,
+      windowFrame: 0,
+      outputsGeneration: 2,
+      inferMs: 1,
+      memMB: 1,
+      error: null,
+    } );
+    const count = ( ) => useAudioIdSession.getState( ).heard[taxonId]?.count || 0;
+    const before = count( );
+
+    // Not backed up by the run before: it waits, and the next run drops it
+    emit( 0.1 );
+    emit( 0.9 );
+    expect( count( ) ).toBe( before );
+    emit( 0.2 );
+    expect( count( ) ).toBe( before );
+
+    // Backed up by the next run
+    emit( 0.9 );
+    expect( count( ) ).toBe( before );
+    emit( 0.46 );
+    expect( count( ) ).toBe( before + 1 );
+    expect( useAudioIdSession.getState( ).heard[taxonId].best ).toBe( 0.9 );
+
+    // Backed up by the run before: counts at once
+    emit( 0.95 );
+    expect( useAudioIdSession.getState( ).heard[taxonId].best ).toBe( 0.95 );
+    useAudioIdSession.getState( ).stop( );
+  } );
 } );

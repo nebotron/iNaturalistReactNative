@@ -209,3 +209,31 @@ notes of what did and did not work at the end of this skill.
 - Not applied to Identify / Suggestions (`SoundSuggestionsContainer`), which still use the
   geomodel alone.
 
+
+### Session 7: combining scores over time (confirm rule shipped)
+
+- Every number here is "honest": cuts and models fit on training folds, tested on held-out
+  species (GroupKFold by predicted species, 5-10 repeats). In-sample cuts overstated J by
+  0.02-0.4, and a two-cut rule searched on the labels (neighbour OR peak frame: 45 wrong for
+  0 right) fell to J 0.44 vs 0.47 for the neighbour run alone.
+- ~30 features from what the app already computes (runs every 2.5 s and their 1/3 s frames,
+  merged as AudioBirdId's timeline does). Sharp, repeated evidence wins: second-highest run,
+  runs with a frame >= 0.9, timeline peak minus median. Integrated evidence loses: area under
+  the runs (J 0.38), timeline area / seconds >= 0.5 / burst count (J < 0): false positives
+  (fox-as-breathing, steady noise) are long and moderate. Trees and boosting did no better
+  than one-cut rules on 273 clips.
+- Waiting matters more than the scorer: with no later run, nothing is worth much (net +7 at
+  best); one later run (2.5 s) gets it all; a second adds nothing.
+- At the user's weighting (a right lost costs 3 wrong dropped), no added CPU and <= 3 s of
+  alert delay: neighbouring run >= 0.45 (net +47 ± 4: ~10 of 194 right lost, ~78 of 133 wrong
+  dropped) over a 3-input logistic (+51 ± 13, within noise, more variance) and second-highest
+  run (+45). Raising the threshold is net negative (-36). 0.5 for the neighbour loses 19 right.
+- **Shipped** (`CONFIRM_SCORE` in `audioIdSession.ts`): a detection counts when the run before
+  or after scores >= 0.45; otherwise it waits one run (~2.5 s; inference is ~100 ms, max 128
+  ms in the log). Native minScore is lowered to 0.45 so those scores arrive. The summary log
+  line counts `unconfirmed` detections.
+- Recordings (300 research-grade, eval_regions sets, model every 2.5 s, two phases, geomodel):
+  recall 0.650 -> 0.585, wrong species per recording 0.38 -> 0.27. Under 10 s (mostly trimmed
+  to one call): recall 0.717 -> 0.566, net -35 per 100; 10-30 s: recall -1.6 to -2 points,
+  wrong -26%, net +6/+7 per 100. Single-call birds are the cost; if field `unconfirmed` counts
+  or new labels show right ones lost, revisit.
