@@ -248,7 +248,8 @@ const VoteButton = ( { label, selected, onPress }: {
 );
 
 const FIRST_COLOR = "#2563EB";
-const SAME_COLOR = "#BFBFBF";
+const SAME_COLOR = "#9CA3AF";
+const UNDECIDED_COLOR = "#E5E7EB";
 const SECOND_COLOR = "#DC2626";
 
 // One stretch of a preference bar, sized by and labeled with its vote count
@@ -268,6 +269,18 @@ const BarSegment = ( { count, color, darkText = false }: {
     </View>
   )
   : null );
+
+// One gear combination's pairs: votes for each side, "similar" votes, and
+// pairs not yet voted on
+interface BreakdownRow {
+  key: string;
+  first: string;
+  second: string;
+  firstWins: number;
+  secondWins: number;
+  same: number;
+  undecided: number;
+}
 
 const PairItem = ( {
   pair, vote, onOpen, onVote, nameGear,
@@ -464,35 +477,45 @@ const CameraPairs = ( ) => {
   }, [] );
 
   const breakdown = useMemo( ( ) => {
-    const rows = new Map<string, {
-      first: string; second: string; firstWins: number; secondWins: number; same: number;
-    }>( );
-    // Only votes on pairs in the list, so the bars add up to the voted pairs
-    // shown below and follow the distance tolerance
+    const rows = new Map<string, BreakdownRow>( );
+    // Every pair in the list, so the bars add up to the pairs shown below and
+    // follow the distance tolerance; a combination with no votes yet still
+    // gets a bar of all undecided
     pairs.forEach( pair => {
-      const vote = votes[voteKey( pair )];
-      if ( !vote ) return;
-      const { winner } = vote;
+      if ( pair.a.gear === pair.b.gear ) return;
+      const winner = votes[voteKey( pair )]?.winner;
       const [first, second] = [pair.a.gear, pair.b.gear].sort( );
       const key = gearKey( pair );
       const row = rows.get( key ) ?? {
-        first, second, firstWins: 0, secondWins: 0, same: 0,
+        key, first, second, firstWins: 0, secondWins: 0, same: 0, undecided: 0,
       };
       if ( winner === "same" ) row.same += 1;
       else if ( winner === first ) row.firstWins += 1;
       else if ( winner === second ) row.secondWins += 1;
+      else row.undecided += 1;
       rows.set( key, row );
     } );
-    return [...rows.values( )].sort( ( x, y ) => (
-      ( y.firstWins + y.secondWins + y.same ) - ( x.firstWins + x.secondWins + x.same )
-    ) );
+    const total = ( row: BreakdownRow ) => (
+      row.firstWins + row.secondWins + row.same + row.undecided
+    );
+    // The winning gear always goes on the right
+    return [...rows.values( )]
+      .map( row => ( row.firstWins > row.secondWins
+        ? {
+          ...row,
+          first: row.second,
+          second: row.first,
+          firstWins: row.secondWins,
+          secondWins: row.firstWins,
+        }
+        : row ) )
+      .sort( ( x, y ) => total( y ) - total( x ) );
   }, [pairs, votes] );
 
-  // Ignore a filter whose bar went away when its last vote was cleared or
-  // the tolerance left none of its voted pairs, so the list can't get stuck
-  // filtered with nothing to tap
+  // Ignore a filter whose bar went away when the tolerance left none of its
+  // pairs, so the list can't get stuck filtered with nothing to tap
   const activeFilter = gearFilter
-    && breakdown.some( row => `${row.first}|${row.second}` === gearFilter )
+    && breakdown.some( row => row.key === gearFilter )
     ? gearFilter
     : null;
   const shownPairs = useMemo( ( ) => ( activeFilter
@@ -512,7 +535,7 @@ const CameraPairs = ( ) => {
             <View className="mb-4">
               <Text className="font-bold mb-2">{t( "Your-preferences" )}</Text>
               {breakdown.map( row => {
-                const key = `${row.first}|${row.second}`;
+                const { key } = row;
                 const selected = activeFilter === key;
                 const first = nicknamedGear( row.first, nameGear );
                 const second = nicknamedGear( row.second, nameGear );
@@ -539,6 +562,7 @@ const CameraPairs = ( ) => {
                     <View className="flex-row h-6 rounded overflow-hidden bg-lightGray">
                       <BarSegment count={row.firstWins} color={FIRST_COLOR} />
                       <BarSegment count={row.same} color={SAME_COLOR} darkText />
+                      <BarSegment count={row.undecided} color={UNDECIDED_COLOR} darkText />
                       <BarSegment count={row.secondWins} color={SECOND_COLOR} />
                     </View>
                     <View className="flex-row mt-1">
