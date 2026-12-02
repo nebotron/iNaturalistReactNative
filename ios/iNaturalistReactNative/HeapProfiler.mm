@@ -8,6 +8,7 @@
 #import <sys/mman.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <jsi/instrumentation.h>
 #include <jsi/jsi.h>
 
 #include <algorithm>
