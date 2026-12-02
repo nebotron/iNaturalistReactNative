@@ -4,6 +4,7 @@ import { IDENTIFIERS_TAB, OBSERVERS_TAB } from "appConstants/tabs";
 import ExploreUsersView
   from "components/Explore/screens/ExploreUsersView";
 import initI18next from "i18n/initI18next";
+import inatjs from "inaturalistjs";
 import React from "react";
 import factory from "tests/factory";
 import { renderComponent } from "tests/helpers/render";
@@ -97,6 +98,61 @@ describe( "ExploreUsersView", ( ) => {
 
       const [, , params] = mockUseInfiniteScroll.mock.calls.at( -1 );
       expect( params.order_by ).toBe( "species_count" );
+    } );
+
+    describe( "sorted by species count", ( ) => {
+      // The API gives the page size as total_results in this sort
+      const observersPage = ( page, count ) => ( {
+        page,
+        per_page: 20,
+        total_results: count,
+        results: Array.from( { length: count }, ( _, i ) => ( {
+          observation_count: 1,
+          species_count: 1,
+          user: { id: page * 100 + i, login: `user${i}` },
+        } ) ),
+      } );
+      const originalObservers = inatjs.observations.observers.getMockImplementation( );
+      beforeEach( ( ) => {
+        inatjs.observations.observers.mockClear( );
+      } );
+      afterEach( ( ) => {
+        inatjs.observations.observers.mockImplementation( originalObservers );
+      } );
+
+      const fetchSpeciesPage = async page => {
+        renderUsers( { observersSortBy: "species_count" } );
+        const [, fetchUsers, params] = mockUseInfiniteScroll.mock.calls.at( -1 );
+        return fetchUsers( { ...params, per_page: 20, page }, {} );
+      };
+
+      it( "counts every observer on the first page, with a request for the total", async ( ) => {
+        inatjs.observations.observers.mockImplementation( async params => (
+          params.per_page === 0
+            ? { ...observersPage( 1, 0 ), total_results: 1234 }
+            : observersPage( 1, 20 )
+        ) );
+
+        const response = await fetchSpeciesPage( 1 );
+
+        expect( response.results ).toHaveLength( 20 );
+        expect( response.total_results ).toBe( 1234 );
+      } );
+
+      it( "keeps paging while pages come back full, and stops after one that isn't", async ( ) => {
+        inatjs.observations.observers.mockResolvedValueOnce( observersPage( 2, 20 ) );
+        const fullPage = await fetchSpeciesPage( 2 );
+        expect( fullPage.total_results ).toBeGreaterThan( 40 );
+
+        inatjs.observations.observers.mockResolvedValueOnce( observersPage( 3, 5 ) );
+        const lastPage = await fetchSpeciesPage( 3 );
+        expect( lastPage.total_results ).toBe( 45 );
+        // No extra request for the total after the first page
+        expect( inatjs.observations.observers ).not.toHaveBeenCalledWith(
+          expect.objectContaining( { per_page: 0 } ),
+          expect.anything( ),
+        );
+      } );
     } );
 
     it( "shows species counts alongside observation counts when the API returns them", ( ) => {
