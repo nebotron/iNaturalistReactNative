@@ -321,4 +321,81 @@ describe( "Photo Import", ( ) => {
       .map( ( [params] ) => params.first );
     expect( pickerPageSizes ).toEqual( [60, 120, 240, 480] );
   } );
+
+  describe( "when reopened", ( ) => {
+    const hiddenNodes = [1, 2, 3].map( n => makeMockNode( `resume_hidden_${n}`, 1334567890 - n ) );
+    const shownNode = makeMockNode( "resume_shown", 1334567800 );
+    let changedAssets = [];
+    let getPhotos;
+
+    beforeAll( ( ) => {
+      NativeModules.PhotoLibraryChanges = {
+        currentToken: async ( ) => "token",
+        changedAssetsSince: async ( ) => ( { assets: changedAssets } ),
+      };
+    } );
+
+    afterAll( ( ) => {
+      delete NativeModules.PhotoLibraryChanges;
+    } );
+
+    beforeEach( ( ) => {
+      changedAssets = [];
+      const realm = global.mockRealms[__filename];
+      recordUploadedDevicePhotoUris( realm, hiddenNodes.map( node => `ph://${node.id}` ) );
+      // The whole library, newest first, filtered the way CameraRoll does
+      const library = [...hiddenNodes, shownNode];
+      getPhotos = jest.spyOn( CameraRoll, "getPhotos" ).mockImplementation(
+        async ( { fromTime, toTime } ) => {
+          const nodes = library.filter( node => (
+            ( !fromTime || node.timestamp > Math.floor( fromTime / 1000 ) )
+            && ( !toTime || node.timestamp <= Math.floor( toTime / 1000 ) )
+          ) );
+          return {
+            page_info: { end_cursor: undefined, has_next_page: false },
+            edges: nodes.map( node => ( { node } ) ),
+          };
+        },
+      );
+    } );
+
+    const openPicker = async ( ) => {
+      getPhotos.mockClear( );
+      await navigateToPhotoImporterFromMyObs( );
+      await waitFor( ( ) => {
+        expect( screen.getByTestId( `PhotoGallery.${shownNode.image.uri}` ) ).toBeVisible( );
+      }, { timeout: 10_000 } );
+      return getPhotos.mock.calls
+        .filter( ( [params] ) => params.assetType === "All" )
+        .map( ( [params] ) => params );
+    };
+
+    const closePicker = async ( ) => {
+      await actor.press( screen.getByLabelText( "Cancel" ) );
+      await waitForMyObservationsScreen( );
+    };
+
+    it( "should start at the first photo it showed last time", async ( ) => {
+      renderApp( );
+      await openPicker( );
+      await closePicker( );
+      const reads = await openPicker( );
+      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( false );
+      expect( reads ).toContainEqual( expect.objectContaining( {
+        fromTime: 1334567889000,
+      } ) );
+      expect( reads ).toContainEqual( expect.objectContaining( {
+        toTime: 1334567801000,
+      } ) );
+    } );
+
+    it( "should read from the top when a photo appeared among the skipped ones", async ( ) => {
+      renderApp( );
+      await openPicker( );
+      await closePicker( );
+      changedAssets = [{ uri: "ph://MOCK-ID-added_from_sd_card", timestamp: 1334567850 }];
+      const reads = await openPicker( );
+      expect( reads.some( params => params.fromTime || params.toTime ) ).toBe( false );
+    } );
+  } );
 } );
