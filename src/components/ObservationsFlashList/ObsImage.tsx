@@ -6,10 +6,11 @@ import React, {
   useCallback, useEffect, useState,
 } from "react";
 import type { LayoutChangeEvent } from "react-native";
-import { PixelRatio } from "react-native";
+import { PixelRatio, StyleSheet } from "react-native";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import photoUriForPixelSize from "sharedHelpers/photoUriForPixelSize";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
+import colors from "styles/tailwindColors";
 
 import ObsImageZoomable from "./ObsImageZoomable";
 
@@ -54,6 +55,27 @@ const CLASS_NAMES = [
   "grow",
   "aspect-square",
 ] as const;
+
+// Plain styles with cssInterop={false}, since every grid tile draws these
+// (see tileStyles in ObsImagePreview). Each matches the classes it replaced
+// (tests/unit/components/ObservationsFlashList/plainTileStyles.test.js).
+export const obsImageStyles = StyleSheet.create( {
+  // grow aspect-square relative overflow-hidden
+  container: {
+    flexGrow: 1, aspectRatio: 1, position: "relative", overflow: "hidden",
+  },
+  // absolute w-full h-full
+  fill: { position: "absolute", width: "100%", height: "100%" },
+  // absolute w-full h-full bg-white opacity-50
+  opaque: {
+    position: "absolute",
+    width: "100%",
+    height: "100%",
+    backgroundColor: colors.white,
+    opacity: 0.5,
+  },
+} );
+const styles = obsImageStyles;
 
 const ObsImage = ( {
   autoDetectSubject = false,
@@ -162,12 +184,13 @@ const ObsImage = ( {
 
   return (
     <View
-      className={classNames( CLASS_NAMES, "relative overflow-hidden" )}
+      cssInterop={false}
+      style={styles.container}
       onLayout={zoomEnabled
         ? handleLayout
         : undefined}
     >
-      <View className="absolute w-full h-full">
+      <View cssInterop={false} style={styles.fill}>
         <IconicTaxonIcon
           imageClassName={[
             ...CLASS_NAMES,
@@ -227,7 +250,7 @@ const ObsImage = ( {
         />
       ) }
       { opaque && (
-        <View className="absolute w-full h-full bg-white opacity-50" />
+        <View cssInterop={false} style={styles.opaque} />
       ) }
     </View>
   );

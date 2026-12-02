@@ -13,12 +13,46 @@ import DuplicateUploadBadge from
 import { Pressable, View } from "components/styledComponents";
 import React, { memo, useCallback, useState } from "react";
 import type { ViewStyle } from "react-native";
+import { StyleSheet } from "react-native";
 import { getBrightness } from "sharedHelpers/brightnessLog";
 import { subjectCropForFraming } from "sharedHelpers/detectSubjectInImage";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import useTranslation from "sharedHooks/useTranslation";
 import colors from "styles/tailwindColors";
+
+// Plain styles with cssInterop={false} for what every cell draws: NativeWind
+// wraps every View in hooks of its own, className or not, and a Group Photos
+// cell drew 31 of them. Each matches the classes it replaced
+// (tests/unit/components/ObservationsFlashList/plainTileStyles.test.js).
+export const groupPhotoStyles = StyleSheet.create( {
+  // relative
+  relative: { position: "relative" },
+  // absolute bottom-2 left-2 flex-row gap-2 z-20
+  actionButtons: {
+    position: "absolute",
+    bottom: 8,
+    left: 8,
+    flexDirection: "row",
+    rowGap: 8,
+    columnGap: 8,
+    zIndex: 20,
+  },
+  // absolute inset-0 border-4 border-inatGreen items-end p-1 z-10
+  selectedOverlay: {
+    position: "absolute",
+    inset: 0,
+    borderWidth: 4,
+    borderColor: colors.inatGreen,
+    alignItems: "flex-end",
+    padding: 4,
+    zIndex: 10,
+  },
+  // absolute bottom-0 w-full z-10
+  carouselDots: {
+    position: "absolute", bottom: 0, width: "100%", zIndex: 10,
+  },
+} );
 
 interface PhotoItem {
   image: {
@@ -163,7 +197,7 @@ const GroupPhotoImage = ( {
     ? 1
     : 0 );
   const actionButtons = (
-    <View className="absolute bottom-2 left-2 flex-row gap-2 z-20">
+    <View cssInterop={false} style={groupPhotoStyles.actionButtons}>
       {separableItemCount > 1 && (
         <INatIconButton
           icon="separate"
@@ -211,8 +245,9 @@ const GroupPhotoImage = ( {
   // Same selection treatment as combining observations in My Observations
   const selectedOverlay = isSelected && (
     <View
+      cssInterop={false}
       pointerEvents="none"
-      className="absolute inset-0 border-4 border-inatGreen items-end p-1 z-10"
+      style={groupPhotoStyles.selectedOverlay}
     >
       <INatIcon name="checkmark-circle" size={22} color={String( colors.inatGreen )} />
     </View>
@@ -284,7 +319,7 @@ const GroupPhotoImage = ( {
   // A group of photos pages horizontally so every photo in it can be seen (and
   // cropped) without separating them first.
   return (
-    <View className="relative">
+    <View cssInterop={false} style={groupPhotoStyles.relative}>
       {mediaCount > 1
         ? (
           <>
@@ -301,7 +336,7 @@ const GroupPhotoImage = ( {
               onSlideScroll={setPhotoIndex}
               testID={`GroupPhotos.carousel.${mediaUri}`}
             />
-            <View className="absolute bottom-0 w-full z-10">
+            <View cssInterop={false} style={groupPhotoStyles.carouselDots}>
               <CarouselDots
                 length={mediaCount}
                 index={Math.min( photoIndex, mediaCount - 1 )}

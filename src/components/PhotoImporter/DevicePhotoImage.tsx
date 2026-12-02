@@ -3,13 +3,21 @@ import { Pressable, View } from "components/styledComponents";
 import type { ReactNode } from "react";
 import React, { useCallback, useState } from "react";
 import type { ViewStyle } from "react-native";
-import { PixelRatio } from "react-native";
+import { PixelRatio, StyleSheet } from "react-native";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useDeviceImageThumbnail, {
   invalidateDeviceImageThumbnail,
   isGeneratedThumbnailUri,
 } from "sharedHelpers/useDeviceImageThumbnail";
+
+// Plain styles with cssInterop={false}: NativeWind wraps every View and
+// Pressable in hooks of its own, className or not, and the photo grids draw
+// hundreds of these cells. Its style code was behind 37% of the samples that
+// named what set off a garbage collection (25 profiles, builds 1129-1130).
+const styles = StyleSheet.create( {
+  relative: { position: "relative" },
+} );
 
 const logger = log.extend( "DevicePhotoImage" );
 
@@ -118,7 +126,7 @@ const DevicePhotoImage = ( {
   }, [displayUri, imageUri] );
 
   const image = (
-    <View className="relative">
+    <View cssInterop={false} style={styles.relative}>
       <ObsImagePreview
         source={source}
         onError={handleError}
@@ -152,6 +160,7 @@ const DevicePhotoImage = ( {
 
   return (
     <Pressable
+      cssInterop={false}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}

@@ -2,7 +2,7 @@ import type { ArgumentArray } from "classnames";
 import classNames from "classnames";
 import { INatIcon, PhotoCount } from "components/SharedComponents";
 import SoundPlayButton from "components/SharedComponents/SoundPlayButton";
-import { LinearGradient, View } from "components/styledComponents";
+import { View } from "components/styledComponents";
 import type { PropsWithChildren } from "react";
 import React, {
   useCallback,
@@ -12,8 +12,9 @@ import React, {
   useState,
 } from "react";
 import type { LayoutChangeEvent, ViewStyle } from "react-native";
-import { FlatList } from "react-native";
+import { FlatList, StyleSheet } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import LinearGradient from "react-native-linear-gradient";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
@@ -24,6 +25,55 @@ const ICON_DROP_SHADOW = getShadow( {
   offsetHeight: 1,
   shadowOpacity: 1,
   shadowRadius: 1,
+} );
+
+// Plain styles with cssInterop={false} for what every grid tile draws:
+// NativeWind wraps every View in hooks of its own, className or not, and its
+// style code was behind 37% of the samples that named what set off a garbage
+// collection (25 profiles, builds 1129-1130). Each matches the classes it
+// replaced (tests/unit/components/ObservationsFlashList/plainTileStyles.test.js).
+export const tileStyles = StyleSheet.create( {
+  // overflow-hidden relative w-full h-full
+  squareContainer: {
+    overflow: "hidden", position: "relative", width: "100%", height: "100%",
+  },
+  // flex items-center justify-center rounded-full absolute top-2.5 right-2.5
+  // w-[24px] h-[24px]
+  selectable: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9999,
+    position: "absolute",
+    top: 10,
+    right: 10,
+    width: 24,
+    height: 24,
+  },
+  // bg-white
+  selectableSelected: { backgroundColor: colors.white },
+  // border-2 border-white
+  selectableUnselected: { borderWidth: 2, borderColor: colors.white },
+  // absolute right-0 p-2
+  photoCount: { position: "absolute", right: 0, padding: 8 },
+  // absolute right-1
+  photoCountSmall: { position: "absolute", right: 4 },
+  top0: { top: 0 },
+  bottom0: { bottom: 0 },
+  top1: { top: 4 },
+  bottom1: { bottom: 4 },
+  // absolute w-full h-full
+  fill: { position: "absolute", width: "100%", height: "100%" },
+  // absolute left-0
+  soundButton: { position: "absolute", left: 0 },
+  // absolute left-1 bottom-1
+  soundIconSmall: { position: "absolute", left: 4, bottom: 4 },
+  // absolute left-0 top-0 p-2
+  soundIcon: {
+    position: "absolute", left: 0, top: 0, padding: 8,
+  },
+  // h-full
+  fullHeight: { height: "100%" },
 } );
 
 interface Props extends PropsWithChildren {
@@ -218,14 +268,14 @@ const ObsImagePreview = ( {
     if ( isSmall ) {
       return (
         <View
-          className={classNames(
-            "absolute",
-            "right-1",
+          cssInterop={false}
+          style={[
+            tileStyles.photoCountSmall,
             isMultiplePhotosTop
-              ? "top-1"
-              : "bottom-1",
-          )}
-          style={ICON_DROP_SHADOW}
+              ? tileStyles.top1
+              : tileStyles.bottom1,
+            ICON_DROP_SHADOW,
+          ]}
         >
           <INatIcon name="photos-outline" color={colors.white} size={16} />
         </View>
@@ -234,16 +284,15 @@ const ObsImagePreview = ( {
 
     return (
       <View
+        cssInterop={false}
         pointerEvents="none"
-        className={classNames(
-          "absolute",
-          "right-0",
-          "p-2",
+        style={[
+          tileStyles.photoCount,
           isMultiplePhotosTop
-            ? "top-0"
-            : "bottom-0",
-        )}
-        style={ICON_DROP_SHADOW}
+            ? tileStyles.top0
+            : tileStyles.bottom0,
+          ICON_DROP_SHADOW,
+        ]}
       >
         { obsPhotosCount !== 0
           && <PhotoCount count={obsPhotosCount} /> }
@@ -260,17 +309,14 @@ const ObsImagePreview = ( {
     if ( selectable ) {
       return (
         <View
-          className={classNames(
-            "flex items-center justify-center",
-            "rounded-full",
-            "absolute top-2.5 right-2.5",
-            {
-              "bg-white": selected,
-              "w-[24px] h-[24px]": selected,
-              "w-[24px] h-[24px] border-2 border-white": !selected,
-            },
-          )}
-          style={ICON_DROP_SHADOW}
+          cssInterop={false}
+          style={[
+            tileStyles.selectable,
+            selected
+              ? tileStyles.selectableSelected
+              : tileStyles.selectableUnselected,
+            ICON_DROP_SHADOW,
+          ]}
         >
           {selected && (
             <INatIcon name="checkmark" color={colors.darkGray} size={12} />
@@ -289,7 +335,7 @@ const ObsImagePreview = ( {
         <LinearGradient
           pointerEvents="none"
           colors={["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.6) 100%)"]}
-          className="absolute w-full h-full"
+          style={tileStyles.fill}
           start={{ x: 0, y: 0.5 }}
           end={{ x: 0, y: 1 }}
         />
@@ -299,7 +345,7 @@ const ObsImagePreview = ( {
       <LinearGradient
         pointerEvents="none"
         colors={["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.5) 100%)"]}
-        className="absolute w-full h-full"
+        style={tileStyles.fill}
         start={{ x: 0, y: 0 }}
         end={{ x: 0, y: 0.75 }}
       />
@@ -310,9 +356,13 @@ const ObsImagePreview = ( {
     if ( soundUri ) {
       return (
         <View
-          className={classNames( "absolute left-0", isSmall
-            ? "bottom-0"
-            : "top-0" )}
+          cssInterop={false}
+          style={[
+            tileStyles.soundButton,
+            isSmall
+              ? tileStyles.bottom0
+              : tileStyles.top0,
+          ]}
         >
           <SoundPlayButton
             uri={soundUri}
@@ -330,8 +380,8 @@ const ObsImagePreview = ( {
     if ( isSmall ) {
       return (
         <View
-          className="absolute left-1 bottom-1"
-          style={ICON_DROP_SHADOW}
+          cssInterop={false}
+          style={[tileStyles.soundIconSmall, ICON_DROP_SHADOW]}
         >
           <INatIcon name="sound" color={colors.white} size={16} />
         </View>
@@ -340,11 +390,9 @@ const ObsImagePreview = ( {
 
     return (
       <View
+        cssInterop={false}
         pointerEvents="none"
-        className={classNames( "absolute left-0 top-0 p-1", {
-          "p-2": !isSmall,
-        } )}
-        style={ICON_DROP_SHADOW}
+        style={[tileStyles.soundIcon, ICON_DROP_SHADOW]}
       >
         <INatIcon name="sound" color={colors.white} size={18} />
       </View>
@@ -371,7 +419,7 @@ const ObsImagePreview = ( {
 
   const renderCarouselItem = useCallback(
     ( info: { item: { uri: string } | null } ) => (
-      <View style={carouselWidthStyle} className="h-full">
+      <View cssInterop={false} style={[tileStyles.fullHeight, carouselWidthStyle]}>
         <ObsImage
           autoDetectSubject={autoDetectSubject}
           minSubjectConfidence={minSubjectConfidence}
@@ -472,16 +520,29 @@ const ObsImagePreview = ( {
     );
   }
 
-  const containerView = (
-    <View
-      className={classNames( imageClassNames )}
-      style={style}
-      testID={testID}
-      onLayout={handleContainerLayout}
-    >
-      {content}
-    </View>
-  );
+  // The square tiles of the photo grids take no classes from the caller
+  const isPlainSquare = squareCorners && !className && imageClassNames.length === 4;
+  const containerView = isPlainSquare
+    ? (
+      <View
+        cssInterop={false}
+        style={[tileStyles.squareContainer, style]}
+        testID={testID}
+        onLayout={handleContainerLayout}
+      >
+        {content}
+      </View>
+    )
+    : (
+      <View
+        className={classNames( imageClassNames )}
+        style={style}
+        testID={testID}
+        onLayout={handleContainerLayout}
+      >
+        {content}
+      </View>
+    );
 
   if ( useCarousel ) {
     return (
