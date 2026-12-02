@@ -75,7 +75,6 @@ export const obsImageStyles = StyleSheet.create( {
     opacity: 0.5,
   },
 } );
-const styles = obsImageStyles;
 
 const ObsImage = ( {
   autoDetectSubject = false,
@@ -185,12 +184,12 @@ const ObsImage = ( {
   return (
     <View
       cssInterop={false}
-      style={styles.container}
+      style={obsImageStyles.container}
       onLayout={zoomEnabled
         ? handleLayout
         : undefined}
     >
-      <View cssInterop={false} style={styles.fill}>
+      <View cssInterop={false} style={obsImageStyles.fill}>
         <IconicTaxonIcon
           imageClassName={[
             ...CLASS_NAMES,
@@ -250,7 +249,7 @@ const ObsImage = ( {
         />
       ) }
       { opaque && (
-        <View cssInterop={false} style={styles.opaque} />
+        <View cssInterop={false} style={obsImageStyles.opaque} />
       ) }
     </View>
   );

@@ -4,36 +4,40 @@ import {
   describeConnection,
   describeUploadStats,
   noteMediaUploaded,
+  takeUploadStats,
 } from "uploaders/utils/uploadStats";
 
 describe( "uploadStats", ( ) => {
   it( "adds up the media sent for an observation", ( ) => {
-    const upload = beginUploadStats( "a" );
+    const end = beginUploadStats( "a" );
     noteMediaUploaded( "a", 2048, 300 );
     noteMediaUploaded( "a", 1024, 900 );
     noteMediaUploaded( "someone-else", 4096, 5000 );
-    expect( describeUploadStats( upload, "wifi" ) ).toEqual(
+    end( );
+    expect( describeUploadStats( takeUploadStats( "a" ), "wifi" ) ).toEqual(
       ", media bytes: 3KB in 2, slowest item: 900ms, in flight: 1, network: wifi",
     );
-    upload.end( );
   } );
 
-  it( "counts the most uploads running at once while each ran", ( ) => {
-    const first = beginUploadStats( "a" );
-    const second = beginUploadStats( "b" );
-    second.end( );
-    const third = beginUploadStats( "c" );
-    expect( first.record.peakInFlight ).toEqual( 2 );
-    expect( third.record.peakInFlight ).toEqual( 2 );
-    first.end( );
-    third.end( );
+  it( "counts the most observations sending media at once while each did", ( ) => {
+    const endFirst = beginUploadStats( "a" );
+    const endSecond = beginUploadStats( "b" );
+    endSecond( );
+    const endThird = beginUploadStats( "c" );
+    endFirst( );
+    endThird( );
+    expect( takeUploadStats( "a" )?.peakInFlight ).toEqual( 2 );
+    expect( takeUploadStats( "b" )?.peakInFlight ).toEqual( 2 );
+    expect( takeUploadStats( "c" )?.peakInFlight ).toEqual( 2 );
   } );
 
-  it( "ignores media of an upload that has ended", ( ) => {
-    const upload = beginUploadStats( "a" );
-    upload.end( );
-    noteMediaUploaded( "a", 2048, 300 );
-    expect( upload.record.mediaItems ).toEqual( 0 );
+  it( "forgets an observation's stats once taken", ( ) => {
+    beginUploadStats( "a" )( );
+    expect( takeUploadStats( "a" ) ).toBeDefined( );
+    expect( takeUploadStats( "a" ) ).toBeUndefined( );
+    expect( describeUploadStats( undefined, "none" ) ).toEqual(
+      ", media bytes: 0KB in 0, slowest item: 0ms, in flight: 0, network: none",
+    );
   } );
 
   it( "names the cellular generation", async ( ) => {

@@ -18,7 +18,7 @@ import prepareMediaForUpload from "uploaders/dataTransformation/prepareMediaForU
 import { trackEvidenceUpload } from "uploaders/utils/progressTracker";
 import markRecordUploaded from "uploaders/utils/realmSync";
 import withRetry from "uploaders/utils/retry";
-import { noteMediaUploaded } from "uploaders/utils/uploadStats";
+import { beginUploadStats, noteMediaUploaded } from "uploaders/utils/uploadStats";
 
 const logger = log.extend( "mediaUploader" );
 
@@ -457,7 +457,12 @@ async function uploadObservationMedia(
   const operations = createMediaOperations( mediaItems, null, true );
 
   if ( operations.length > 0 ) {
-    await processMediaOperations( operations, options, observation.uuid, realm );
+    const endUploadStats = beginUploadStats( observation.uuid );
+    try {
+      await processMediaOperations( operations, options, observation.uuid, realm );
+    } finally {
+      endUploadStats( );
+    }
   }
 
   return {

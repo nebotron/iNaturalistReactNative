@@ -32,9 +32,8 @@ import { trackObservationUpload } from "uploaders/utils/progressTracker";
 import markRecordUploaded from "uploaders/utils/realmSync";
 import withRetry from "uploaders/utils/retry";
 import { attachUploadFailureDetails } from "uploaders/utils/uploadFailureDetails";
-import type { UploadStatsHandle } from "uploaders/utils/uploadStats";
 import {
-  beginUploadStats, describeConnection, describeUploadStats,
+  describeConnection, describeUploadStats, takeUploadStats,
 } from "uploaders/utils/uploadStats";
 
 const logger = log.extend( "observationUploader" );
@@ -132,11 +131,10 @@ function createErrorContext( stage: string, startTime: number ) {
   return { errorContext, totalDuration };
 }
 
-async function runUpload(
+async function uploadObservation(
   observation: RealmObservation,
   realm: Realm,
   opts: UploadOptions,
-  uploadStats: UploadStatsHandle,
 ): Promise<ObservationApiResponse | null> {
   const uploadStartTime = Date.now( );
   const obsProgress = trackObservationUpload( observation.uuid );
@@ -358,6 +356,7 @@ async function runUpload(
   const totalDuration = Date.now( ) - uploadStartTime;
   const { unsyncedObservationPhotos, unsyncedObservationSounds } = mediaItems;
   const uploadedMediaCount = unsyncedObservationPhotos.length + unsyncedObservationSounds.length;
+  const uploadStats = takeUploadStats( observation.uuid );
   // A successful upload takes ~7s (p50 over 636 logged uploads), and logging
   // every one of them was the single largest source of log volume. The tail is
   // what's worth reading — p99 was 94s and the slowest 173s — so only report
@@ -375,19 +374,6 @@ async function runUpload(
   // note: removed observation fetch at the end of the upload, because we don't actually
   // need this operation here
   return response;
-}
-
-async function uploadObservation(
-  observation: RealmObservation,
-  realm: Realm,
-  opts: UploadOptions,
-): Promise<ObservationApiResponse | null> {
-  const uploadStats = beginUploadStats( observation.uuid );
-  try {
-    return await runUpload( observation, realm, opts, uploadStats );
-  } finally {
-    uploadStats.end( );
-  }
 }
 
 export default uploadObservation;

@@ -522,27 +522,23 @@ const ObsImagePreview = ( {
 
   // The square tiles of the photo grids take no classes from the caller
   const isPlainSquare = squareCorners && !className && imageClassNames.length === 4;
-  const containerView = isPlainSquare
-    ? (
-      <View
-        cssInterop={false}
-        style={[tileStyles.squareContainer, style]}
-        testID={testID}
-        onLayout={handleContainerLayout}
-      >
-        {content}
-      </View>
-    )
-    : (
-      <View
-        className={classNames( imageClassNames )}
-        style={style}
-        testID={testID}
-        onLayout={handleContainerLayout}
-      >
-        {content}
-      </View>
-    );
+  const containerView = (
+    <View
+      cssInterop={isPlainSquare
+        ? false
+        : undefined}
+      className={isPlainSquare
+        ? undefined
+        : classNames( imageClassNames )}
+      style={isPlainSquare
+        ? [tileStyles.squareContainer, style]
+        : style}
+      testID={testID}
+      onLayout={handleContainerLayout}
+    >
+      {content}
+    </View>
+  );
 
   if ( useCarousel ) {
     return (

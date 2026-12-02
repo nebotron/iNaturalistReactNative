@@ -380,7 +380,6 @@ export const createHttpCache = ( {
     // An identical body is already on disk, so only its times change.
     if (
       existing
-      && existing.file === file
       && existing.bodyHash === bodyHash
       && existing.bytes === body.length
       && existing.contentType === contentType
