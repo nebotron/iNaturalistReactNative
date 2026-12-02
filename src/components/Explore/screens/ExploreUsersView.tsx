@@ -7,6 +7,7 @@ import type {
 import React, { useEffect } from "react";
 import User from "realmModels/User";
 import useInfiniteScroll from "sharedHooks/useInfiniteScroll";
+import type { ObserversSort } from "stores/createLayoutSlice";
 
 export type UsersTab = typeof OBSERVERS_TAB | typeof IDENTIFIERS_TAB;
 
@@ -15,7 +16,6 @@ const TAB_CONFIG = {
     queryKey: "exploreObservers",
     fetchUsers: fetchObservers,
     extraParams: {
-      order_by: "observation_count",
       fields: {
         user: User.LIMITED_FIELDS,
       },
@@ -38,6 +38,8 @@ interface Props {
   isConnected: boolean | null;
   params: ExploreBaseQueryParams;
   tab: UsersTab;
+  // Only observers can be sorted
+  observersSortBy?: ObserversSort;
   // Total from the list's own first page, so the header needs no extra request
   onCount?: ( count: number ) => void;
   // See CustomFlashList
@@ -49,6 +51,7 @@ const ExploreUsersView = ( {
   isConnected,
   params,
   tab,
+  observersSortBy = "observation_count",
   onCount,
   scrollRestoreKey,
 }: Props ) => {
@@ -65,6 +68,7 @@ const ExploreUsersView = ( {
     {
       ...params,
       ...extraParams,
+      ...( tab === OBSERVERS_TAB && { order_by: observersSortBy } ),
     },
     { enabled },
   );

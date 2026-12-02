@@ -56,6 +56,9 @@ export interface ExploreGridOverlays {
   focusDistance?: boolean;
 }
 
+// What observations/observers can order by
+export type ObserversSort = "observation_count" | "species_count";
+
 // View and sort for Explore opened from a link on the Hotspots view, kept so
 // every hotspot link opens the same way. Sorts are null until changed there,
 // falling back to the Explore search's.
@@ -115,6 +118,8 @@ export interface LayoutSlice {
     toggleDebugMode: ( ) => void;
     mapType: MAP_TYPES;
     setMapType: ( mapType: MAP_TYPES ) => void;
+    exploreObserversSortBy: ObserversSort;
+    setExploreObserversSortBy: ( sortBy: ObserversSort ) => void;
     usbDeleteAfterImport: boolean;
     setUsbDeleteAfterImport: ( usbDeleteAfterImport: boolean ) => void;
     gearNicknames: GearNicknames;
@@ -317,6 +322,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         mapType: newMapType,
+      },
+    } ) ),
+    // How the Explore observers view is ordered
+    exploreObserversSortBy: "observation_count",
+    setExploreObserversSortBy: sortBy => set( state => ( {
+      layout: {
+        ...state.layout,
+        exploreObserversSortBy: sortBy,
       },
     } ) ),
     // Wildlife Hotspots settings, edited from the gear button on its map
