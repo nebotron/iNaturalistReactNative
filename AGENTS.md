@@ -317,6 +317,15 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   The `symbols-<build>` artifact also holds that build's Metro source map
   (`<build>.jsbundle.map.gz`), and `python3 scripts/symbolicate.py --js`
   rewrites those positions as source files and lines.
+- **What holds memory**: release builds log heap profiles as flame-graph
+  stacks. `js_heap_profile` is Hermes's sampling heap profiler, run in windows
+  (`sharedHelpers/heapProfile.ts`): JS objects still alive by the JS stack
+  that allocated them. `native_heap_profile` samples malloc all the time
+  (`ios/iNaturalistReactNative/HeapProfiler.mm`) and reports what's still
+  alive when the live estimate jumps, at each JS window and at each new memory
+  high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
+  --top 30 --svg out.svg --fetch-symbols` adds them up, names the frames from
+  the build's `symbols-<build>` artifact and draws a flame graph.
 - **UI responsiveness markers**, written by `sharedHelpers/uiDelayTracker.ts`
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and

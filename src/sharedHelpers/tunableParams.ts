@@ -15,7 +15,8 @@ export type TunableSection =
   | "usb"
   | "explore"
   | "game"
-  | "interface";
+  | "interface"
+  | "diagnostics";
 
 interface TunableDefinition {
   section: TunableSection;
@@ -96,6 +97,11 @@ export const TUNABLE_PARAMS = {
 
   advancedModeOnboardingObservations: def( "interface", 100, 0, 100000 ),
   autoAdvancedModeObservations: def( "interface", 100, 0, 100000 ),
+
+  jsHeapSampleKB: def( "diagnostics", 256, 0, 65536 ),
+  jsHeapSampleMinutes: def( "diagnostics", 10, 1, 240 ),
+  jsHeapPauseMinutes: def( "diagnostics", 20, 0, 1440 ),
+  nativeHeapSampleEvery: def( "diagnostics", 64, 0, 4096 ),
 } satisfies Record<string, TunableDefinition>;
 
 export type TunableKey = keyof typeof TUNABLE_PARAMS;

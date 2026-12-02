@@ -33,6 +33,7 @@ const sectionTitles = ( t: TFunction ): Record<TunableSection, string> => ( {
   explore: t( "Tunable-section-explore" ),
   game: t( "Tunable-section-game" ),
   interface: t( "Tunable-section-interface" ),
+  diagnostics: t( "Tunable-section-diagnostics" ),
 } );
 
 const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
@@ -163,6 +164,22 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   uploadMaxDimension: [
     t( "Tunable-uploadMaxDimension" ),
     t( "Tunable-uploadMaxDimension-description" ),
+  ],
+  jsHeapSampleKB: [
+    t( "Tunable-jsHeapSampleKB" ),
+    t( "Tunable-jsHeapSampleKB-description" ),
+  ],
+  jsHeapSampleMinutes: [
+    t( "Tunable-jsHeapSampleMinutes" ),
+    t( "Tunable-jsHeapSampleMinutes-description" ),
+  ],
+  jsHeapPauseMinutes: [
+    t( "Tunable-jsHeapPauseMinutes" ),
+    t( "Tunable-jsHeapPauseMinutes-description" ),
+  ],
+  nativeHeapSampleEvery: [
+    t( "Tunable-nativeHeapSampleEvery" ),
+    t( "Tunable-nativeHeapSampleEvery-description" ),
   ],
   uploadMaxMb: [
     t( "Tunable-uploadMaxMb" ),

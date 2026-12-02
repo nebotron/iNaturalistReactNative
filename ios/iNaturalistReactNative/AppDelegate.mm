@@ -1,5 +1,6 @@
 #import "AppDelegate.h"
 #import "CpuProfiler.h"
+#import "HeapProfiler.h"
 #import "LocationRelaunch.h"
 
 #import <Firebase.h>
@@ -35,7 +36,7 @@ class INatFeatureFlags : public facebook::react::ReactNativeFeatureFlagsOverride
   bool enableEagerMainQueueModulesOnIOS() override { return true; }
 };
 
-@interface AppDelegate () <MXMetricManagerSubscriber>
+@interface AppDelegate () <MXMetricManagerSubscriber, RCTHostRuntimeDelegate>
 @property (nonatomic, copy, nullable) NSDictionary *appLaunchOptions;
 // Kept so a scene that reconnects after iOS discarded the last one shows the
 // same React Native root instead of starting a second one
@@ -341,6 +342,9 @@ static NSNumber *measure( NSMeasurement *value, NSUnit *unit )
   INatStartCpuWatchdog( ^( NSString *message, NSDictionary *fields ) {
     postDiagnostic( message, fields, nil, @"warn" );
   } );
+  INatSetHeapProfileReporter( ^( NSString *message, NSDictionary *fields ) {
+    postDiagnostic( message, fields, nil, @"warn" );
+  } );
 
   return YES;
 }
@@ -478,6 +482,19 @@ static NSNumber *histogramSeconds( MXHistogram<NSUnitDuration *> *histogram )
       }, nil, @"info" );
     }
   }
+}
+
+// The heap profiler's JS functions go into the runtime as it starts, on the JS
+// thread (HeapProfiler.h)
+- (void)hostDidStart:(RCTHost *)host
+{
+  [super hostDidStart:host];
+  host.runtimeDelegate = self;
+}
+
+- (void)host:(RCTHost *)host didInitializeRuntime:(facebook::jsi::Runtime &)runtime
+{
+  INatInstallHeapProfiler( runtime );
 }
 
 // Mirrors RCTTurboModuleManager's _requiresMainQueueSetup:, so every module RN

@@ -39,6 +39,7 @@
 		LR1B2C3D4E5F60718293A4B5 /* LocationRelaunch.m in Sources */ = {isa = PBXBuildFile; fileRef = LR1B2C3D4E5F60718293A4B6 /* LocationRelaunch.m */; };
 		PP1B2C3D4E5F60718293A4B5 /* PowerProfile.m in Sources */ = {isa = PBXBuildFile; fileRef = PP1B2C3D4E5F60718293A4B6 /* PowerProfile.m */; };
 		CF1B2C3D4E5F60718293A4B5 /* CpuProfiler.mm in Sources */ = {isa = PBXBuildFile; fileRef = CF1B2C3D4E5F60718293A4B6 /* CpuProfiler.mm */; };
+		CF1B2C3D4E5F60718293A4C5 /* HeapProfiler.mm in Sources */ = {isa = PBXBuildFile; fileRef = CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */; };
 		PS1B2C3D4E5F60718293A4B5 /* PlaceSearch.m in Sources */ = {isa = PBXBuildFile; fileRef = PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */; };
 		US1B2C3D4E5F60718293A4B5 /* UsbStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */; };
 		VS1B2C3D4E5F60718293A4B5 /* VideoStabilizer.m in Sources */ = {isa = PBXBuildFile; fileRef = VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */; };
@@ -124,6 +125,8 @@
 		PP1B2C3D4E5F60718293A4B7 /* PowerProfile.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PowerProfile.h; path = iNaturalistReactNative/PowerProfile.h; sourceTree = "<group>"; };
 		CF1B2C3D4E5F60718293A4B6 /* CpuProfiler.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = CpuProfiler.mm; path = iNaturalistReactNative/CpuProfiler.mm; sourceTree = "<group>"; };
 		CF1B2C3D4E5F60718293A4B7 /* CpuProfiler.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CpuProfiler.h; path = iNaturalistReactNative/CpuProfiler.h; sourceTree = "<group>"; };
+		CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = HeapProfiler.mm; path = iNaturalistReactNative/HeapProfiler.mm; sourceTree = "<group>"; };
+		CF1B2C3D4E5F60718293A4C7 /* HeapProfiler.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HeapProfiler.h; path = iNaturalistReactNative/HeapProfiler.h; sourceTree = "<group>"; };
 		PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PlaceSearch.m; path = iNaturalistReactNative/PlaceSearch.m; sourceTree = "<group>"; };
 		US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = UsbStorage.m; path = iNaturalistReactNative/UsbStorage.m; sourceTree = "<group>"; };
 		VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VideoStabilizer.m; path = iNaturalistReactNative/VideoStabilizer.m; sourceTree = "<group>"; };
@@ -193,6 +196,8 @@
 				PP1B2C3D4E5F60718293A4B6 /* PowerProfile.m */,
 				CF1B2C3D4E5F60718293A4B7 /* CpuProfiler.h */,
 				CF1B2C3D4E5F60718293A4B6 /* CpuProfiler.mm */,
+				CF1B2C3D4E5F60718293A4C7 /* HeapProfiler.h */,
+				CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */,
 				YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */,
 			);
 			name = iNaturalistReactNative;
@@ -576,6 +581,7 @@
 				LR1B2C3D4E5F60718293A4B5 /* LocationRelaunch.m in Sources */,
 				PP1B2C3D4E5F60718293A4B5 /* PowerProfile.m in Sources */,
 				CF1B2C3D4E5F60718293A4B5 /* CpuProfiler.mm in Sources */,
+				CF1B2C3D4E5F60718293A4C5 /* HeapProfiler.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

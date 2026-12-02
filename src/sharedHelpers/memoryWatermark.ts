@@ -202,6 +202,20 @@ const currentContext = ( ): MemoryContext => ( {
   trail: trail.join( " > " ),
 } );
 
+// For the heap profiles (heapProfile.ts): what was on screen
+export const memoryProfileContext = ( ) => ( {
+  screen,
+  trail: trail.join( " > " ),
+  js: jsHeap( ),
+} );
+
+// Told when the footprint reaches a new high step, as memory_high_water is
+// logged, so the heap profiler can say what holds it
+let highWaterListener: ( ( footprintMB: number ) => void ) | null = null;
+export const setMemoryHighWaterListener = ( listener: ( footprintMB: number ) => void ) => {
+  highWaterListener = listener;
+};
+
 const logJump = async (
   stats: MemoryStats,
   previous: NonNullable<typeof lastSample>,
@@ -261,6 +275,7 @@ const sample = async ( ): Promise<number | null> => {
       ...context,
       snapshot,
     } );
+    highWaterListener?.( footprintMB );
   }
   return footprintMB;
 };

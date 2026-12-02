@@ -1,0 +1,690 @@
+#import "HeapProfiler.h"
+#import "PowerProfile.h"
+
+#import <dlfcn.h>
+#import <execinfo.h>
+#import <mach/mach.h>
+#import <os/lock.h>
+#import <sys/mman.h>
+#import <QuartzCore/QuartzCore.h>
+
+#include <jsi/jsi.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+using namespace facebook;
+
+// Each report's folded stacks are cut to this, with the rest added up in one
+// "(rest)" line, so an entry stays a reasonable size for the log
+static const NSUInteger kMaxFoldedChars = 60000;
+
+static INatHeapReport hpReport;
+static dispatch_queue_t hpQueue;
+
+// Set on a thread while it is inside the malloc hook or building a report, so
+// its own allocations are neither sampled nor deadlock on the table lock
+static __thread int hpInHook;
+// Set while a thread holds the table lock
+static __thread int hpHoldingLock;
+
+static double footprintMB( void )
+{
+  task_vm_info_data_t info;
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if ( task_info( mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count ) != KERN_SUCCESS ) {
+    return -1;
+  }
+  return round( info.phys_footprint / 1048576.0 );
+}
+
+static NSDictionary *parseContext( const std::string &json )
+{
+  if ( json.empty() ) return @{};
+  NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
+  id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  return [parsed isKindOfClass:[NSDictionary class]] ? parsed : @{};
+}
+
+// A stack's frames joined root first for the folded format, which separates
+// frames with ";" and puts the weight after the last space
+static NSString *foldFrame( NSString *frame )
+{
+  return [frame stringByReplacingOccurrencesOfString:@";" withString:@","];
+}
+
+// Folded lines, heaviest first, cut to kMaxFoldedChars with the rest added up
+static NSString *foldedText( std::vector<std::pair<NSString *, uint64_t>> &stacks )
+{
+  std::sort( stacks.begin(), stacks.end(), []( const auto &a, const auto &b ) {
+    return a.second > b.second;
+  } );
+  NSMutableString *out = [NSMutableString new];
+  uint64_t restBytes = 0;
+  for ( const auto &stack : stacks ) {
+    uint64_t kb = ( stack.second + 512 ) / 1024;
+    if ( out.length + stack.first.length + 16 > kMaxFoldedChars ) {
+      restBytes += stack.second;
+      continue;
+    }
+    if ( kb == 0 ) continue;
+    [out appendFormat:@"%@ %llu\n", stack.first, kb];
+  }
+  if ( restBytes >= 1024 ) [out appendFormat:@"(rest) %llu\n", restBytes / 1024];
+  return out;
+}
+
+#pragma mark - JS heap
+
+static bool jsSampling;
+static size_t jsInterval;
+static double jsStartedAt;
+static BOOL jsErrorReported;
+
+static void reportError( NSString *message, NSString *error )
+{
+  if ( !hpReport ) return;
+  hpReport( message, @{ @"error": error ?: @"" } );
+}
+
+// Hermes's Chrome sampling heap profile: a tree of call frames under "head",
+// and "samples", each the size of a sampled object still alive and the frame
+// that allocated it. Each sample stands for about max(size, interval) bytes.
+static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
+                             NSDictionary *context, NSDictionary *fieldsIn )
+{
+  hpInHook++;
+  @autoreleasepool {
+    NSData *data = [NSData dataWithBytesNoCopy:(void *) json->data() length:json->size()
+                                  freeWhenDone:NO];
+    NSDictionary *profile = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSMutableDictionary *fields = [fieldsIn mutableCopy];
+    [fields addEntriesFromDictionary:context];
+    fields[@"profileBytes"] = @( json->size() );
+    if ( ![profile isKindOfClass:[NSDictionary class]] ) {
+      fields[@"error"] = @"unreadable profile";
+      hpReport( @"js_heap_profile", fields );
+      hpInHook--;
+      return;
+    }
+    // node id -> parent id and label
+    std::unordered_map<long long, long long> parents;
+    NSMutableDictionary<NSNumber *, NSString *> *labels = [NSMutableDictionary new];
+    NSMutableArray *pending = [NSMutableArray new];
+    if ( [profile[@"head"] isKindOfClass:[NSDictionary class]] ) {
+      [pending addObject:@[profile[@"head"], @( -1 )]];
+    }
+    while ( pending.count > 0 ) {
+      NSArray *item = pending.lastObject;
+      [pending removeLastObject];
+      NSDictionary *node = item[0];
+      long long nodeId = [node[@"id"] longLongValue];
+      parents[nodeId] = [item[1] longLongValue];
+      NSDictionary *frame = node[@"callFrame"];
+      NSString *name = [frame[@"functionName"] description];
+      if ( name.length == 0 ) name = @"(anonymous)";
+      NSString *url = [[frame[@"url"] description] lastPathComponent];
+      long line = [frame[@"lineNumber"] longValue];
+      long column = [frame[@"columnNumber"] longValue];
+      // Positions are 0-based; written 1-based, as the CPU profiles are
+      labels[@( nodeId )] = foldFrame( url.length > 0 && line >= 0
+        ? [NSString stringWithFormat:@"%@ (%@:%ld:%ld)", name, url, line + 1, column + 1]
+        : name );
+      for ( NSDictionary *child in node[@"children"] ) {
+        if ( [child isKindOfClass:[NSDictionary class]] ) [pending addObject:@[child, @( nodeId )]];
+      }
+    }
+    std::unordered_map<long long, uint64_t> bytesByNode;
+    uint64_t total = 0;
+    NSUInteger samples = 0;
+    for ( NSDictionary *sample in profile[@"samples"] ) {
+      if ( ![sample isKindOfClass:[NSDictionary class]] ) continue;
+      uint64_t size = (uint64_t) [sample[@"size"] longLongValue];
+      uint64_t estimate = std::max<uint64_t>( size, interval );
+      bytesByNode[[sample[@"nodeId"] longLongValue]] += estimate;
+      total += estimate;
+      samples++;
+    }
+    std::vector<std::pair<NSString *, uint64_t>> stacks;
+    for ( const auto &entry : bytesByNode ) {
+      NSMutableArray<NSString *> *path = [NSMutableArray new];
+      long long nodeId = entry.first;
+      for ( int guard = 0; nodeId >= 0 && guard < 4096; guard++ ) {
+        NSString *label = labels[@( nodeId )];
+        auto parent = parents.find( nodeId );
+        // The root's "(root)" is left out
+        if ( parent == parents.end() || parent->second < 0 ) break;
+        [path insertObject:label ?: @"?" atIndex:0];
+        nodeId = parent->second;
+      }
+      // Deep stacks keep their root and leaf ends
+      if ( path.count > 60 ) {
+        NSArray *root = [path subarrayWithRange:NSMakeRange( 0, 10 )];
+        NSArray *leaf = [path subarrayWithRange:NSMakeRange( path.count - 50, 50 )];
+        path = [[root arrayByAddingObject:@"..."] arrayByAddingObjectsFromArray:leaf].mutableCopy;
+      }
+      stacks.push_back( { path.count ? [path componentsJoinedByString:@";"] : @"(root)",
+                          entry.second } );
+    }
+    fields[@"liveMB"] = @( round( total / 1048576.0 * 10 ) / 10 );
+    fields[@"samples"] = @( samples );
+    fields[@"nodes"] = @( labels.count );
+    fields[@"folded"] = foldedText( stacks );
+    hpReport( @"js_heap_profile", fields );
+  }
+  hpInHook--;
+}
+
+static bool startJsSampling( jsi::Runtime &rt, size_t interval )
+{
+  if ( jsSampling ) return true;
+  try {
+    rt.instrumentation().startHeapSampling( interval );
+  } catch ( const std::exception &e ) {
+    if ( !jsErrorReported ) {
+      jsErrorReported = YES;
+      reportError( @"js_heap_profile_error", @( e.what() ) );
+    }
+    return false;
+  }
+  jsSampling = true;
+  jsInterval = interval;
+  jsStartedAt = CACurrentMediaTime();
+  return true;
+}
+
+// Stops sampling and reports the sampled objects still alive. With
+// collectFirst, a full collection runs first, so objects that are garbage but
+// not yet collected aren't counted; it pauses JS, so only on backgrounding.
+static bool stopJsSampling( jsi::Runtime &rt, const std::string &contextJson, bool collectFirst )
+{
+  if ( !jsSampling ) return false;
+  jsSampling = false;
+  double started = CACurrentMediaTime();
+  double collectMs = 0;
+  auto stream = std::make_shared<std::ostringstream>();
+  try {
+    if ( collectFirst ) {
+      rt.instrumentation().collectGarbage( "heap_profile" );
+      collectMs = ( CACurrentMediaTime() - started ) * 1000;
+    }
+    rt.instrumentation().stopHeapSampling( *stream );
+  } catch ( const std::exception &e ) {
+    reportError( @"js_heap_profile_error", @( e.what() ) );
+    return false;
+  }
+  double stopMs = ( CACurrentMediaTime() - started ) * 1000 - collectMs;
+  NSMutableDictionary *fields = [@{
+    @"windowSec": @( round( started - jsStartedAt ) ),
+    @"intervalKB": @( jsInterval / 1024 ),
+    @"collected": @( collectFirst ),
+    @"collectMs": @( round( collectMs ) ),
+    @"stopMs": @( round( stopMs ) ),
+    @"footprintMB": @( footprintMB() ),
+    @"screen": INatPowerCurrentScreen() ?: @"",
+  } mutableCopy];
+  try {
+    NSMutableDictionary *heap = [NSMutableDictionary new];
+    for ( const auto &entry : rt.instrumentation().getHeapInfo( false ) ) {
+      heap[@( entry.first.c_str() )] = @( entry.second );
+    }
+    fields[@"heapInfo"] = heap;
+  } catch ( ... ) {
+  }
+  auto json = std::make_shared<std::string>( stream->str() );
+  stream.reset();
+  size_t interval = jsInterval;
+  NSDictionary *context = parseContext( contextJson );
+  dispatch_async( hpQueue, ^{
+    reportJsProfile( json, interval, context, fields );
+  } );
+  return true;
+}
+
+#pragma mark - Native heap
+
+// libmalloc's hook, called after every allocation and before every free (not
+// declared in the SDK's headers; WeChat's Matrix and similar tools ship it)
+typedef void( malloc_logger_t )( uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
+                                 uintptr_t result, uint32_t num_hot_frames_to_skip );
+extern "C" malloc_logger_t *malloc_logger;
+
+static const uint32_t kTypeAlloc = 2;
+static const uint32_t kTypeDealloc = 4;
+static const uint32_t kTypeHasZone = 8;
+static const uint32_t kTypeVmAllocate = 16;
+static const uint32_t kTypeVmDeallocate = 32;
+static const uint32_t kTypeMapped = 128;
+
+// Live sampled allocations, by address: open addressing, linear probing
+static const uint32_t kSlotCount = 1u << 17;
+static const uint32_t kMaxLiveSamples = kSlotCount / 4 * 3;
+// Distinct stacks; past this, new ones are counted as "(stack table full)"
+static const uint32_t kStackCount = 1u << 14;
+static const uint32_t kStackIndexCount = 1u << 15;
+static const int kMaxFrames = 32;
+// The hook itself and its caller in libmalloc
+static const int kSkipFrames = 2;
+// Page-aligned allocations at least this big are always recorded, at their
+// own size: they're few, and each is a lot of memory
+static const uint64_t kLargeBytes = 1u << 20;
+
+struct HpSlot {
+  uintptr_t ptr;  // 0 when empty
+  uint64_t bytes; // estimated bytes this sample stands for
+  uint32_t stack;
+  uint32_t seq;
+};
+
+struct HpStack {
+  uint64_t hash;
+  uint32_t depth;
+  uintptr_t frames[kMaxFrames];
+};
+
+static HpSlot *hpSlots;
+static HpStack *hpStacks;
+static uint32_t *hpStackIndex; // stack id + 1, 0 when empty
+static uint32_t hpLiveSamples;
+static uint32_t hpStacksUsed = 1; // stack 0: "(stack table full)"
+static uint64_t hpDroppedSamples;
+static uint64_t hpFullStacks;
+static os_unfair_lock hpLock = OS_UNFAIR_LOCK_INIT;
+static std::atomic<uint64_t> hpLiveBytes{ 0 };
+static std::atomic<uint32_t> hpNextSeq{ 1 };
+static uint32_t hpSampleMask; // sampleEvery - 1, a power of two
+static uint64_t hpSampleEvery;
+static malloc_logger_t *hpPreviousLogger;
+static bool hpNativeStarted;
+
+static inline uint64_t mixAddress( uintptr_t ptr )
+{
+  uint64_t x = ptr;
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ULL;
+  x ^= x >> 33;
+  return x;
+}
+
+// Sampled by address, so a free knows without a lookup whether its block
+// could have been
+static inline bool isSampledAddress( uintptr_t ptr )
+{
+  return ( ( mixAddress( ptr ) >> 32 ) & hpSampleMask ) == 0;
+}
+
+static inline bool isPageAligned( uintptr_t ptr )
+{
+  return ( ptr & 0xFFF ) == 0;
+}
+
+// Under hpLock
+static uint32_t internStack( const uintptr_t *frames, int depth )
+{
+  uint64_t hash = 1469598103934665603ULL;
+  for ( int i = 0; i < depth; i++ ) {
+    hash = ( hash ^ frames[i] ) * 1099511628211ULL;
+  }
+  hash |= 1;
+  uint32_t i = (uint32_t) hash & ( kStackIndexCount - 1 );
+  while ( hpStackIndex[i] ) {
+    HpStack &stack = hpStacks[hpStackIndex[i] - 1];
+    if ( stack.hash == hash && stack.depth == (uint32_t) depth
+         && memcmp( stack.frames, frames, depth * sizeof( uintptr_t ) ) == 0 ) {
+      return hpStackIndex[i] - 1;
+    }
+    i = ( i + 1 ) & ( kStackIndexCount - 1 );
+  }
+  if ( hpStacksUsed >= kStackCount ) {
+    hpFullStacks++;
+    return 0;
+  }
+  uint32_t id = hpStacksUsed++;
+  HpStack &stack = hpStacks[id];
+  stack.hash = hash;
+  stack.depth = depth;
+  memcpy( stack.frames, frames, depth * sizeof( uintptr_t ) );
+  hpStackIndex[i] = id + 1;
+  return id;
+}
+
+// Under hpLock
+static void insertSample( uintptr_t ptr, uint64_t bytes, uint32_t stack, uint32_t seq )
+{
+  uint32_t i = (uint32_t) mixAddress( ptr ) & ( kSlotCount - 1 );
+  while ( hpSlots[i].ptr && hpSlots[i].ptr != ptr ) i = ( i + 1 ) & ( kSlotCount - 1 );
+  if ( hpSlots[i].ptr == ptr ) {
+    // Its free went unseen
+    hpLiveBytes -= hpSlots[i].bytes;
+  } else {
+    if ( hpLiveSamples >= kMaxLiveSamples ) {
+      hpDroppedSamples++;
+      return;
+    }
+    hpLiveSamples++;
+  }
+  hpSlots[i] = { ptr, bytes, stack, seq };
+  hpLiveBytes += bytes;
+}
+
+// Under hpLock. Linear probing deletion, shifting back the entries after it.
+static void removeSample( uintptr_t ptr )
+{
+  uint32_t i = (uint32_t) mixAddress( ptr ) & ( kSlotCount - 1 );
+  while ( hpSlots[i].ptr && hpSlots[i].ptr != ptr ) i = ( i + 1 ) & ( kSlotCount - 1 );
+  if ( !hpSlots[i].ptr ) return;
+  hpLiveBytes -= hpSlots[i].bytes;
+  hpLiveSamples--;
+  uint32_t j = i;
+  for ( ;; ) {
+    j = ( j + 1 ) & ( kSlotCount - 1 );
+    if ( !hpSlots[j].ptr ) break;
+    uint32_t home = (uint32_t) mixAddress( hpSlots[j].ptr ) & ( kSlotCount - 1 );
+    bool stays = i <= j
+      ? ( home > i && home <= j )
+      : ( home > i || home <= j );
+    if ( stays ) continue;
+    hpSlots[i] = hpSlots[j];
+    i = j;
+  }
+  hpSlots[i].ptr = 0;
+}
+
+static void onAlloc( uintptr_t ptr, uint64_t size )
+{
+  if ( !ptr || hpInHook ) return;
+  bool large = size >= kLargeBytes && isPageAligned( ptr );
+  if ( !large && !isSampledAddress( ptr ) ) return;
+  hpInHook++;
+  uintptr_t frames[kMaxFrames + kSkipFrames];
+  int depth = backtrace( (void **) frames, kMaxFrames + kSkipFrames ) - kSkipFrames;
+  if ( depth < 0 ) depth = 0;
+  uint64_t bytes = large ? size : size * hpSampleEvery;
+  uint32_t seq = hpNextSeq++;
+  os_unfair_lock_lock( &hpLock );
+  hpHoldingLock++;
+  insertSample( ptr, bytes, internStack( frames + kSkipFrames, depth ), seq );
+  hpHoldingLock--;
+  os_unfair_lock_unlock( &hpLock );
+  hpInHook--;
+}
+
+static void onFree( uintptr_t ptr )
+{
+  if ( !ptr || hpHoldingLock ) return;
+  if ( !isPageAligned( ptr ) && !isSampledAddress( ptr ) ) return;
+  os_unfair_lock_lock( &hpLock );
+  hpHoldingLock++;
+  removeSample( ptr );
+  hpHoldingLock--;
+  os_unfair_lock_unlock( &hpLock );
+}
+
+static void hpMallocLogger( uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
+                            uintptr_t result, uint32_t skip )
+{
+  if ( hpPreviousLogger ) hpPreviousLogger( type, arg1, arg2, arg3, result, skip );
+  if ( type & ( kTypeVmAllocate | kTypeVmDeallocate | kTypeMapped ) ) return;
+  // With a zone, arg1 is the zone and the rest move along one
+  bool zone = ( type & kTypeHasZone ) != 0;
+  uintptr_t first = zone ? arg2 : arg1;
+  uintptr_t second = zone ? arg3 : arg2;
+  if ( ( type & kTypeAlloc ) && ( type & kTypeDealloc ) ) {
+    // realloc: the old block, then the new one and its size
+    onFree( first );
+    onAlloc( result, second );
+  } else if ( type & kTypeDealloc ) {
+    onFree( first );
+  } else if ( type & kTypeAlloc ) {
+    onAlloc( result, first );
+  }
+}
+
+// "iNaturalistReactNative+0x1234" for the app, whose symbols are stripped (the
+// script names them from the build's symbol table); "libfoo.dylib`symbol+12"
+// elsewhere
+static NSString *nativeFrameName( uintptr_t address,
+                                  NSMutableDictionary<NSNumber *, NSString *> *cache )
+{
+  // A return address; the call is the instruction before it
+  uintptr_t pc = address > 0 ? address - 1 : 0;
+  NSString *cached = cache[@( pc )];
+  if ( cached ) return cached;
+  Dl_info info;
+  NSString *name;
+  if ( dladdr( (void *) pc, &info ) && info.dli_fname ) {
+    NSString *image = [@( info.dli_fname ) lastPathComponent];
+    if ( [image isEqualToString:@"iNaturalistReactNative"] || !info.dli_sname ) {
+      name = [NSString stringWithFormat:@"%@+0x%llx", image,
+        (unsigned long long) ( pc - (uintptr_t) info.dli_fbase )];
+    } else {
+      name = [NSString stringWithFormat:@"%@`%s+%llu", image, info.dli_sname,
+        (unsigned long long) ( pc - (uintptr_t) info.dli_saddr )];
+    }
+  } else {
+    name = [NSString stringWithFormat:@"0x%llx", (unsigned long long) pc];
+  }
+  name = foldFrame( name );
+  cache[@( pc )] = name;
+  return name;
+}
+
+static uint32_t hpWindowSeq = 1; // on hpQueue
+static uint64_t hpLowBytes = UINT64_MAX;
+static uint32_t hpLowSeq = 1;
+static double hpLastJumpAt = -1;
+static int hpJumps;
+static uint64_t hpJumpBytes;
+static const double kJumpCooldownSec = 10 * 60;
+static const int kMaxJumps = 6;
+
+// On hpQueue: the sampled allocations still alive that were made after
+// sinceSeq, as folded stacks
+static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *context )
+{
+  hpInHook++;
+  @autoreleasepool {
+    struct Copied { uint64_t bytes; uint32_t stack; };
+    std::vector<Copied> live;
+    live.reserve( kMaxLiveSamples );
+    os_unfair_lock_lock( &hpLock );
+    hpHoldingLock++;
+    for ( uint32_t i = 0; i < kSlotCount; i++ ) {
+      const HpSlot &slot = hpSlots[i];
+      if ( slot.ptr && slot.seq > sinceSeq ) live.push_back( { slot.bytes, slot.stack } );
+    }
+    uint32_t liveSamples = hpLiveSamples;
+    uint32_t stacksUsed = hpStacksUsed;
+    uint64_t dropped = hpDroppedSamples;
+    uint64_t fullStacks = hpFullStacks;
+    hpHoldingLock--;
+    os_unfair_lock_unlock( &hpLock );
+
+    std::unordered_map<uint32_t, uint64_t> bytesByStack;
+    uint64_t reported = 0;
+    for ( const auto &sample : live ) {
+      bytesByStack[sample.stack] += sample.bytes;
+      reported += sample.bytes;
+    }
+    // Stacks are only ever added, so the ones seen above can be read unlocked
+    NSMutableDictionary<NSNumber *, NSString *> *names = [NSMutableDictionary new];
+    std::vector<std::pair<NSString *, uint64_t>> stacks;
+    for ( const auto &entry : bytesByStack ) {
+      if ( entry.first == 0 ) {
+        stacks.push_back( { @"(stack table full)", entry.second } );
+        continue;
+      }
+      const HpStack &stack = hpStacks[entry.first];
+      NSMutableArray<NSString *> *path = [NSMutableArray new];
+      // Leaf first from backtrace; libmalloc's own frames left out
+      bool inMalloc = true;
+      for ( int i = (int) stack.depth - 1; i >= 0; i-- ) {
+        [path addObject:nativeFrameName( stack.frames[i], names )];
+      }
+      while ( inMalloc && path.count > 1 ) {
+        NSString *leaf = path.lastObject;
+        inMalloc = [leaf hasPrefix:@"libsystem_malloc.dylib"];
+        if ( inMalloc ) [path removeLastObject];
+      }
+      stacks.push_back( { [path componentsJoinedByString:@";"], entry.second } );
+    }
+    NSMutableDictionary *fields = [@{
+      @"scope": scope,
+      @"sampleEvery": @( hpSampleEvery ),
+      @"liveMB": @( round( hpLiveBytes.load() / 1048576.0 ) ),
+      @"reportedMB": @( round( reported / 1048576.0 ) ),
+      @"samples": @( live.size() ),
+      @"liveSamples": @( liveSamples ),
+      @"stacks": @( stacksUsed ),
+      @"stacksOverflowed": @( fullStacks ),
+      @"samplesDropped": @( dropped ),
+      @"footprintMB": @( footprintMB() ),
+      @"screen": INatPowerCurrentScreen() ?: @"",
+    } mutableCopy];
+    [fields addEntriesFromDictionary:context];
+    fields[@"folded"] = foldedText( stacks );
+    hpReport( @"native_heap_profile", fields );
+  }
+  hpInHook--;
+}
+
+// Every few seconds: a report when the live estimate has climbed jumpMB above
+// its lowest point since the last one, of what was allocated since that point
+static void watchForJump( void )
+{
+  uint64_t live = hpLiveBytes.load();
+  if ( live < hpLowBytes ) {
+    hpLowBytes = live;
+    hpLowSeq = hpNextSeq.load();
+  }
+  if ( live < hpLowBytes + hpJumpBytes || hpJumps >= kMaxJumps ) return;
+  double now = CACurrentMediaTime();
+  if ( hpLastJumpAt >= 0 && now - hpLastJumpAt < kJumpCooldownSec ) return;
+  hpLastJumpAt = now;
+  hpJumps++;
+  reportNative( @"jump", hpLowSeq, @{
+    @"grewMB": @( round( ( live - hpLowBytes ) / 1048576.0 ) ),
+  } );
+  hpLowBytes = live;
+  hpLowSeq = hpNextSeq.load();
+}
+
+static bool startNativeSampling( uint64_t sampleEvery, uint64_t jumpMB )
+{
+  if ( hpNativeStarted ) return true;
+  if ( sampleEvery < 1 ) return false;
+  // A power of two, so picking addresses is a mask
+  uint64_t every = 1;
+  while ( every < sampleEvery && every < ( 1u << 16 ) ) every <<= 1;
+  size_t slotBytes = sizeof( HpSlot ) * kSlotCount;
+  size_t stackBytes = sizeof( HpStack ) * kStackCount;
+  size_t indexBytes = sizeof( uint32_t ) * kStackIndexCount;
+  // Outside malloc, so the tables are neither sampled nor in its zones
+  void *slots = mmap( nullptr, slotBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
+  void *stacks = mmap( nullptr, stackBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
+  void *index = mmap( nullptr, indexBytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0 );
+  if ( slots == MAP_FAILED || stacks == MAP_FAILED || index == MAP_FAILED ) return false;
+  hpSlots = (HpSlot *) slots;
+  hpStacks = (HpStack *) stacks;
+  hpStackIndex = (uint32_t *) index;
+  hpSampleEvery = every;
+  hpSampleMask = (uint32_t) ( every - 1 );
+  hpJumpBytes = jumpMB * 1048576;
+  hpNativeStarted = true;
+  hpPreviousLogger = malloc_logger;
+  malloc_logger = hpMallocLogger;
+  dispatch_source_t timer = dispatch_source_create( DISPATCH_SOURCE_TYPE_TIMER, 0, 0, hpQueue );
+  dispatch_source_set_timer( timer, dispatch_time( DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC ),
+                             5 * NSEC_PER_SEC, NSEC_PER_SEC );
+  dispatch_source_set_event_handler( timer, ^{ watchForJump(); } );
+  dispatch_resume( timer );
+  // Kept for the life of the app
+  static dispatch_source_t keptTimer;
+  keptTimer = timer;
+  return true;
+}
+
+#pragma mark - Setup
+
+void INatSetHeapProfileReporter( INatHeapReport report )
+{
+  hpReport = [report copy];
+  hpQueue = dispatch_queue_create( "org.inaturalist.heapprofiler", DISPATCH_QUEUE_SERIAL );
+}
+
+static std::string stringArg( jsi::Runtime &rt, const jsi::Value *args, size_t count, size_t i )
+{
+  return i < count && args[i].isString() ? args[i].getString( rt ).utf8( rt ) : std::string();
+}
+
+static double numberArg( const jsi::Value *args, size_t count, size_t i )
+{
+  return i < count && args[i].isNumber() ? args[i].getNumber() : 0;
+}
+
+void INatInstallHeapProfiler( jsi::Runtime &runtime )
+{
+  if ( !hpReport ) return;
+  jsi::Object profiler( runtime );
+  auto add = [&]( const char *name, unsigned int argc, jsi::HostFunctionType function ) {
+    profiler.setProperty( runtime, name, jsi::Function::createFromHostFunction(
+      runtime, jsi::PropNameID::forAscii( runtime, name ), argc, std::move( function ) ) );
+  };
+  // startJs( intervalBytes ): whether sampling is on
+  add( "startJs", 1, []( jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+                         size_t count ) -> jsi::Value {
+    double interval = numberArg( args, count, 0 );
+    if ( interval < 1024 ) return jsi::Value( false );
+    return jsi::Value( startJsSampling( rt, (size_t) interval ) );
+  } );
+  // stopJs( contextJson, collectFirst ): whether a report is on its way
+  add( "stopJs", 2, []( jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+                        size_t count ) -> jsi::Value {
+    bool collect = count > 1 && args[1].isBool() && args[1].getBool();
+    return jsi::Value( stopJsSampling( rt, stringArg( rt, args, count, 0 ), collect ) );
+  } );
+  add( "isJsSampling", 0, []( jsi::Runtime &, const jsi::Value &, const jsi::Value *,
+                              size_t ) -> jsi::Value {
+    return jsi::Value( jsSampling );
+  } );
+  // startNative( sampleEvery, jumpMB ): whether the malloc hook is on
+  add( "startNative", 2, []( jsi::Runtime &, const jsi::Value &, const jsi::Value *args,
+                             size_t count ) -> jsi::Value {
+    double every = numberArg( args, count, 0 );
+    double jumpMB = numberArg( args, count, 1 );
+    if ( every < 1 ) return jsi::Value( false );
+    __block bool started = false;
+    dispatch_sync( hpQueue, ^{
+      started = startNativeSampling( (uint64_t) every, (uint64_t) std::max( 50.0, jumpMB ) );
+    } );
+    return jsi::Value( started );
+  } );
+  // reportNative( contextJson, scope ): "window" reports what was allocated
+  // since the last window report, "all" everything alive
+  add( "reportNative", 2, []( jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+                              size_t count ) -> jsi::Value {
+    if ( !hpNativeStarted ) return jsi::Value( false );
+    NSDictionary *context = parseContext( stringArg( rt, args, count, 0 ) );
+    NSString *scope = @( stringArg( rt, args, count, 1 ).c_str() );
+    dispatch_async( hpQueue, ^{
+      if ( [scope isEqualToString:@"all"] ) {
+        reportNative( @"all", 0, context );
+      } else {
+        uint32_t since = hpWindowSeq;
+        hpWindowSeq = hpNextSeq.load();
+        reportNative( @"window", since, context );
+      }
+    } );
+    return jsi::Value( true );
+  } );
+  runtime.global().setProperty( runtime, "__inatHeapProfiler", std::move( profiler ) );
+}

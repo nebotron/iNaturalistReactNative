@@ -2512,6 +2512,18 @@ Tunable-importSectionGapMinutes = Photo import grouping gap (minutes)
 # Description of a tunable parameter in settings
 Tunable-importSectionGapMinutes-description = In the photo importer, photos taken this many minutes or more apart are put in separate sections. Photos taken closer together than this are grouped, as they are often of the same organism.
 # Label for a tunable parameter in settings
+Tunable-jsHeapPauseMinutes = JS heap profile pause (minutes)
+# Description of a tunable parameter in settings
+Tunable-jsHeapPauseMinutes-description = How many minutes the app waits between JavaScript memory profiles. 0 starts the next one as soon as the last ends.
+# Label for a tunable parameter in settings
+Tunable-jsHeapSampleKB = JS heap profile sampling (KB)
+# Description of a tunable parameter in settings
+Tunable-jsHeapSampleKB-description = While a JavaScript memory profile runs, the app records where memory was allocated about once every this many kilobytes, and reports what is still in use to the developers. Smaller values give more detail but slow the app more. 0 turns it off.
+# Label for a tunable parameter in settings
+Tunable-jsHeapSampleMinutes = JS heap profile length (minutes)
+# Description of a tunable parameter in settings
+Tunable-jsHeapSampleMinutes-description = How many minutes each JavaScript memory profile runs before it is reported. The app runs a little slower while one is running.
+# Label for a tunable parameter in settings
 Tunable-locationAccuracyDeadlineSeconds = Location accuracy wait (seconds)
 # Description of a tunable parameter in settings
 Tunable-locationAccuracyDeadlineSeconds-description = Most seconds to wait for a location as accurate as the target. If the target isn't reached in time, the most accurate location found so far is used.
@@ -2555,6 +2567,10 @@ Tunable-maxPhotosPerObservation-description = Largest number of photos one obser
 Tunable-mediaCacheDays = Media cache lifetime (days)
 # Description of a tunable parameter in settings
 Tunable-mediaCacheDays-description = How many days temporary media files are kept before they are deleted: brightness-adjusted photos, audio taken from imported videos, photo thumbnails, and photos prepared for cropping but never cropped. They are recreated when needed.
+# Label for a tunable parameter in settings
+Tunable-nativeHeapSampleEvery = Native memory profile sampling
+# Description of a tunable parameter in settings
+Tunable-nativeHeapSampleEvery-description = The app records where about one in this many native memory allocations was made, and reports what is still in use to the developers when memory use climbs. Smaller values give more detail but slow the app more. 0 turns it off. Takes effect after the app restarts.
 # Settings button and screen title for adjusting hard-coded app parameters
 TUNABLE-PARAMETERS = TUNABLE PARAMETERS
 # Note at the top of the tunable parameters settings screen
@@ -2573,6 +2589,8 @@ Tunable-section-ai = AI AND SUGGESTIONS
 Tunable-section-audio = AUDIO ID
 # Section header on the tunable parameters settings screen
 Tunable-section-camera = CAMERA AND MEDIA
+# Section header on the tunable parameters settings screen
+Tunable-section-diagnostics = DIAGNOSTICS
 # Section header on the tunable parameters settings screen
 Tunable-section-explore = EXPLORE AND HOTSPOTS
 # Section header on the tunable parameters settings screen
