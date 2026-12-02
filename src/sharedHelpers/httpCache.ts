@@ -88,6 +88,9 @@ interface IndexEntry {
   usedAt: number;
   bytes: number;
   contentType: string;
+  // Hash of the body, so fetching the same response again doesn't rewrite it.
+  // Missing on entries saved before it was kept.
+  bodyHash?: string;
 }
 
 type Index = Record<string, IndexEntry>;
@@ -112,14 +115,26 @@ const { TextFile } = NativeModules as {
 
 // Bodies read and written since the last takeHttpCacheStats, for the
 // http_cache_summary log line (httpCacheStats.ts). Lengths are in characters.
+// unchanged counts responses identical to the cached copy, which aren't
+// written again.
 interface Tally { n: number; chars: number; ms: number; maxMs: number }
-export interface HttpCacheStats { native: boolean; read: Tally; write: Tally; failures: number }
+export interface HttpCacheStats {
+  native: boolean;
+  read: Tally;
+  write: Tally;
+  unchanged: Tally;
+  failures: number;
+}
 
 const emptyTally = ( ): Tally => ( {
   n: 0, chars: 0, ms: 0, maxMs: 0,
 } );
 const emptyStats = ( ): HttpCacheStats => ( {
-  native: !!TextFile, read: emptyTally( ), write: emptyTally( ), failures: 0,
+  native: !!TextFile,
+  read: emptyTally( ),
+  write: emptyTally( ),
+  unchanged: emptyTally( ),
+  failures: 0,
 } );
 
 let stats = emptyStats( );
@@ -358,6 +373,27 @@ export const createHttpCache = ( {
   const save = async ( key: string, body: string, contentType: string ) => {
     if ( body.length > MAX_ENTRY_BYTES ) return;
     const file = `${hash( key )}.json`;
+    const bodyHash = hash( body );
+    const existing = getIndex( )[key];
+    // The cache wrote 9 bodies for every one it read (6,706 writes, 146M
+    // chars, Nov 29 - Dec 1), many of them the same response fetched again.
+    // An identical body is already on disk, so only its times change.
+    if (
+      existing
+      && existing.file === file
+      && existing.bodyHash === bodyHash
+      && existing.bytes === body.length
+      && existing.contentType === contentType
+    ) {
+      const now = Date.now( );
+      existing.fetchedAt = now;
+      existing.usedAt = now;
+      stats.unchanged.n += 1;
+      stats.unchanged.chars += body.length;
+      statsListener?.( );
+      scheduleIndexWrite( );
+      return;
+    }
     try {
       await store.write( file, body );
     } catch ( error ) {
@@ -371,6 +407,7 @@ export const createHttpCache = ( {
       usedAt: now,
       bytes: body.length,
       contentType,
+      bodyHash,
     };
     prune( );
     scheduleIndexWrite( );

@@ -123,6 +123,42 @@ describe( "httpCache", ( ) => {
     expect( await read( await after.fetch( URL ) ) ).toEqual( { results: [1] } );
   } );
 
+  it( "doesn't write a response again when it hasn't changed", async ( ) => {
+    jest.useFakeTimers( { now: 1_000, doNotFake: ["setTimeout"] } );
+    try {
+      const cache = makeCache( );
+      network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+      await ( await cache.fetch( URL ) ).text( );
+      await settle( );
+      jest.setSystemTime( 5_000 );
+      network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+      await ( await cache.fetch( URL ) ).text( );
+      await settle( );
+      expect( store.write ).toHaveBeenCalledTimes( 1 );
+
+      // Still served, as fetched at the time of the second request
+      online = false;
+      const cached = await cache.fetch( URL );
+      expect( await read( cached ) ).toEqual( { results: [1] } );
+      expect( cached.headers.get( CACHED_AT_HEADER ) ).toEqual( "5000" );
+    } finally {
+      jest.useRealTimers( );
+    }
+  } );
+
+  it( "writes a response again when it changed", async ( ) => {
+    const cache = makeCache( );
+    network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+    await ( await cache.fetch( URL ) ).text( );
+    await settle( );
+    network.mockResolvedValueOnce( jsonResponse( { results: [2] } ) );
+    await ( await cache.fetch( URL ) ).text( );
+    await settle( );
+    expect( store.write ).toHaveBeenCalledTimes( 2 );
+    online = false;
+    expect( await read( await cache.fetch( URL ) ) ).toEqual( { results: [2] } );
+  } );
+
   it( "doesn't cache errors, non-JSON, or writes", async ( ) => {
     const cache = makeCache( );
     network.mockResolvedValueOnce( jsonResponse( { error: "nope" }, 500 ) );

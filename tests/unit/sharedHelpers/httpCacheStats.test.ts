@@ -13,7 +13,7 @@ const mockTally = ( n = 0 ) => ( {
   n, chars: n * 100, ms: n, maxMs: n,
 } );
 const mockStats = {
-  native: true, read: mockTally( ), write: mockTally( ), failures: 0,
+  native: true, read: mockTally( ), write: mockTally( ), unchanged: mockTally( ), failures: 0,
 };
 const mockTake = jest.fn( ( ) => ( { ...mockStats } ) );
 let mockListener: ( ( ) => void ) | undefined;

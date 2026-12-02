@@ -17,7 +17,7 @@ export const flushHttpCacheStats = ( now = Date.now( ) ) => {
   const stats = takeHttpCacheStats( );
   const windowSec = Math.round( ( now - windowStart ) / 1000 );
   windowStart = now;
-  if ( stats.read.n + stats.write.n + stats.failures === 0 ) return;
+  if ( stats.read.n + stats.write.n + stats.unchanged.n + stats.failures === 0 ) return;
   logger.infoWithExtra( "http_cache_summary", {
     windowSec,
     ...stats,
