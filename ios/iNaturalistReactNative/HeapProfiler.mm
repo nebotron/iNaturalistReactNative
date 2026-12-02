@@ -5,6 +5,7 @@
 #import <execinfo.h>
 #import <mach/mach.h>
 #import <os/lock.h>
+#import <pthread.h>
 #import <sys/mman.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -30,11 +31,34 @@ static const NSUInteger kMaxFoldedChars = 60000;
 static INatHeapReport hpReport;
 static dispatch_queue_t hpQueue;
 
+// Per-thread counts, kept in pthread keys rather than __thread variables: a
+// thread's first touch of a __thread variable has dyld malloc its storage,
+// which from inside the malloc hook re-enters the hook forever and crashed the
+// app at launch. pthread_getspecific/setspecific keep the value in the
+// thread's own slots and never allocate. The keys are made before the hook
+// is installed.
+static pthread_key_t hpInHookKey;
+static pthread_key_t hpHoldingLockKey;
+
+static inline intptr_t threadCount( pthread_key_t key )
+{
+  return (intptr_t) pthread_getspecific( key );
+}
+
+static inline void addThreadCount( pthread_key_t key, intptr_t delta )
+{
+  pthread_setspecific( key, (const void *) ( threadCount( key ) + delta ) );
+}
+
 // Set on a thread while it is inside the malloc hook or building a report, so
 // its own allocations are neither sampled nor deadlock on the table lock
-static __thread int hpInHook;
+#define HP_IN_HOOK() ( threadCount( hpInHookKey ) != 0 )
+#define HP_ENTER_HOOK() addThreadCount( hpInHookKey, 1 )
+#define HP_LEAVE_HOOK() addThreadCount( hpInHookKey, -1 )
 // Set while a thread holds the table lock
-static __thread int hpHoldingLock;
+#define HP_HOLDING_LOCK() ( threadCount( hpHoldingLockKey ) != 0 )
+#define HP_TAKE_LOCK() addThreadCount( hpHoldingLockKey, 1 )
+#define HP_DROP_LOCK() addThreadCount( hpHoldingLockKey, -1 )
 
 static double footprintMB( void )
 {
@@ -101,7 +125,7 @@ static void reportError( NSString *message, NSString *error )
 static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
                              NSDictionary *context, NSDictionary *fieldsIn )
 {
-  hpInHook++;
+  HP_ENTER_HOOK();
   @autoreleasepool {
     NSData *data = [NSData dataWithBytesNoCopy:(void *) json->data() length:json->size()
                                   freeWhenDone:NO];
@@ -112,7 +136,7 @@ static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
     if ( ![profile isKindOfClass:[NSDictionary class]] ) {
       fields[@"error"] = @"unreadable profile";
       hpReport( @"js_heap_profile", fields );
-      hpInHook--;
+      HP_LEAVE_HOOK();
       return;
     }
     // node id -> parent id and label
@@ -180,7 +204,7 @@ static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
     fields[@"folded"] = foldedText( stacks );
     hpReport( @"js_heap_profile", fields );
   }
-  hpInHook--;
+  HP_LEAVE_HOOK();
 }
 
 static bool startJsSampling( jsi::Runtime &rt, size_t interval )
@@ -402,31 +426,31 @@ static void removeSample( uintptr_t ptr )
 
 static void onAlloc( uintptr_t ptr, uint64_t size )
 {
-  if ( !ptr || hpInHook ) return;
+  if ( !ptr || HP_IN_HOOK() ) return;
   bool large = size >= kLargeBytes && isPageAligned( ptr );
   if ( !large && !isSampledAddress( ptr ) ) return;
-  hpInHook++;
+  HP_ENTER_HOOK();
   uintptr_t frames[kMaxFrames + kSkipFrames];
   int depth = backtrace( (void **) frames, kMaxFrames + kSkipFrames ) - kSkipFrames;
   if ( depth < 0 ) depth = 0;
   uint64_t bytes = large ? size : size * hpSampleEvery;
   uint32_t seq = hpNextSeq++;
   os_unfair_lock_lock( &hpLock );
-  hpHoldingLock++;
+  HP_TAKE_LOCK();
   insertSample( ptr, bytes, internStack( frames + kSkipFrames, depth ), seq );
-  hpHoldingLock--;
+  HP_DROP_LOCK();
   os_unfair_lock_unlock( &hpLock );
-  hpInHook--;
+  HP_LEAVE_HOOK();
 }
 
 static void onFree( uintptr_t ptr )
 {
-  if ( !ptr || hpHoldingLock ) return;
+  if ( !ptr || HP_HOLDING_LOCK() ) return;
   if ( !isPageAligned( ptr ) && !isSampledAddress( ptr ) ) return;
   os_unfair_lock_lock( &hpLock );
-  hpHoldingLock++;
+  HP_TAKE_LOCK();
   removeSample( ptr );
-  hpHoldingLock--;
+  HP_DROP_LOCK();
   os_unfair_lock_unlock( &hpLock );
 }
 
@@ -492,13 +516,13 @@ static const int kMaxJumps = 6;
 // sinceSeq, as folded stacks
 static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *context )
 {
-  hpInHook++;
+  HP_ENTER_HOOK();
   @autoreleasepool {
     struct Copied { uint64_t bytes; uint32_t stack; };
     std::vector<Copied> live;
     live.reserve( kMaxLiveSamples );
     os_unfair_lock_lock( &hpLock );
-    hpHoldingLock++;
+    HP_TAKE_LOCK();
     for ( uint32_t i = 0; i < kSlotCount; i++ ) {
       const HpSlot &slot = hpSlots[i];
       if ( slot.ptr && slot.seq > sinceSeq ) live.push_back( { slot.bytes, slot.stack } );
@@ -507,7 +531,7 @@ static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *cont
     uint32_t stacksUsed = hpStacksUsed;
     uint64_t dropped = hpDroppedSamples;
     uint64_t fullStacks = hpFullStacks;
-    hpHoldingLock--;
+    HP_DROP_LOCK();
     os_unfair_lock_unlock( &hpLock );
 
     std::unordered_map<uint32_t, uint64_t> bytesByStack;
@@ -555,7 +579,7 @@ static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *cont
     fields[@"folded"] = foldedText( stacks );
     hpReport( @"native_heap_profile", fields );
   }
-  hpInHook--;
+  HP_LEAVE_HOOK();
 }
 
 // Every few seconds: a report when the live estimate has climbed jumpMB above
@@ -618,6 +642,11 @@ static bool startNativeSampling( uint64_t sampleEvery, uint64_t jumpMB )
 
 void INatSetHeapProfileReporter( INatHeapReport report )
 {
+  if ( pthread_key_create( &hpInHookKey, nullptr ) != 0
+       || pthread_key_create( &hpHoldingLockKey, nullptr ) != 0 ) {
+    // Without them the hook can't guard itself, so the profiler stays off
+    return;
+  }
   hpReport = [report copy];
   hpQueue = dispatch_queue_create( "org.inaturalist.heapprofiler", DISPATCH_QUEUE_SERIAL );
 }
