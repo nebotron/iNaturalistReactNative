@@ -33,6 +33,7 @@ import {
   LAST_CRASH_DATA,
 } from "sharedHelpers/installData";
 import { reactQueryRetry } from "sharedHelpers/logging";
+import trackUnhandledPromiseRejections from "sharedHelpers/trackUnhandledPromiseRejections";
 import DeviceInfo from "react-native-device-info";
 import useRozenite, { HaltedLaunch, shouldHaltLaunchForDebug } from "sharedHooks/useRozenite";
 import { createMMKVStorageAdapter } from "@rozenite/storage-plugin";
@@ -47,19 +48,9 @@ this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
 // Log all unhandled promise rejections in release builds. Otherwise they will
 // die in silence. Debug builds have a more useful UI w/ desymbolicated stack
 // traces
-if (
-  !__DEV__
-  && typeof (
-    // $FlowIgnore
-    HermesInternal?.enablePromiseRejectionTracker === "function"
-  )
-) {
-  // $FlowIgnore
-  HermesInternal.enablePromiseRejectionTracker( {
-    allRejections: true,
-    onUnhandled: ( id, error ) => {
-      logger.error( "Unhandled promise rejection: ", error );
-    },
+if ( !__DEV__ ) {
+  trackUnhandledPromiseRejections( error => {
+    logger.error( "Unhandled promise rejection: ", error );
   } );
 }
 /* eslint-enable no-undef */
