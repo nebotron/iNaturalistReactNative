@@ -1,3 +1,4 @@
+import { clearGalleryResume } from "components/PhotoImporter/helpers/galleryResume";
 import { AppState, NativeModules, Platform } from "react-native";
 import { log } from "sharedHelpers/logger";
 import { zustandStorage } from "stores/useStore";
@@ -140,6 +141,8 @@ export const restoreRemovedGroupPhotoUris = ( uris: string[] ): void => {
   const set = removed( );
   const restored = uris.filter( uri => set.delete( uri ) );
   if ( restored.length === 0 ) return;
+  // Shown in the photo picker again, maybe above where it resumes
+  clearGalleryResume( );
   cachedList = null;
   saveTimer ??= setTimeout( flush, SAVE_DELAY_MS );
 };

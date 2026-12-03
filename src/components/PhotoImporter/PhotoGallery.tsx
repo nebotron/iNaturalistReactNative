@@ -5,11 +5,11 @@ import {
 } from "@react-native-camera-roll/camera-roll";
 import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import DevicePhotoGrid from "components/PhotoImporter/DevicePhotoGrid";
-import type { GalleryResume } from "components/PhotoImporter/helpers/galleryResume";
 import {
   buildGalleryResume,
-  checkGalleryResume,
+  getAssetNodes,
   getAssetsChangedSince,
+  getGalleryResumeClearCount,
   getLastGalleryResume,
   getPhotoLibraryChangeToken,
   setLastGalleryResume,
@@ -99,9 +99,6 @@ const PAGE_SIZE = 60;
 // people who save most of what they shoot read 19 pages of 96% hidden photos
 // before showing anything (2.4-3.7 s, photo_gallery_slow_open, Nov 28-29).
 const MAX_FILL_PAGE_SIZE = 960;
-// Photos newer than the last open's newest are read in one page ahead of the
-// resume point (see galleryResume.ts). More than this and it reads from the top.
-const MAX_NEWER_PHOTOS = 500;
 
 type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["include"]>;
 
@@ -190,23 +187,24 @@ const PhotoGallery = ( {
   const openedAtRef = useRef( 0 );
   const pagesFetchedRef = useRef( 0 );
   const firstPageMsRef = useRef( 0 );
-  // Where this open started reading (see galleryResume.ts): the resume it
-  // started from, the change token read before it read anything, the toTime
-  // every page then asks for, and the newer photos read ahead of those pages.
-  // resumeStatus says which, for the slow-open report.
-  const resumeRef = useRef<GalleryResume | null>( null );
+  // Where this open started reading (see galleryResume.ts): the change token
+  // read before it read anything, the toTime every page then asks for, and
+  // the unsaved photos the change history listed above it. resumeStatus says
+  // which, for the slow-open report.
   const changeTokenRef = useRef<string | null>( null );
   const toTimeRef = useRef<number | undefined>( undefined );
   const newerNodesRef = useRef<PhotoNode[]>( [] );
   const resumeStatusRef = useRef( "none" );
-  // When the resume's change-history check and newer-photos read started
-  // (from opening) and finished (from that start), and how many each returned
-  // (-1: unreadable)
+  // clearGalleryResume calls when this open started
+  const resumeClearCountRef = useRef( 0 );
+  // When the change-history read started (from opening) and finished, when
+  // the unsaved photos it listed were read, and how many of each
+  // (changed -1: unreadable)
   const resumeTimingRef = useRef<{
     startMs?: number;
     historyMs?: number;
     changed?: number;
-    newerMs?: number;
+    nodesMs?: number;
     newer?: number;
   }>( {} );
   // Bumped when reading restarts from the top, so a page still in flight from
@@ -340,7 +338,6 @@ const PhotoGallery = ( {
   const loadFromTop = useCallback( ( ) => {
     toTimeRef.current = undefined;
     newerNodesRef.current = [];
-    resumeRef.current = null;
     return loadPhotos( );
   }, [loadPhotos] );
 
@@ -353,11 +350,12 @@ const PhotoGallery = ( {
     hideImportedRef.current = hideImported;
   }, [importedUris, removedGroupPhotoUris, hideImported] );
 
-  // Starts at the last open's first shown photo when nothing has appeared
-  // above it since (see galleryResume.ts), otherwise at the top
+  // Reads from the newest photo shown last time down, with the unsaved photos
+  // added above it since (see galleryResume.ts), otherwise from the top
   const startLoading = useCallback( async ( ) => {
+    resumeClearCountRef.current = getGalleryResumeClearCount( );
     // Before reading anything, so a change made while this open reads shows
-    // up in the next open's check
+    // up in the next open's history
     changeTokenRef.current = await getPhotoLibraryChangeToken( );
     const resume = getLastGalleryResume( );
     if ( !resume || !changeTokenRef.current ) {
@@ -368,60 +366,39 @@ const PhotoGallery = ( {
     const since = ( ) => Date.now( ) - startedAt;
     // Permission and the change token
     resumeTimingRef.current.startMs = startedAt - openedAtRef.current;
-    // The photos newer than the last open's newest are read while the change
-    // history is checked, since they're needed whenever the resume is used.
-    // CameraRoll compares in whole seconds: creationDate > floor(fromTime)
-    // and <= floor(toTime). Rounding outward re-reads a few photos at the
-    // edges rather than missing any.
-    const [{ assets, reason }, newer] = await Promise.all( [
-      getAssetsChangedSince( resume.token ).then( result => {
-        resumeTimingRef.current.historyMs = since( );
-        resumeTimingRef.current.changed = result.assets?.length ?? -1;
-        return result;
-      } ),
-      CameraRoll.getPhotos( {
-        first: MAX_NEWER_PHOTOS,
-        assetType: "All",
-        fromTime: Math.floor( resume.newestTimestamp ) * 1000,
-        include: GALLERY_INCLUDE,
-      } ).then( result => {
-        resumeTimingRef.current.newerMs = since( );
-        resumeTimingRef.current.newer = result.edges.length;
-        return result;
-      }, error => {
-        logger.error( "Could not load photos newer than the last picker open", error );
-        return null;
-      } ),
-    ] );
-    const checked = assets
-      ? checkGalleryResume( resume, assets, isHiddenKeyRef.current )
-      : { reason: reason ?? "unavailable" };
-    if ( "reason" in checked ) {
-      resumeStatusRef.current = checked.reason;
+    const { assets, reason } = await getAssetsChangedSince(
+      resume.token,
+      resume.resumeTimestamp,
+    );
+    resumeTimingRef.current.historyMs = since( );
+    resumeTimingRef.current.changed = assets?.length ?? -1;
+    if ( !assets ) {
+      resumeStatusRef.current = reason ?? "unavailable";
       loadFromTop( );
       return;
     }
-    if ( !newer ) {
-      resumeStatusRef.current = "newer_failed";
+    // A library photo's ph:// URI is also its device key
+    const unsaved = assets.filter( asset => !isHiddenKeyRef.current( asset.uri ) );
+    try {
+      newerNodesRef.current = await getAssetNodes( unsaved.map( asset => asset.uri ) );
+    } catch ( error ) {
+      logger.error( "Could not load the photos added since the last picker open", error );
+      resumeStatusRef.current = "nodes_failed";
       loadFromTop( );
       return;
     }
-    if ( newer.page_info.has_next_page ) {
-      resumeStatusRef.current = "too_many_newer";
-      loadFromTop( );
-      return;
-    }
-    newerNodesRef.current = newer.edges.map( e => e.node );
-    // Show all photos was turned on while this checked, and needs them all
+    resumeTimingRef.current.nodesMs = since( );
+    resumeTimingRef.current.newer = newerNodesRef.current.length;
+    // Show all photos was turned on while this read, and needs them all
     if ( !hideImportedRef.current ) {
       resumeStatusRef.current = "showing_all";
       loadFromTop( );
       return;
     }
-    resumeStatusRef.current = checked.resume.skipped.size > resume.skipped.size
-      ? "used_with_saved"
-      : "used";
-    resumeRef.current = checked.resume;
+    resumeStatusRef.current = "used";
+    // CameraRoll compares in whole seconds: creationDate <= floor(toTime).
+    // Rounding up re-reads photos in the same second as the change history's,
+    // which the merge drops, rather than missing any.
     toTimeRef.current = ( Math.floor( resume.resumeTimestamp ) + 1 ) * 1000;
     loadPhotos( );
   }, [loadFromTop, loadPhotos] );
@@ -672,27 +649,35 @@ const PhotoGallery = ( {
   // as loading rather than as a picker that never opened.
   const fillingFirstScreen = hasNextPage && galleryItems.length === 0;
 
+  // The resume for the next open, from what is shown now (see
+  // galleryResume.ts). Recorded once this open shows something, and again when
+  // it closes, since importing the top photos moves the newest one shown down.
+  // Whether a photo is saved, not whether Show all photos shows it, decides.
+  const recordResumeRef = useRef( ( ) => { } );
+  useEffect( ( ) => {
+    recordResumeRef.current = ( ) => {
+      if ( !reportedOpenRef.current ) return;
+      // A photo was unhidden while this was open, maybe one it never loaded:
+      // the resume was cleared for that, so the next open reads from the top
+      if ( getGalleryResumeClearCount( ) !== resumeClearCountRef.current ) return;
+      setLastGalleryResume( buildGalleryResume(
+        changeTokenRef.current,
+        libraryPhotos.map( node => {
+          const uri = getDeviceUriFromNode( node );
+          return {
+            timestamp: node.timestamp,
+            hidden: isImported( node ) || ( !!uri && deletedUris.has( devicePhotoKey( uri ) ) ),
+          };
+        } ),
+      ) );
+    };
+  }, [libraryPhotos, isImported, deletedUris] );
+  useEffect( ( ) => ( ) => recordResumeRef.current( ), [] );
+
   useEffect( ( ) => {
     if ( reportedOpenRef.current || loading || fillingFirstScreen ) return;
     reportedOpenRef.current = true;
-    const shownKeys = new Set( visiblePhotos.map( getSelectionKey ) );
-    setLastGalleryResume( hideImported
-      ? buildGalleryResume(
-        changeTokenRef.current,
-        libraryPhotos.map( node => {
-          const deviceUri = getDeviceUriFromNode( node );
-          return {
-            timestamp: node.timestamp,
-            uri: getSelectionKey( node ),
-            deviceKey: deviceUri
-              ? devicePhotoKey( deviceUri )
-              : null,
-            hidden: !shownKeys.has( getSelectionKey( node ) ),
-          };
-        } ),
-        resumeRef.current,
-      )
-      : null );
+    recordResumeRef.current( );
     const ms = Date.now( ) - openedAtRef.current;
     if ( ms > 2000 ) {
       logger.infoWithExtra( "photo_gallery_slow_open", {
@@ -714,7 +699,6 @@ const PhotoGallery = ( {
     photos.length,
     libraryPhotos,
     visiblePhotos,
-    hideImported,
   ] );
 
   const toggleSectionSelection = useCallback( ( nodes: PhotoNode[] ) => {

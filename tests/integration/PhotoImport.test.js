@@ -7,7 +7,10 @@ import {
 } from "@testing-library/react-native";
 import initI18next from "i18n/initI18next";
 import { NativeModules } from "react-native";
-import { recordUploadedDevicePhotoUris } from "sharedHelpers/duplicateUploadedDevicePhotos";
+import {
+  forgetUploadedDevicePhotoUris,
+  recordUploadedDevicePhotoUris,
+} from "sharedHelpers/duplicateUploadedDevicePhotos";
 import {
   mockInteractionManagerRunAfterInteractions,
   navigateToPhotoImporterFromMyObs,
@@ -325,13 +328,21 @@ describe( "Photo Import", ( ) => {
   describe( "when reopened", ( ) => {
     const hiddenNodes = [1, 2, 3].map( n => makeMockNode( `resume_hidden_${n}`, 1334567890 - n ) );
     const shownNode = makeMockNode( "resume_shown", 1334567800 );
+    const addedNode = makeMockNode( "added_from_sd_card", 1334567850 );
+    // What the change history lists since the last open's token
     let changedAssets = [];
+    let historyReason;
+    let assetNodes;
     let getPhotos;
 
     beforeAll( ( ) => {
       NativeModules.PhotoLibraryChanges = {
         currentToken: async ( ) => "token",
-        changedAssetsSince: async ( ) => ( { assets: changedAssets } ),
+        // Filtered by date the way the native module does
+        changedAssetsSince: async ( _token, after ) => ( historyReason
+          ? { assets: null, reason: historyReason }
+          : { assets: changedAssets.filter( asset => asset.timestamp > after ) } ),
+        assetNodes: async uris => assetNodes( uris ),
       };
     } );
 
@@ -341,6 +352,10 @@ describe( "Photo Import", ( ) => {
 
     beforeEach( ( ) => {
       changedAssets = [];
+      historyReason = undefined;
+      assetNodes = jest.fn( async uris => [addedNode].filter(
+        node => uris.includes( node.image.uri ),
+      ) );
       const realm = global.mockRealms[__filename];
       recordUploadedDevicePhotoUris( realm, hiddenNodes.map( node => `ph://${node.id}` ) );
       // The whole library, newest first, filtered the way CameraRoll does
@@ -375,32 +390,28 @@ describe( "Photo Import", ( ) => {
       await waitForMyObservationsScreen( );
     };
 
-    it( "should start at the first photo it showed last time", async ( ) => {
+    const readsFromTop = reads => reads.some( params => !params.fromTime && !params.toTime );
+
+    it( "should start at the newest photo it showed last time", async ( ) => {
       renderApp( );
       await openPicker( );
       await closePicker( );
       const reads = await openPicker( );
-      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( false );
-      expect( reads ).toContainEqual( expect.objectContaining( {
-        fromTime: 1334567889000,
-      } ) );
-      expect( reads ).toContainEqual( expect.objectContaining( {
-        toTime: 1334567801000,
-      } ) );
+      expect( readsFromTop( reads ) ).toBe( false );
+      expect( reads ).toEqual( [expect.objectContaining( { toTime: 1334567801000 } )] );
     } );
 
-    it( "should read from the top when a photo appeared among the skipped ones", async ( ) => {
+    it( "should show an unsaved photo added among the saved ones above it", async ( ) => {
       renderApp( );
       await openPicker( );
       await closePicker( );
-      changedAssets = [{ uri: "ph://MOCK-ID-added_from_sd_card", timestamp: 1334567850 }];
+      changedAssets = [{ uri: addedNode.image.uri, timestamp: addedNode.timestamp }];
       const reads = await openPicker( );
-      // The newer photos are read alongside the check, and then left unused
-      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( true );
-      expect( reads.some( params => params.toTime ) ).toBe( false );
+      expect( readsFromTop( reads ) ).toBe( false );
+      expect( screen.getByTestId( `PhotoGallery.${addedNode.image.uri}` ) ).toBeVisible( );
     } );
 
-    it( "should still resume when a photo saved among the skipped ones is hidden", async ( ) => {
+    it( "should leave out a saved photo added above it", async ( ) => {
       renderApp( );
       await openPicker( );
       await closePicker( );
@@ -409,7 +420,29 @@ describe( "Photo Import", ( ) => {
       recordUploadedDevicePhotoUris( global.mockRealms[__filename], [faved] );
       changedAssets = [{ uri: faved, timestamp: 1334567850 }];
       const reads = await openPicker( );
-      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( false );
+      expect( readsFromTop( reads ) ).toBe( false );
+      expect( assetNodes ).not.toHaveBeenCalled( );
+    } );
+
+    it( "should read from the top after a saved photo is unhidden", async ( ) => {
+      renderApp( );
+      await openPicker( );
+      await closePicker( );
+      forgetUploadedDevicePhotoUris(
+        global.mockRealms[__filename],
+        [`ph://${hiddenNodes[0].id}`],
+      );
+      const reads = await openPicker( );
+      expect( readsFromTop( reads ) ).toBe( true );
+    } );
+
+    it( "should read from the top when the change history can't be read", async ( ) => {
+      renderApp( );
+      await openPicker( );
+      await closePicker( );
+      historyReason = "history_1";
+      const reads = await openPicker( );
+      expect( readsFromTop( reads ) ).toBe( true );
     } );
   } );
 } );
