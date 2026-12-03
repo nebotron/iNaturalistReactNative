@@ -377,6 +377,24 @@ def find_js_source_map( directory: Path, build: str ) -> JsSourceMap | None:
 JS_POSITION = re.compile( r"\((?:main\.jsbundle:)?(\d+):(\d+)\)" )
 
 
+# A stack in a profile's "JS GC stacks" section: its sample count, then one
+# indented frame per line
+GC_STACK = re.compile( r"^  \[(\d+) samples?, [\d.]+%\]\n((?:    .*\n?)+)", re.M )
+
+
+def gc_samples_by_app_frame( profile: str, totals: dict[str, int] ) -> None:
+    """Adds a symbolicated profile's GC samples to `totals`, keyed by the first
+    frame under each collection that is the app's own code (src/), which is
+    what made the garbage; library frames above it only say how."""
+    if "JS GC stacks" not in profile:
+        return
+    section = profile.split( "JS GC stacks", 1 )[1].split( "\n", 1 )[-1]
+    for count, frames in GC_STACK.findall( section ):
+        app = next( ( f.strip() for f in frames.splitlines() if "(src/" in f ), None )
+        key = app or "(no app frame) " + frames.splitlines()[0].strip()
+        totals[key] = totals.get( key, 0 ) + int( count )
+
+
 def symbolicate_js_profiles( directory: Path, pattern: str, dump: Path | None ) -> None:
     if dump:
         entries = json.loads( dump.read_text() )
@@ -392,6 +410,7 @@ def symbolicate_js_profiles( directory: Path, pattern: str, dump: Path | None ) 
     if not found:
         print( f"No entries matching {pattern} have a JS profile" )
     maps: dict[str, JsSourceMap | None] = {}
+    gc_totals: dict[str, int] = {}
     for e in found:
         build = e.get( "appBuild" ) or re.sub( r"^build-", "", str( e.get( "commit", "" ) ) )
         if build not in maps:
@@ -406,8 +425,17 @@ def symbolicate_js_profiles( directory: Path, pattern: str, dump: Path | None ) 
                                                       int( match.group( 2 ) ) )
             return f"({where})" if where else match.group( 0 )
 
-        print( JS_POSITION.sub( name, str( e["profile"] ) ) )
+        profile = JS_POSITION.sub( name, str( e["profile"] ) )
+        print( profile )
         print()
+        if source_map:
+            gc_samples_by_app_frame( profile, gc_totals )
+    if gc_totals:
+        total = sum( gc_totals.values() )
+        print( f"JS GC samples by the first app frame under them ({total} samples, "
+               "builds with a source map):" )
+        for key, count in sorted( gc_totals.items(), key=lambda kv: -kv[1] )[:30]:
+            print( f"  {count:6d} {100 * count / total:5.1f}%  {key}" )
 
 
 def main() -> None:

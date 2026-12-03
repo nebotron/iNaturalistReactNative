@@ -130,6 +130,12 @@ static NSArray *sortedKeys( NSDictionary<NSString *, NSNumber *> *counts )
 // Garbage collection samples, keyed by the JS functions that were running
 // when it started: "caller < its caller"
 @property ( nonatomic ) NSMutableDictionary<NSString *, NSNumber *> *gcCallerCounts;
+// The same samples keyed by the JS stack under the collection, leaf first.
+// The callers above were mostly library code (NativeWind's style interop,
+// worklets' serialization: 70% of all JS samples were young-generation GC,
+// builds 1130-1203) and the heaviest stacks stop before the app component
+// that rendered or captured them, so these go deep enough to reach it.
+@property ( nonatomic ) NSMutableDictionary<NSString *, NSNumber *> *gcStackCounts;
 @property ( nonatomic ) NSInteger gcSamples;
 @property ( nonatomic ) NSInteger total;
 @property ( nonatomic ) NSInteger inJs;
@@ -143,6 +149,7 @@ static NSArray *sortedKeys( NSDictionary<NSString *, NSNumber *> *counts )
     _totalCounts = [NSMutableDictionary new];
     _stackCounts = [NSMutableDictionary new];
     _gcCallerCounts = [NSMutableDictionary new];
+    _gcStackCounts = [NSMutableDictionary new];
   }
   return self;
 }
@@ -183,6 +190,16 @@ static NSDictionary *describeSamples( INatJsSamples *samples )
     NSInteger n = samples.stackCounts[stacks[i]].integerValue;
     [out appendFormat:@"  [%ld samples, %.1f%%]\n%@", (long) n,
       samples.inJs ? 100.0 * n / samples.inJs : 0.0, stacks[i]];
+  }
+  if ( samples.gcSamples > 0 ) {
+    // symbolicate.py --js adds these up by the first app frame in each
+    NSArray *gcStacks = sortedKeys( samples.gcStackCounts );
+    [out appendString:@"JS GC stacks (leaf first, JS frames only):\n"];
+    for ( NSUInteger i = 0; i < MIN( (NSUInteger) 8, gcStacks.count ); i++ ) {
+      NSInteger n = samples.gcStackCounts[gcStacks[i]].integerValue;
+      [out appendFormat:@"  [%ld samples, %.1f%%]\n%@", (long) n,
+        samples.inJs ? 100.0 * n / samples.inJs : 0.0, gcStacks[i]];
+    }
   }
   if ( out.length > 40000 ) [out setString:[out substringToIndex:40000]];
   return @{
@@ -257,6 +274,7 @@ static void addTrace( const std::string &json, INatJsSamples *samples )
   NSDictionary *frames = trace[@"stackFrames"];
   NSMutableDictionary<NSString *, NSArray *> *pathCache = [NSMutableDictionary new];
   NSMutableDictionary<NSString *, NSString *> *textCache = [NSMutableDictionary new];
+  NSMutableDictionary<NSString *, NSString *> *gcStackCache = [NSMutableDictionary new];
   // Root first, [root] left out; frames as @[function, positioned name]
   NSArray *( ^pathOf )( NSString * ) = ^NSArray *( NSString *sf ) {
     NSArray *cached = pathCache[sf];
@@ -295,6 +313,19 @@ static void addTrace( const std::string &json, INatJsSamples *samples )
       samples.gcSamples += weight;
       addCount( samples.gcCallerCounts,
         callers.count ? [callers componentsJoinedByString:@" < "] : @"(no JS caller)", weight );
+      NSString *gcStack = gcStackCache[sf];
+      if ( !gcStack ) {
+        NSMutableString *text = [NSMutableString new];
+        NSUInteger kept = 0;
+        for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && kept < 40; j-- ) {
+          if ( [path[j][0] hasPrefix:@"["] ) continue;
+          [text appendFormat:@"    %@\n", path[j][1]];
+          kept++;
+        }
+        gcStack = kept ? text : @"    (no JS caller)\n";
+        gcStackCache[sf] = gcStack;
+      }
+      addCount( samples.gcStackCounts, gcStack, weight );
     }
     NSMutableSet *seen = [NSMutableSet new];
     for ( NSArray *frame in path ) {
