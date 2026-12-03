@@ -10,6 +10,8 @@ import {
   boundingBoxGeojsonToBounds,
   getMapRegion,
   longitudeSpan,
+  metersToLatitudeDelta,
+  regionForViewportWidth,
   regionFromBounds,
 } from "components/SharedComponents/Map/helpers/mapHelpers";
 import Map from "components/SharedComponents/Map/Map";
@@ -21,12 +23,10 @@ import React, {
 } from "react";
 import type MapView from "react-native-maps";
 import type { Region } from "react-native-maps";
+import { DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM } from "sharedHelpers/nearbyRadius";
 import { useTranslation } from "sharedHooks";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
-
-// matching v1 explore: ~50km around the current location
-const NEARBY_DELTA = 0.9;
 
 const WORLDWIDE_REGION: Region = {
   latitude: 0,
@@ -49,6 +49,18 @@ const regionForResults = ( bounds: ApiTotalBounds, placeMode: EXPLORE_PLACE_MODE
     ? WORLDWIDE_REGION
     : getMapRegion( bounds )
 );
+
+// The smallest region holding the whole nearby search circle
+const regionForNearby = ( lat: number, lng: number, radiusKm: number ): Region => {
+  const diameterMeters = radiusKm * 2000;
+  const { longitudeDelta } = regionForViewportWidth( lat, diameterMeters, 1, 1 );
+  return {
+    latitude: lat,
+    longitude: lng,
+    latitudeDelta: Math.min( metersToLatitudeDelta( diameterMeters, lat ), 180 ),
+    longitudeDelta,
+  };
+};
 
 const fetchPlaceBounds = async ( placeId: number ) => {
   const place = await fetchPlace( placeId, { fields: { bounding_box_geojson: true } } );
@@ -101,16 +113,12 @@ const ExploreMapView = ( {
     swlat, swlng, nelat, nelng,
   } = totalBounds || {};
 
+  const nearbyRadiusKm = queryParams.radius ?? DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM;
   const nearbyRegion = useMemo( ( ): Region | undefined => (
     nearbyCoords
-      ? {
-        latitude: nearbyCoords.lat,
-        longitude: nearbyCoords.lng,
-        latitudeDelta: NEARBY_DELTA,
-        longitudeDelta: NEARBY_DELTA,
-      }
+      ? regionForNearby( nearbyCoords.lat, nearbyCoords.lng, nearbyRadiusKm )
       : undefined
-  ), [nearbyCoords] );
+  ), [nearbyCoords, nearbyRadiusKm] );
 
   // the corners being undefined here represents a loading state
   const boundsRegion = useMemo( ( ): Region | undefined => {
@@ -133,10 +141,11 @@ const ExploreMapView = ( {
     staleTime: Infinity,
   } );
 
-  // A place search frames the place itself, not just where its results happen to be.
-  // Fall back to the results only if the place's bounding box can't be had.
+  // A place search frames the place itself, as tightly as it fits, not just where its
+  // results happen to be. Fall back to the results only if the place's bounding box
+  // can't be had.
   const placeRegion = useMemo( ( ): Region | undefined => {
-    if ( placeBounds ) return getMapRegion( placeBounds );
+    if ( placeBounds ) return regionFromBounds( placeBounds );
     return isPlaceSearch && placeBoundsFetched
       ? boundsRegion
       : undefined;

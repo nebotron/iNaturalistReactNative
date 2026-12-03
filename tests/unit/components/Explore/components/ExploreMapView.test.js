@@ -105,7 +105,23 @@ describe( "ExploreMapView", ( ) => {
     const { initialRegion } = mapProps( );
     expect( initialRegion.latitude ).toBe( 37.5 );
     expect( initialRegion.longitude ).toBe( -122.1 );
-    expect( initialRegion.latitudeDelta ).toBe( 0.9 );
+    // just the default 1 km radius circle: 2 km tall and wide
+    expect( initialRegion.latitudeDelta ).toBeCloseTo( 2000 / 110996, 4 );
+    expect( initialRegion.longitudeDelta ).toBeCloseTo( 2000 / 88412, 4 );
+  } );
+
+  it( "fits the map to the nearby search radius", ( ) => {
+    renderMapView( {
+      placeMode: EXPLORE_PLACE_MODE.NEARBY,
+      nearbyCoords: { lat: 0, lng: 0 },
+      queryParams: {
+        ...mockQueryParams, lat: 0, lng: 0, radius: 50,
+      },
+    } );
+
+    const { initialRegion } = mapProps( );
+    expect( initialRegion.latitudeDelta ).toBeCloseTo( 100000 / 110574, 3 );
+    expect( initialRegion.longitudeDelta ).toBeCloseTo( 100000 / 111320, 3 );
   } );
 
   it( "ignores the result bounds when the search is nearby", ( ) => {
@@ -148,8 +164,9 @@ describe( "ExploreMapView", ( ) => {
     expect( mockFetchPlace ).toHaveBeenCalledWith( 1, expect.anything( ) );
     const { initialRegion } = mapProps( );
     expect( initialRegion.longitude ).toBe( 0 );
-    expect( initialRegion.latitudeDelta ).toBe( 28 );
-    expect( initialRegion.longitudeDelta ).toBe( 28 );
+    // exactly the place's bounding box, with no padding around it
+    expect( initialRegion.latitudeDelta ).toBe( 20 );
+    expect( initialRegion.longitudeDelta ).toBe( 20 );
   } );
 
   it( "frames the results when a place has no bounding box", async ( ) => {
@@ -379,12 +396,11 @@ describe( "ExploreMapView", ( ) => {
         nearbyCoords,
       }, rerender );
 
-      expect( animateToRegion ).toHaveBeenCalledWith( {
+      expect( animateToRegion ).toHaveBeenCalledWith( expect.objectContaining( {
         latitude: 37.5,
         longitude: -122.1,
-        latitudeDelta: 0.9,
-        longitudeDelta: 0.9,
-      } );
+        latitudeDelta: expect.closeTo( 2000 / 110996, 4 ),
+      } ) );
     } );
   } );
 
