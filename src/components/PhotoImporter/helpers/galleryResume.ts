@@ -155,23 +155,36 @@ export const getAssetsChangedSince = async ( token: string ): Promise<{
   }
 };
 
-// Why a resume can't be used, or null when it can
-export const resumeInvalidReason = (
+// The resume to start from, with any photo that has since appeared in the
+// skipped stretch already hidden as saved added to its skipped photos, or why
+// it can't be used.
+//
+// Faving an observation saves its USB photos to Photos, and puts back any of
+// its photos missing from Photos (queuedDeletionAlbum.ts). Each is a new asset
+// dated when it was taken, so usually inside the stretch, and is recorded as
+// saved as it is created. Counting those as a change made every open after a
+// fave read from the top (resume "changed": 2,400 photos, 3.6-4.4 s, Dec 2-3).
+export const checkGalleryResume = (
   resume: GalleryResume,
   changed: ChangedAsset[],
   isHiddenKey: ( deviceKey: string ) => boolean,
-): string | null => {
+): { resume: GalleryResume } | { reason: string } => {
   // A photo now in the skipped stretch that wasn't there before: added with
   // an older date, or its date edited into the stretch
-  const arrived = changed.some( asset => asset.timestamp > resume.resumeTimestamp
+  const arrived = changed.filter( asset => asset.timestamp > resume.resumeTimestamp
     && asset.timestamp <= resume.newestTimestamp
     && !resume.skipped.has( asset.uri ) );
-  if ( arrived ) return "changed";
+  // A library asset's ph:// URI is also its device key
+  if ( arrived.some( asset => !isHiddenKey( asset.uri ) ) ) return { reason: "changed" };
   // A skipped photo that would now be shown, e.g. its observation was deleted
   for ( const deviceKey of resume.skipped.values( ) ) {
-    if ( !isHiddenKey( deviceKey ) ) return "unhidden";
+    if ( !isHiddenKey( deviceKey ) ) return { reason: "unhidden" };
   }
-  return null;
+  if ( arrived.length === 0 ) return { resume };
+  // Skipped from now on too, so the next open checks they're still hidden
+  const skipped = new Map( resume.skipped );
+  arrived.forEach( asset => skipped.set( asset.uri, asset.uri ) );
+  return { resume: { ...resume, skipped } };
 };
 
 interface ResumeNode {

@@ -395,7 +395,21 @@ describe( "Photo Import", ( ) => {
       await closePicker( );
       changedAssets = [{ uri: "ph://MOCK-ID-added_from_sd_card", timestamp: 1334567850 }];
       const reads = await openPicker( );
-      expect( reads.some( params => params.fromTime || params.toTime ) ).toBe( false );
+      // The newer photos are read alongside the check, and then left unused
+      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( true );
+      expect( reads.some( params => params.toTime ) ).toBe( false );
+    } );
+
+    it( "should still resume when a photo saved among the skipped ones is hidden", async ( ) => {
+      renderApp( );
+      await openPicker( );
+      await closePicker( );
+      // A faved USB photo saved to Photos with the date it was taken
+      const faved = "ph://MOCK-ID-faved_usb_photo";
+      recordUploadedDevicePhotoUris( global.mockRealms[__filename], [faved] );
+      changedAssets = [{ uri: faved, timestamp: 1334567850 }];
+      const reads = await openPicker( );
+      expect( reads.some( params => !params.fromTime && !params.toTime ) ).toBe( false );
     } );
   } );
 } );

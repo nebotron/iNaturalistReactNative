@@ -1,8 +1,8 @@
 import {
   buildGalleryResume,
+  checkGalleryResume,
   getLastGalleryResume,
   parseGalleryResume,
-  resumeInvalidReason,
   serializeGalleryResume,
   setLastGalleryResume,
 } from "components/PhotoImporter/helpers/galleryResume";
@@ -69,7 +69,7 @@ describe( "buildGalleryResume", ( ) => {
   } );
 } );
 
-describe( "resumeInvalidReason", ( ) => {
+describe( "checkGalleryResume", ( ) => {
   const resume = buildGalleryResume(
     "token",
     [node( 500, true ), node( 400, true ), node( 300, false )],
@@ -84,16 +84,29 @@ describe( "resumeInvalidReason", ( ) => {
       { uri: "ph://old", timestamp: 100 },
       { uri: "ph://400", timestamp: 400 },
     ];
-    expect( resumeInvalidReason( resume, changed, allHidden ) ).toBeNull( );
+    expect( checkGalleryResume( resume, changed, allHidden ) ).toEqual( { resume } );
   } );
 
   it( "rejects a photo that appeared inside the skipped stretch", ( ) => {
     const changed = [{ uri: "ph://sdcard", timestamp: 450 }];
-    expect( resumeInvalidReason( resume, changed, allHidden ) ).toBe( "changed" );
+    expect( checkGalleryResume( resume, changed, key => key !== "ph://sdcard" ) )
+      .toEqual( { reason: "changed" } );
+  } );
+
+  it( "skips a photo that appeared inside the stretch already saved", ( ) => {
+    // A faved USB photo saved to Photos, dated when it was taken
+    const changed = [{ uri: "ph://faved", timestamp: 450 }];
+    const checked = checkGalleryResume( resume, changed, allHidden );
+    expect( [...checked.resume.skipped.keys( )].sort( ) )
+      .toEqual( ["ph://400", "ph://500", "ph://faved"] );
+    expect( checked.resume.resumeTimestamp ).toBe( 300 );
+    // The stored resume is left as it was
+    expect( resume.skipped.has( "ph://faved" ) ).toBe( false );
   } );
 
   it( "rejects a skipped photo that is no longer hidden", ( ) => {
-    expect( resumeInvalidReason( resume, [], key => key !== "ph://400" ) ).toBe( "unhidden" );
+    expect( checkGalleryResume( resume, [], key => key !== "ph://400" ) )
+      .toEqual( { reason: "unhidden" } );
   } );
 } );
 

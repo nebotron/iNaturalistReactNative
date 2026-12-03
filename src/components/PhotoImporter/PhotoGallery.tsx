@@ -8,10 +8,10 @@ import DevicePhotoGrid from "components/PhotoImporter/DevicePhotoGrid";
 import type { GalleryResume } from "components/PhotoImporter/helpers/galleryResume";
 import {
   buildGalleryResume,
+  checkGalleryResume,
   getAssetsChangedSince,
   getLastGalleryResume,
   getPhotoLibraryChangeToken,
-  resumeInvalidReason,
   setLastGalleryResume,
 } from "components/PhotoImporter/helpers/galleryResume";
 import type { PhotoGalleryListItem } from "components/PhotoImporter/helpers/photoGallerySections";
@@ -199,6 +199,16 @@ const PhotoGallery = ( {
   const toTimeRef = useRef<number | undefined>( undefined );
   const newerNodesRef = useRef<PhotoNode[]>( [] );
   const resumeStatusRef = useRef( "none" );
+  // When the resume's change-history check and newer-photos read started
+  // (from opening) and finished (from that start), and how many each returned
+  // (-1: unreadable)
+  const resumeTimingRef = useRef<{
+    startMs?: number;
+    historyMs?: number;
+    changed?: number;
+    newerMs?: number;
+    newer?: number;
+  }>( {} );
   // Bumped when reading restarts from the top, so a page still in flight from
   // before is dropped
   const generationRef = useRef( 0 );
@@ -354,45 +364,64 @@ const PhotoGallery = ( {
       loadFromTop( );
       return;
     }
-    const { assets, reason } = await getAssetsChangedSince( resume.token );
-    const invalid = assets
-      ? resumeInvalidReason( resume, assets, isHiddenKeyRef.current )
-      : reason ?? "unavailable";
-    if ( invalid ) {
-      resumeStatusRef.current = invalid;
-      loadFromTop( );
-      return;
-    }
-    try {
-      // CameraRoll compares in whole seconds: creationDate > floor(fromTime)
-      // and <= floor(toTime). Rounding outward re-reads a few photos at the
-      // edges rather than missing any.
-      const newer = await CameraRoll.getPhotos( {
+    const startedAt = Date.now( );
+    const since = ( ) => Date.now( ) - startedAt;
+    // Permission and the change token
+    resumeTimingRef.current.startMs = startedAt - openedAtRef.current;
+    // The photos newer than the last open's newest are read while the change
+    // history is checked, since they're needed whenever the resume is used.
+    // CameraRoll compares in whole seconds: creationDate > floor(fromTime)
+    // and <= floor(toTime). Rounding outward re-reads a few photos at the
+    // edges rather than missing any.
+    const [{ assets, reason }, newer] = await Promise.all( [
+      getAssetsChangedSince( resume.token ).then( result => {
+        resumeTimingRef.current.historyMs = since( );
+        resumeTimingRef.current.changed = result.assets?.length ?? -1;
+        return result;
+      } ),
+      CameraRoll.getPhotos( {
         first: MAX_NEWER_PHOTOS,
         assetType: "All",
         fromTime: Math.floor( resume.newestTimestamp ) * 1000,
         include: GALLERY_INCLUDE,
-      } );
-      if ( newer.page_info.has_next_page ) {
-        resumeStatusRef.current = "too_many_newer";
-        loadFromTop( );
-        return;
-      }
-      newerNodesRef.current = newer.edges.map( e => e.node );
-    } catch ( error ) {
-      logger.error( "Could not load photos newer than the last picker open", error );
+      } ).then( result => {
+        resumeTimingRef.current.newerMs = since( );
+        resumeTimingRef.current.newer = result.edges.length;
+        return result;
+      }, error => {
+        logger.error( "Could not load photos newer than the last picker open", error );
+        return null;
+      } ),
+    ] );
+    const checked = assets
+      ? checkGalleryResume( resume, assets, isHiddenKeyRef.current )
+      : { reason: reason ?? "unavailable" };
+    if ( "reason" in checked ) {
+      resumeStatusRef.current = checked.reason;
+      loadFromTop( );
+      return;
+    }
+    if ( !newer ) {
       resumeStatusRef.current = "newer_failed";
       loadFromTop( );
       return;
     }
+    if ( newer.page_info.has_next_page ) {
+      resumeStatusRef.current = "too_many_newer";
+      loadFromTop( );
+      return;
+    }
+    newerNodesRef.current = newer.edges.map( e => e.node );
     // Show all photos was turned on while this checked, and needs them all
     if ( !hideImportedRef.current ) {
       resumeStatusRef.current = "showing_all";
       loadFromTop( );
       return;
     }
-    resumeStatusRef.current = "used";
-    resumeRef.current = resume;
+    resumeStatusRef.current = checked.resume.skipped.size > resume.skipped.size
+      ? "used_with_saved"
+      : "used";
+    resumeRef.current = checked.resume;
     toTimeRef.current = ( Math.floor( resume.resumeTimestamp ) + 1 ) * 1000;
     loadPhotos( );
   }, [loadFromTop, loadPhotos] );
@@ -671,8 +700,11 @@ const PhotoGallery = ( {
         // Permission and the first page; the rest is later pages and render
         firstPageMs: firstPageMsRef.current,
         resume: resumeStatusRef.current,
+        ...resumeTimingRef.current,
         pages: pagesFetchedRef.current,
         loaded: photos.length,
+        // Staged SD card photos merged in, which loaded counts but no page read
+        staged: photos.length - libraryPhotos.length,
         hidden: photos.length - visiblePhotos.length,
       } );
     }
