@@ -83,6 +83,10 @@ nothing, done twice, or done bigger than needed:
   uploads of images larger than the server keeps.
 - **App size**: large packages imported for one function, moment-style
   locale bundles, unused fonts/icons, assets duplicated across platforms.
+  Only propose an app-size change that saves at least 1 MB of shipped app
+  size on its own (measured, e.g. Hermes bytecode or asset bytes); smaller
+  savings aren't worth the churn. Several sub-1 MB items count only if
+  they're one change (one package swap, one asset pass).
 
 Trace each candidate to `file:line` and read the subsystem's `agent-docs/`
 first.
@@ -125,7 +129,8 @@ would attribute). Each item:
 
 Mark items that rest on a single data point. Leave out anything that isn't a
 change someone could make now: costs waiting on a diagnostic that already
-ships, findings with no proposed change, and "nothing to do" observations.
+ships, findings with no proposed change, app-size changes under 1 MB, and
+"nothing to do" observations.
 Ask which items to implement, by number; the notes below record earlier runs
 and are updated only when asked.
 
