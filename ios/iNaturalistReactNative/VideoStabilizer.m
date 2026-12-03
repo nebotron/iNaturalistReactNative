@@ -960,6 +960,8 @@ typedef struct {
   BOOL readingFound[kTileCount];
   double stepX, stepY;
   BOOL stepOK;
+  // The step came from the whole-frame fallback, not the tiles.
+  BOOL stepWhole;
   BOOL readingOK;
 } FrameMeasure;
 
@@ -1021,6 +1023,7 @@ static void trackerMeasure( Tracker *t, const GrayImage *current, FrameMeasure *
       m->stepX = dx;
       m->stepY = dy;
       m->stepOK = YES;
+      m->stepWhole = YES;
     }
   }
   if ( m->stepOK ) {
@@ -1090,6 +1093,7 @@ RCT_EXPORT_METHOD( analyze
     Tracker tracker;
     memset( &tracker, 0, sizeof( tracker ) );
     NSInteger refined = 0;
+    NSInteger wholeFrame = 0;
     size_t fullWidth = 0;
     size_t fullHeight = 0;
     double scale = 1;
@@ -1129,6 +1133,7 @@ RCT_EXPORT_METHOD( analyze
 
         trackerMeasure( &tracker, &gray, measure );
         if ( measure->readingOK ) refined += 1;
+        if ( measure->stepWhole ) wholeFrame += 1;
         double toFull = 1 / scale;
         [frames addObject:@{
           @"t": @( t ),
@@ -1168,6 +1173,8 @@ RCT_EXPORT_METHOD( analyze
       @"tileRows": @( kTileRows ),
       // How many frames could be measured against the first frame.
       @"refinedFrames": @( refined ),
+      // How many frames' steps only the whole-frame fallback could measure.
+      @"wholeFrameSteps": @( wholeFrame ),
     } );
   } );
 }

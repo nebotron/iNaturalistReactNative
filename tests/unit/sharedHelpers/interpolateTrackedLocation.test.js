@@ -40,13 +40,11 @@ describe( "findInterpolatedLocation", ( ) => {
     expect( result.longitude ).toBeCloseTo( 10 );
   } );
 
-  it( "falls back to all points when none meet the accuracy bar", ( ) => {
+  it( "returns null when no point meets the accuracy bar", ( ) => {
     const points = [
       point( 0, 1, 2, MAX_USABLE_ACCURACY_M + 100 ),
     ];
-    const result = findInterpolatedLocation( points, 0 );
-    expect( result.latitude ).toEqual( 1 );
-    expect( result.longitude ).toEqual( 2 );
+    expect( findInterpolatedLocation( points, 0 ) ).toBeNull( );
   } );
 
   it( "returns null when the closest point is beyond the max match gap", ( ) => {

@@ -43,7 +43,7 @@ const DEFAULT_PAGE_SIZE = 20;
 const RETRY_ERROR_MIN_MS = 5 * 1000;
 const RETRY_ERROR_MAX_MS = 2 * 60 * 1000;
 
-export const isFavedBy = ( observation: ApiObservation, userId: number ) => (
+const isFavedBy = ( observation: ApiObservation, userId: number ) => (
   observation.votes || []
 ).some( vote => !vote.vote_scope && vote.user_id === userId );
 

@@ -118,7 +118,7 @@ const { TextFile } = NativeModules as {
 // unchanged counts responses identical to the cached copy, which aren't
 // written again.
 interface Tally { n: number; chars: number; ms: number; maxMs: number }
-export interface HttpCacheStats {
+interface HttpCacheStats {
   native: boolean;
   read: Tally;
   write: Tally;

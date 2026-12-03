@@ -26,6 +26,8 @@ interface AnalyzeOptions {
 interface NativeAnalysis extends VideoAnalysis {
   // Frames the lock against the first frame could refine.
   refinedFrames: number;
+  // Frames whose step only the whole-frame fallback could measure.
+  wholeFrameSteps: number;
 }
 
 interface RenderOptions {

@@ -142,7 +142,7 @@ export const resolvePlaceholderInGroups = (
 
 // What one Group Photos edit (remove, combine, separate, duplicate) changed,
 // so the undo button can put it back.
-export interface GroupPhotosUndoEntry {
+interface GroupPhotosUndoEntry {
   // The grid as it was just before the edit
   groups: GroupedPhoto[];
   // Photos (by groupedPhotoKey) and sounds (by soundUri) the edit removed:

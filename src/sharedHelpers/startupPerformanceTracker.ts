@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 import type { PerformanceEntry } from "react-native-performance";
 import performance from "react-native-performance";
 import { log } from "sharedHelpers/logger";
+import { overriddenTunablesSummary } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "startupPerformanceTracker" );
 
@@ -90,6 +91,7 @@ class StartupPerformanceTracker {
         startType: "cold",
         targetScreen: metaData.targetScreen,
         loggedIn: metaData.loggedIn,
+        tunableOverrides: overriddenTunablesSummary( ),
       } );
     } catch ( e ) {
       logger.error( "startup_tti collection failed", e );

@@ -90,7 +90,7 @@ export const subjectCropForFraming = (
   ? { ...WHOLE_IMAGE }
   : crop );
 
-export interface SubjectDetection {
+interface SubjectDetection {
   crop: NormalizedCrop;
   // How sure the detector is of the subject (0 when it found none); undefined
   // when no detector ran, as on Android

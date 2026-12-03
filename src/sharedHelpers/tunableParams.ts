@@ -142,3 +142,12 @@ export const resetAllTunables = ( ) => storage.clearAll( );
 export const isTunableOverridden = ( key: TunableKey ) => (
   getTunable( key ) !== TUNABLE_PARAMS[key].default
 );
+
+// "key=value,..." for every tunable set away from its default, or "none".
+// Logged with startup_tti, so a tunable no one changes can become a constant.
+export const overriddenTunablesSummary = ( ): string => (
+  ( Object.keys( TUNABLE_PARAMS ) as TunableKey[] )
+    .filter( isTunableOverridden )
+    .map( key => `${key}=${getTunable( key )}` )
+    .join( "," ) || "none"
+);

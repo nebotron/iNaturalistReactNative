@@ -11,9 +11,9 @@ import { getTunable } from "sharedHelpers/tunableParams";
 export const MAX_MATCH_GAP_MS = getTunable( "locationMatchMaxGapHours" ) * 60 * 60 * 1000;
 
 // A fix whose reported accuracy radius (in meters) is worse than this is
-// treated as unreliable and filtered out before interpolating, as long as
-// better fixes remain. This keeps a noisy outlier from dragging an
-// interpolated location off course.
+// treated as unreliable and filtered out before interpolating, so a noisy
+// outlier can't drag an interpolated location off course. With no usable fix
+// there's no match.
 export const MAX_USABLE_ACCURACY_M = getTunable( "locationHistoryMaxAccuracyM" );
 
 export interface TrackedPoint {
@@ -41,17 +41,6 @@ const hasUsableAccuracy = ( point: TrackedPoint ): boolean => (
   && point.accuracy <= MAX_USABLE_ACCURACY_M
 );
 
-// Drops unreliable fixes so they can't corrupt interpolation. Falls back to
-// the full set when nothing clears the bar, so we still return a best-effort
-// match rather than nothing. Input order (sorted by recordedAt) is preserved.
-const filterByAccuracy = ( points: ArrayLike<TrackedPoint> ): TrackedPoint[] => {
-  const all = Array.from( points );
-  const usable = all.filter( hasUsableAccuracy );
-  return usable.length > 0
-    ? usable
-    : all;
-};
-
 // Finds the first index whose recordedAt is >= targetMs (or points.length if none)
 const upperBound = ( points: ArrayLike<TrackedPoint>, targetMs: number ): number => {
   let lo = 0;
@@ -73,7 +62,7 @@ const upperBound = ( points: ArrayLike<TrackedPoint>, targetMs: number ): number
 // rather than re-filtering the full point set on every call.
 export const filterUsableTrackedPoints = (
   rawPoints: ArrayLike<TrackedPoint>,
-): TrackedPoint[] => filterByAccuracy( rawPoints );
+): TrackedPoint[] => Array.from( rawPoints ).filter( hasUsableAccuracy );
 
 // Linearly interpolates between the two tracked points bracketing targetMs,
 // falling back to the single closest point when targetMs is outside the

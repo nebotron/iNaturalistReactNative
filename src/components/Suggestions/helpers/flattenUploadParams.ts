@@ -22,23 +22,19 @@ interface FlattenUploadArgs {
 // here means only one scoring request is made per photo — the one built from the
 // cropped image. The detector only runs for images that aren't the current
 // user's own; the user's own photos are scored full-frame unless the user framed
-// the subject by hand, which is a request to score that region. Falls back to
-// the full image if detection or cropping fails.
+// the subject by hand, which is a request to score that region. A detection
+// or crop that fails fails the request, as a failed resize does.
 const cropToSubject = async ( uri: string, loggedCropOnly: boolean ): Promise<string> => {
-  try {
-    const detection = await resolveSubjectDetectionForUri( uri, { loggedCropOnly } );
-    if ( !detection ) return uri;
-    const localUri = await ensureLocalImageForCrop( uri );
-    return await cropImageFile(
-      localUri,
-      detection.crop,
-      detection.imageWidth,
-      detection.imageHeight,
-      outputPath,
-    );
-  } catch {
-    return uri;
-  }
+  const detection = await resolveSubjectDetectionForUri( uri, { loggedCropOnly } );
+  if ( !detection ) return uri;
+  const localUri = await ensureLocalImageForCrop( uri );
+  return cropImageFile(
+    localUri,
+    detection.crop,
+    detection.imageWidth,
+    detection.imageHeight,
+    outputPath,
+  );
 };
 
 const flattenUploadParams = async (

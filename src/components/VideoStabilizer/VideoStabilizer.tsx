@@ -179,7 +179,8 @@ const VideoStabilizer = ( ) => {
         const lost = result.frames.filter( f => !f.ok ).length;
         logger.info(
           `analyzed ${result.frames.length} frames, ${lost} unusable, `
-          + `${result.refinedFrames} locked to the first frame`,
+          + `${result.refinedFrames} locked to the first frame, `
+          + `${result.wholeFrameSteps} whole-frame steps`,
         );
         set( { analysis: result, analysisKey: key } );
       },

@@ -119,7 +119,7 @@ export const transformZoomedAroundCentre = (
   };
 };
 
-export const zoomAroundCentre = (
+const zoomAroundCentre = (
   img: SharedZoomableImageRef,
   scale: number,
   centreX: number,

@@ -45,6 +45,7 @@ const analysis = {
   height: 1080,
   fps: 30,
   refinedFrames: 0,
+  wholeFrameSteps: 0,
   frames: [0, 1, 2].map( i => ( {
     t: i / 30, ok: true, m: [1, 0, i, 0, 1, -i, 0, 0, 1],
   } ) ),

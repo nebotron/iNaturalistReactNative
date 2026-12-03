@@ -96,7 +96,7 @@ async function fetchObsByUUIDs(
 
 // Shared with useUnviewedNotificationsCount, which prefetches this same
 // query in the background when it sees the unviewed count go up.
-export const getNotificationsQueryKey = (
+const getNotificationsQueryKey = (
   notificationParams: ApiObservationsUpdatesParams,
 ): string[] => ["useInfiniteNotificationsScroll", JSON.stringify( notificationParams )];
 

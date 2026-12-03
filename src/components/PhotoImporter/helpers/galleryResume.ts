@@ -14,7 +14,7 @@ import { MMKV } from "react-native-mmkv";
 // (PhotoLibraryChanges.m): any photo inserted or updated there since, that
 // wasn't one of the skipped photos, means reading from the top as before.
 
-export interface ChangedAsset {
+interface ChangedAsset {
   uri: string;
   // Seconds, like CameraRoll's nodes
   timestamp: number;
