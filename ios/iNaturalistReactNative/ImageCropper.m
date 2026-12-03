@@ -5,6 +5,7 @@
 #import <CoreImage/CoreImage.h>
 #import <CoreLocation/CoreLocation.h>
 #import <ImageIO/ImageIO.h>
+#import <IOSurface/IOSurfaceRef.h>
 #import <Metal/Metal.h>
 #import <OSLog/OSLog.h>
 #import <Photos/Photos.h>
@@ -750,6 +751,53 @@ static CGImageRef exposureFilteredImage( CGImageRef image, float k, CGColorSpace
                                   fromRect:input.extent
                                     format:kCIFormatRGBA8
                                 colorSpace:cs];
+}
+
+// input with gain k applied, drawn on the GPU straight into surface, which a
+// layer can show as its contents with no copy. The live preview draws a
+// slider frame this way: through exposureFilteredImage every frame was read
+// back into a full-size bitmap that Core Animation then copied again on the
+// main thread, which also moves the slider's thumb, so the thumb stalled
+// behind the photo. Synchronous: the surface is complete when this returns.
+static BOOL exposureRenderToSurface( CIImage *input, float k, CGColorSpaceRef cs,
+                                     IOSurfaceRef surface )
+{
+  if ( !input || !cs || !surface ) return NO;
+  CIFilter *cube = [CIFilter filterWithName:@"CIColorCubeWithColorSpace"];
+  [cube setValue:input forKey:kCIInputImageKey];
+  [cube setValue:@( kExposureCubeSize ) forKey:@"inputCubeDimension"];
+  [cube setValue:cachedExposureCubeData( k ) forKey:@"inputCubeData"];
+  [cube setValue:(__bridge id)cs forKey:@"inputColorSpace"];
+  CIImage *output = cube.outputImage;
+  if ( !output ) return NO;
+  [exposureContext( ) render:output toIOSurface:surface bounds:input.extent colorSpace:cs];
+  return YES;
+}
+
+// A BGRA surface for an exposure preview frame, tagged with the colour space
+// its values are encoded in so a wide-gamut photo is shown as one.
+static IOSurfaceRef exposureCreateSurface( size_t width, size_t height, CGColorSpaceRef cs )
+  CF_RETURNS_RETAINED;
+static IOSurfaceRef exposureCreateSurface( size_t width, size_t height, CGColorSpaceRef cs )
+{
+  size_t bytesPerRow = IOSurfaceAlignProperty( kIOSurfaceBytesPerRow, width * 4 );
+  NSDictionary *properties = @{
+    (id)kIOSurfaceWidth: @( width ),
+    (id)kIOSurfaceHeight: @( height ),
+    (id)kIOSurfaceBytesPerElement: @4,
+    (id)kIOSurfaceBytesPerRow: @( bytesPerRow ),
+    (id)kIOSurfaceAllocSize: @( bytesPerRow * height ),
+    (id)kIOSurfacePixelFormat: @( kCVPixelFormatType_32BGRA ),
+  };
+  IOSurfaceRef surface = IOSurfaceCreate( (__bridge CFDictionaryRef)properties );
+  if ( surface && cs ) {
+    CFPropertyListRef space = CGColorSpaceCopyPropertyList( cs );
+    if ( space ) {
+      IOSurfaceSetValue( surface, CFSTR( "IOSurfaceColorSpace" ), space );
+      CFRelease( space );
+    }
+  }
+  return surface;
 }
 
 // ─── Public detection entry point ────────────────────────────────────────────
@@ -4369,9 +4417,17 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
 @property ( nonatomic ) BOOL preload;
 @end
 
+// Frames are drawn into a ring of surfaces: one shown, one that may still be
+// on screen until the transaction replacing it commits, and one to draw into.
+static const int kExposureSurfaceCount = 3;
+
 @implementation ExposureImageView {
   CGImageRef _source;
+  CIImage *_sourceImage;
   CGColorSpaceRef _sourceSpace;
+  IOSurfaceRef _surfaces[kExposureSurfaceCount];
+  int _shownSurface;      // index in _surfaces of layer.contents, or -1
+  int _previousSurface;   // the one shown before it, or -1
   NSString *_sourceKey;   // uri|maxPixel the source was (or is being) decoded for
   NSUInteger _loadGeneration;
   BOOL _updateScheduled;
@@ -4398,6 +4454,8 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
     _gain = 1;
     _renderedGain = NAN;
     _wantedGain = 1;
+    _shownSurface = -1;
+    _previousSurface = -1;
     self.userInteractionEnabled = NO;
     self.backgroundColor = UIColor.clearColor;
     self.layer.contentsGravity = kCAGravityResizeAspect;
@@ -4410,6 +4468,46 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
 {
   if ( _source ) CGImageRelease( _source );
   if ( _sourceSpace ) CGColorSpaceRelease( _sourceSpace );
+  [self releaseSurfacesKeepingShown:NO];
+}
+
+// Drops the frame surfaces, except the one on screen when keepShown is set.
+// Between drags only that one is kept, so an idle preview holds one frame.
+- (void)releaseSurfacesKeepingShown:(BOOL)keepShown
+{
+  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
+    if ( !_surfaces[i] || ( keepShown && i == _shownSurface ) ) continue;
+    CFRelease( _surfaces[i] );
+    _surfaces[i] = NULL;
+  }
+  _previousSurface = -1;
+  if ( !keepShown ) _shownSurface = -1;
+}
+
+- (void)clearContents
+{
+  self.layer.contents = nil;
+  _renderedGain = NAN;
+  [self releaseSurfacesKeepingShown:NO];
+}
+
+// A surface sized for the source that's neither on screen nor about to leave
+// it, or NULL.
+- (int)freeSurfaceIndex
+{
+  size_t width = CGImageGetWidth( _source );
+  size_t height = CGImageGetHeight( _source );
+  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
+    if ( i == _shownSurface || i == _previousSurface ) continue;
+    if ( _surfaces[i] && ( IOSurfaceGetWidth( _surfaces[i] ) != width
+      || IOSurfaceGetHeight( _surfaces[i] ) != height ) ) {
+      CFRelease( _surfaces[i] );
+      _surfaces[i] = NULL;
+    }
+    if ( !_surfaces[i] ) _surfaces[i] = exposureCreateSurface( width, height, _sourceSpace );
+    if ( _surfaces[i] ) return i;
+  }
+  return -1;
 }
 
 - (void)setUri:(NSString *)uri { _uri = [uri copy]; [self scheduleUpdate]; }
@@ -4438,20 +4536,17 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
 
 - (void)update
 {
-  if ( [self isNeutral] ) {
-    self.layer.contents = nil;
-    _renderedGain = NAN;
-  }
+  if ( [self isNeutral] ) [self clearContents];
   if ( _uri.length == 0 ) {
     [self dropSource];
-    self.layer.contents = nil;
+    [self clearContents];
     return;
   }
   if ( ![self isNeutral] || _preload ) {
     NSString *key = [NSString stringWithFormat:@"%@|%.0f", _uri, [self decodeMaxPixel]];
     if ( ![key isEqualToString:_sourceKey] ) {
       [self dropSource];
-      self.layer.contents = nil;
+      [self clearContents];
       _sourceKey = key;
       [self loadSourceForKey:key uri:_uri maxPixel:[self decodeMaxPixel]];
       return;
@@ -4465,6 +4560,7 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
   if ( _source ) CGImageRelease( _source );
   if ( _sourceSpace ) CGColorSpaceRelease( _sourceSpace );
   _source = NULL;
+  _sourceImage = nil;
   _sourceSpace = NULL;
   _sourceKey = nil;
   _renderedGain = NAN;
@@ -4539,6 +4635,7 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
         if ( view && view->_loadGeneration == generation
           && [view->_sourceKey isEqualToString:key] && decoded ) {
           view->_source = CGImageRetain( decoded );
+          view->_sourceImage = [CIImage imageWithCGImage:decoded];
           view->_sourceSpace = CGColorSpaceRetain( space );
           [view update];
         }
@@ -4554,29 +4651,37 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
 - (void)renderGain:(float)gain
 {
   _wantedGain = gain;
-  if ( _rendering || gain == _renderedGain ) return;
+  if ( _rendering || gain == _renderedGain || !_sourceImage ) return;
+  int index = [self freeSurfaceIndex];
+  if ( index < 0 ) return;
   _rendering = YES;
-  CGImageRef source = CGImageRetain( _source );
+  IOSurfaceRef surface = (IOSurfaceRef)CFRetain( _surfaces[index] );
+  CIImage *input = _sourceImage;
   CGColorSpaceRef space = CGColorSpaceRetain( _sourceSpace );
   NSUInteger generation = _loadGeneration;
   __weak ExposureImageView *weakSelf = self;
   dispatch_async( [ExposureImageView renderQueue], ^{
-    CGImageRef drawn = exposureFilteredImage( source, gain, space );
-    CGImageRelease( source );
+    BOOL drawn = exposureRenderToSurface( input, gain, space, surface );
     CGColorSpaceRelease( space );
     dispatch_async( dispatch_get_main_queue( ), ^{
       ExposureImageView *view = weakSelf;
       if ( view ) {
         view->_rendering = NO;
-        if ( view->_loadGeneration == generation && ![view isNeutral] && drawn ) {
-          view.layer.contents = (__bridge id)drawn;
+        if ( view->_loadGeneration == generation && ![view isNeutral] && drawn
+          && view->_surfaces[index] == surface ) {
+          view.layer.contents = (__bridge id)surface;
+          view->_previousSurface = view->_shownSurface;
+          view->_shownSurface = index;
           view->_renderedGain = gain;
         }
-        if ( ![view isNeutral] && view->_source && view->_wantedGain != view->_renderedGain ) {
+        if ( ![view isNeutral] && view->_sourceImage
+          && view->_wantedGain != view->_renderedGain ) {
           [view renderGain:(float)view->_gain];
+        } else if ( ![view isNeutral] ) {
+          [view releaseSurfacesKeepingShown:YES];
         }
       }
-      if ( drawn ) CGImageRelease( drawn );
+      CFRelease( surface );
     } );
   } );
 }
