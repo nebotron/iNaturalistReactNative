@@ -9,10 +9,10 @@ import {
   lookupImportedPhotoDeviceUri,
   normalizeDevicePhotoUri,
 } from "sharedHelpers/getOriginalDevicePhotoUri";
-import type { TrackedPoint } from "sharedHelpers/interpolateTrackedLocation";
 import {
-  filterUsableTrackedPoints,
   interpolateFromUsablePoints,
+  usableTrackedPointsAround,
+  usableTrackedPointsQuery,
 } from "sharedHelpers/interpolateTrackedLocation";
 import { drainTrackedLocationFixes } from "sharedHelpers/locationHistoryTracker";
 import { log } from "sharedHelpers/logger";
@@ -324,24 +324,27 @@ const applyTrackedLocationToObservation = async (
 
 // The tracked location for an observation's time, or null when it has no
 // timestamp, tracking recorded no fixes, or no fix falls within the match
-// window. `usablePoints` must come from filterUsableTrackedPoints.
+// window.
 const findTrackedLocationMatch = (
   observation: Pick<RealmObservationPojo, "uuid" | "observed_on_string" | "observed_on">,
-  usablePoints: TrackedPoint[],
+  realm: Realm,
 ): TrackedLocationMatch | null => {
   const observedOn = observation.observed_on_string ?? observation.observed_on;
   if ( !observedOn ) {
     logger.info( `No timestamp on observation ${observation.uuid}; skipping tracked location` );
     return null;
   }
-  if ( usablePoints.length === 0 ) {
+  const targetMs = new Date( observedOn ).getTime();
+  // Empty only when no usable fix was recorded at all. An unparseable time
+  // matches nothing, and isn't a date Realm can query with.
+  const usablePoints = Number.isNaN( targetMs )
+    ? null
+    : usableTrackedPointsAround( realm, targetMs );
+  if ( usablePoints?.length === 0 ) {
     logger.info( "No usable tracked location points recorded; skipping tracked location" );
     return null;
   }
-  const trackedLocation = interpolateFromUsablePoints(
-    usablePoints,
-    new Date( observedOn ).getTime(),
-  );
+  const trackedLocation = usablePoints && interpolateFromUsablePoints( usablePoints, targetMs );
   if ( !trackedLocation ) {
     logger.info(
       `No tracked location within match window of ${observedOn} `
@@ -358,15 +361,9 @@ const findTrackedLocationMatch = (
 // already has a location, when it has no timestamp to match against, when
 // tracking recorded no fixes, or when no fix falls within the match window of
 // the observation's time. Returns whether a location was applied.
-//
-// `precomputedUsablePoints` lets a caller importing many observations at once
-// filter the (potentially large) point history a single time and reuse it,
-// rather than re-filtering per observation. Callers with a single observation
-// can omit it.
 export const autoApplyTrackedLocationIfMissing = async (
   realm: Realm,
   observation: RealmObservation,
-  precomputedUsablePoints?: TrackedPoint[],
 ): Promise<boolean> => {
   // An observation that already has a location is the ordinary case — this
   // fired 556 times in five days, carrying the user's coordinates into a shared
@@ -375,10 +372,7 @@ export const autoApplyTrackedLocationIfMissing = async (
     return false;
   }
 
-  const usablePoints = precomputedUsablePoints ?? filterUsableTrackedPoints(
-    realm.objects( "LocationHistoryPoint" ).sorted( "recordedAt" ),
-  );
-  const trackedLocation = findTrackedLocationMatch( observation, usablePoints );
+  const trackedLocation = findTrackedLocationMatch( observation, realm );
   if ( !trackedLocation ) return false;
 
   const applied = await applyTrackedLocationToObservation( realm, observation, trackedLocation );
@@ -400,7 +394,7 @@ export const autoApplyTrackedLocationIfMissing = async (
 };
 
 // Auto-fills tracked location for any observation without one, then saves
-// them all, reusing a single accuracy-filtered point set across all of them.
+// them all.
 // The location goes into the observation before its first save: saving first
 // and filling afterwards left every such observation in Realm with no location
 // for the seconds the fill took, which My Observations reported as
@@ -424,17 +418,12 @@ export const saveObservationsAndApplyTrackedLocation = async (
       // the tracker's drain timer, and they're the ones most likely to match a
       // photo the user just took.
       await drainTrackedLocationFixes( realm );
-      // Filter the (potentially large) point history once and reuse it for
-      // every observation, rather than re-filtering per observation.
-      const usablePoints = filterUsableTrackedPoints(
-        realm.objects( "LocationHistoryPoint" ).sorted( "recordedAt" ),
-      );
       logger.info(
         `Auto-filling tracked location: ${missingLocationObs.length} observation(s) `
-        + `missing location, ${usablePoints.length} usable tracked point(s)`,
+        + `missing location, ${usableTrackedPointsQuery( realm ).length} usable tracked point(s)`,
       );
       missingLocationObs.forEach( obs => {
-        const match = findTrackedLocationMatch( obs, usablePoints );
+        const match = findTrackedLocationMatch( obs, realm );
         if ( match ) matchByUuid[obs.uuid] = match;
       } );
     }

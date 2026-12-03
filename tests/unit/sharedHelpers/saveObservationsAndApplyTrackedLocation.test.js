@@ -23,7 +23,11 @@ const makeRealm = ( ) => {
   const saved = {};
   return {
     saved,
-    objects: ( ) => ( { sorted: ( ) => [trackedPoint] } ),
+    // One usable fix, whichever query asks for it
+    objects: ( ) => {
+      const query = { filtered: ( ) => query, sorted: ( ) => [trackedPoint], length: 1 };
+      return query;
+    },
     objectForPrimaryKey: ( _type, uuid ) => saved[uuid]?.live,
     beginTransaction: ( ) => {},
     commitTransaction: ( ) => {},

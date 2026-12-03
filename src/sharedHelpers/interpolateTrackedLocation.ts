@@ -1,3 +1,4 @@
+import type Realm from "realm";
 import { getTunable } from "sharedHelpers/tunableParams";
 
 // Interpolation phase for tracked-location geotagging.
@@ -63,6 +64,29 @@ const upperBound = ( points: ArrayLike<TrackedPoint>, targetMs: number ): number
 export const filterUsableTrackedPoints = (
   rawPoints: ArrayLike<TrackedPoint>,
 ): TrackedPoint[] => Array.from( rawPoints ).filter( hasUsableAccuracy );
+
+// The stored fixes filterUsableTrackedPoints would keep, as a Realm query:
+// counted or searched there without reading any of them into JS. A null or
+// non-positive accuracy fails the comparison, as in hasUsableAccuracy.
+export const usableTrackedPointsQuery = ( realm: Realm ) => realm
+  .objects<TrackedPoint>( "LocationHistoryPoint" )
+  .filtered( "accuracy > 0 AND accuracy <= $0", MAX_USABLE_ACCURACY_M );
+
+// The only usable fixes interpolateFromUsablePoints reads for targetMs -- the
+// last one before it and the first at or after it -- found by Realm, so the
+// result is the one interpolating over every fix gives. Reading every fix
+// into JS instead (~17,000 of them, Dec 2) was on every save that filled in a
+// tracked location, and showed in the CPU profiles along with its GC.
+export const usableTrackedPointsAround = (
+  realm: Realm,
+  targetMs: number,
+): TrackedPoint[] => {
+  const usable = usableTrackedPointsQuery( realm );
+  const at = new Date( targetMs );
+  const before = usable.filtered( "recordedAt < $0", at ).sorted( "recordedAt", true );
+  const after = usable.filtered( "recordedAt >= $0", at ).sorted( "recordedAt" );
+  return [before[0], after[0]].filter( ( point ): point is TrackedPoint => !!point );
+};
 
 // Linearly interpolates between the two tracked points bracketing targetMs,
 // falling back to the single closest point when targetMs is outside the
