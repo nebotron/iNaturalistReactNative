@@ -86,4 +86,25 @@ describe( "useRouteHotspots", ( ) => {
     await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalledTimes( 3 ) );
     expect( mockSearch.mock.calls[2][0] ).not.toEqual( firstParams );
   } );
+
+  // A large padding setting pushed the box past the pole and the antimeridian,
+  // and iNaturalist answered 422
+  it( "keeps the search box within valid coordinates", async ( ) => {
+    const mockSearch = searchObservations as jest.Mock;
+    mockSearch.mockClear( );
+    const { result } = renderRouteHotspots( {
+      routeStops: [stops[0], stops[0]],
+      filterParams: { hotspotBboxPaddingKm: 6000 },
+    } );
+    await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalled( ) );
+    await waitFor( ( ) => expect( result.current.loading ).toBe( false ) );
+    const {
+      swlat, swlng, nelat, nelng,
+    } = mockSearch.mock.calls[0][0];
+    expect( nelat ).toBe( 90 );
+    expect( swlng ).toBe( -180 );
+    expect( swlat ).toBeGreaterThanOrEqual( -90 );
+    expect( nelng ).toBeLessThanOrEqual( 180 );
+    expect( result.current.error ).toBeNull( );
+  } );
 } );
