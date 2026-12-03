@@ -8,6 +8,7 @@ import type {
   ViewStyle,
 } from "react-native";
 import { NativeModules, StyleSheet } from "react-native";
+import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { getTunable } from "sharedHelpers/tunableParams";
 
 // Every remote image in the app loads through this one policy, so they all
@@ -49,6 +50,10 @@ interface Props {
   // original-size photo otherwise decodes tens of megabytes to show a few
   // hundred pixels, for every cell on screen.
   maxPixelSize?: number;
+  // Keep only this region of the decoded image (FasterImageView on iOS only),
+  // drawn into the whole view. maxPixelSize still applies to the whole image,
+  // so the region keeps that sharpness without the rest being held.
+  cropRect?: NormalizedCrop;
   // placeholderShown: a smaller cached copy of the photo is still drawn, so
   // the failure needn't leave the view blank (e.g. offline)
   onError?: ( details: { placeholderShown: boolean } ) => void;
@@ -161,6 +166,7 @@ const CachedImage = ( {
   className,
   fullResolution = false,
   maxPixelSize,
+  cropRect,
   onError,
   onLoad,
   resizeMode = "cover",
@@ -176,7 +182,10 @@ const CachedImage = ( {
     ? sourceUri
     : null;
   const fasterUri = remoteUri ?? fullResolutionUri;
-  const placeholderUri = useCachedPlaceholder( remoteUri );
+  // A smaller copy of the whole photo can't stand in for a region of it
+  const placeholderUri = useCachedPlaceholder( cropRect
+    ? null
+    : remoteUri );
   const [loadedUri, setLoadedUri] = useState<string | null>( null );
 
   const handleFasterImageSuccess = useCallback( ( event: {
@@ -239,6 +248,9 @@ const CachedImage = ( {
               // Left out rather than sent as null, which Android can't read
               ...( maxPixelSize
                 ? { maxPixelSize }
+                : {} ),
+              ...( cropRect
+                ? { cropRect: [cropRect.x, cropRect.y, cropRect.w, cropRect.h] }
                 : {} ),
             }}
             onSuccess={onLoad || placeholderUri

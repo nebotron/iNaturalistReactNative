@@ -1,4 +1,7 @@
-import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
+import type {
+  DetailRegion,
+  SharedZoomableImageRef,
+} from "components/MediaViewer/SharedZoomableImage";
 import SharedZoomableImage from "components/MediaViewer/SharedZoomableImage";
 import React, {
   useCallback,
@@ -20,6 +23,9 @@ const MAX_SCALE = 100;
 const DETAIL_OVER_TILE = 1.25;
 // Past this a capped decode saves little over the whole file
 const DETAIL_FULL_PX = 4096;
+// How much of the photo around the framed window the sharper copy keeps, so
+// clamping at an edge or a small pan still lands on sharp pixels
+const REGION_MARGIN = 1.2;
 
 interface Props {
   uri: string;
@@ -80,6 +86,36 @@ const frameCropTransform = (
     translateY: 0,
     focalX: ( center - cropCenterX ) * scale,
     focalY: ( center - cropCenterY ) * scale,
+  };
+};
+
+// The part of the photo a framed tile shows (with a margin), and where it sits
+// in the tile before the zoom transform: what frameCropTransform's window
+// covers, shifted inside the photo the way the pan limits keep it.
+export const framedRegion = (
+  crop: NormalizedCrop,
+  size: number,
+  imageWidth: number,
+  imageHeight: number,
+): DetailRegion | null => {
+  const contain = computeContainRect( size, size, imageWidth, imageHeight );
+  if ( contain.width <= 0 || contain.height <= 0 ) return null;
+  const { scale } = frameCropTransform( crop, size, imageWidth, imageHeight );
+  const w = Math.min( 1, ( size / scale / contain.width ) * REGION_MARGIN );
+  const h = Math.min( 1, ( size / scale / contain.height ) * REGION_MARGIN );
+  const clamp = ( v: number, hi: number ) => Math.min( Math.max( v, 0 ), hi );
+  const x = clamp( crop.x + crop.w / 2 - w / 2, 1 - w );
+  const y = clamp( crop.y + crop.h / 2 - h / 2, 1 - h );
+  return {
+    crop: {
+      x, y, w, h,
+    },
+    frame: {
+      left: contain.left + x * contain.width,
+      top: contain.top + y * contain.height,
+      width: w * contain.width,
+      height: h * contain.height,
+    },
   };
 };
 
@@ -202,8 +238,16 @@ const ObsImageZoomable = ( {
   const framedPx = initialCrop
     ? tilePx / Math.max( 0.01, Math.min( initialCrop.w, initialCrop.h ) )
     : tilePx;
+  // Until it's pinched, a framed tile shows one window of the photo, so its
+  // sharper copy keeps just that region: decoded at the framing's sharpness,
+  // but holding a tile's worth of pixels rather than the whole photo (up to
+  // 130MB a tile for 32MP photos framed on small subjects, 920MB held on
+  // Group Photos, Dec 2). Pinching can pan anywhere, so then it's the whole.
+  const region = !pinched && initialCrop && imageWidth > 0 && imageHeight > 0
+    ? framedRegion( initialCrop, size, imageWidth, imageHeight )
+    : null;
   let detail: boolean | number = false;
-  if ( pinched || framedPx >= DETAIL_FULL_PX ) {
+  if ( pinched || ( framedPx >= DETAIL_FULL_PX && !region ) ) {
     detail = true;
   } else if ( framedPx > tilePx * DETAIL_OVER_TILE ) {
     // Bucketed so a reframing doesn't re-decode for a few pixels' difference
@@ -240,6 +284,7 @@ const ObsImageZoomable = ( {
       detailUri={pinched
         ? uri
         : undefined}
+      detailRegion={( detail && region ) || undefined}
       onInteractionStart={handleInteractionStart}
       brightness={brightness}
       style={{ width: size, height: size }}

@@ -99,8 +99,11 @@ export const TUNABLE_PARAMS = {
   autoAdvancedModeObservations: def( "interface", 100, 0, 100000 ),
 
   jsHeapSampleKB: def( "diagnostics", 256, 0, 65536 ),
-  jsHeapSampleMinutes: def( "diagnostics", 10, 1, 240 ),
-  jsHeapPauseMinutes: def( "diagnostics", 20, 0, 1440 ),
+  // While sampling, Hermes tracks every JS call stack in a tree that grew to
+  // ~560MB of native memory in a 6-minute window (high-water profile, Dec 3),
+  // more than the JS heap it measures, so windows are short and rare
+  jsHeapSampleMinutes: def( "diagnostics", 1, 1, 240 ),
+  jsHeapPauseMinutes: def( "diagnostics", 60, 0, 1440 ),
   nativeHeapSampleEvery: def( "diagnostics", 64, 0, 4096 ),
 } satisfies Record<string, TunableDefinition>;
 

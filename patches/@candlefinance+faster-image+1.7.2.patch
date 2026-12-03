@@ -187,7 +187,7 @@ index a8401df..f667897 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..6e2b591 100644
+index d653e1c..aee9aca 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -299,7 +299,7 @@ index d653e1c..6e2b591 100644
  }
  
  struct ImageOptions: Decodable {
-@@ -55,6 +140,11 @@ struct ImageOptions: Decodable {
+@@ -55,6 +140,46 @@ struct ImageOptions: Decodable {
    let colorMatrix: [[Double]]?
    let ignoreQueryParamsForCacheKey: Bool?
    let priority: String?
@@ -308,10 +308,45 @@ index d653e1c..6e2b591 100644
 +  // bytes stay in the disk cache under the plain URL, shared with full-size
 +  // requests.
 +  let maxPixelSize: Double?
++  // [x, y, w, h], fractions of the image: keep only this region of the
++  // decoded image. A tile framed on a small subject draws a sharp copy of the
++  // part it shows rather than holding the whole photo decoded at that
++  // sharpness (up to 130MB for a 32MP photo, for a few hundred pixels shown).
++  let cropRect: [Double]?
++}
++
++// Keeps a region of the decoded image, redrawn so the rest of the bitmap is
++// freed rather than kept alive behind a cropped view of it
++struct NormalizedCropProcessor: ImageProcessing, Hashable {
++  let x: Double
++  let y: Double
++  let w: Double
++  let h: Double
++
++  func process(_ image: PlatformImage) -> PlatformImage? {
++    // Pixels of the image as drawn (oriented), whatever its scale
++    let width = image.size.width * image.scale
++    let height = image.size.height * image.scale
++    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
++    let rect = CGRect(x: x * width, y: y * height, width: w * width, height: h * height)
++      .integral.intersection(bounds)
++    guard rect.width >= 1, rect.height >= 1 else { return nil }
++    let format = UIGraphicsImageRendererFormat.preferred()
++    format.scale = 1
++    if let alpha = image.cgImage?.alphaInfo {
++      format.opaque = alpha == CGImageAlphaInfo.none
++        || alpha == .noneSkipLast || alpha == .noneSkipFirst
++    }
++    return UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
++      image.draw(in: CGRect(x: -rect.minX, y: -rect.minY, width: width, height: height))
++    }
++  }
++
++  var identifier: String { "org.inaturalist/crop?\(x),\(y),\(w),\(h)" }
  }
  
  struct BorderRadii {
-@@ -88,6 +178,37 @@ extension ImageRequest.Priority {
+@@ -88,6 +213,37 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -349,7 +384,7 @@ index d653e1c..6e2b591 100644
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +218,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +253,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -357,7 +392,7 @@ index d653e1c..6e2b591 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +228,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +263,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -370,7 +405,7 @@ index d653e1c..6e2b591 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +245,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +280,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -388,15 +423,16 @@ index d653e1c..6e2b591 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +315,7 @@ final class FasterImageView: UIView {
+@@ -176,6 +350,8 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
 +        maxPixelSize = options.maxPixelSize
++        cropRect = options.cropRect?.count == 4 ? options.cropRect : nil
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +424,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +460,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -408,11 +444,12 @@ index d653e1c..6e2b591 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +569,28 @@ final class FasterImageView: UIView {
+@@ -424,9 +605,36 @@ final class FasterImageView: UIView {
      }
    }
    
 +  var maxPixelSize: Double? = nil
++  var cropRect: [Double]? = nil
 +
    var urlRequest: URLRequest? = nil {
      didSet {
@@ -423,8 +460,15 @@ index d653e1c..6e2b591 100644
 +          .thumbnailKey: ImageRequest.ThumbnailOptions(maxPixelSize: Float(maxPixelSize)),
 +        ]
 +      }
++      var processors: [any ImageProcessing] = []
++      if let cropRect {
++        processors.append(NormalizedCropProcessor(
++          x: cropRect[0], y: cropRect[1], w: cropRect[2], h: cropRect[3]
++        ))
++      }
 +      lazyImageView.request = ImageRequest(
 +        urlRequest: urlRequest!,
++        processors: processors,
 +        priority: priority,
 +        userInfo: userInfo
 +      )
@@ -438,7 +482,7 @@ index d653e1c..6e2b591 100644
      }
    }
    
-@@ -436,15 +600,30 @@ final class FasterImageView: UIView {
+@@ -436,15 +644,30 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    
@@ -584,26 +628,30 @@ index 2f4b6b7..6e3649b 100644
          let context = ImageDecodingContext(request: request, data: data, cacheType: .disk)
          guard let decoder = pipeline.delegate.imageDecoder(for: context, pipeline: pipeline) else {
 diff --git a/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts b/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
-index 445d872..fb8eec4 100644
+index 445d872..e709a1d 100644
 --- a/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
 +++ b/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
-@@ -26,6 +26,7 @@ export type ImageOptions = {
+@@ -26,6 +26,9 @@ export type ImageOptions = {
      allowHardware?: boolean;
      ignoreQueryParamsForCacheKey?: boolean;
      priority?: 'veryLow' | 'low' | 'normal' | 'high' | 'veryHigh';
 +    maxPixelSize?: number;
++    // [x, y, w, h], fractions of the image: keep only this region (iOS)
++    cropRect?: number[];
  };
  /**
   * FasterImageProps
 diff --git a/node_modules/@candlefinance/faster-image/src/index.tsx b/node_modules/@candlefinance/faster-image/src/index.tsx
-index aeafc34..5ee3352 100644
+index aeafc34..6a5d9f4 100644
 --- a/node_modules/@candlefinance/faster-image/src/index.tsx
 +++ b/node_modules/@candlefinance/faster-image/src/index.tsx
-@@ -80,6 +80,7 @@ export type ImageOptions = {
+@@ -80,6 +80,9 @@ export type ImageOptions = {
    allowHardware?: boolean;
    ignoreQueryParamsForCacheKey?: boolean;
    priority?: 'veryLow' | 'low' | 'normal' | 'high' | 'veryHigh';
 +  maxPixelSize?: number;
++  // [x, y, w, h], fractions of the image: keep only this region (iOS)
++  cropRect?: number[];
  };
  
  /**
