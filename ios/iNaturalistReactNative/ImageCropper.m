@@ -2863,7 +2863,15 @@ RCT_EXPORT_METHOD( prepareCropSource
     // detection and the darkness check, so it is drawn at detection size and
     // no display file is encoded or written.
     BOOL              heif          = !raw && isHeifFile( input );
-    __block CGFloat   heifLevel     = -1;
+    // So is a JPEG, once its decode is known to be the picture UIImage loaded.
+    // Its display file was a full-resolution re-encode at quality 0.8: a worse
+    // copy of what React Native draws from the original anyway, and most of
+    // the crop editor's disk writes (8.1 GB at 162 MB/min, MetricKit builds
+    // 1126-1203, every logged prepare a JPEG) plus ~190 ms of encode a photo.
+    BOOL              jpeg          = !raw && !heif
+      && [imageFileType( input ) conformsToType:UTTypeJPEG];
+    __block BOOL      drawsOriginal = heif;
+    __block CGFloat   originalLevel = -1;
     NSMutableDictionary *decodedInfo = [NSMutableDictionary dictionary];
     __block int       encodeMs      = 0;
     __block BOOL      loaded        = NO;
@@ -2901,18 +2909,20 @@ RCT_EXPORT_METHOD( prepareCropSource
         drawSource = decoded;
         decodeMs = (int)( ( [NSDate timeIntervalSinceReferenceDate] - drawStarted ) * 1000 );
       }
+      // decoded is nil where it isn't the picture UIImage loaded
+      drawsOriginal = heif || ( jpeg && decoded );
     }
     NSTimeInterval convertStarted = [NSDate timeIntervalSinceReferenceDate];
     display = rasterizedImage( clampToMaxPixel( drawSource,
-      heif ? kSubjectDetectionMaxPixel : [maxPixel floatValue] ) );
+      drawsOriginal ? kSubjectDetectionMaxPixel : [maxPixel floatValue] ) );
     drawSource = nil;
     NSTimeInterval encodeStarted = [NSDate timeIntervalSinceReferenceDate];
     drawMs  = (int)( ( encodeStarted - drawStarted ) * 1000 );
     if ( decodeMs >= 0 ) {
       convertMs = (int)( ( encodeStarted - convertStarted ) * 1000 );
     }
-    if ( heif ) {
-      heifLevel     = display ? imageMeanLevel( display ) : -1;
+    if ( drawsOriginal ) {
+      originalLevel = display ? imageMeanLevel( display ) : -1;
       encodeFailure = display ? nil : @"Decode drew no pixels";
       return display != nil;
     }
@@ -2934,7 +2944,7 @@ RCT_EXPORT_METHOD( prepareCropSource
         : @"Could not load image, file missing", nil );
       return;
     }
-    if ( !data && !( heif && display ) ) {
+    if ( !data && !( drawsOriginal && display ) ) {
       reject( @"PREPARE_FAILED", [NSString stringWithFormat:@"%@; attempts: %d",
         encodeFailure ?: @"unknown", attempts],
         diagnosticsError(
@@ -2946,7 +2956,7 @@ RCT_EXPORT_METHOD( prepareCropSource
       withIntermediateDirectories:YES attributes:nil error:nil];
     NSTimeInterval writeStarted = [NSDate timeIntervalSinceReferenceDate];
     NSError *writeError = nil;
-    if ( !heif && ![data writeToFile:output options:NSDataWritingAtomic error:&writeError] ) {
+    if ( !drawsOriginal && ![data writeToFile:output options:NSDataWritingAtomic error:&writeError] ) {
       reject( @"PREPARE_FAILED", [NSString stringWithFormat:
         @"Could not write display image (freeDiskMB=%llu): %@", freeDiskMB( ),
         writeError.localizedDescription], nil );
@@ -2979,7 +2989,7 @@ RCT_EXPORT_METHOD( prepareCropSource
 
     // Free the full-resolution pixels and their JPEG as soon as they're on disk,
     // keeping only what detection needs, so the next raw decode has room.
-    CGFloat displayLevel = heif ? heifLevel : jpegDataMeanLevel( data );
+    CGFloat displayLevel = drawsOriginal ? originalLevel : jpegDataMeanLevel( data );
     data = nil;
     // Scaling the decoded bitmap already in hand, rather than reading the file
     // again at detection size: the bounds stay the ones the detector was tuned
@@ -2993,7 +3003,7 @@ RCT_EXPORT_METHOD( prepareCropSource
       : nil;
 
     resolve( @{
-      @"displayUri": [NSString stringWithFormat:@"file://%@", heif ? input : output],
+      @"displayUri": [NSString stringWithFormat:@"file://%@", drawsOriginal ? input : output],
       @"width":      @( width ),
       @"height":     @( height ),
       @"bounds":     bounds ?: [NSNull null],

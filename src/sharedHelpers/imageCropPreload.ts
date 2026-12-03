@@ -37,7 +37,8 @@ interface PreloadTiming {
 export interface PreloadResult {
   // The untouched original, which is what a crop is finally applied to.
   localUri: string;
-  // What the cropper draws: a file decoded from it, or for a HEIC, localUri.
+  // What the cropper draws: a file decoded from it, or for a HEIC or plain
+  // JPEG, localUri.
   displayUri: string;
   size: { w: number; h: number };
   crop: NormalizedCrop;
@@ -338,7 +339,8 @@ export function aliasPreload( fromUri: string, toUri: string ) {
     if ( !result ) {
       return null;
     }
-    // A HEIC is drawn from its source file itself, so its display moves too.
+    // A HEIC or plain JPEG is drawn from its source file itself, so its
+    // display moves too.
     const aliased = {
       ...result,
       localUri: toUri,
