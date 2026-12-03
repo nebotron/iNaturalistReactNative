@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { LayoutChangeEvent } from "react-native";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   isSharedValue,
@@ -19,6 +19,7 @@ import Animated, {
   useAnimatedStyle,
 } from "react-native-reanimated";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
+import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import type { ImageZoomTransformRefs } from "sharedHooks/imageZoom/readImageZoomTransform";
 import readImageZoomTransform from "sharedHooks/imageZoom/readImageZoomTransform";
 import type { ImageZoomProps, ImageZoomRef } from "sharedHooks/imageZoom/types";
@@ -31,6 +32,11 @@ import ExposureImageOverlay, { exposureOverlaySupported } from "./ExposureImageO
 // native view caps any larger request at this.
 const EXPOSURE_FULL_PIXEL_SIZE = 4096;
 
+export interface DetailRegion {
+  crop: NormalizedCrop;
+  frame: { left: number; top: number; width: number; height: number };
+}
+
 export type SharedZoomableImageRef = ImageZoomRef & {
   readTransform: ( ) => ImageZoomTransform;
   applyTransform: ( transform: ImageZoomTransform ) => void;
@@ -42,6 +48,9 @@ const styles = StyleSheet.create( {
   image: {
     flex: 1,
     overflow: "hidden",
+  },
+  region: {
+    position: "absolute",
   },
 } );
 
@@ -63,6 +72,10 @@ type SharedZoomableImageProps = ImageZoomProps & {
   // of a photo whose tile draws a smaller size). Changing it leaves the photo
   // underneath, and any sharper copy already drawn, up until it loads.
   detailUri?: string;
+  // Keep only this part of the sharper copy, drawn at frame (in the view's
+  // points, before the zoom transform): a tile framed on a small subject
+  // shows a few hundred pixels of a copy decoded at thousands. iOS only.
+  detailRegion?: DetailRegion;
   onLongPress?: () => void;
   onScaleChange?: ( scale: number ) => void;
   onImageDimensionsChange?: ( dims: { width: number; height: number } ) => void;
@@ -112,6 +125,7 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     maxPixelSize,
     detail = false,
     detailUri,
+    detailRegion,
     onLongPress,
     onScaleChange,
     onImageDimensionsChange,
@@ -221,17 +235,25 @@ const SharedZoomableImage: ForwardRefRenderFunction<
   const detailMaxPixelSize = detail === true
     ? undefined
     : detail || undefined;
-  const detailKey = `${detailSource}|${String( detail )}`;
+  const region = Platform.OS === "ios"
+    ? detailRegion
+    : undefined;
+  const detailKey = `${detailSource}|${String( detail )}|${region
+    ? Object.values( region.crop ).join( "," )
+    : ""}`;
   // The sharper copy last drawn, kept up under a new one until that loads so
   // the photo doesn't drop back to its tile-sized decode in between
   const [drawnDetail, setDrawnDetail] = useState<{
     key: string;
     uri: string;
     maxPixelSize?: number;
+    region?: DetailRegion;
   } | null>( null );
   const handleDetailLoad = useCallback( ( ) => {
-    setDrawnDetail( { key: detailKey, uri: detailSource, maxPixelSize: detailMaxPixelSize } );
-  }, [detailKey, detailSource, detailMaxPixelSize] );
+    setDrawnDetail( {
+      key: detailKey, uri: detailSource, maxPixelSize: detailMaxPixelSize, region,
+    } );
+  }, [detailKey, detailSource, detailMaxPixelSize, region] );
 
   const handleLayout = ( event: LayoutChangeEvent ) => {
     const { width, height } = event.nativeEvent.layout;
@@ -307,20 +329,36 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                   drawnDetail && drawnDetail.key !== detailKey && (
                     <CachedImage
                       key={drawnDetail.key}
-                      className="absolute inset-0"
+                      className={drawnDetail.region
+                        ? undefined
+                        : "absolute inset-0"}
+                      style={drawnDetail.region
+                        ? [styles.region, drawnDetail.region.frame]
+                        : undefined}
                       source={{ uri: drawnDetail.uri }}
                       fullResolution={fullResolution}
                       maxPixelSize={drawnDetail.maxPixelSize}
-                      resizeMode="contain"
+                      cropRect={drawnDetail.region?.crop}
+                      resizeMode={drawnDetail.region
+                        ? "fill"
+                        : "contain"}
                     />
                   ),
                   <CachedImage
                     key={detailKey}
-                    className="absolute inset-0"
+                    className={region
+                      ? undefined
+                      : "absolute inset-0"}
+                    style={region
+                      ? [styles.region, region.frame]
+                      : undefined}
                     source={{ uri: detailSource }}
                     fullResolution={fullResolution}
                     maxPixelSize={detailMaxPixelSize}
-                    resizeMode="contain"
+                    cropRect={region?.crop}
+                    resizeMode={region
+                      ? "fill"
+                      : "contain"}
                     onLoad={handleDetailLoad}
                   />,
                 ]
