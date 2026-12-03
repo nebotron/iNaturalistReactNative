@@ -27,9 +27,28 @@ fixes it within its own history, which nets to zero against the base).
 
 Find changes in that diff which are pure bug-fixes for bugs or performance
 issues in features that already exist in the original app (iNaturalist/main),
-and which do not add any completely new functionality. Only fixes to
-pre-existing behavior qualify — a fix to a feature the fork itself added does
-NOT count, even if the fix is otherwise clean.
+and which do not add any completely new functionality.
+
+Only include a fix if the bug it fixes exists in upstream as it stands at the
+merge base: the buggy code is in the merge-base tree, and upstream's own
+screens and flows can reach it. Check this against the merge-base code
+(`git show <merge-base>:<path>`), not against the fix's commit message. Leave
+a fix out when:
+- it fixes a feature the fork itself added, even if the fix is otherwise clean;
+- the buggy code was introduced or changed by the fork, even inside a file
+  that exists upstream;
+- the code is upstream's, but only a fork-only flow, screen, setting, library
+  upgrade or native change triggers the bug (e.g. a crash on route params
+  that every upstream navigation supplies, or a bug that only shows up
+  because the fork moved a screen into another navigator).
+
+When it is unclear whether upstream can reach the bug, leave the fix out.
+
+The fork's history is a chain of "Squashed changes" commits whose messages
+list the original commits by hash, and those commits are usually still in the
+object store. In a shallow clone, run `git fetch --deepen=3000 origin` first.
+Use those commits to find the changes, but judge each one against the
+merge-base code and the net diff.
 
 Output only a numbered list of the candidate fixes. Do not mention, list, or
 explain candidates you considered and rejected, and do not add commentary
