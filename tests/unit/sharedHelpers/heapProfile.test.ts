@@ -58,7 +58,7 @@ describe( "heapProfile", ( ) => {
     expect( profiler.startNative ).toHaveBeenCalledWith( 64, 300 );
     expect( profiler.startJs ).toHaveBeenCalledWith( 256 * 1024 );
 
-    jest.advanceTimersByTime( 10 * MINUTE );
+    jest.advanceTimersByTime( 1 * MINUTE );
     expect( profiler.stopJs ).toHaveBeenCalledWith(
       expect.stringContaining( "\"window\"" ),
       false,
@@ -69,8 +69,10 @@ describe( "heapProfile", ( ) => {
     );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
 
-    // Rests before the next window
-    jest.advanceTimersByTime( 20 * MINUTE );
+    // Rests an hour before the next window
+    jest.advanceTimersByTime( 59 * MINUTE );
+    expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
+    jest.advanceTimersByTime( 1 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 2 );
   } );
 

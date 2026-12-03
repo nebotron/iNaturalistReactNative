@@ -52,10 +52,10 @@ describe( "GroupPhotos undo", ( ) => {
     reloadRemovedGroupPhotoUris( );
   } );
 
-  it( "shows no undo button before anything has changed", ( ) => {
+  it( "disables the undo button before anything has changed", ( ) => {
     useStore.setState( { groupedPhotos: threePhotos( ) } );
     renderComponent( <GroupPhotosContainer /> );
-    expect( screen.queryByTestId( "GroupPhotos.undo" ) ).toBeNull( );
+    expect( screen.getByTestId( "GroupPhotos.undo" ) ).toBeDisabled( );
   } );
 
   it( "undoes a removal, including its removed-photo bookkeeping", ( ) => {
@@ -72,7 +72,7 @@ describe( "GroupPhotos undo", ( ) => {
     expect( useStore.getState( ).groupedPhotos ).toEqual( groups );
     expect( getRemovedGroupPhotoUris( ) ).not.toContain( "ph://DEVICE-2" );
     expect( useStore.getState( ).pendingGroupPhotoDeletionUris ).not.toContain( "ph://DEVICE-2" );
-    expect( screen.queryByTestId( "GroupPhotos.undo" ) ).toBeNull( );
+    expect( screen.getByTestId( "GroupPhotos.undo" ) ).toBeDisabled( );
   } );
 
   it( "undoes a combine, then a separate, one step at a time", ( ) => {
