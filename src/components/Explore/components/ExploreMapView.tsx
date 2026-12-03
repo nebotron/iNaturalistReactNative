@@ -23,6 +23,7 @@ import React, {
 } from "react";
 import type MapView from "react-native-maps";
 import type { Region } from "react-native-maps";
+import { log } from "sharedHelpers/logger";
 import { DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM } from "sharedHelpers/nearbyRadius";
 import { useTranslation } from "sharedHooks";
 import useStore from "stores/useStore";
@@ -61,6 +62,8 @@ const regionForNearby = ( lat: number, lng: number, radiusKm: number ): Region =
     longitudeDelta,
   };
 };
+
+const logger = log.extend( "ExploreMapView" );
 
 const fetchPlaceBounds = async ( placeId: number ) => {
   const place = await fetchPlace( placeId, { fields: { bounding_box_geojson: true } } );
@@ -134,22 +137,33 @@ const ExploreMapView = ( {
   }, [swlat, swlng, nelat, nelng, placeMode] );
 
   const isPlaceSearch = placeMode === EXPLORE_PLACE_MODE.PLACE && !!placeId;
-  const { data: placeBounds, isFetched: placeBoundsFetched } = useQuery( {
+  const {
+    data: placeBounds,
+    error: placeBoundsError,
+    isFetched: placeBoundsFetched,
+  } = useQuery( {
     queryKey: ["exploreV2PlaceBounds", placeId],
     queryFn: ( ) => fetchPlaceBounds( placeId as number ),
     enabled: isPlaceSearch,
     staleTime: Infinity,
   } );
+  const placeBoundsMissing = isPlaceSearch && placeBoundsFetched && !placeBounds;
 
-  // A place search frames the place itself, as tightly as it fits, not just where its
-  // results happen to be. Fall back to the results only if the place's bounding box
-  // can't be had.
+  // Every place should have a bounding box, so not getting one is a bug or a failed request
+  useEffect( ( ) => {
+    if ( !placeBoundsMissing ) return;
+    const reason = placeBoundsError?.message || "none in response";
+    logger.error( `No bounding box for Explore place ${placeId}: ${reason}` );
+  }, [placeBoundsMissing, placeId, placeBoundsError] );
+
+  // A place search frames the place itself, as tightly as it fits. Without its
+  // bounding box there's nothing to frame, so show the whole world.
   const placeRegion = useMemo( ( ): Region | undefined => {
     if ( placeBounds ) return regionFromBounds( placeBounds );
-    return isPlaceSearch && placeBoundsFetched
-      ? boundsRegion
+    return placeBoundsMissing
+      ? WORLDWIDE_REGION
       : undefined;
-  }, [isPlaceSearch, placeBounds, placeBoundsFetched, boundsRegion] );
+  }, [placeBounds, placeBoundsMissing] );
 
   // in explore, we unmount the map when switching between views
   // where ExploreV1 moves it off the screen, still mounted

@@ -28,6 +28,19 @@ jest.mock( "api/places", ( ) => ( {
   default: ( ...args ) => mockFetchPlace( ...args ),
 } ) );
 
+const mockLogError = jest.fn( );
+jest.mock( "sharedHelpers/logger", ( ) => {
+  const makeLogger = ( ) => ( {
+    debug: jest.fn( ),
+    info: jest.fn( ),
+    warn: jest.fn( ),
+    error: ( ...args ) => mockLogError( ...args ),
+    extend: ( ) => makeLogger( ),
+  } );
+  const log = makeLogger( );
+  return { log, logWithoutRemote: log };
+} );
+
 const mockQueryParams = {
   per_page: 20,
   order_by: "created_at",
@@ -169,7 +182,8 @@ describe( "ExploreMapView", ( ) => {
     expect( initialRegion.longitudeDelta ).toBe( 20 );
   } );
 
-  it( "frames the results when a place has no bounding box", async ( ) => {
+  it( "shows the whole world and logs an error when a place has no bounding box", async ( ) => {
+    mockLogError.mockClear( );
     mockFetchPlace.mockResolvedValue( { id: 2 } );
     renderMapView( {
       placeMode: EXPLORE_PLACE_MODE.PLACE,
@@ -177,8 +191,15 @@ describe( "ExploreMapView", ( ) => {
       totalBounds: mockTotalBounds,
     } );
 
-    await waitFor( ( ) => expect( mockFetchPlace ).toHaveBeenCalled( ) );
-    await waitFor( ( ) => expect( mapProps( ).initialRegion.latitude ).toBe( 20 ) );
+    await waitFor( ( ) => expect( mockLogError ).toHaveBeenCalledWith(
+      expect.stringContaining( "No bounding box for Explore place 2" ),
+    ) );
+    expect( animateToRegion ).toHaveBeenCalledWith( expect.objectContaining( {
+      latitude: 0,
+      longitude: 0,
+      latitudeDelta: 180,
+      longitudeDelta: 180,
+    } ) );
   } );
 
   it( "keeps the map up at world scale until a place's bounds load", ( ) => {
