@@ -64,6 +64,37 @@ describe( "ExploreTaxonSearch", ( ) => {
     );
   } );
 
+  it.each( [
+    ["include when the list is empty", [], false],
+    ["the last taxon's exclude state", [
+      { taxon: { id: 1001 }, exclude: false },
+      { taxon: { id: 1002 }, exclude: true },
+    ], true],
+    ["the last taxon's include state", [
+      { taxon: { id: 1001 }, exclude: true },
+      { taxon: { id: 1002 }, exclude: false },
+    ], false],
+  ] )( "adds a taxon defaulting to %s", async ( _label, taxonFilters, exclude ) => {
+    const updateTaxonFilters = jest.fn( );
+    renderComponent(
+      <ExploreTaxonSearch
+        closeModal={jest.fn( )}
+        updateTaxonFilters={updateTaxonFilters}
+        taxonFilters={taxonFilters}
+      />,
+    );
+
+    fireEvent.changeText( screen.getByTestId( "SearchTaxon" ), "Homo" );
+    fireEvent.press( await screen.findByTestId( `Search.taxa.${mockTaxon.id}` ) );
+
+    const updated = updateTaxonFilters.mock.calls[0][0];
+    expect( updated ).toHaveLength( taxonFilters.length + 1 );
+    expect( updated.at( -1 ) ).toEqual( expect.objectContaining( {
+      taxon: expect.objectContaining( { id: mockTaxon.id } ),
+      exclude,
+    } ) );
+  } );
+
   it( "finds observations without a taxon when Unknown is chosen", async ( ) => {
     const closeModal = jest.fn( );
     const onSelectUnknown = jest.fn( );

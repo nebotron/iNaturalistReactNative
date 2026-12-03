@@ -60,9 +60,11 @@ const ExploreTaxonSearch = ( {
     }
     const alreadyAdded = taxonFilters.some( f => f.taxon.id === taxon.id );
     if ( !alreadyAdded ) {
+      // A new taxon takes the include/exclude state of the last one in the list
+      const exclude = taxonFilters.at( -1 )?.exclude ?? false;
       updateTaxonFilters?.( normalizeTaxonFilters( [
         ...taxonFilters,
-        { taxon: toExploreTaxonFilterTaxon( taxon ), exclude: false },
+        { taxon: toExploreTaxonFilterTaxon( taxon ), exclude },
       ] ) );
     }
     closeModal( );
