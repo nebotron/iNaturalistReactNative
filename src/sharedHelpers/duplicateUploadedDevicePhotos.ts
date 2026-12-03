@@ -1,3 +1,4 @@
+import { clearGalleryResume } from "components/PhotoImporter/helpers/galleryResume";
 import type { Asset } from "react-native-image-picker";
 import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
@@ -109,14 +110,18 @@ export const forgetUploadedDevicePhotoUris = (
     return;
   }
 
+  let forgotten = false;
   safeRealmWrite( realm, ( ) => {
     normalizedUris.forEach( uri => {
       const record = realm.objectForPrimaryKey( UploadedDevicePhotoUri.schema.name, uri );
       if ( record ) {
         realm.delete( record );
+        forgotten = true;
       }
     } );
   }, "forgetting uploaded device photo URIs" );
+  // Shown in the photo picker again, maybe above where it resumes
+  if ( forgotten ) clearGalleryResume( );
 };
 
 export const recordUploadedDevicePhotoUrisFromObservation = (

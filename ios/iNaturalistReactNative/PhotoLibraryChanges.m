@@ -2,12 +2,10 @@
 #import <React/RCTBridgeModule.h>
 
 // The Photos library's persistent change history (iOS 16+), for the photo
-// picker (galleryResume.ts). A reopened picker starts its pages at the first
-// photo that wasn't saved last time, skipping the saved photos above it. That
-// is only safe if nothing has since appeared in the skipped stretch: a photo
-// added with an older date (an SD card import, AirDrop, iCloud from another
-// device) or one whose date was edited into it. The change history lists
-// every asset inserted or updated since a token, whoever changed it.
+// picker (galleryResume.ts). A reopened picker reads its pages from the
+// newest photo it showed last time down. Every photo above that was hidden as
+// saved then, so the only ones above it that can be shown now were added, or
+// had their date edited, since: exactly what the change history lists.
 @interface PhotoLibraryChanges : NSObject <RCTBridgeModule>
 @end
 
@@ -29,8 +27,29 @@ RCT_EXPORT_MODULE( );
 }
 
 // More changed assets than this and the caller loads from the top instead:
-// checking them costs more than the skip saves
+// checking them costs more than reading from the top
 static const NSUInteger kMaxChangedAssets = 5000;
+
+static NSString *assetUri( PHAsset *asset )
+{
+  return [NSString stringWithFormat:@"ph://%@", asset.localIdentifier];
+}
+
+// The assets among these identifiers that the picker's CameraRoll.getPhotos
+// would list (its default fetch options: no hidden assets, one per burst),
+// newest first, optionally only those created after a date
+static PHFetchResult<PHAsset *> *fetchListedAssets( NSArray<NSString *> *identifiers,
+                                                    NSDate *after )
+{
+  PHFetchOptions *options = [PHFetchOptions new];
+  options.predicate = after
+    ? [NSPredicate predicateWithFormat:@"localIdentifier IN %@ AND creationDate > %@",
+        identifiers, after]
+    : [NSPredicate predicateWithFormat:@"localIdentifier IN %@", identifiers];
+  options.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"creationDate"
+                                                            ascending:NO]];
+  return [PHAsset fetchAssetsWithOptions:options];
+}
 
 // The library's current change token, archived as base64, or null where
 // change history isn't available
@@ -55,12 +74,14 @@ RCT_EXPORT_METHOD( currentToken:(RCTPromiseResolveBlock)resolve
   }
 }
 
-// Every asset inserted or updated since the token that still exists, as
-// { uri: "ph://<localIdentifier>", timestamp: <creation date, seconds> },
-// like the picker's own nodes. Resolves an object with a null "assets" and
-// the reason when the history can't be read (too old, no full access, too
-// many changes), so the caller knows to load from the top.
+// Every asset inserted or updated since the token that still exists, the
+// picker would list, and was created after afterSeconds (seconds since 1970),
+// as { uri: "ph://<localIdentifier>", timestamp: <creation date, seconds> },
+// newest first, like the picker's own nodes. Resolves an object with a null
+// "assets" and the reason when the history can't be read (too old, no full
+// access, too many changes), so the caller knows to load from the top.
 RCT_EXPORT_METHOD( changedAssetsSince:(NSString *)tokenString
+                   after:(double)afterSeconds
                    resolver:(RCTPromiseResolveBlock)resolve
                    rejecter:(RCTPromiseRejectBlock)reject )
 {
@@ -113,21 +134,82 @@ RCT_EXPORT_METHOD( changedAssetsSince:(NSString *)tokenString
     }
     NSMutableArray *assets = [NSMutableArray arrayWithCapacity:identifiers.count];
     if ( identifiers.count > 0 ) {
-      PHFetchResult<PHAsset *> *fetched =
-        [PHAsset fetchAssetsWithLocalIdentifiers:identifiers.allObjects options:nil];
-      [fetched enumerateObjectsUsingBlock:^( PHAsset *asset, NSUInteger idx, BOOL *stop ) {
-        // The picker can't list an asset without a date in any range
-        if ( !asset.creationDate ) return;
-        [assets addObject:@{
-          @"uri": [NSString stringWithFormat:@"ph://%@", asset.localIdentifier],
-          @"timestamp": @( asset.creationDate.timeIntervalSince1970 ),
+      NSDate *after = [NSDate dateWithTimeIntervalSince1970:afterSeconds];
+      [fetchListedAssets( identifiers.allObjects, after )
+        enumerateObjectsUsingBlock:^( PHAsset *asset, NSUInteger idx, BOOL *stop ) {
+          [assets addObject:@{
+            @"uri": assetUri( asset ),
+            @"timestamp": @( asset.creationDate.timeIntervalSince1970 ),
+          }];
         }];
-      }];
     }
     resolve( @{ @"assets": assets } );
   } else {
     resolve( @{ @"assets": [NSNull null], @"reason": @"ios_15" } );
   }
+}
+
+// The picker's nodes for these ph:// URIs, newest first, shaped as
+// CameraRoll.getPhotos returns them with the fields the picker includes
+// (filename, fileSize, imageSize, location). URIs no longer listed are left out.
+RCT_EXPORT_METHOD( assetNodes:(NSArray<NSString *> *)uris
+                   resolver:(RCTPromiseResolveBlock)resolve
+                   rejecter:(RCTPromiseRejectBlock)reject )
+{
+  NSMutableArray<NSString *> *identifiers = [NSMutableArray arrayWithCapacity:uris.count];
+  for ( NSString *uri in uris ) {
+    [identifiers addObject:[uri hasPrefix:@"ph://"]
+      ? [uri substringFromIndex:5]
+      : uri];
+  }
+  NSMutableArray *nodes = [NSMutableArray arrayWithCapacity:identifiers.count];
+  if ( identifiers.count == 0 ) {
+    resolve( nodes );
+    return;
+  }
+  [fetchListedAssets( identifiers, nil )
+    enumerateObjectsUsingBlock:^( PHAsset *asset, NSUInteger idx, BOOL *stop ) {
+      PHAssetResource *resource = [PHAssetResource assetResourcesForAsset:asset].firstObject;
+      NSNumber *fileSize = resource
+        ? [resource valueForKey:@"fileSize"]
+        : nil;
+      NSString *type = asset.mediaType == PHAssetMediaTypeVideo
+        ? @"video"
+        : ( asset.mediaType == PHAssetMediaTypeImage
+          ? @"image"
+          : ( asset.mediaType == PHAssetMediaTypeAudio
+            ? @"audio"
+            : @"unknown" ) );
+      CLLocation *loc = asset.location;
+      [nodes addObject:@{
+        @"id": asset.localIdentifier,
+        @"type": type,
+        @"subTypes": @[],
+        @"sourceType": [NSNull null],
+        @"group_name": @[],
+        @"image": @{
+          @"uri": assetUri( asset ),
+          @"extension": [NSNull null],
+          @"filename": resource.originalFilename ?: [NSNull null],
+          @"height": @( asset.pixelHeight ),
+          @"width": @( asset.pixelWidth ),
+          @"fileSize": fileSize ?: [NSNull null],
+          @"playableDuration": [NSNull null],
+        },
+        @"timestamp": @( asset.creationDate.timeIntervalSince1970 ),
+        @"modificationTimestamp": @( asset.modificationDate.timeIntervalSince1970 ),
+        @"location": loc
+          ? @{
+            @"latitude": @( loc.coordinate.latitude ),
+            @"longitude": @( loc.coordinate.longitude ),
+            @"altitude": @( loc.altitude ),
+            @"heading": @( loc.course ),
+            @"speed": @( loc.speed ),
+          }
+          : [NSNull null],
+      }];
+    }];
+  resolve( nodes );
 }
 
 @end
