@@ -16,6 +16,7 @@ import Vote from "realmModels/Vote";
 import { log } from "sharedHelpers/logger";
 import { useAuthenticatedInfiniteQuery } from "sharedHooks";
 
+import type { ExplorePageParam } from "../helpers/exploreParams";
 import {
   addPageParamsForExplore,
   getNextPageParamForExplore,
@@ -163,8 +164,20 @@ const useInfiniteExploreScroll = (
     fetchStatus,
   } = useAuthenticatedInfiniteQuery(
     queryKey,
-    async ( params, optsWithAuth ) => {
-      const pageParams = addPageParamsForExplore( { ...baseParams, ...params } );
+    async (
+      { pageParam, locale }: { pageParam?: ExplorePageParam; locale?: string },
+      optsWithAuth: object,
+    ) => {
+      // Only the page and locale from what the query passes in. React Query's
+      // fetch context (queryKey, signal, direction...) went into the request
+      // too, but not when fetching the latest in the background, so the latest
+      // were cached under another request and the first one kept its old
+      // results for good.
+      const { pageParam: _pageParam, ...pageParams } = addPageParamsForExplore( {
+        ...baseParams,
+        ...( locale && { locale } ),
+        pageParam,
+      } );
       const pagedByCursor = baseParams.order_by == null
         || baseParams.order_by === "created_at"
         || baseParams.order_by === "observed_on";

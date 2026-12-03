@@ -111,6 +111,21 @@ describe( "useInfiniteExploreScroll", ( ) => {
     expect( result.current.totalResults ).toEqual( 3 );
   } );
 
+  // The HTTP cache keys responses by request, so the latest have to be asked
+  // for exactly as the cached ones were, or they'd never replace them there
+  it( "asks for the latest results with the same params as the cached ones", async ( ) => {
+    const fromCache = answerFromCache( ["a", "b"] );
+    inatjs.observations.search.mockImplementation( ( ...args ) => fromCache( ...args )
+      ?? Promise.resolve( response( ["c", "a", "b"] ) ) );
+    const { result } = renderExploreScroll( { ...PARAMS, taxon_id: 4 } );
+    await waitFor( ( ) => expect( uuidsOf( result ) ).toEqual( ["c", "a", "b"] ) );
+
+    const [[cachedParams], [latestParams]] = inatjs.observations.search.mock.calls;
+    expect( latestParams ).toEqual( cachedParams );
+    expect( cachedParams ).not.toHaveProperty( "queryKey" );
+    expect( cachedParams ).not.toHaveProperty( "pageParam" );
+  } );
+
   it( "keeps the cached results when the latest can't be fetched", async ( ) => {
     const fromCache = answerFromCache( ["a", "b"] );
     inatjs.observations.search.mockImplementation( ( ...args ) => fromCache( ...args )
