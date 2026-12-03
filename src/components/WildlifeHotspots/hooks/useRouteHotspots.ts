@@ -181,11 +181,15 @@ function routeBbox( coords: RoutePoint[], paddingKm: number ) {
   const latPaddingDeg = paddingKm / KM_PER_DEG_LAT;
   const midLat = ( minLat + maxLat ) / 2;
   const lngPaddingDeg = paddingKm / ( KM_PER_DEG_LAT * Math.cos( ( midLat * Math.PI ) / 180 ) );
+  // The padding setting has no upper bound, and near a pole the longitude
+  // padding grows without limit, so the box is clamped to coordinates
+  // iNaturalist accepts (it answers 422 past ±90 / ±180)
+  const clamp = ( v: number, limit: number ) => Math.min( limit, Math.max( -limit, v ) );
   return {
-    swlat: minLat - latPaddingDeg,
-    swlng: minLng - lngPaddingDeg,
-    nelat: maxLat + latPaddingDeg,
-    nelng: maxLng + lngPaddingDeg,
+    swlat: clamp( minLat - latPaddingDeg, 90 ),
+    swlng: clamp( minLng - lngPaddingDeg, 180 ),
+    nelat: clamp( maxLat + latPaddingDeg, 90 ),
+    nelng: clamp( maxLng + lngPaddingDeg, 180 ),
   };
 }
 
