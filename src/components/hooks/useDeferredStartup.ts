@@ -11,6 +11,7 @@
  */
 import { expireOldClips, retryLabelUploads } from "components/AudioId/audioIdHistory";
 import { cleanupLogFiles } from "components/Developer/logManagementHelpers";
+import { clearRetiredLifeListCaches } from "components/Explore/lifeListCache";
 import { getJWT, isLoggedIn } from "components/LoginSignUp/AuthenticationService";
 import { navigationRef } from "navigation/navigationUtils";
 import { RealmContext } from "providers/contexts";
@@ -172,6 +173,8 @@ const useDeferredStartup = ( ) => {
       await Promise.all( [maintainAnimalCropLog( ), maintainBrightnessLog( )] );
     } );
     const idTrim = deferTask( "trimMmkv", async ( ) => {
+      // Before the trim, so it gives their space back
+      clearRetiredLifeListCaches( );
       zustandMMKVBackingStorage.trim( );
       clearRetiredMmkvData( );
     } );

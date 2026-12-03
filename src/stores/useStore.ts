@@ -45,6 +45,7 @@ export const zustandStorage = {
     return value ?? null;
   },
   removeItem: ( name: string ) => storage.delete( name ),
+  getAllKeys: ( ): string[] => storage.getAllKeys( ),
 };
 
 // Everything in a namespaced slice except its setters, which can't be
