@@ -11,8 +11,10 @@ interface DatePageParam {
   id: number;
 }
 
+export type ExplorePageParam = number | string | DatePageParam | undefined | null;
+
 interface ApiObservationsSearchParamsForInfiniteQuery extends ApiObservationsSearchParams {
-  pageParam: number | string | DatePageParam | undefined | null;
+  pageParam: ExplorePageParam;
 }
 
 // Gets the next page param for Explore given the last page
