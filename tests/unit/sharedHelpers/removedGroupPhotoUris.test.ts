@@ -1,3 +1,5 @@
+import { exists, readDir } from "@dr.pogodin/react-native-fs";
+import { usbStagingPath } from "appConstants/paths";
 import { NativeModules } from "react-native";
 import {
   addRemovedGroupPhotoUris,
@@ -95,6 +97,28 @@ describe( "removedGroupPhotoUris", ( ) => {
     expect( packUri( "file:///staged/IMG_1.CR3" ) ).toBe( "file:///staged/IMG_1.CR3" );
   } );
 
+  const STAGED = `file://${usbStagingPath}/1733000000000_IMG_1.CR3`;
+  const OLD_CONTAINER = "file:///var/mobile/Containers/Data/Application/"
+    + "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0/Documents/usbStaging/1733000000000_IMG_1.CR3";
+
+  it( "stores a staged photo by name and reads it back under this app container", ( ) => {
+    expect( packUri( STAGED ) ).toBe( "usbStaging/1733000000000_IMG_1.CR3" );
+    expect( unpackUri( packUri( OLD_CONTAINER ) ) ).toBe( STAGED );
+    addRemovedGroupPhotoUris( [OLD_CONTAINER] );
+    expect( getRemovedGroupPhotoUris( ) ).toEqual( ["ph://A", STAGED] );
+    expect( addRemovedGroupPhotoUris( [STAGED] ) ).toEqual( [] );
+    jest.advanceTimersByTime( 1000 );
+    expect( stored( ) ).toEqual( ["ph://A", "usbStaging/1733000000000_IMG_1.CR3"] );
+  } );
+
+  it( "saves staged photos stored as whole paths again by name", ( ) => {
+    zustandStorage.setItem( KEY, JSON.stringify( [OLD_CONTAINER] ) );
+    reloadRemovedGroupPhotoUris( );
+    expect( getRemovedGroupPhotoUris( ) ).toEqual( [STAGED] );
+    jest.advanceTimersByTime( 1000 );
+    expect( stored( ) ).toEqual( ["usbStaging/1733000000000_IMG_1.CR3"] );
+  } );
+
   describe( "pruneRemovedGroupPhotoUris", ( ) => {
     const native = NativeModules as { ImageCropper?: { existingAssets?: jest.Mock } };
     const original = native.ImageCropper;
@@ -111,6 +135,18 @@ describe( "removedGroupPhotoUris", ( ) => {
       expect( native.ImageCropper.existingAssets ).toHaveBeenCalledWith( [PH1, PH2] );
       expect( getRemovedGroupPhotoUris( ) ).toEqual( [PH2, "file:///x.jpg"] );
       expect( stored( ) ).toEqual( [packUri( PH2 ), "file:///x.jpg"] );
+    } );
+
+    it( "drops staged and local photos no longer on disk", async ( ) => {
+      native.ImageCropper = undefined;
+      const kept = `file://${usbStagingPath}/1733000000001_IMG_2.CR3`;
+      ( readDir as jest.Mock ).mockResolvedValueOnce( [{ name: "1733000000001_IMG_2.CR3" }] );
+      ( exists as jest.Mock ).mockResolvedValueOnce( false );
+      zustandStorage.setItem( KEY, JSON.stringify( [OLD_CONTAINER, kept, "file:///gone.jpg"] ) );
+      reloadRemovedGroupPhotoUris( );
+      await pruneRemovedGroupPhotoUris( );
+      expect( getRemovedGroupPhotoUris( ) ).toEqual( [kept] );
+      expect( stored( ) ).toEqual( ["usbStaging/1733000000001_IMG_2.CR3"] );
     } );
 
     it( "keeps everything when Photos access isn't full", async ( ) => {

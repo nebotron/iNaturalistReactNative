@@ -17,7 +17,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
-#include <sstream>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -123,16 +124,16 @@ static void reportError( NSString *message, NSString *error )
 // Hermes's Chrome sampling heap profile: a tree of call frames under "head",
 // and "samples", each the size of a sampled object still alive and the node
 // that allocated it. The tree holds every stack JS ran while sampling, not
-// only those that allocated, so it is big: 105MB of JSON for a 13 second
-// window at launch (build ee65ae3), which NSJSONSerialization failed to read
-// and would have needed several times that in objects. This reads it in one
-// pass, keeping per node only its parent and where its name and file are in
-// the text.
+// only those that allocated, so the JSON is big: 105MB for a 13 second window
+// at launch (build ee65ae3) and 53MB for 9 seconds with the app at 952MB, held
+// whole in memory until it was read. So it is never held: this reader is the
+// stream Hermes writes it to, and keeps per node only its id, parent, line,
+// column and the numbers of its name and file in a table of distinct strings.
 struct JsProfileNode {
   long long id = -1;
   int parent = -1;
-  size_t nameAt = 0, nameLen = 0, urlAt = 0, urlLen = 0;
-  long line = -1, column = -1;
+  uint32_t name = 0, url = 0;
+  int line = -1, column = -1;
 };
 struct JsProfileSample {
   long long nodeId = -1;
@@ -141,139 +142,232 @@ struct JsProfileSample {
 struct JsProfile {
   std::vector<JsProfileNode> nodes;
   std::vector<JsProfileSample> samples;
+  std::vector<std::string> strings{ "" };
+  size_t bytes = 0;
   bool ok = false;
 };
 
-static JsProfile parseJsHeapProfile( const std::string &json )
-{
+static std::string unescapeJson( const char *s, size_t len );
+
+class JsProfileReader : public std::streambuf {
+ public:
+  JsProfile profile;
+
+  // Whether the whole profile arrived and was well formed
+  bool finish()
+  {
+    profile.ok = !bad && sawRoot && levels.empty() && state == kBetween
+      && !profile.nodes.empty();
+    stringIds.clear();
+    return profile.ok;
+  }
+
+ protected:
+  std::streamsize xsputn( const char *s, std::streamsize n ) override
+  {
+    profile.bytes += n;
+    std::streamsize i = 0;
+    while ( i < n && !bad ) {
+      if ( state != kInString ) {
+        put( s[i++] );
+        continue;
+      }
+      // Most of the text is inside strings, so they're taken a run at a time
+      std::streamsize j = i;
+      while ( j < n && s[j] != '"' && s[j] != '\\' ) j++;
+      if ( keepText ) text.append( s + i, j - i );
+      i = j;
+      if ( i < n ) put( s[i++] );
+    }
+    return n;
+  }
+  int_type overflow( int_type c ) override
+  {
+    if ( c != traits_type::eof() ) {
+      if ( !bad ) put( (char) c );
+      profile.bytes++;
+    }
+    return traits_type::not_eof( c );
+  }
+
+ private:
   enum Role { kOther, kNode, kCallFrame, kSample, kChildren, kSamples };
+  enum State { kBetween, kInString, kInEscape, kInLiteral };
   struct Level {
     bool object;
     Role role;
     int node;
   };
-  JsProfile out;
   std::vector<Level> levels;
-  const char *base = json.data();
-  const char *p = base;
-  const char *end = base + json.size();
-  const char *key = nullptr;
-  size_t keyLen = 0;
+  State state = kBetween;
   bool expectKey = false;
+  bool stringIsKey = false;
+  // Whether the string being read is kept: a key, or a frame's name or file
+  bool keepText = false;
+  bool sawRoot = false;
+  bool bad = false;
+  std::string key, text;
   JsProfileSample sample;
-  auto keyIs = [&]( const char *name ) {
-    size_t n = strlen( name );
-    return keyLen == n && memcmp( key, name, n ) == 0;
-  };
-  // At an opening quote: past the closing one, giving the raw contents
-  auto scanString = [&]( const char *&at, size_t &len ) {
-    at = ++p;
-    while ( p < end && *p != '"' ) p += *p == '\\' ? 2 : 1;
-    if ( p >= end ) return false;
-    len = p - at;
-    p++;
-    return true;
-  };
-  while ( p < end ) {
-    char c = *p;
-    if ( c == ' ' || c == '\n' || c == '\r' || c == '\t' ) {
-      p++;
-      continue;
+  std::unordered_map<std::string, uint32_t> stringIds;
+
+  bool keyIs( const char *name ) const { return key == name; }
+
+  // Strings are looked up as written, escapes and all; names repeat across
+  // nodes, and few have escapes
+  uint32_t intern( const std::string &raw )
+  {
+    auto found = stringIds.find( raw );
+    if ( found != stringIds.end() ) return found->second;
+    uint32_t id = (uint32_t) profile.strings.size();
+    profile.strings.push_back( raw.find( '\\' ) == std::string::npos
+      ? raw
+      : unescapeJson( raw.data(), raw.size() ) );
+    stringIds.emplace( raw, id );
+    return id;
+  }
+
+  void endString()
+  {
+    state = kBetween;
+    if ( stringIsKey ) {
+      key.swap( text );
+      return;
     }
-    if ( expectKey && c == '"' ) {
-      if ( !scanString( key, keyLen ) ) return out;
-      while ( p < end && *p != ':' ) p++;
-      p++;
-      expectKey = false;
-      continue;
+    if ( levels.empty() ) {
+      bad = true;
+      return;
     }
-    if ( c == ',' ) {
-      p++;
-      expectKey = !levels.empty() && levels.back().object;
-      continue;
-    }
-    if ( c == '{' || c == '[' ) {
-      Level level = { c == '{', kOther, -1 };
-      if ( levels.empty() ) {
-        // the profile itself
-      } else if ( levels.back().object ) {
-        const Level &parent = levels.back();
-        if ( c == '{' && levels.size() == 1 && keyIs( "head" ) ) {
-          level.role = kNode;
-        } else if ( c == '{' && parent.role == kNode && keyIs( "callFrame" ) ) {
-          level = { true, kCallFrame, parent.node };
-        } else if ( c == '[' && parent.role == kNode && keyIs( "children" ) ) {
-          level = { false, kChildren, parent.node };
-        } else if ( c == '[' && levels.size() == 1 && keyIs( "samples" ) ) {
-          level.role = kSamples;
-        }
-      } else if ( c == '{' && levels.back().role == kChildren ) {
-        level.role = kNode;
-      } else if ( c == '{' && levels.back().role == kSamples ) {
-        level.role = kSample;
-        sample = JsProfileSample();
+    const Level &level = levels.back();
+    if ( level.object && level.role == kCallFrame ) {
+      if ( keyIs( "functionName" ) ) {
+        profile.nodes[level.node].name = intern( text );
+      } else if ( keyIs( "url" ) ) {
+        profile.nodes[level.node].url = intern( text );
       }
-      if ( level.role == kNode ) {
-        JsProfileNode node;
-        node.parent = levels.back().object ? -1 : levels.back().node;
-        level.node = (int) out.nodes.size();
-        out.nodes.push_back( node );
-      }
-      levels.push_back( level );
-      p++;
-      expectKey = level.object;
-      continue;
     }
-    if ( c == '}' || c == ']' ) {
-      if ( levels.empty() ) return out;
-      if ( levels.back().role == kSample ) out.samples.push_back( sample );
-      levels.pop_back();
-      p++;
-      expectKey = false;
-      continue;
+  }
+
+  // A number, true, false or null
+  void endLiteral()
+  {
+    state = kBetween;
+    if ( levels.empty() ) {
+      bad = true;
+      return;
     }
-    if ( levels.empty() ) return out;
-    Level &level = levels.back();
-    if ( c == '"' ) {
-      const char *at;
-      size_t len;
-      if ( !scanString( at, len ) ) return out;
-      if ( level.object && level.role == kCallFrame ) {
-        JsProfileNode &node = out.nodes[level.node];
-        if ( keyIs( "functionName" ) ) {
-          node.nameAt = at - base;
-          node.nameLen = len;
-        } else if ( keyIs( "url" ) ) {
-          node.urlAt = at - base;
-          node.urlLen = len;
-        }
-      }
-      continue;
-    }
-    // A number, true, false or null
-    const char *start = p;
-    while ( p < end && *p != ',' && *p != '}' && *p != ']' && *p != ' ' && *p != '\n' ) p++;
-    if ( !level.object || ( c != '-' && ( c < '0' || c > '9' ) ) ) continue;
-    char number[32];
-    size_t n = std::min<size_t>( p - start, sizeof( number ) - 1 );
-    memcpy( number, start, n );
-    number[n] = 0;
-    double value = strtod( number, nullptr );
+    const Level &level = levels.back();
+    char c = text.empty() ? 0 : text[0];
+    if ( !level.object || ( c != '-' && ( c < '0' || c > '9' ) ) ) return;
+    double value = strtod( text.c_str(), nullptr );
     if ( level.role == kNode && keyIs( "id" ) ) {
-      out.nodes[level.node].id = (long long) value;
+      profile.nodes[level.node].id = (long long) value;
     } else if ( level.role == kCallFrame && keyIs( "lineNumber" ) ) {
-      out.nodes[level.node].line = (long) value;
+      profile.nodes[level.node].line = (int) value;
     } else if ( level.role == kCallFrame && keyIs( "columnNumber" ) ) {
-      out.nodes[level.node].column = (long) value;
+      profile.nodes[level.node].column = (int) value;
     } else if ( level.role == kSample && keyIs( "nodeId" ) ) {
       sample.nodeId = (long long) value;
     } else if ( level.role == kSample && keyIs( "size" ) ) {
       sample.size = (uint64_t) value;
     }
   }
-  out.ok = levels.empty() && !out.nodes.empty();
-  return out;
-}
+
+  void open( char c )
+  {
+    Level level = { c == '{', kOther, -1 };
+    if ( levels.empty() ) {
+      if ( sawRoot || c != '{' ) {
+        bad = true;
+        return;
+      }
+      sawRoot = true;
+    } else if ( levels.back().object ) {
+      const Level &parent = levels.back();
+      if ( c == '{' && levels.size() == 1 && keyIs( "head" ) ) {
+        level.role = kNode;
+      } else if ( c == '{' && parent.role == kNode && keyIs( "callFrame" ) ) {
+        level = { true, kCallFrame, parent.node };
+      } else if ( c == '[' && parent.role == kNode && keyIs( "children" ) ) {
+        level = { false, kChildren, parent.node };
+      } else if ( c == '[' && levels.size() == 1 && keyIs( "samples" ) ) {
+        level.role = kSamples;
+      }
+    } else if ( c == '{' && levels.back().role == kChildren ) {
+      level.role = kNode;
+    } else if ( c == '{' && levels.back().role == kSamples ) {
+      level.role = kSample;
+      sample = JsProfileSample();
+    }
+    if ( level.role == kNode ) {
+      JsProfileNode node;
+      node.parent = levels.back().object ? -1 : levels.back().node;
+      level.node = (int) profile.nodes.size();
+      profile.nodes.push_back( node );
+    }
+    levels.push_back( level );
+    expectKey = level.object;
+  }
+
+  void put( char c )
+  {
+    switch ( state ) {
+      case kInString:
+        if ( c == '"' ) {
+          endString();
+        } else {
+          if ( keepText ) text += c;
+          if ( c == '\\' ) state = kInEscape;
+        }
+        return;
+      case kInEscape:
+        if ( keepText ) text += c;
+        state = kInString;
+        return;
+      case kInLiteral:
+        if ( c != ',' && c != '}' && c != ']' && c != ' ' && c != '\n' && c != '\r'
+             && c != '\t' ) {
+          text += c;
+          return;
+        }
+        endLiteral();
+        if ( bad ) return;
+        break;
+      case kBetween:
+        break;
+    }
+    switch ( c ) {
+      case ' ': case '\n': case '\r': case '\t': case ':':
+        return;
+      case ',':
+        expectKey = !levels.empty() && levels.back().object;
+        return;
+      case '{': case '[':
+        open( c );
+        return;
+      case '}': case ']':
+        if ( levels.empty() ) {
+          bad = true;
+          return;
+        }
+        if ( levels.back().role == kSample ) profile.samples.push_back( sample );
+        levels.pop_back();
+        expectKey = false;
+        return;
+      case '"':
+        state = kInString;
+        stringIsKey = expectKey;
+        keepText = stringIsKey
+          || ( !levels.empty() && levels.back().role == kCallFrame
+               && ( keyIs( "functionName" ) || keyIs( "url" ) ) );
+        expectKey = false;
+        text.clear();
+        return;
+      default:
+        state = kInLiteral;
+        text.assign( 1, c );
+    }
+  }
+};
 
 // A JSON string's raw contents, unescaped, as UTF-8
 static std::string unescapeJson( const char *s, size_t len )
@@ -352,14 +446,13 @@ static std::string unescapeJson( const char *s, size_t len )
 
 // One frame as the CPU profiles write it: "name (file:line:column)", 1-based,
 // with ";" (the folded format's separator) made ","
-static std::string jsFrameLabel( const std::string &json, const JsProfileNode &node )
+static std::string jsFrameLabel( const JsProfile &profile, const JsProfileNode &node )
 {
-  std::string name = unescapeJson( json.data() + node.nameAt, node.nameLen );
-  if ( name.empty() ) name = "(anonymous)";
-  std::string url = unescapeJson( json.data() + node.urlAt, node.urlLen );
-  size_t slash = url.rfind( '/' );
-  if ( slash != std::string::npos ) url = url.substr( slash + 1 );
-  std::string label = name;
+  std::string label = profile.strings[node.name];
+  if ( label.empty() ) label = "(anonymous)";
+  const std::string &path = profile.strings[node.url];
+  size_t slash = path.rfind( '/' );
+  std::string url = slash == std::string::npos ? path : path.substr( slash + 1 );
   if ( !url.empty() && node.line >= 0 ) {
     label += " (" + url + ":" + std::to_string( node.line + 1 ) + ":"
       + std::to_string( node.column + 1 ) + ")";
@@ -372,7 +465,7 @@ static std::string jsFrameLabel( const std::string &json, const JsProfileNode &n
 // their root and leaf ends. Each sample stands for about max(size, interval)
 // bytes.
 static std::vector<std::pair<std::string, uint64_t>> jsProfileStacks(
-  const std::string &json, const JsProfile &profile, size_t interval, uint64_t &total )
+  const JsProfile &profile, size_t interval, uint64_t &total )
 {
   std::unordered_map<long long, int> indexById;
   indexById.reserve( profile.nodes.size() );
@@ -410,7 +503,7 @@ static std::vector<std::pair<std::string, uint64_t>> jsProfileStacks(
       }
       auto label = labels.find( i );
       if ( label == labels.end() ) {
-        label = labels.emplace( i, jsFrameLabel( json, profile.nodes[i] ) ).first;
+        label = labels.emplace( i, jsFrameLabel( profile, profile.nodes[i] ) ).first;
       }
       folded += label->second;
     }
@@ -419,23 +512,22 @@ static std::vector<std::pair<std::string, uint64_t>> jsProfileStacks(
   return stacks;
 }
 
-static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
+static void reportJsProfile( std::shared_ptr<JsProfile> profile, size_t interval,
                              NSDictionary *context, NSDictionary *fieldsIn )
 {
   HP_ENTER_HOOK();
   @autoreleasepool {
     NSMutableDictionary *fields = [fieldsIn mutableCopy];
     [fields addEntriesFromDictionary:context];
-    fields[@"profileBytes"] = @( json->size() );
-    JsProfile profile = parseJsHeapProfile( *json );
-    if ( !profile.ok ) {
+    fields[@"profileBytes"] = @( profile->bytes );
+    if ( !profile->ok ) {
       fields[@"error"] = @"unreadable profile";
       hpReport( @"js_heap_profile", fields );
       HP_LEAVE_HOOK();
       return;
     }
     uint64_t total = 0;
-    auto folded = jsProfileStacks( *json, profile, interval, total );
+    auto folded = jsProfileStacks( *profile, interval, total );
     std::vector<std::pair<NSString *, uint64_t>> stacks;
     stacks.reserve( folded.size() );
     for ( const auto &stack : folded ) {
@@ -445,8 +537,9 @@ static void reportJsProfile( std::shared_ptr<std::string> json, size_t interval,
       stacks.push_back( { text ?: @"(unreadable)", stack.second } );
     }
     fields[@"liveMB"] = @( round( total / 1048576.0 * 10 ) / 10 );
-    fields[@"samples"] = @( profile.samples.size() );
-    fields[@"nodes"] = @( profile.nodes.size() );
+    fields[@"samples"] = @( profile->samples.size() );
+    fields[@"nodes"] = @( profile->nodes.size() );
+    fields[@"strings"] = @( profile->strings.size() );
     fields[@"folded"] = foldedText( stacks );
     hpReport( @"js_heap_profile", fields );
   }
@@ -480,13 +573,14 @@ static bool stopJsSampling( jsi::Runtime &rt, const std::string &contextJson, bo
   jsSampling = false;
   double started = CACurrentMediaTime();
   double collectMs = 0;
-  auto stream = std::make_shared<std::ostringstream>();
+  JsProfileReader reader;
+  std::ostream stream( &reader );
   try {
     if ( collectFirst ) {
       rt.instrumentation().collectGarbage( "heap_profile" );
       collectMs = ( CACurrentMediaTime() - started ) * 1000;
     }
-    rt.instrumentation().stopHeapSampling( *stream );
+    rt.instrumentation().stopHeapSampling( stream );
   } catch ( const std::exception &e ) {
     reportError( @"js_heap_profile_error", @( e.what() ) );
     return false;
@@ -509,13 +603,13 @@ static bool stopJsSampling( jsi::Runtime &rt, const std::string &contextJson, bo
     fields[@"heapInfo"] = heap;
   } catch ( ... ) {
   }
-  // Moved out of the stream rather than copied: a profile can be over 100MB
-  auto json = std::make_shared<std::string>( std::move( *stream ).str() );
-  stream.reset();
+  stream.flush();
+  reader.finish();
+  auto profile = std::make_shared<JsProfile>( std::move( reader.profile ) );
   size_t interval = jsInterval;
   NSDictionary *context = parseContext( contextJson );
   dispatch_async( hpQueue, ^{
-    reportJsProfile( json, interval, context, fields );
+    reportJsProfile( profile, interval, context, fields );
   } );
   return true;
 }
