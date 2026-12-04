@@ -1,4 +1,4 @@
-import { readJpegFocusDistance } from "sharedHelpers/focusDistance";
+import { readAppleFocusInfo, readJpegFocusDistance } from "sharedHelpers/focusDistance";
 
 /* eslint-disable no-bitwise -- building binary fixture bytes */
 // A minimal little-endian Canon TIFF block: IFD0 -> Exif IFD -> MakerNote ->
@@ -21,6 +21,81 @@ const canonTiff = ( upper: number, lower: number ): number[] => {
     u16( value );
   }
   return tiff;
+};
+
+// The same Canon block with each part in a chosen byte order: the TIFF
+// itself, and the MakerNote (which a rewrite can leave in its original order).
+// `shotInfoSize` is ShotInfo's first value, its size in bytes on a real Canon.
+const orderedCanonTiff = (
+  little: boolean,
+  makerLittle: boolean,
+  shotInfoSize: number,
+): number[] => {
+  const tiff: number[] = [];
+  const u16 = ( v: number, le = little ) => tiff.push( ...( le
+    ? [v & 0xff, ( v >> 8 ) & 0xff]
+    : [( v >> 8 ) & 0xff, v & 0xff] ) );
+  const u32 = ( v: number, le = little ) => ( le
+    ? [u16( v & 0xffff, le ), u16( v >>> 16, le )]
+    : [u16( v >>> 16, le ), u16( v & 0xffff, le )] );
+  const entry = ( tag: number, type: number, count: number, value: number, le = little ) => {
+    u16( tag, le ); u16( type, le ); u32( count, le ); u32( value, le );
+  };
+  tiff.push( ...( little
+    ? [0x49, 0x49]
+    : [0x4d, 0x4d] ) ); u16( 42 ); u32( 8 );
+  u16( 1 ); entry( 0x8769, 4, 1, 26 ); u32( 0 );
+  u16( 1 ); entry( 0x927c, 7, 30, 44 ); u32( 0 );
+  u16( 1, makerLittle ); entry( 0x0004, 3, 34, 62, makerLittle ); u32( 0, makerLittle );
+  for ( let i = 0; i < 34; i += 1 ) {
+    let value = 0;
+    if ( i === 0 ) value = shotInfoSize;
+    if ( i === 19 ) value = 664;
+    if ( i === 20 ) value = 742;
+    u16( value, makerLittle );
+  }
+  return tiff;
+};
+
+// A big-endian iPhone TIFF block: IFD0 -> Exif IFD -> an Apple maker note
+// ("Apple iOS\0", version, "MM", then an IFD whose offsets count from the
+// maker note's start).
+const appleTiff = ( ): number[] => {
+  const be = ( v: number, size: number ) => Array.from(
+    { length: size },
+    ( _, i ) => ( v >>> ( 8 * ( size - 1 - i ) ) ) & 0xff,
+  );
+  const entry = ( tag: number, type: number, count: number, value: number ) => [
+    ...be( tag, 2 ), ...be( type, 2 ), ...be( count, 4 ), ...be( value >>> 0, 4 ),
+  ];
+  const tags = 5;
+  const ifdEnd = 14 + 2 + ( 12 * tags ) + 4;
+  const maker = [
+    ...[..."Apple iOS"].map( c => c.charCodeAt( 0 ) ), 0, 0, 1, 0x4d, 0x4d,
+    ...be( tags, 2 ),
+    ...entry( 0x0001, 9, 1, 16 ),
+    ...entry( 0x000c, 10, 2, ifdEnd ),
+    ...entry( 0x002f, 9, 1, 56 ),
+    ...entry( 0x0038, 9, 1, 383 ),
+    ...entry( 0x003d, 9, 1, 92 ),
+    ...be( 0, 4 ),
+    // 1.1328125 and 0.359375
+    ...be( 145, 4 ), ...be( 128, 4 ), ...be( 46, 4 ), ...be( 128, 4 ),
+  ];
+  return [
+    0x4d, 0x4d, ...be( 42, 2 ), ...be( 8, 4 ),
+    ...be( 1, 2 ), ...entry( 0x8769, 4, 1, 26 ), ...be( 0, 4 ),
+    ...be( 1, 2 ), ...entry( 0x927c, 7, maker.length, 44 ), ...be( 0, 4 ),
+    ...maker,
+  ];
+};
+
+const jpegWith = ( tiff: number[] ): string => {
+  const app1 = [..."Exif\0\0"].map( c => c.charCodeAt( 0 ) ).concat( tiff );
+  const length = app1.length + 2;
+  return String.fromCharCode(
+    ...[0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 0xff, ...app1, 0xff, 0xda],
+  );
 };
 
 const ascii = ( text: string ) => [...text].map( c => c.charCodeAt( 0 ) );
@@ -78,5 +153,51 @@ describe( "readJpegFocusDistance", ( ) => {
   it( "reads the distance from a Canon HEIF's Exif item", async ( ) => {
     const data = canonHeif( 664, 742 );
     expect( await readJpegFocusDistance( reader( data ), data.length ) ).toBeCloseTo( 7.03 );
+  } );
+
+  it( "reads a Canon block stored big-endian", async ( ) => {
+    const data = jpegWith( orderedCanonTiff( false, false, 0 ) );
+    expect( await readJpegFocusDistance( reader( data ), data.length ) ).toBeCloseTo( 7.03 );
+  } );
+
+  it( "reads a little-endian MakerNote left in a big-endian rewrite", async ( ) => {
+    const data = jpegWith( orderedCanonTiff( false, true, 68 ) );
+    expect( await readJpegFocusDistance( reader( data ), data.length ) ).toBeCloseTo( 7.03 );
+  } );
+
+  it( "doesn't believe the other byte order without ShotInfo's size", async ( ) => {
+    const data = jpegWith( orderedCanonTiff( false, true, 0 ) );
+    let reason = "";
+    expect( await readJpegFocusDistance( reader( data ), data.length, miss => {
+      reason = miss;
+    } ) ).toBeNull( );
+    expect( reason ).toBe( "no_shot_info" );
+  } );
+
+  it( "gives no distance for an iPhone photo", async ( ) => {
+    const data = jpegWith( appleTiff( ) );
+    let reason = "";
+    expect( await readJpegFocusDistance( reader( data ), data.length, miss => {
+      reason = miss;
+    } ) ).toBeNull( );
+    expect( reason ).toBe( "apple_makernote" );
+  } );
+} );
+
+describe( "readAppleFocusInfo", ( ) => {
+  it( "reads the focus fields of an iPhone's maker note", async ( ) => {
+    const data = jpegWith( appleTiff( ) );
+    expect( await readAppleFocusInfo( reader( data ), data.length ) ).toEqual( {
+      makerNoteVersion: 16,
+      focusDistanceRange: [1.1328125, 0.359375],
+      focusPosition: 56,
+      afMeasuredDepth: 383,
+      afConfidence: 92,
+    } );
+  } );
+
+  it( "returns null for a photo without an Apple maker note", async ( ) => {
+    const data = canonJpeg( 664, 742 );
+    expect( await readAppleFocusInfo( reader( data ), data.length ) ).toBeNull( );
   } );
 } );

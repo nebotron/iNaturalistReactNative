@@ -94,7 +94,7 @@ export function boxes( bytes: Bytes, start: number, end: number ): Box[] {
 
 // ─── TIFF ────────────────────────────────────────────────────────────────────
 
-interface IfdEntry {
+export interface IfdEntry {
   tag: number;
   type: number;
   count: number;
@@ -105,23 +105,37 @@ const TYPE_SIZES: Record<number, number> = {
   1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8,
 };
 
+// Whether the TIFF block at `base` is little-endian ("II"), big-endian
+// ("MM"), or not a TIFF block at all (null).
+export const tiffIsLittleEndian = ( bytes: Bytes, base: number ): boolean | null => {
+  const order = bytes.text( base, 2 );
+  if ( order === "II" ) return true;
+  if ( order === "MM" ) return false;
+  return null;
+};
+
+export const readU16 = ( bytes: Bytes, offset: number, little: boolean ) => ( little
+  ? bytes.u16le( offset )
+  : bytes.u16be( offset ) );
+
+export const readU32 = ( bytes: Bytes, offset: number, little: boolean ) => ( little
+  ? bytes.u32le( offset )
+  : bytes.u32be( offset ) );
+
 // Parses the IFD at `base + ifdOffset` of the TIFF block starting at `base`
 // (value offsets are relative to `base`); with no ifdOffset, its first IFD.
+// The byte order comes from the block's header unless `little` is given, as
+// it has to be for a maker note, which is a bare IFD with no header.
 export function parseTiff(
   bytes: Bytes,
   base: number,
   ifdOffset?: number,
+  little: boolean | null = tiffIsLittleEndian( bytes, base ),
 ): Map<number, IfdEntry> {
   const entries = new Map<number, IfdEntry>( );
-  if ( base + 8 > bytes.length ) return entries;
-  const little = bytes.text( base, 2 ) === "II";
-  if ( !little && bytes.text( base, 2 ) !== "MM" ) return entries;
-  const u16 = ( o: number ) => ( little
-    ? bytes.u16le( o )
-    : bytes.u16be( o ) );
-  const u32 = ( o: number ) => ( little
-    ? bytes.u32le( o )
-    : bytes.u32be( o ) );
+  if ( base + 8 > bytes.length || little === null ) return entries;
+  const u16 = ( o: number ) => readU16( bytes, o, little );
+  const u32 = ( o: number ) => readU32( bytes, o, little );
   const ifd = base + ( ifdOffset ?? u32( base + 4 ) );
   if ( ifd + 2 > bytes.length ) return entries;
   const count = u16( ifd );
@@ -146,11 +160,16 @@ export function parseTiff(
 // cm at int16 indexes 19 and 20 (ExifTool's FocusDistanceUpper/Lower; which
 // is the near end varies by body). 0 means unknown and 65535 infinity. Returns
 // the middle of the range in metres, as ExifTool's depth-of-field does.
-// Canon writes its MakerNote little-endian.
-export function canonFocusDistance( bytes: Bytes, shotInfo?: IfdEntry ): number | null {
+// Canon writes its MakerNote little-endian; `little` is false for one a
+// rewritten file stored big-endian.
+export function canonFocusDistance(
+  bytes: Bytes,
+  shotInfo?: IfdEntry,
+  little = true,
+): number | null {
   if ( !shotInfo || shotInfo.type !== 3 || shotInfo.count < 21 ) return null;
-  const upper = bytes.u16le( shotInfo.valueOffset + 38 );
-  const lower = bytes.u16le( shotInfo.valueOffset + 40 );
+  const upper = readU16( bytes, shotInfo.valueOffset + 38, little );
+  const lower = readU16( bytes, shotInfo.valueOffset + 40, little );
   if ( !upper || !lower || upper === 0xffff || lower === 0xffff ) return null;
   return ( upper + lower ) / 200;
 }

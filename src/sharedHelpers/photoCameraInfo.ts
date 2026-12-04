@@ -3,7 +3,7 @@ import type { ExifTags } from "@lodev09/react-native-exify";
 import * as Exify from "@lodev09/react-native-exify";
 import { CameraRoll } from "@react-native-camera-roll/camera-roll";
 import exifUri from "sharedHelpers/exifUri";
-import { readFocusDistanceFromFile } from "sharedHelpers/focusDistance";
+import { readAppleFocusInfoFromFile, readFocusDistanceFromFile } from "sharedHelpers/focusDistance";
 import { log } from "sharedHelpers/logger";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 
@@ -111,6 +111,13 @@ export const formatCameraInfo = ( tags?: ExifTags | null ): PhotoCameraInfo | nu
 // same way on every photo.
 const loggedMisses = new Set<string>( );
 
+// The file behind a photo uri, which for a ph:// uri is the library asset's.
+const filePathFor = async ( uri: string ): Promise<string | null | undefined> => (
+  uri.startsWith( "ph://" )
+    ? ( await CameraRoll.iosGetImageDataById( uri.slice( "ph://".length ) ) ).node.image.filepath
+    : uri
+);
+
 // Canon keeps the focus distance in its MakerNote, which Exify doesn't read,
 // so read it from the file: the local copy when copyFocusDistance couldn't
 // (photos imported from ph:// uris), or the library original behind one.
@@ -120,10 +127,7 @@ const readCanonFocusDistance = async ( uri: string, model: string ): Promise<num
     : "file";
   let reason = "";
   try {
-    const path = uri.startsWith( "ph://" )
-      ? ( await CameraRoll.iosGetImageDataById( uri.slice( "ph://".length ) ) )
-        .node.image.filepath
-      : uri;
+    const path = await filePathFor( uri );
     // The scheme and extension only: a path names the user's file.
     source += `:${path?.split( "?" )[0].split( "." ).pop( )?.toLowerCase( ) ?? "none"}`;
     const distance = path
@@ -138,6 +142,37 @@ const readCanonFocusDistance = async ( uri: string, model: string ): Promise<num
   } catch ( error ) {
     logger.warn( `photo_focus_distance_unreadable: ${model} ${source}`, error );
     return null;
+  }
+};
+
+// Enough photos a session to calibrate against measured distances, without
+// a line per photo when a whole library is backfilled.
+const APPLE_FOCUS_LOG_LIMIT = 200;
+let appleFocusLogged = 0;
+
+// Logs what an iPhone photo's maker note says about focus, to find out which
+// field (if any) is the distance to the subject; see AppleFocusInfo. The
+// capture time and lens let a line be matched to a photo taken at a measured
+// distance.
+const logAppleFocusInfo = async ( uri: string, tags: ExifTags ) => {
+  if ( appleFocusLogged >= APPLE_FOCUS_LOG_LIMIT ) return;
+  try {
+    const path = await filePathFor( uri );
+    const info = path
+      ? await readAppleFocusInfoFromFile( path )
+      : null;
+    if ( !info ) return;
+    appleFocusLogged += 1;
+    logger.infoWithExtra( "photo_apple_focus", {
+      model: String( tags.Model ?? "" ),
+      lens: String( tags.LensModel ?? "" ),
+      taken: String( tags.DateTimeOriginal ?? "" ),
+      focalLength: Number( tags.FocalLength ?? -1 ),
+      ...info,
+      focusDistanceRange: info.focusDistanceRange?.join( "," ),
+    } );
+  } catch ( error ) {
+    logger.info( "photo_apple_focus_unreadable", error );
   }
 };
 
@@ -169,6 +204,9 @@ export const readCameraInfo = async ( uri: string ): Promise<PhotoCameraInfo | n
     if ( /canon/i.test( model ) ) {
       const distance = await readCanonFocusDistance( uri, model );
       if ( distance ) tags = { ...tags, SubjectDistance: distance };
+    } else if ( /apple/i.test( model ) ) {
+      // Only logged, so the camera info doesn't wait for it.
+      logAppleFocusInfo( uri, tags );
     }
   }
   const info = formatCameraInfo( tags );
