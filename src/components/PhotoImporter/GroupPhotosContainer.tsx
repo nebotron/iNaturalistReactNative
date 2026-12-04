@@ -47,9 +47,6 @@ import {
   requestQueuedDeletionAlbumSync,
   unqueueRemovedGroupPhotoUris,
 } from "sharedHelpers/queuedDeletionAlbum";
-import logRawImportMetadata, {
-  localFileUrisForObservations,
-} from "sharedHelpers/rawImportMetadataLog";
 import {
   addRemovedGroupPhotoUris,
   restoreRemovedGroupPhotoUris,
@@ -605,9 +602,6 @@ const GroupPhotosContainer = ( ) => {
     // hiding photos that never became an observation.
     const failedDevicePhotoUris: string[] = [];
     let defaultsApplied = false;
-    // Once per import, and only when a raw came through: what the file held,
-    // and how much of it survived into the JPEG the observation carries.
-    let rawMetadataLogged = false;
     // One Photos-library transaction (and so one iOS consent alert) for the
     // whole import, however many batches its location writes arrive in.
     beginLocationWriteBatch( );
@@ -650,23 +644,6 @@ const GroupPhotosContainer = ( ) => {
         if ( observationsToSave.length === 0 ) {
           // eslint-disable-next-line no-continue
           continue;
-        }
-
-        if ( !rawMetadataLogged ) {
-          rawMetadataLogged = true;
-          const sourceUris = batch.flatMap( group => ( group.photos || [] ).map(
-            photo => photo.image?.cropOriginalUri || photo.image?.uri,
-          ) );
-          // Reads a header and one record rather than the whole file.
-          // eslint-disable-next-line no-await-in-loop
-          await logRawImportMetadata(
-            sourceUris,
-            localFileUrisForObservations( observationsToSave ),
-          ).catch( error => {
-            logger.error( "Failed to report raw import metadata", error );
-            return null;
-          } );
-          endStep( "rawMetadataMs" );
         }
 
         // Save each observation and auto-fill tracked location for any that

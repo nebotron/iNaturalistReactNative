@@ -8,7 +8,7 @@ import {
   canonFocusDistance,
   isCanonRawUri,
   parseTiff,
-  readCr3SummaryFromFile,
+  readCr3FocusDistanceFromFile,
 } from "sharedHelpers/cr3Metadata";
 import exifUri from "sharedHelpers/exifUri";
 import { log } from "sharedHelpers/logger";
@@ -150,7 +150,7 @@ export async function readFocusDistanceFromFile(
   onMiss?: OnMiss,
 ): Promise<number | null> {
   if ( isCanonRawUri( pathOrUri ) ) {
-    const distance = ( await readCr3SummaryFromFile( pathOrUri ) )?.focusDistance ?? null;
+    const distance = await readCr3FocusDistanceFromFile( pathOrUri );
     if ( distance === null ) onMiss?.( "raw_without_distance" );
     return distance;
   }

@@ -40,7 +40,8 @@ const callFaveApi = ( apiFn, { uuid, justUploaded }, optsWithAuth ) => ( justUpl
 
 // TEMPORARY: remove the duplicate-fave cleanup (this, ownFaveCount, the
 // dedupeFaves mutation and the effect that calls it) once duplicates already
-// on the server have been cleaned up. Before toggleFave's in-flight guard,
+// on the server have been cleaned up, i.e. once `faves_deduped` stops showing up
+// in the app log. Before toggleFave's in-flight guard,
 // taps that queued up while the JS thread was busy each sent a fave, and the
 // server stored every one (observation 416051144 got four from one user).
 // The server's unfave deletes all of a user's faves on an observation, so one
@@ -240,6 +241,7 @@ const FaveButton = ( {
     {
       onSuccess: ( ) => {
         requestInFlightRef.current = false;
+        logger.info( `faves_deduped ${ownFaveCount} on ${uuid || ""}` );
         // Collapses this user's local faves to one as well.
         writeLocalFave( true );
         setLoading( false );
