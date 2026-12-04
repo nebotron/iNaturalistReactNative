@@ -54,7 +54,9 @@ The Zustand slice (`createUploadObservationsSlice`) manages:
 7. When queue empty: `completeUploads()` → status = `COMPLETE`
 8. UI resets after 5 seconds (`MS_BEFORE_TOOLBAR_RESET`)
 
-**Timeout**: Each observation upload limited to 5 minutes (300,000ms) via `setTimeout` + `AbortController.abort()`.
+**Timeout**: Each observation upload is aborted after 5 minutes (`uploadTimeoutMinutes`) without progress, via `setTimeout` + `AbortController.abort()` (`uploaders/utils/uploadAbort.ts`). The worker restarts the timer on every `INCREMENT_SINGLE_UPLOAD_PROGRESS` event for that observation, so each finished photo, sound, attachment or observation save buys another 5 minutes; the limit is on a step that stalls, not on the whole upload.
+
+**Background execution**: On iOS 26, `useContinuedUploadTask` holds a continued-processing task (`BGContinuedProcessingTask`, `ios/iNaturalistReactNative/BackgroundUploads.m`) for the whole batch, so uploads keep running after the user leaves the app, with progress shown in system UI. It can only be requested from the foreground: a batch that starts in the background asks the next time the app is in front. If the system expires it, or the user cancels it from that UI, uploads continue under the shared ~30 s background task (`sharedHelpers/backgroundExecution.ts`), which is all older iOS versions and Android's foreground service get.
 
 ## Unsynced Detection
 

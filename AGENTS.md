@@ -168,7 +168,7 @@ The upload system (`src/uploaders/`) handles offline-first observation uploads:
 - `mediaUploader.ts` - Uploads photos/sounds to the iNaturalist API (`inatjs.photos.create`/`sounds.create`), then associates them with observations
 - Upload queue is held in Zustand (`createUploadObservationsSlice.uploadQueue`), not in Realm. (The Realm `QueueItem` model is a separate settings-sync work queue used by `useWorkQueue` for `locale-change`/`taxon-names-change`.)
 - Zustand slice `createUploadObservationsSlice` manages upload state and progress
-- Uploads use keep-awake and can continue briefly while in-flight if the app is backgrounded, but there is no dedicated background/headless upload task
+- Uploads use keep-awake. On iOS 26 a continued-processing task (`BackgroundUploads.m`) keeps a batch running after the user leaves the app; elsewhere uploads continue only briefly once backgrounded
 
 **Details:** the four-step pipeline, error-recovery table, and timeout/keep-awake rules are in `agent-docs/architecture/upload-system.md`.
 

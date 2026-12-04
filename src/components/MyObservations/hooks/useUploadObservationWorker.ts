@@ -37,6 +37,7 @@ import {
 } from "uploaders/utils/progressTracker";
 import createUploadAbortController from "uploaders/utils/uploadAbort";
 
+import useContinuedUploadTask from "./useContinuedUploadTask";
 import { MS_BEFORE_TOOLBAR_RESET, MS_BEFORE_UPLOAD_TIMES_OUT } from "./useUploadObservations";
 
 const logger = log.extend( "useUploadObservationWorker" );
@@ -89,6 +90,8 @@ const useUploadObservationWorker = ( ) => {
   const abortController = useStore( storeState => storeState.abortController );
 
   const { t } = useTranslation( );
+
+  useContinuedUploadTask( );
 
   useEffect( () => {
     // eslint-disable-next-line no-undef
