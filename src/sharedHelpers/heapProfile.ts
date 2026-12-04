@@ -41,6 +41,11 @@ let started = false;
 let jsUnavailable = false;
 let windowStartedAt: number | null = null;
 let windowEndedAt = -Infinity;
+// Ends the window on time. The 60 s check below skips while the app isn't
+// active (under the system photo picker, say), and windows meant to last a
+// minute ran 136-401 s (builds 1202-1203). While one is open Hermes keeps a
+// tree of every JS call path it has run, which held 100-640 MB by then.
+let windowTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHighWaterReportAt = -Infinity;
 
 const binding = ( ): HeapProfilerBinding | undefined => (
@@ -56,6 +61,10 @@ const endWindow = ( reason: string, collectFirst: boolean ) => {
   const profiler = binding( );
   if ( !profiler || windowStartedAt === null ) return;
   windowStartedAt = null;
+  if ( windowTimer !== null ) {
+    clearTimeout( windowTimer );
+    windowTimer = null;
+  }
   windowEndedAt = Date.now( );
   profiler.stopJs( context( reason ), collectFirst );
   profiler.reportNative( context( reason ), "window" );
@@ -67,6 +76,10 @@ const startWindow = ( ) => {
   if ( !profiler || jsUnavailable || intervalKB <= 0 ) return;
   if ( profiler.startJs( intervalKB * 1024 ) ) {
     windowStartedAt = Date.now( );
+    windowTimer = setTimeout(
+      ( ) => endWindow( "window", false ),
+      getTunable( "jsHeapSampleMinutes" ) * 60 * 1000,
+    );
   } else {
     // Hermes without memory instrumentation; the native side said why
     jsUnavailable = true;
@@ -76,11 +89,9 @@ const startWindow = ( ) => {
 const check = ( ) => {
   if ( AppState.currentState !== "active" ) return;
   const now = Date.now( );
-  if ( windowStartedAt !== null ) {
-    if ( now - windowStartedAt >= getTunable( "jsHeapSampleMinutes" ) * 60 * 1000 ) {
-      endWindow( "window", false );
-    }
-  } else if ( now - windowEndedAt >= getTunable( "jsHeapPauseMinutes" ) * 60 * 1000 ) {
+  // An open window ends on its own timer (startWindow)
+  if ( windowStartedAt !== null ) return;
+  if ( now - windowEndedAt >= getTunable( "jsHeapPauseMinutes" ) * 60 * 1000 ) {
     startWindow( );
   }
 };

@@ -76,6 +76,20 @@ describe( "heapProfile", ( ) => {
     expect( profiler.startJs ).toHaveBeenCalledTimes( 2 );
   } );
 
+  it( "ends a window on time while the app is inactive", ( ) => {
+    const profiler = makeBinding( );
+    globals.__inatHeapProfiler = profiler;
+    start( );
+    // Under the system photo picker, say
+    Object.defineProperty( AppState, "currentState", { value: "inactive", configurable: true } );
+    jest.advanceTimersByTime( 1 * MINUTE );
+    expect( profiler.stopJs ).toHaveBeenCalledTimes( 1 );
+    expect( profiler.stopJs ).toHaveBeenCalledWith(
+      expect.stringContaining( "\"window\"" ),
+      false,
+    );
+  } );
+
   it( "ends a window on backgrounding, after a full collection", ( ) => {
     const profiler = makeBinding( );
     globals.__inatHeapProfiler = profiler;
