@@ -330,7 +330,8 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and
   `button_stuck_loading` cover a responsive thread and a control that has
-  latched.
+  latched. On iOS, `perf_transition_js` names the JS functions sampled
+  during each slow transition and slow UI work, by `from > to` label.
 - **Sentinel files** (`sharedHelpers/sentinelFiles.ts`) - Debug difficult hardware issues:
   - Created at flow start, deleted on success
   - Log stages during flow (e.g., camera permissions, save photo, location fetch)

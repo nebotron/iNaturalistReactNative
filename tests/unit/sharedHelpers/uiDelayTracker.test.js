@@ -14,6 +14,11 @@ jest.mock( "sharedHelpers/logger", ( ) => ( {
   },
 } ) );
 
+const mockMarkSlowSpan = jest.fn( );
+jest.mock( "sharedHelpers/powerProfile", ( ) => ( {
+  markSlowSpan: ( ...args ) => mockMarkSlowSpan( ...args ),
+} ) );
+
 let mockCurrentRouteName = "MyObservations";
 jest.mock( "navigation/navigationUtils", ( ) => ( {
   getCurrentRoute: ( ) => ( { name: mockCurrentRouteName } ),
@@ -52,6 +57,18 @@ describe( "uiDelayTracker", ( ) => {
     );
   } );
 
+  it( "has the CPU profiler name the JS that ran while the user waited", ( ) => {
+    markNavigationDispatched( );
+    Date.now.mockReturnValue( 3_500 );
+
+    trackScreenTransition( { fromScreen: "ExploreResults", toScreen: "AdvancedSearch" } );
+    Date.now.mockReturnValue( 4_200 );
+    trackUiWork( "camera_prepare_and_navigate", 3_500 );
+
+    expect( mockMarkSlowSpan ).toHaveBeenCalledWith( "ExploreResults > AdvancedSearch", 2_500 );
+    expect( mockMarkSlowSpan ).toHaveBeenCalledWith( "work: camera_prepare_and_navigate", 700 );
+  } );
+
   it( "ignores a transition fast enough not to notice", ( ) => {
     markNavigationDispatched( );
     Date.now.mockReturnValue( 1_100 );
@@ -59,6 +76,7 @@ describe( "uiDelayTracker", ( ) => {
     trackScreenTransition( { fromScreen: "MyObservations", toScreen: "ObsEdit" } );
 
     expect( mockInfoWithExtra ).not.toHaveBeenCalled( );
+    expect( mockMarkSlowSpan ).not.toHaveBeenCalled( );
   } );
 
   it( "does not charge a transition for a tap that changed no screen", ( ) => {

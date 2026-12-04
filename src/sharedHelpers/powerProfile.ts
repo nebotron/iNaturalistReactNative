@@ -7,6 +7,7 @@ import { NativeModules } from "react-native";
 interface PowerProfileModule {
   setScreen: ( screen: string ) => void;
   setActivity?: ( activity: string, active: boolean ) => void;
+  markSlowSpan?: ( label: string, ms: number ) => void;
 }
 
 const powerProfile = ( NativeModules as {
@@ -23,6 +24,14 @@ const setPowerProfileScreen = ( screen: string | undefined ) => {
 // open) isn't charged to that screen alone.
 export const setPowerProfileActivity = ( activity: string, active: boolean ) => {
   powerProfile?.setActivity?.( activity, active );
+};
+
+// A wait that just ended, `ms` long: the CPU profiler reports the JS samples
+// taken during it under `label` ("perf_transition_js" in the app log), since
+// its regular summaries fold a minute of samples together. iOS release
+// builds only.
+export const markSlowSpan = ( label: string, ms: number ) => {
+  powerProfile?.markSlowSpan?.( label, ms );
 };
 
 export default setPowerProfileScreen;

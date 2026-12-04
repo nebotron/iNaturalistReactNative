@@ -7,6 +7,8 @@
 #import <pthread.h>
 #import <sys/resource.h>
 
+#include <chrono>
+
 #if __has_include(<hermes/hermes.h>)
 #include <hermes/hermes.h>
 #include <sstream>
@@ -162,6 +164,32 @@ static double cpPeriodStartedAt;
 static int cpPeriodTicks;
 static NSMutableDictionary<NSString *, NSNumber *> *cpPeriodScreens;
 
+// Slow screen transitions and slow UI work, timed in JS (uiDelayTracker.ts),
+// with the JS samples taken during each. The continuous profile folds its
+// samples into one count a minute, so without this a 2 s wait between a tap
+// and the next screen (Explore -> AdvancedSearch, My Observations ->
+// PhotoLibrary, builds 1130-1203) can't be told apart from the rest of the
+// minute. Reported as "perf_transition_js" alongside "js_cpu_summary".
+static const double kRecentSec = 90;
+static const NSUInteger kMaxPendingSpans = 20;
+static const NSUInteger kMaxSpanLabels = 30;
+// @[ts µs, path, stack text or NSNull, GC stack or NSNull, weight], oldest first
+static NSMutableArray<NSArray *> *cpRecent;
+// @[label, start µs, end µs], waiting for their samples to be collected
+static NSMutableArray<NSArray *> *cpPendingSpans;
+static NSMutableDictionary<NSString *, INatJsSamples *> *cpSpanSamples;
+static NSMutableDictionary<NSString *, NSNumber *> *cpSpanCounts;
+static NSMutableDictionary<NSString *, NSNumber *> *cpSpanMs;
+// Spans no sample fell in: few means the clocks agree
+static NSInteger cpEmptySpans;
+static NSInteger cpDroppedSpans;
+
+static double steadyNowUs( void )
+{
+  return (double) std::chrono::duration_cast<std::chrono::microseconds>(
+    std::chrono::steady_clock::now().time_since_epoch() ).count();
+}
+
 static void appendCounts( NSMutableString *out, NSString *title, NSDictionary *counts,
                           NSInteger total, NSUInteger limit )
 {
@@ -209,6 +237,39 @@ static NSDictionary *describeSamples( INatJsSamples *samples )
     @"jsSamples": @( samples.inJs ),
     @"profile": out,
   };
+}
+
+// Counts one sample into `samples`. `path` is root first, as @[function,
+// positioned name] pairs, empty when the JS thread wasn't running JavaScript;
+// `text` is its stack as reported, `gcStack` the JS stack under a collection.
+static void addPathSample( INatJsSamples *samples, NSArray *path, NSString *text,
+                           NSString *gcStack, NSInteger weight )
+{
+  samples.total += weight;
+  if ( path.count == 0 ) return;
+  samples.inJs += weight;
+  NSString *leaf = [path.lastObject firstObject];
+  addCount( samples.selfCounts, leaf, weight );
+  if ( [leaf hasPrefix:@"[GC "] ) {
+    // The nearest two JavaScript functions under the collection, skipping
+    // native and host functions ("[Native] arrayFrom")
+    NSMutableArray<NSString *> *callers = [NSMutableArray new];
+    for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && callers.count < 2; j-- ) {
+      NSString *name = path[j][0];
+      if ( ![name hasPrefix:@"["] ) [callers addObject:name];
+    }
+    samples.gcSamples += weight;
+    addCount( samples.gcCallerCounts,
+      callers.count ? [callers componentsJoinedByString:@" < "] : @"(no JS caller)", weight );
+    if ( gcStack ) addCount( samples.gcStackCounts, gcStack, weight );
+  }
+  NSMutableSet *seen = [NSMutableSet new];
+  for ( NSArray *frame in path ) {
+    if ( [seen containsObject:frame[0]] ) continue;
+    [seen addObject:frame[0]];
+    addCount( samples.totalCounts, frame[0], weight );
+  }
+  if ( text ) addCount( samples.stackCounts, text, weight );
 }
 
 #ifdef INAT_HAS_HERMES_PROFILER
@@ -264,7 +325,8 @@ static NSString *stackText( NSArray *path )
 }
 
 // Adds Hermes's Chrome trace to `samples`: samples point at a stack frame
-// id, and each frame at its parent, up to "[root]".
+// id, and each frame at its parent, up to "[root]". Every sample also goes
+// into cpRecent, with its time, for the slow spans below.
 static void addTrace( const std::string &json, INatJsSamples *samples )
 {
   NSData *data = [NSData dataWithBytesNoCopy:(void *) json.data() length:json.size()
@@ -296,52 +358,77 @@ static void addTrace( const std::string &json, INatJsSamples *samples )
     if ( ![sample isKindOfClass:[NSDictionary class]] ) continue;
     NSString *sf = [sample[@"sf"] description];
     NSInteger weight = MAX( 1, [sample[@"weight"] integerValue] );
-    samples.total += weight;
     NSArray *path = sf ? pathOf( sf ) : @[];
-    if ( path.count == 0 ) continue;
-    samples.inJs += weight;
-    NSString *leaf = [path.lastObject firstObject];
-    addCount( samples.selfCounts, leaf, weight );
-    if ( [leaf hasPrefix:@"[GC "] ) {
-      // The nearest two JavaScript functions under the collection, skipping
-      // native and host functions ("[Native] arrayFrom")
-      NSMutableArray<NSString *> *callers = [NSMutableArray new];
-      for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && callers.count < 2; j-- ) {
-        NSString *name = path[j][0];
-        if ( ![name hasPrefix:@"["] ) [callers addObject:name];
+    NSString *text = nil;
+    NSString *gcStack = nil;
+    if ( path.count > 0 ) {
+      text = textCache[sf];
+      if ( !text ) {
+        text = stackText( path );
+        textCache[sf] = text;
       }
-      samples.gcSamples += weight;
-      addCount( samples.gcCallerCounts,
-        callers.count ? [callers componentsJoinedByString:@" < "] : @"(no JS caller)", weight );
-      NSString *gcStack = gcStackCache[sf];
-      if ( !gcStack ) {
-        NSMutableString *text = [NSMutableString new];
-        NSUInteger kept = 0;
-        for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && kept < 40; j-- ) {
-          if ( [path[j][0] hasPrefix:@"["] ) continue;
-          [text appendFormat:@"    %@\n", path[j][1]];
-          kept++;
+      if ( [[path.lastObject firstObject] hasPrefix:@"[GC "] ) {
+        gcStack = gcStackCache[sf];
+        if ( !gcStack ) {
+          NSMutableString *gcText = [NSMutableString new];
+          NSUInteger kept = 0;
+          for ( NSInteger j = (NSInteger) path.count - 2; j >= 0 && kept < 40; j-- ) {
+            if ( [path[j][0] hasPrefix:@"["] ) continue;
+            [gcText appendFormat:@"    %@\n", path[j][1]];
+            kept++;
+          }
+          gcStack = kept ? gcText : @"    (no JS caller)\n";
+          gcStackCache[sf] = gcStack;
         }
-        gcStack = kept ? text : @"    (no JS caller)\n";
-        gcStackCache[sf] = gcStack;
       }
-      addCount( samples.gcStackCounts, gcStack, weight );
     }
-    NSMutableSet *seen = [NSMutableSet new];
-    for ( NSArray *frame in path ) {
-      if ( [seen containsObject:frame[0]] ) continue;
-      [seen addObject:frame[0]];
-      addCount( samples.totalCounts, frame[0], weight );
+    addPathSample( samples, path, text, gcStack, weight );
+    // Hermes stamps samples with steady_clock, in microseconds
+    id ts = sample[@"ts"];
+    if ( ts ) {
+      [cpRecent addObject:@[@( [ts doubleValue] ), path, text ?: [NSNull null],
+                            gcStack ?: [NSNull null], @( weight )]];
     }
-    NSString *text = textCache[sf];
-    if ( !text ) {
-      text = stackText( path );
-      textCache[sf] = text;
-    }
-    addCount( samples.stackCounts, text, weight );
   }
+  // Long enough to cover a transition, and the minute between collections
+  double keepFrom = steadyNowUs() - kRecentSec * 1e6;
+  NSUInteger drop = 0;
+  while ( drop < cpRecent.count && [cpRecent[drop][0] doubleValue] < keepFrom ) drop++;
+  if ( drop ) [cpRecent removeObjectsInRange:NSMakeRange( 0, drop )];
 }
 #endif
+
+// Adds the recent samples that fall in each pending span to its label's
+// counts. Every sample up to now has been collected when this runs.
+static void resolveSpans( void )
+{
+  for ( NSArray *span in cpPendingSpans ) {
+    NSString *label = span[0];
+    double start = [span[1] doubleValue], end = [span[2] doubleValue];
+    INatJsSamples *target = cpSpanSamples[label];
+    if ( !target ) {
+      if ( cpSpanSamples.count >= kMaxSpanLabels ) {
+        cpDroppedSpans++;
+        continue;
+      }
+      target = [INatJsSamples new];
+      cpSpanSamples[label] = target;
+    }
+    NSInteger before = target.total;
+    for ( NSArray *entry in cpRecent ) {
+      double ts = [entry[0] doubleValue];
+      if ( ts < start || ts > end ) continue;
+      addPathSample( target, entry[1],
+        entry[2] == [NSNull null] ? nil : entry[2],
+        entry[3] == [NSNull null] ? nil : entry[3],
+        [entry[4] integerValue] );
+    }
+    if ( target.total == before ) cpEmptySpans++;
+    addCount( cpSpanCounts, label, 1 );
+    addCount( cpSpanMs, label, (NSInteger) round( ( end - start ) / 1000 ) );
+  }
+  [cpPendingSpans removeAllObjects];
+}
 
 // Moves what Hermes has sampled since the last call into `samples`. These
 // throw if Hermes was built without its sampling profiler.
@@ -349,14 +436,61 @@ static void collectSamples( INatJsSamples *samples )
 {
 #ifdef INAT_HAS_HERMES_PROFILER
   auto *api = hermesRoot();
-  if ( !api || cpSamplingHz <= 0 ) return;
-  try {
-    std::stringstream stream;
-    api->dumpSampledTraceToStream( stream );
-    addTrace( stream.str(), samples );
-  } catch ( ... ) {
+  if ( api && cpSamplingHz > 0 ) {
+    try {
+      std::stringstream stream;
+      api->dumpSampledTraceToStream( stream );
+      addTrace( stream.str(), samples );
+    } catch ( ... ) {
+    }
   }
 #endif
+  resolveSpans();
+}
+
+// The slow spans since the last report, each label's samples described
+// briefly, the labels that waited longest first
+static void reportSpans( void )
+{
+  if ( cpSpanCounts.count == 0 ) return;
+  NSMutableString *out = [NSMutableString new];
+  NSMutableString *summary = [NSMutableString new];
+  NSArray *labels = sortedKeys( cpSpanMs );
+  for ( NSUInteger i = 0; i < labels.count; i++ ) {
+    NSString *label = labels[i];
+    INatJsSamples *samples = cpSpanSamples[label];
+    [summary appendFormat:@"%@: %@ spans, %@ ms, %ld/%ld samples in JS\n", label,
+      cpSpanCounts[label], cpSpanMs[label], (long) samples.inJs, (long) samples.total];
+    if ( i >= 6 || samples.inJs == 0 ) continue;
+    [out appendFormat:@"== %@\n", label];
+    appendCounts( out, @"JS top self", samples.selfCounts, samples.inJs, 8 );
+    appendCounts( out, @"JS top inclusive", samples.totalCounts, samples.inJs, 15 );
+    NSArray *stacks = sortedKeys( samples.stackCounts );
+    [out appendString:@"JS heaviest stacks (leaf first):\n"];
+    for ( NSUInteger j = 0; j < MIN( (NSUInteger) 3, stacks.count ); j++ ) {
+      NSInteger n = samples.stackCounts[stacks[j]].integerValue;
+      [out appendFormat:@"  [%ld samples, %.1f%%]\n%@", (long) n,
+        100.0 * n / samples.inJs, stacks[j]];
+    }
+  }
+  if ( out.length > 40000 ) [out setString:[out substringToIndex:40000]];
+  cpReport( @"perf_transition_js", @{
+    @"spans": summary,
+    @"profile": out,
+    @"sampleHz": @( kContinuousHz ),
+    @"emptySpans": @( cpEmptySpans ),
+    @"droppedSpans": @( cpDroppedSpans ),
+    // How old the newest kept sample is. Seconds at most while sampling; a
+    // huge value would mean Hermes's timestamps aren't on steady_clock.
+    @"newestSampleAgeMs": cpRecent.count
+      ? @( round( ( steadyNowUs() - [cpRecent.lastObject[0] doubleValue] ) / 1000 ) )
+      : @( -1 ),
+  } );
+  [cpSpanSamples removeAllObjects];
+  [cpSpanCounts removeAllObjects];
+  [cpSpanMs removeAllObjects];
+  cpEmptySpans = 0;
+  cpDroppedSpans = 0;
 }
 
 static void setSampling( double hz )
@@ -411,6 +545,7 @@ static void reportPeriod( void )
     fields[@"screens"] = screens;
     cpReport( @"js_cpu_summary", fields );
   }
+  reportSpans();
   startPeriod();
 }
 
@@ -503,6 +638,11 @@ void INatStartCpuWatchdog( INatCpuReport report )
   cpReport = [report copy];
   cpMainThread = pthread_self();
   cpQueue = dispatch_queue_create( "org.inaturalist.cpuwatchdog", DISPATCH_QUEUE_SERIAL );
+  cpRecent = [NSMutableArray new];
+  cpPendingSpans = [NSMutableArray new];
+  cpSpanSamples = [NSMutableDictionary new];
+  cpSpanCounts = [NSMutableDictionary new];
+  cpSpanMs = [NSMutableDictionary new];
   cpLastCpu = processCpuSeconds();
   cpTimer = dispatch_source_create( DISPATCH_SOURCE_TYPE_TIMER, 0, 0, cpQueue );
   // Generous leeway: the watchdog shouldn't be what keeps the CPU awake
@@ -520,5 +660,26 @@ void INatStartCpuWatchdog( INatCpuReport report )
                        queue:nil usingBlock:^( NSNotification *note ) {
     dispatch_async( cpQueue, ^{ appLeftForeground(); } );
   }];
+#endif
+}
+
+void INatCpuMarkSlowSpan( NSString *label, double ms )
+{
+#if !DEBUG
+  if ( !cpQueue || !label.length || !( ms > 0 ) ) return;
+  // The span ends now: JS reports it as soon as the wait is over
+  double end = steadyNowUs();
+  double start = end - ms * 1000;
+  NSString *copied = [label copy];
+  dispatch_async( cpQueue, ^{
+    if ( cpPendingSpans.count >= kMaxPendingSpans ) {
+      cpDroppedSpans++;
+      return;
+    }
+    [cpPendingSpans addObject:@[copied, @( start ), @( end )]];
+    // A burst collects its own samples when it ends, and resolves the span
+    // then; collecting here would take them from it
+    if ( !cpBursting ) collectSamples( cpPeriod );
+  } );
 #endif
 }

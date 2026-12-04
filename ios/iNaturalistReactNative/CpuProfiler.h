@@ -25,3 +25,15 @@ typedef void ( ^INatCpuReport )( NSString *_Nonnull message, NSDictionary *_Nonn
 
 // Call once, on the main thread.
 void INatStartCpuWatchdog( INatCpuReport _Nonnull report );
+
+// A wait the user just sat through, `ms` long and ending now (a slow screen
+// transition or slow UI work, timed in JS by uiDelayTracker.ts). The JS
+// samples taken during it are counted under `label` and reported, with every
+// 15-minute summary, as "perf_transition_js". Safe to call from any thread.
+#ifdef __cplusplus
+extern "C" {
+#endif
+void INatCpuMarkSlowSpan( NSString *_Nonnull label, double ms );
+#ifdef __cplusplus
+}
+#endif

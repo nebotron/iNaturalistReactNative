@@ -1,5 +1,6 @@
 import { getCurrentRoute } from "navigation/navigationUtils";
 import { log } from "sharedHelpers/logger";
+import { markSlowSpan } from "sharedHelpers/powerProfile";
 
 const logger = log.extend( "uiDelayTracker" );
 
@@ -56,6 +57,8 @@ export const trackScreenTransition = ( {
   requestIdleCallback( ( ) => {
     const totalMs = Date.now( ) - startedAt;
     if ( totalMs < SLOW_TRANSITION_MS || totalMs > MAX_PLAUSIBLE_TRANSITION_MS ) return;
+    // What the JS thread ran while the user waited
+    markSlowSpan( `${fromScreen ?? "unknown"} > ${toScreen}`, totalMs );
     logger.infoWithExtra( "slow_screen_transition", {
       fromScreen: fromScreen ?? "unknown",
       toScreen,
@@ -71,6 +74,7 @@ export const trackScreenTransition = ( {
 export const trackUiWork = ( work: string, startedAt: number ) => {
   const elapsedMs = Date.now( ) - startedAt;
   if ( elapsedMs < SLOW_UI_WORK_MS ) return;
+  markSlowSpan( `work: ${work}`, elapsedMs );
   logger.infoWithExtra( "slow_ui_work", {
     work,
     elapsedMs,

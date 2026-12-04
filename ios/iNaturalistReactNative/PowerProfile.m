@@ -1,5 +1,7 @@
 #import "PowerProfile.h"
 
+#import "CpuProfiler.h"
+
 #import <MetricKit/MetricKit.h>
 #import <os/lock.h>
 #import <os/signpost.h>
@@ -126,6 +128,13 @@ RCT_EXPORT_METHOD( setScreen:( NSString * )screen )
 RCT_EXPORT_METHOD( setActivity:( NSString * )activity active:( BOOL )active )
 {
   INatPowerSetActivity( activity, active );
+}
+
+// A slow wait timed in JS, for the CPU profiler to name the JS that ran
+// during it (CpuProfiler.h)
+RCT_EXPORT_METHOD( markSlowSpan:( NSString * )label ms:( double )ms )
+{
+  INatCpuMarkSlowSpan( label, ms );
 }
 
 @end
