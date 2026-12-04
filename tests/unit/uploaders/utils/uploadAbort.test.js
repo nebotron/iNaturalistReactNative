@@ -20,6 +20,38 @@ describe( "createUploadAbortController", ( ) => {
     expect( onTimeout ).toHaveBeenCalledTimes( 1 );
   } );
 
+  it( "restarts its budget each time a step of the upload finishes", ( ) => {
+    const onTimeout = jest.fn( );
+    const session = new AbortController( );
+    const { signal, extend } = createUploadAbortController( session.signal, TIMEOUT_MS, onTimeout );
+
+    // Three photos, each taking most of the budget over a slow uplink
+    jest.advanceTimersByTime( TIMEOUT_MS - 1_000 );
+    extend( );
+    jest.advanceTimersByTime( TIMEOUT_MS - 1_000 );
+    extend( );
+    jest.advanceTimersByTime( TIMEOUT_MS - 1 );
+    expect( signal.aborted ).toBe( false );
+
+    // A step that makes no progress still times out
+    jest.advanceTimersByTime( 1 );
+    expect( signal.aborted ).toBe( true );
+    expect( onTimeout ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  it( "starts no new timer when extended after release", ( ) => {
+    const onTimeout = jest.fn( );
+    const session = new AbortController( );
+    const upload = createUploadAbortController( session.signal, TIMEOUT_MS, onTimeout );
+
+    upload.release( );
+    upload.extend( );
+    jest.advanceTimersByTime( TIMEOUT_MS * 2 );
+
+    expect( onTimeout ).not.toHaveBeenCalled( );
+    expect( upload.signal.aborted ).toBe( false );
+  } );
+
   it( "does not abort a sibling upload when one upload times out", ( ) => {
     const session = new AbortController( );
     // The older upload is 9s from its deadline when the younger one expires,

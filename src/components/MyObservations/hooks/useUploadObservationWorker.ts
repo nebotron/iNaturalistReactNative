@@ -51,9 +51,15 @@ const logger = log.extend( "useUploadObservationWorker" );
 // observation's photos ("Accessing object which has been invalidated").
 //
 // A module-level map survives those resets, which is the whole point. Entries
-// older than the upload timeout are treated as gone rather than blocking the
-// observation forever, in case a promise never settles at all.
-const inFlightUploads = new Map<string, number>( );
+// with no progress for longer than the upload timeout are treated as gone
+// rather than blocking the observation forever, in case a promise never
+// settles at all.
+const inFlightUploads = new Map<string, { startedAt: number; lastProgressAt: number }>( );
+
+// Each in-flight upload's timeout restart, called as each of its steps
+// finishes (uploadAbort.ts)
+type RestartTimeout = ( ) => void;
+const uploadDeadlines = new Map<string, RestartTimeout>( );
 
 const { useRealm } = RealmContext;
 
@@ -112,6 +118,10 @@ const useUploadObservationWorker = ( ) => {
         const uuid = increments[0];
         const increment = increments[1];
         updateTotalUploadProgress( uuid, increment );
+        // A step finished, so the upload is moving: restart its timeout
+        uploadDeadlines.get( uuid )?.( );
+        const inFlight = inFlightUploads.get( uuid );
+        if ( inFlight ) inFlight.lastProgressAt = Date.now( );
       },
     );
     return ( ) => {
@@ -181,10 +191,10 @@ const useUploadObservationWorker = ( ) => {
   const uploadObservationAndCatchError = useCallback( async ( observation: RealmObservation ) => {
     const { uuid } = observation;
     const startedAt = Date.now( );
-    const previousAttemptAt = inFlightUploads.get( uuid );
-    if ( previousAttemptAt !== undefined ) {
-      const msSinceFirstAttempt = startedAt - previousAttemptAt;
-      if ( msSinceFirstAttempt < MS_BEFORE_UPLOAD_TIMES_OUT ) {
+    const previousAttempt = inFlightUploads.get( uuid );
+    if ( previousAttempt !== undefined ) {
+      const msSinceFirstAttempt = startedAt - previousAttempt.startedAt;
+      if ( startedAt - previousAttempt.lastProgressAt < MS_BEFORE_UPLOAD_TIMES_OUT ) {
         const state = useStore.getState( );
         logger.errorWithExtra( "upload_duplicate_attempt", {
           msSinceFirstAttempt,
@@ -198,12 +208,13 @@ const useUploadObservationWorker = ( ) => {
         return;
       }
     }
-    inFlightUploads.set( uuid, startedAt );
+    const inFlight = { startedAt, lastProgressAt: startedAt };
+    inFlightUploads.set( uuid, inFlight );
     // Recorded before uploading, since needs_sync clears as soon as the server creates the
     // record, while photos are still uploading. Edits to an uploaded observation aren't recorded.
     const isFirstUpload = !observation._synced_at;
     if ( isFirstUpload ) addFirstUploadUuid( uuid );
-    const { signal, release } = createUploadAbortController(
+    const { signal, release, extend } = createUploadAbortController(
       abortController?.signal,
       MS_BEFORE_UPLOAD_TIMES_OUT,
       ( ) => logger.infoWithExtra( "upload_timed_out", {
@@ -211,6 +222,7 @@ const useUploadObservationWorker = ( ) => {
         inFlight: inFlightUploads.size,
       } ),
     );
+    uploadDeadlines.set( uuid, extend );
     try {
       await uploadObservation( observation, realm, { signal } );
     } catch ( uploadErr ) {
@@ -267,7 +279,10 @@ const useUploadObservationWorker = ( ) => {
       // Only if this attempt is still the one being tracked: a stale entry
       // above is overwritten rather than reused, and the abandoned attempt
       // settling later must not clear its replacement.
-      if ( inFlightUploads.get( uuid ) === startedAt ) inFlightUploads.delete( uuid );
+      if ( inFlightUploads.get( uuid ) === inFlight ) {
+        inFlightUploads.delete( uuid );
+        uploadDeadlines.delete( uuid );
+      }
       finishUpload( uuid );
       // Read fresh state after finishUpload updates the store, rather
       // than the stale closure values captured when this callback was created.
