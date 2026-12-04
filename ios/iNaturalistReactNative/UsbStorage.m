@@ -506,19 +506,29 @@ RCT_EXPORT_METHOD(copyImageToFile:(NSString *)relativePath
     [fm createDirectoryAtPath:destPath.stringByDeletingLastPathComponent
   withIntermediateDirectories:YES attributes:nil error:nil];
     NSError *error = nil;
-    BOOL ok = [fm copyItemAtPath:[folder.path stringByAppendingPathComponent:relativePath]
-                          toPath:partial error:&error]
-      && [fm moveItemAtPath:partial toPath:destPath error:&error];
+    BOOL copied = [fm copyItemAtPath:[folder.path stringByAppendingPathComponent:relativePath]
+                              toPath:partial error:&error];
+    BOOL ok = copied && [fm moveItemAtPath:partial toPath:destPath error:&error];
     [folder stopAccessingSecurityScopedResource];
     if ( ok ) {
       resolve( @{ @"copied": @YES } );
       return;
     }
     [fm removeItemAtPath:partial error:nil];
+    // The description alone ("couldn't be copied to usbStaging") doesn't say
+    // why, so the step and the error's codes go in the message the log keeps
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    NSString *message = [NSString stringWithFormat:@"%@ (%@ %@ %ld%@)",
+      error.localizedDescription ?: @"Could not copy source file",
+      copied ? @"move" : @"copy", error.domain, (long) error.code,
+      underlying
+        ? [NSString stringWithFormat:@", underlying %@ %ld", underlying.domain,
+           (long) underlying.code]
+        : @""];
     reject( errorIsOutOfSpace( error )
               ? @"out-of-space"
               : @"copy-failed",
-            error.localizedDescription ?: @"Could not copy source file",
+            message,
             error );
   } );
 }
