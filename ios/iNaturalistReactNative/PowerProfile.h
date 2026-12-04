@@ -12,7 +12,8 @@
 //   isn't, so screens split foreground time between them and their CPU times
 //   add up to the day's total.
 // - Activities (INatPowerSetActivity) that run alongside a screen, such as
-//   Audio ID listening, which carries on in the background. Their intervals
+//   Audio ID listening, which carries on in the background, or the USB card
+//   offload (src/sharedHelpers/powerProfile.ts). Their intervals
 //   overlap the screen's, so their figures repeat part of a screen's.
 //
 // Safe to call from any thread.

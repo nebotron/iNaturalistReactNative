@@ -14,6 +14,7 @@ import { PRELOAD_LOOKAHEAD } from "sharedHelpers/imageCropPreload";
 import { useOnboardingShown } from "sharedHelpers/installData";
 import { log } from "sharedHelpers/logger";
 import { requestWriteMediaPermission } from "sharedHelpers/permissions";
+import { setPowerProfileActivity } from "sharedHelpers/powerProfile";
 import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
 import { stagedPathFor } from "sharedHelpers/usbStaging";
 import {
@@ -263,6 +264,9 @@ const useUsbImport = ( ) => {
       logger.info( `USB offload: copying ${images.length} files `
         + `(${images.filter( image => image.isVideo ).length} videos)` );
       started = true;
+      // MetricKit reports the offload's own disk writes and CPU, rather than
+      // only adding them to whichever screen is open while it runs
+      setPowerProfileActivity( "UsbOffload", true );
       progress.start( images.length );
       markUsbOffloadStarted( images.length );
       // Ask for background execution time now, while the app is still
@@ -597,6 +601,7 @@ const useUsbImport = ( ) => {
       // that vanish with the process.
       clearUsbOffloadMarker( );
       offloading.current = false;
+      if ( started ) setPowerProfileActivity( "UsbOffload", false );
       if ( heldContinuedTask ) {
         heldContinuedTask = false;
         endContinuedUsbImport( continuedTaskSucceeded );

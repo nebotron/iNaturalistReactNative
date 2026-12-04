@@ -6,6 +6,7 @@ import { NativeModules } from "react-native";
 // which has no such module.
 interface PowerProfileModule {
   setScreen: ( screen: string ) => void;
+  setActivity?: ( activity: string, active: boolean ) => void;
 }
 
 const powerProfile = ( NativeModules as {
@@ -14,6 +15,14 @@ const powerProfile = ( NativeModules as {
 
 const setPowerProfileScreen = ( screen: string | undefined ) => {
   if ( screen ) powerProfile?.setScreen( screen );
+};
+
+// An activity's interval overlaps the screen's, and MetricKit reports its own
+// figures for it, so work that runs whatever screen is in front (the USB card
+// offload, which wrote gigabytes while My Observations or the crop editor was
+// open) isn't charged to that screen alone.
+export const setPowerProfileActivity = ( activity: string, active: boolean ) => {
+  powerProfile?.setActivity?.( activity, active );
 };
 
 export default setPowerProfileScreen;

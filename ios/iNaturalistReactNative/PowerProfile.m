@@ -122,4 +122,10 @@ RCT_EXPORT_METHOD( setScreen:( NSString * )screen )
   INatPowerSetScreen( screen );
 }
 
+// For activities that run in JS, such as the USB card offload
+RCT_EXPORT_METHOD( setActivity:( NSString * )activity active:( BOOL )active )
+{
+  INatPowerSetActivity( activity, active );
+}
+
 @end
