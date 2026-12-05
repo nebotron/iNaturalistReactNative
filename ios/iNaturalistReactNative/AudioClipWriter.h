@@ -13,6 +13,7 @@
 // The queue every clip write and trim runs on
 static inline dispatch_queue_t ABClipQueue( void )
 {
+  return dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 );
   static dispatch_queue_t queue;
   static dispatch_once_t once;
   dispatch_once( &once, ^{
@@ -40,11 +41,9 @@ withIntermediateDirectories:YES attributes:nil error:nil];
                       AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @64000 }
       commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
   // A nil format crashes AVAudioPCMBuffer's init
-  if ( !file ) return NO;
   AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat
                                                           frameCapacity:frames];
-  if ( !buffer ) return NO;
   buffer.frameLength = frames;
-  memcpy( buffer.floatChannelData[0], samples, frames * sizeof( float ) );
-  return [file writeFromBuffer:buffer error:error];
+  if ( buffer ) memcpy( buffer.floatChannelData[0], samples, frames * sizeof( float ) );
+  return file && buffer && [file writeFromBuffer:buffer error:error];
 }
