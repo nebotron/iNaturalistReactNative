@@ -13,6 +13,7 @@ jest.mock( "stores/useStore", ( ) => ( {
   },
 } ) );
 jest.mock( "api/taxa", ( ) => ( {
+  MAX_TAXA_PER_SEARCH: 500,
   fetchTaxaObservationsCounts: jest.fn( async ( ids: number[] ) => ids.map(
     id => ( { id, observations_count: id * 10 } ),
   ) ),
@@ -29,15 +30,24 @@ describe( "life list species counts", ( ) => {
     mockFetch.mockClear( );
   } );
 
-  it( "fetches the total for each species, 30 at a time", async ( ) => {
-    const ids = Array.from( { length: 65 }, ( _, i ) => i + 1 );
+  it( "fetches the total for each species, 200 at a time", async ( ) => {
+    const ids = Array.from( { length: 450 }, ( _, i ) => i + 1 );
 
     const counts = await fetchSpeciesCounts( ids );
 
     expect( mockFetch ).toHaveBeenCalledTimes( 3 );
-    expect( mockFetch.mock.calls[0][0] ).toHaveLength( 30 );
+    expect( mockFetch.mock.calls[0][0] ).toHaveLength( 200 );
     expect( counts.get( 7 ) ).toBe( 70 );
-    expect( counts.size ).toBe( 65 );
+    expect( counts.size ).toBe( 450 );
+  } );
+
+  it( "takes a batch size, up to the API's 500", async ( ) => {
+    const ids = Array.from( { length: 1200 }, ( _, i ) => i + 1 );
+
+    await fetchSpeciesCounts( ids, { batchSize: 1000 } );
+
+    expect( mockFetch ).toHaveBeenCalledTimes( 3 );
+    expect( mockFetch.mock.calls[0][0] ).toHaveLength( 500 );
   } );
 
   it( "saves counts and doesn't refetch them", async ( ) => {

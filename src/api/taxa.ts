@@ -100,15 +100,23 @@ async function fetchTaxon(
   }
 }
 
+// The most taxa /taxa returns in one page
+export const MAX_TAXA_PER_SEARCH = 500;
+
 // Global observation counts for a batch of taxa. Deliberately does not go
 // through fetchTaxon: this can run over every species a user has seen, so it
 // asks for the two fields it needs instead of ancestors, photos and summaries.
+// Searches by id rather than fetching /taxa/:ids, which takes only 30 ids;
+// this takes up to MAX_TAXA_PER_SEARCH, and inaturalistjs sends a query too
+// long for a URL as a POST.
 async function fetchTaxaObservationsCounts(
   ids: number[],
   opts: ApiOpts = {},
 ) {
   try {
-    const response = await inatjs.taxa.fetch( ids, {
+    const response = await inatjs.taxa.search( {
+      id: ids.join( "," ),
+      per_page: Math.min( ids.length, MAX_TAXA_PER_SEARCH ),
       fields: { id: true, observations_count: true },
     }, opts );
     return response?.results || [];

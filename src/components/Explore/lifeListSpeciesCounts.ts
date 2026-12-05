@@ -1,4 +1,4 @@
-import { fetchTaxaObservationsCounts } from "api/taxa";
+import { fetchTaxaObservationsCounts, MAX_TAXA_PER_SEARCH } from "api/taxa";
 import { log } from "sharedHelpers/logger";
 import { withRequestTimeout } from "sharedHelpers/logging";
 import { zustandStorage } from "stores/useStore";
@@ -6,8 +6,9 @@ import { zustandStorage } from "stores/useStore";
 const logger = log.extend( "lifeListSpeciesCounts" );
 
 const STORAGE_KEY = "lifeListSpeciesCounts-v1";
-// The most ids the API's /taxa/:ids takes in one request
-const TAXA_PER_REQUEST = 30;
+// Species per request. Adjustable up to MAX_TAXA_PER_SEARCH, the most the API
+// returns in one page.
+export const SPECIES_COUNTS_BATCH_SIZE = 200;
 // Requests in flight at once, so a long life list doesn't get rate limited
 const CONCURRENT_REQUESTS = 3;
 // A species' total on iNaturalist moves slowly, so a week-old one still ranks
@@ -44,7 +45,8 @@ export const readSpeciesCounts = ( ): Map<number, number> => toMap( readStored( 
 // requests, so a long list sorts as the counts come in.
 export const fetchSpeciesCounts = async (
   speciesIds: number[],
-  { onProgress, shouldStop }: {
+  { batchSize = SPECIES_COUNTS_BATCH_SIZE, onProgress, shouldStop }: {
+    batchSize?: number;
     onProgress?: ( counts: Map<number, number> ) => void;
     shouldStop?: ( ) => boolean;
   } = {},
@@ -57,9 +59,10 @@ export const fetchSpeciesCounts = async (
   } );
   if ( missing.length === 0 ) return toMap( stored );
 
+  const perRequest = Math.max( 1, Math.min( batchSize, MAX_TAXA_PER_SEARCH ) );
   const chunks: number[][] = [];
-  for ( let i = 0; i < missing.length; i += TAXA_PER_REQUEST ) {
-    chunks.push( missing.slice( i, i + TAXA_PER_REQUEST ) );
+  for ( let i = 0; i < missing.length; i += perRequest ) {
+    chunks.push( missing.slice( i, i + perRequest ) );
   }
   try {
     for ( let i = 0; i < chunks.length; i += CONCURRENT_REQUESTS ) {
