@@ -10,6 +10,12 @@ import useNonAuthenticatedQuery from "sharedHooks/useQuery";
 import factory from "tests/factory";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
 
+// The local observation list is only worked out while its screen is in sight
+jest.mock( "@react-navigation/native", ( ) => ( {
+  ...jest.requireActual( "@react-navigation/native" ),
+  useIsFocused: ( ) => true,
+} ) );
+
 jest.mock( "components/MyObservations/hooks/useServerOrderedObservations", ( ) => ( {
   __esModule: true,
   default: jest.fn( ),
