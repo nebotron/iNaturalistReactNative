@@ -1366,6 +1366,23 @@ static dispatch_queue_t cropWriteQueue( void )
   return queue;
 }
 
+// Saving a faved USB photo to Photos: nobody is waiting on it, but it decodes
+// the whole original (often a camera raw) to render the crop. At the crop
+// queue's user-initiated priority that full-resolution decode ran alongside
+// the Me grid the user had just faved from. Utility rather than background:
+// it shares the raw decode lock with crops the user is waiting on.
+static dispatch_queue_t photoSaveQueue( void )
+{
+  static dispatch_queue_t queue;
+  static dispatch_once_t  once;
+  dispatch_once( &once, ^{
+    queue = dispatch_queue_create( "org.inaturalist.imagecropper.photosave",
+      dispatch_queue_attr_make_with_qos_class(
+        drainEachWorkItem( DISPATCH_QUEUE_SERIAL ), QOS_CLASS_UTILITY, 0 ) );
+  } );
+  return queue;
+}
+
 static dispatch_queue_t thumbnailQueue( void )
 {
   static dispatch_queue_t queue;
@@ -4309,7 +4326,7 @@ RCT_EXPORT_METHOD( saveCroppedAsset
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
-  dispatch_async( cropWriteQueue( ), ^{
+  dispatch_async( photoSaveQueue( ), ^{
     NSString *input = [fileUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
     NSURL *inputURL = [NSURL fileURLWithPath:input];
     CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
