@@ -1,6 +1,7 @@
 import { NativeModules } from "react-native";
 import detectSubjectInImage, {
   detectSubjectWithConfidenceNow,
+  snapCropToUploadMax,
   subjectCropForFraming,
 } from "sharedHelpers/detectSubjectInImage";
 
@@ -107,6 +108,39 @@ describe( "detectSubjectInImage", ( ) => {
 
     it( "keeps a crop no detector made", ( ) => {
       expect( subjectCropForFraming( subject, undefined ) ).toEqual( subject );
+    } );
+  } );
+  describe( "snapCropToUploadMax", ( ) => {
+    // A 4000x4000 photo, so a normalized side of 0.5 is 2000px
+    const crop = side => ( {
+      x: 0.5 - side / 2, y: 0.5 - side / 2, w: side, h: side,
+    } );
+
+    it( "frames a subject up to 10% over 2048px at 2048px about its center", ( ) => {
+      const snapped = snapCropToUploadMax( crop( 2200 / 4000 ), 4000, 4000 );
+      expect( snapped.w * 4000 ).toBeCloseTo( 2048 );
+      expect( snapped.h * 4000 ).toBeCloseTo( 2048 );
+      expect( snapped.x + snapped.w / 2 ).toBeCloseTo( 0.5 );
+      expect( snapped.y + snapped.h / 2 ).toBeCloseTo( 0.5 );
+    } );
+
+    it( "keeps a subject at or under 2048px", ( ) => {
+      expect( snapCropToUploadMax( crop( 0.5 ), 4000, 4000 ) ).toEqual( crop( 0.5 ) );
+    } );
+
+    it( "keeps a subject more than 10% over 2048px", ( ) => {
+      const big = crop( 2300 / 4000 );
+      expect( snapCropToUploadMax( big, 4000, 4000 ) ).toEqual( big );
+    } );
+
+    it( "keeps a crop taller than the photo centered on it", ( ) => {
+      // 4000x2000, so a 2200px side letterboxes top and bottom
+      const snapped = snapCropToUploadMax( {
+        x: 0.2, y: -0.05, w: 2200 / 4000, h: 2200 / 2000,
+      }, 4000, 2000 );
+      expect( snapped.h * 2000 ).toBeCloseTo( 2048 );
+      expect( snapped.y ).toBeCloseTo( ( 1 - 2048 / 2000 ) / 2 );
+      expect( snapped.x + snapped.w / 2 ).toBeCloseTo( 0.2 + 1100 / 4000 );
     } );
   } );
 } );

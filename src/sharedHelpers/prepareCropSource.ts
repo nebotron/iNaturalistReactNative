@@ -4,6 +4,7 @@ import { getAnimalCrop } from "sharedHelpers/animalCropLog";
 import type { DetectedBounds } from "sharedHelpers/detectSubjectInImage";
 import {
   logSubjectDetectionTiming,
+  snapCropToUploadMax,
   subjectCropForFraming,
   subjectCropFromBounds,
 } from "sharedHelpers/detectSubjectInImage";
@@ -150,9 +151,13 @@ const prepareCropSource = async (
     return {
       displayUri: prepared.displayUri,
       size,
-      crop: knownCrop ?? subjectCropForFraming(
-        subjectCropFromBounds( prepared.bounds, size.w, size.h ),
-        prepared.bounds?.confidence,
+      crop: knownCrop ?? snapCropToUploadMax(
+        subjectCropForFraming(
+          subjectCropFromBounds( prepared.bounds, size.w, size.h ),
+          prepared.bounds?.confidence,
+        ),
+        size.w,
+        size.h,
       ),
       stageMs: prepared.stageMs && {
         ...prepared.stageMs,

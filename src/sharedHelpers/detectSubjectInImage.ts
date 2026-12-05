@@ -90,6 +90,44 @@ export const subjectCropForFraming = (
   ? { ...WHOLE_IMAGE }
   : crop );
 
+// A detected subject only a little larger than an upload's longest side (up
+// to 10% over) is framed at exactly that side instead, about the same center:
+// the upload would otherwise be scaled down by a few percent, which costs
+// sharpness for a margin around the subject the user hardly needs.
+const UPLOAD_MAX_SIDE = getTunable( "uploadMaxDimension" );
+const UPLOAD_SNAP_TOLERANCE = 0.1;
+
+export const snapCropToUploadMax = (
+  crop: NormalizedCrop,
+  imageWidth: number,
+  imageHeight: number,
+): NormalizedCrop => {
+  const side = Math.max( crop.w * imageWidth, crop.h * imageHeight );
+  if (
+    !( imageWidth > 0 && imageHeight > 0 )
+    || side <= UPLOAD_MAX_SIDE
+    || side > UPLOAD_MAX_SIDE * ( 1 + UPLOAD_SNAP_TOLERANCE )
+  ) {
+    return crop;
+  }
+  const scale = UPLOAD_MAX_SIDE / side;
+  const w = crop.w * scale;
+  const h = crop.h * scale;
+  const cx = crop.x + crop.w / 2;
+  const cy = crop.y + crop.h / 2;
+  // In bounds when it fits; centered on the image when it still letterboxes,
+  // as subjectBoundsToNormalizedCrop places it.
+  const x = w <= 1
+    ? Math.max( 0, Math.min( 1 - w, cx - w / 2 ) )
+    : ( 1 - w ) / 2;
+  const y = h <= 1
+    ? Math.max( 0, Math.min( 1 - h, cy - h / 2 ) )
+    : ( 1 - h ) / 2;
+  return {
+    x, y, w, h,
+  };
+};
+
 interface SubjectDetection {
   crop: NormalizedCrop;
   // How sure the detector is of the subject (0 when it found none); undefined
