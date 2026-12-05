@@ -13,11 +13,25 @@ import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 // photos, and the picker, its preload, Group Photos and each import all ask
 // for it, often with nothing
 // changed in between (a background burst on build 1122.21 spent 87% of its JS
-// samples here). So the full set is kept per Realm and dropped whenever a
-// write could change it: Realm's own notifications cover every writer
-// (creations and deletions always notify; modifications only for the key path
-// read here), and recordUploadedDevicePhotoUris drops it at once, since its
-// callers ask again right after it.
+// samples here). So the full set is kept per Realm and kept up to date by
+// Realm's own notifications, which cover every writer (creations and deletions
+// always notify; modifications only for the key path read here). New
+// observations and index rows are added to it; a deletion or a changed photo
+// list drops it, since what it took away can't be told from the set.
+// recordUploadedDevicePhotoUris adds its rows at once, since its callers ask
+// again right after it, before any notification arrives.
+//
+// Dropping it for new observations too meant the picker opened right after an
+// import walked every saved observation during its first render (the import
+// saves in the background), on top of a library read already slowed by it.
+export const getDevicePhotoUrisFromObservation = (
+  observation: Pick<RealmObservation, "observationPhotos">,
+): string[] => (
+  ( observation.observationPhotos ?? [] )
+    .map( obsPhoto => normalizeDevicePhotoUri( obsPhoto.originalDevicePhotoUri ) )
+    .filter( ( uri ): uri is string => !!uri )
+);
+
 const OBSERVATION_URI_KEY_PATHS = ["observationPhotos.originalDevicePhotoUri"];
 let uriSetCache: {
   realm: Realm;
@@ -29,6 +43,17 @@ const invalidateUriSetCache = ( realm?: Realm ) => {
   if ( uriSetCache && ( !realm || uriSetCache.realm === realm ) ) uriSetCache.uris = null;
 };
 
+// Into the set, if one is cached: one that isn't is walked afresh with these
+// already in Realm.
+const addToUriSetCache = ( realm: Realm, uris: ( string | null | undefined )[] ) => {
+  if ( uriSetCache?.realm !== realm || !uriSetCache.uris ) return;
+  const cached = uriSetCache.uris;
+  uris.forEach( uri => {
+    const normalized = normalizeDevicePhotoUri( uri );
+    if ( normalized ) cached.add( normalized );
+  } );
+};
+
 // Starts watching a Realm the first time its set is asked for. Returns null for
 // a Realm that can't notify (closed, or a test double), which is then always
 // walked afresh.
@@ -38,31 +63,46 @@ const cacheFor = ( realm: Realm ) => {
     return null;
   }
   uriSetCache?.stopListening( );
-  const observations = realm.objects( "Observation" );
-  const indexed = realm.objects( UploadedDevicePhotoUri.schema.name );
-  // Called once on registration too, which is harmless: nothing is cached yet.
-  const invalidate = ( ) => invalidateUriSetCache( realm );
-  observations.addListener( invalidate, OBSERVATION_URI_KEY_PATHS );
-  indexed.addListener( invalidate );
+  const observations = realm.objects<RealmObservation>( "Observation" );
+  const indexed = realm.objects<UploadedDevicePhotoUri>( UploadedDevicePhotoUri.schema.name );
+  // Called once on registration too, with no changes, which is harmless.
+  const onObservationsChange: Realm.CollectionChangeCallback<RealmObservation> = (
+    collection,
+    changes,
+  ) => {
+    if ( changes.deletions.length > 0 || changes.newModifications.length > 0 ) {
+      invalidateUriSetCache( realm );
+      return;
+    }
+    addToUriSetCache( realm, changes.insertions.flatMap( index => ( collection[index]
+      ? getDevicePhotoUrisFromObservation( collection[index] )
+      : [] ) ) );
+  };
+  const onIndexedChange: Realm.CollectionChangeCallback<UploadedDevicePhotoUri> = (
+    collection,
+    changes,
+  ) => {
+    if ( changes.deletions.length > 0 ) {
+      invalidateUriSetCache( realm );
+      return;
+    }
+    // A modified row is one recorded again (uri is its primary key)
+    addToUriSetCache( realm, [...changes.insertions, ...changes.newModifications]
+      .map( index => collection[index]?.uri ) );
+  };
+  observations.addListener( onObservationsChange, OBSERVATION_URI_KEY_PATHS );
+  indexed.addListener( onIndexedChange );
   uriSetCache = {
     realm,
     uris: null,
     stopListening: ( ) => {
       if ( realm.isClosed ) return;
-      observations.removeListener( invalidate );
-      indexed.removeListener( invalidate );
+      observations.removeListener( onObservationsChange );
+      indexed.removeListener( onIndexedChange );
     },
   };
   return uriSetCache;
 };
-
-export const getDevicePhotoUrisFromObservation = (
-  observation: Pick<RealmObservation, "observationPhotos">,
-): string[] => (
-  ( observation.observationPhotos ?? [] )
-    .map( obsPhoto => normalizeDevicePhotoUri( obsPhoto.originalDevicePhotoUri ) )
-    .filter( ( uri ): uri is string => !!uri )
-);
 
 export const recordUploadedDevicePhotoUris = (
   realm: Realm,
@@ -81,7 +121,6 @@ export const recordUploadedDevicePhotoUris = (
     return;
   }
 
-  invalidateUriSetCache( realm );
   safeRealmWrite( realm, ( ) => {
     const uploadedAt = new Date( );
     missingUris.forEach( uri => {
@@ -92,6 +131,7 @@ export const recordUploadedDevicePhotoUris = (
       );
     } );
   }, "recording uploaded device photo URIs" );
+  addToUriSetCache( realm, missingUris );
 };
 
 // Undoes recordUploadedDevicePhotoUris for photos whose import turned out not

@@ -1,5 +1,4 @@
 import { RealmContext } from "providers/contexts";
-import { useMemo } from "react";
 import Observation from "realmModels/Observation";
 import type { MyObservationsSort } from "sharedHelpers/observationsSort";
 import {
@@ -7,6 +6,7 @@ import {
   observationSortToRealmSort,
 } from "sharedHelpers/observationsSort";
 import { sortByTaxonomy, TAXON_AND_DESCENDANTS_QUERY } from "sharedHelpers/taxonomicSort";
+import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 import useSubjectDistances, { sortBySubjectDistance } from "sharedHooks/useSubjectDistances";
 import useTaxonomicLineages from "sharedHooks/useTaxonomicLineages";
 
@@ -38,7 +38,8 @@ const useLocalObservationIds = ( sortBy?: MyObservationsSort, taxonId?: number )
   const byTaxonomy = sortBy === OBSERVATIONS_SORT.TAXONOMY;
   const taxonomicLineages = useTaxonomicLineages( byTaxonomy );
 
-  return useMemo( ( ) => {
+  // Walks every observation, so not for a screen nobody is looking at
+  return useMemoWhileFocused( ( ) => {
     const ids = unsyncedObs.map( ( { uuid }: { uuid: string } ) => ( { uuid } ) );
     if ( bySubjectDistance ) return sortBySubjectDistance( ids, subjectDistances );
     if ( byTaxonomy ) return sortByTaxonomy( ids, taxonomicLineages );

@@ -170,31 +170,47 @@ describe( "duplicateUploadedDevicePhotos", ( ) => {
   } );
 
   describe( "getPreviouslyUploadedDevicePhotoUrisSet caching", ( ) => {
+    const noChanges = { insertions: [], newModifications: [], deletions: [] };
     const listenableRealm = ( ) => {
-      const listeners = [];
+      const listeners = { Observation: [], UploadedDevicePhotoUri: [] };
       const observations = [
         { observationPhotos: [{ originalDevicePhotoUri: "ph://OBS-1" }] },
       ];
-      const results = items => Object.assign( items, {
-        addListener: jest.fn( listener => listeners.push( listener ) ),
+      // How many times every saved observation was read
+      const walks = { count: 0 };
+      const results = ( modelName, items ) => Object.assign( items, {
+        addListener: jest.fn( listener => listeners[modelName].push( listener ) ),
         removeListener: jest.fn( ),
-        filtered: jest.fn( ( ) => observations ),
+        filtered: jest.fn( ( ) => {
+          walks.count += 1;
+          return observations;
+        } ),
       } );
-      const indexed = results( [] );
+      const indexed = results( "UploadedDevicePhotoUri", [] );
       const realm = {
         isClosed: false,
         isInTransaction: false,
         objects: jest.fn( modelName => ( modelName === "UploadedDevicePhotoUri"
           ? indexed
-          : results( observations ) ) ),
+          : results( "Observation", observations ) ) ),
         objectForPrimaryKey: jest.fn( ( ) => null ),
         beginTransaction: jest.fn( ),
         commitTransaction: jest.fn( ),
         cancelTransaction: jest.fn( ),
         create: jest.fn( ( _model, { uri } ) => indexed.push( { uri } ) ),
       };
+      // What Realm hands a listener: the collection as it is now, and which
+      // of its indexes changed
+      const notify = ( modelName, changes ) => listeners[modelName].forEach(
+        listener => listener(
+          modelName === "UploadedDevicePhotoUri"
+            ? indexed
+            : observations,
+          { ...noChanges, ...changes },
+        ),
+      );
       return {
-        realm, observations, notify: ( ) => listeners.forEach( listener => listener( ) ),
+        realm, observations, indexed, walks, notify,
       };
     };
 
@@ -207,9 +223,66 @@ describe( "duplicateUploadedDevicePhotos", ( ) => {
       expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) )
         .toEqual( new Set( ["ph://OBS-1"] ) );
 
-      notify( );
+      notify( "Observation", { insertions: [1] } );
       expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) )
         .toEqual( new Set( ["ph://OBS-1", "ph://OBS-2"] ) );
+    } );
+
+    // An import saves its observations in the background, and the picker is
+    // often opened again before it finishes
+    it( "adds new observations' photos without walking every observation again", ( ) => {
+      const {
+        realm, observations, walks, notify,
+      } = listenableRealm( );
+      getPreviouslyUploadedDevicePhotoUrisSet( realm );
+      expect( walks.count ).toBe( 1 );
+
+      observations.push( { observationPhotos: [{ originalDevicePhotoUri: "ph://OBS-2" }] } );
+      notify( "Observation", { insertions: [1] } );
+
+      expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) )
+        .toEqual( new Set( ["ph://OBS-1", "ph://OBS-2"] ) );
+      expect( walks.count ).toBe( 1 );
+    } );
+
+    it( "walks again after an observation is deleted", ( ) => {
+      const {
+        realm, observations, walks, notify,
+      } = listenableRealm( );
+      getPreviouslyUploadedDevicePhotoUrisSet( realm );
+
+      observations.pop( );
+      notify( "Observation", { deletions: [0] } );
+
+      expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) ).toEqual( new Set( ) );
+      expect( walks.count ).toBe( 2 );
+    } );
+
+    it( "walks again after an observation's photos change", ( ) => {
+      const {
+        realm, observations, walks, notify,
+      } = listenableRealm( );
+      getPreviouslyUploadedDevicePhotoUrisSet( realm );
+
+      observations[0].observationPhotos = [{ originalDevicePhotoUri: "ph://OTHER" }];
+      notify( "Observation", { newModifications: [0] } );
+
+      expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) )
+        .toEqual( new Set( ["ph://OTHER"] ) );
+      expect( walks.count ).toBe( 2 );
+    } );
+
+    it( "adds rows another writer put in the index", ( ) => {
+      const {
+        realm, indexed, walks, notify,
+      } = listenableRealm( );
+      getPreviouslyUploadedDevicePhotoUrisSet( realm );
+
+      indexed.push( { uri: "ph://FROM-UPLOAD" } );
+      notify( "UploadedDevicePhotoUri", { insertions: [0] } );
+
+      expect( getPreviouslyUploadedDevicePhotoUrisSet( realm ) ).toContain( "ph://FROM-UPLOAD" );
+      expect( walks.count ).toBe( 1 );
     } );
 
     it( "sees URIs recorded in the index straight away", ( ) => {

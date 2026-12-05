@@ -1,6 +1,6 @@
 import { RealmContext } from "providers/contexts";
-import { useMemo } from "react";
 import Observation, { UNSYNCED_FILTER } from "realmModels/Observation";
+import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 
 const { useQuery } = RealmContext;
 
@@ -35,7 +35,9 @@ const useObservationCounts = ( ): ObservationCounts => {
     [],
   );
 
-  return useMemo(
+  // Walks every unsynced observation three times, so not for a screen nobody
+  // is looking at
+  return useMemoWhileFocused(
     ( ) => ( {
       numUnuploadedObservations: unsyncedObs.length,
       numObsMissingBasics: unsyncedObs
