@@ -226,6 +226,10 @@ const preloadQueue: PreloadRequest[] = [];
 const preloadQueued = new Map<string, Promise<PreloadResult | null>>( );
 let activePreloadCount = 0;
 
+// Whether a crop prepare is decoding right now, for an import to say how much
+// of its copying shared the device with one (photo_import_slow)
+export const isPreloadRunning = ( ) => activePreloadCount > 0;
+
 function startNextPreload( ) {
   const foreground = preloadQueue.findIndex( queued => !queued.background );
   const [request] = preloadQueue.splice( Math.max( foreground, 0 ), 1 );

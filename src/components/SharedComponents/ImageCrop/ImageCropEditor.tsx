@@ -229,8 +229,17 @@ const ImageCropEditor = ( ) => {
   // prepareMs what its preload cost: a run of photos whose dwell is shorter
   // than their prepare drains the lookahead however deep it is, so the two
   // side by side say whether the fix is preloading sooner or preparing faster.
+  //
+  // A wait splits three ways, which crop_session_summary totals: advanceMs,
+  // from leaving the last photo to this one being chosen (its copy out of the
+  // library, which the editor waits on before it can choose it);
+  // prepareWaitMs, from being chosen to its preload finishing; displayMs,
+  // from then to its decode, which is the drawing.
   const session = useRef<{
     waitMs: number;
+    advanceMs: number | null;
+    prepareWaitMs: number;
+    displayMs: number;
     buffered: number;
     preloaded: boolean;
     prepareMs: number | null;
@@ -240,6 +249,11 @@ const ImageCropEditor = ( ) => {
   }[]>( [] );
   const decodedAt = useRef( 0 );
   const firstFromTapMs = useRef<number | null>( null );
+  // When the user left the last photo
+  const leftAt = useRef( 0 );
+  // When this screen first rendered, for how much of the first photo's wait
+  // was the screen change itself
+  const [mountedAt] = useState( ( ) => Date.now( ) );
 
   // Seed state from the preload cache during render, before the first paint of
   // each image, so mounting the editor (and advancing to the next photo in a
@@ -283,8 +297,19 @@ const ImageCropEditor = ( ) => {
       firstFromTapMs.current = Date.now( ) - cropRequestedAt;
     }
     const timing = preloadCache.get( imageUri )?.timing;
+    // Unknown without a preload: the editor read the photo itself, and that
+    // counts as drawing
+    const readyAt = timing && timing.finishedAt > shownAt.current
+      ? timing.finishedAt
+      : shownAt.current;
     session.current.push( {
       waitMs: totalMs,
+      // leftAt still holds the leave that led here: the next is after this
+      advanceMs: leftAt.current
+        ? shownAt.current - leftAt.current
+        : null,
+      prepareWaitMs: readyAt - shownAt.current,
+      displayMs: decodedAt.current - readyAt,
       buffered: shownBuffered.current,
       preloaded: shownFromCache.current,
       prepareMs: timing
@@ -340,6 +365,7 @@ const ImageCropEditor = ( ) => {
     if ( last && last.dwellMs === undefined && loggedWaitFor.current === imageUri ) {
       last.dwellMs = Date.now( ) - decodedAt.current;
     }
+    leftAt.current = Date.now( );
   }, [imageUri] );
 
   // One line per bulk crop, when the editor closes: how many photos were ready
@@ -353,6 +379,8 @@ const ImageCropEditor = ( ) => {
       return;
     }
     const waits = photos.map( photo => photo.waitMs );
+    const sum = ( values: ( number | null )[] ) => values
+      .reduce<number>( ( total, value ) => total + ( value ?? 0 ), 0 );
     const median = ( values: ( number | null | undefined )[] ) => {
       const sorted = values
         .filter( ( v ): v is number => typeof v === "number" )
@@ -371,6 +399,14 @@ const ImageCropEditor = ( ) => {
       firstWaitMs: waits[0],
       // From the Done (or crop) tap, the copy out of the library included
       firstFromTapMs: firstFromTapMs.current,
+      // Of that, from the tap to this screen first rendering
+      screenMs: cropRequestedAt
+        ? mountedAt - cropRequestedAt
+        : null,
+      // Where every wait went (see session above)
+      sumAdvanceMs: sum( photos.map( photo => photo.advanceMs ) ),
+      sumPrepareWaitMs: sum( photos.map( photo => photo.prepareWaitMs ) ),
+      sumDisplayMs: sum( photos.map( photo => photo.displayMs ) ),
       lookahead: PRELOAD_LOOKAHEAD,
       concurrency: PRELOAD_CONCURRENCY,
       // A median dwell under the median prepare (divided by concurrency) means
