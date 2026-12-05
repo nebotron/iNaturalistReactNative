@@ -110,6 +110,12 @@ export const getNotificationsFullQueryKey = (
   persistedQueryUserKey( currentUser ),
 ];
 
+// Sometimes updates linger after notifiers that generated them have been
+// deleted, and there's nothing to show for them
+export const hasNotifierContent = ( update: ApiNotification ) => (
+  !!update.comment || !!update.identification
+);
+
 export const getNextNotificationsPageParam = (
   lastPage: Notification[],
   allPages: Notification[][],
@@ -131,10 +137,7 @@ export async function fetchNotificationsPage(
     optsWithAuth,
   );
 
-  // Sometimes updates linger after notifiers that generated them have been deleted
-  const updatesWithContent = response?.filter(
-    update => update.comment || update.identification,
-  ) || [];
+  const updatesWithContent = response?.filter( hasNotifierContent ) || [];
   const obsUUIDs = updatesWithContent.map( obsUpdate => obsUpdate.resource_uuid );
   if ( obsUUIDs.length > 0 ) {
     const observations = await fetchObsByUUIDs(
