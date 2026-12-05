@@ -237,3 +237,33 @@ notes of what did and did not work at the end of this skill.
   to one call): recall 0.717 -> 0.566, net -35 per 100; 10-30 s: recall -1.6 to -2 points,
   wrong -26%, net +6/+7 per 100. Single-call birds are the cost; if field `unconfirmed` counts
   or new labels show right ones lost, revisit.
+
+### Session 8: "unknown animal" detectors (backtest only, nothing shipped)
+
+- Question: can Audio ID save clips that hold an animal it can't name? (1) BirdNET's own
+  scores with no species over the threshold: highest species probability (`b_max`), sum of
+  probabilities, highest per-frame logit; (2) YAMNet (AudioSet; ONNX from Hugging Face
+  `zeropointnine/yamnet-onnx`), highest animal class (67-131 but Cowbell), max or mean over frames.
+- Data: 520 labeled Firebase clips (221 right = animal for sure; to play an unknown species the
+  predicted species' output is hidden); ESC-50 (raw.githubusercontent.com, 1520 non-animal / 480
+  animal 5 s clips); 285 research-grade iNaturalist recordings of species with no model output
+  (90 frogs, 90 insects, 90 mammals, 15 birds; first 30 s, windows every 2.5 s, any window fires).
+- The 299 wrong Firebase clips' labels don't say whether an animal was there (no `noOrganism`
+  on any clip with audio). By eye on 48 spectrograms: ~40% the breathing-like bands behind
+  Red Fox / Waxwing, ~20% speech-like (Harbor Seal, Sora), ~30% handling / wind / near
+  silence, ~10% maybe a real call. Usable as field negatives with that caveat.
+- Field clips are quiet (median RMS -54 dBFS vs -23 for ESC-50): raw YAMNet calls them
+  Silence (0.84). Normalizing to -25 dBFS RMS (gain <= +40 dB) before YAMNet is needed.
+- BirdNET gives NaN for every species on 267 of 2000 ESC-50 windows (peaks near full scale;
+  clamping to 0.999 or dither doesn't help); scaling the peak to 0.25 fixes it and the scores
+  barely depend on level. Worth doing in AudioBirdId.m for loud input.
+- AUC (animal vs non-animal): normalized YAMNet mean 0.94 on iNat unknowns vs ESC-50, 0.88
+  vs field negatives, but only 0.66 on Firebase right vs wrong; BirdNET b_max 0.63 / 0.67 /
+  0.57, b_frame 0.68 / 0.76 / 0.49.
+- At a cut firing on 5% of field negatives: Firebase right caught 15% (YAMNet norm mean), 20%
+  (b_max); iNat unknown species 71% (YAMNet: frogs 77%, insects 74%, mammals 64%, birds 60%)
+  vs 28% (b_max). At 2% ESC-50 false fires: iNat 66% vs 24%.
+- So YAMNet beats BirdNET's leftover scores everywhere, and works on close, clear
+  recordings, but neither separates faint field calls from the phone noise that fools
+  BirdNET. Not shipped. Next: label negatives properly (a "nothing there" vs "other
+  animal" choice when marking wrong), and test on random listening windows, not detections.
