@@ -5,24 +5,67 @@ import { LiferGridItem } from "components/LifeList/LiferGridItem";
 import React, {
   useEffect, useMemo, useRef, useState,
 } from "react";
-import { useAuthenticatedQuery, useGridLayout } from "sharedHooks";
+import { useAuthenticatedQuery, useGridLayout, useTranslation } from "sharedHooks";
+import type { LifeListSort } from "stores/createLayoutSlice";
 
 import { lifeListCacheKey, readCachedLifeList, syncLifeList } from "./lifeListCache";
+import { fetchSpeciesCounts, readSpeciesCounts } from "./lifeListSpeciesCounts";
 
 interface Props {
   canFetch?: boolean;
   isConnected: boolean;
   queryParams: Record<string, unknown>;
   handleUpdateCount: ( view: string, count: number ) => void;
+  sortBy?: LifeListSort;
   // Room for the old Explore header that overlays the list
   paddingTop?: number;
   // See CustomFlashList
   scrollRestoreKey?: string;
 }
 
+interface Row {
+  lifer: Lifer;
+  caption: string | null;
+}
+
+// Newest first, or oldest first; a species with no date goes last either way.
+const byDateAdded = ( lifers: Lifer[], newestFirst: boolean ): Lifer[] => [...lifers].sort(
+  ( a, b ) => {
+    if ( !a.observed_on || !b.observed_on ) {
+      return Number( !a.observed_on ) - Number( !b.observed_on );
+    }
+    return newestFirst
+      ? b.observed_on.localeCompare( a.observed_on )
+      : a.observed_on.localeCompare( b.observed_on );
+  },
+);
+
+// Fewest or most observations on iNaturalist first; species whose count hasn't
+// arrived yet go last, newest first among themselves.
+const bySpeciesCount = (
+  lifers: Lifer[],
+  counts: Map<number, number>,
+  rarestFirst: boolean,
+): Lifer[] => {
+  const countOf = ( lifer: Lifer ) => ( lifer.speciesId === null
+    ? undefined
+    : counts.get( lifer.speciesId ) );
+  return [...lifers].sort( ( a, b ) => {
+    const countA = countOf( a );
+    const countB = countOf( b );
+    if ( countA === undefined || countB === undefined ) {
+      return Number( countA === undefined ) - Number( countB === undefined );
+    }
+    return rarestFirst
+      ? countA - countB
+      : countB - countA;
+  } );
+};
+
 // Every matching observation, grouped by species and keeping the earliest, so
-// each species appears once with the date it was first observed. Newest first,
-// like My Lifers, and cached locally and synced incrementally the same way.
+// each species appears once with the date it was first observed. Sorted by
+// that date or by how often the species is observed on all of iNaturalist, and
+// cached locally and synced incrementally like My Lifers.
 const LifeListView = ( {
   canFetch,
   isConnected,
@@ -30,7 +73,9 @@ const LifeListView = ( {
   handleUpdateCount,
   paddingTop = 0,
   scrollRestoreKey,
+  sortBy = "date_added_newest",
 }: Props ) => {
+  const { t } = useTranslation( );
   const { flashListStyle, gridItemStyle, numColumns } = useGridLayout( );
   const cacheKey = lifeListCacheKey( queryParams );
   // What a first sync has found so far, so it doesn't sit on a spinner.
@@ -72,6 +117,48 @@ const LifeListView = ( {
     return data ?? [];
   }, [cacheKey, data, isFetching, progress] );
 
+  const sortsByCount = sortBy === "rarest" || sortBy === "most_common";
+  // Saved counts sort the list offline, and while fresher ones load
+  const savedCounts = useMemo( ( ) => ( sortsByCount
+    ? readSpeciesCounts( )
+    : null ), [sortsByCount] );
+  const [fetchedCounts, setFetchedCounts] = useState<Map<number, number> | null>( null );
+  // Changes only when a species joins or leaves the list, not on every page of
+  // a sync that finds nothing new
+  const speciesIdsKey = useMemo( ( ) => Array.from( new Set(
+    lifers.map( lifer => lifer.speciesId ).filter( ( id ): id is number => id !== null ),
+  ) ).sort( ).join( "," ), [lifers] );
+  useEffect( ( ) => {
+    let cancelled = false;
+    if ( sortsByCount && canFetch && speciesIdsKey ) {
+      fetchSpeciesCounts( speciesIdsKey.split( "," ).map( Number ), {
+        onProgress: counts => { if ( !cancelled ) setFetchedCounts( counts ); },
+        shouldStop: ( ) => cancelled,
+      } ).then( counts => { if ( !cancelled ) setFetchedCounts( counts ); } );
+    }
+    return ( ) => { cancelled = true; };
+  }, [canFetch, sortsByCount, speciesIdsKey] );
+  const speciesCounts = fetchedCounts ?? savedCounts;
+
+  const rows: Row[] = useMemo( ( ) => {
+    if ( sortsByCount ) {
+      const counts = speciesCounts ?? new Map<number, number>( );
+      return bySpeciesCount( lifers, counts, sortBy === "rarest" ).map( lifer => {
+        const count = lifer.speciesId === null
+          ? undefined
+          : counts.get( lifer.speciesId );
+        return {
+          lifer,
+          caption: count === undefined
+            ? null
+            : t( "X-Observations", { count } ),
+        };
+      } );
+    }
+    return byDateAdded( lifers, sortBy !== "date_added_oldest" )
+      .map( lifer => ( { lifer, caption: lifer.observed_on } ) );
+  }, [lifers, sortBy, sortsByCount, speciesCounts, t] );
+
   useEffect( ( ) => {
     if ( !isFetching || lifers.length > 0 ) handleUpdateCount( "lifelist", lifers.length );
   }, [handleUpdateCount, isFetching, lifers.length] );
@@ -85,18 +172,18 @@ const LifeListView = ( {
     <ExploreFlashList
       canFetch={canFetch}
       contentContainerStyle={contentContainerStyle}
-      data={lifers}
+      data={rows}
       fetchNextPage={( ) => undefined}
       // The empty list already shows a spinner, so skip the footer one
       hideLoadingWheel={!isFetching || lifers.length === 0}
       isFetchingNextPage={isFetching}
       isConnected={isConnected}
-      keyExtractor={( item: Lifer ) => item.uuid}
+      keyExtractor={( item: Row ) => item.lifer.uuid}
       layout="grid"
       numColumns={numColumns}
       scrollRestoreKey={scrollRestoreKey}
-      renderItem={( { item }: ListRenderItemInfo<Lifer> ) => (
-        <LiferGridItem item={item} style={gridItemStyle} />
+      renderItem={( { item }: ListRenderItemInfo<Row> ) => (
+        <LiferGridItem item={item.lifer} caption={item.caption} style={gridItemStyle} />
       )}
       totalResults={isFetching && lifers.length === 0
         ? null

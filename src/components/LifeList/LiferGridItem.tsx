@@ -71,9 +71,11 @@ export async function fetchMissingDisplayData(
 interface LiferGridItemProps {
   item: Lifer;
   style?: object;
+  // Shown above the name in place of the date first observed
+  caption?: string | null;
 }
 
-export const LiferGridItem = ( { item, style }: LiferGridItemProps ) => {
+export const LiferGridItem = ( { item, style, caption }: LiferGridItemProps ) => {
   const navigation = useNavigation( );
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
@@ -87,6 +89,10 @@ export const LiferGridItem = ( { item, style }: LiferGridItemProps ) => {
       firstObsPhoto,
     ),
   };
+
+  const shownCaption = caption === undefined
+    ? item.observed_on
+    : caption;
 
   const obsPhotosCount = firstObsPhoto
     ? 1
@@ -114,12 +120,12 @@ export const LiferGridItem = ( { item, style }: LiferGridItemProps ) => {
         iconicTaxonName={item.taxon.iconic_taxon_name}
       >
         <View className="absolute bottom-0 flex p-2 w-full">
-          { item.observed_on && (
+          { shownCaption && (
             <Body4
               maxFontSizeMultiplier={1.5}
               className="text-white py-1"
             >
-              {item.observed_on}
+              {shownCaption}
             </Body4>
           ) }
           <DisplayTaxonName

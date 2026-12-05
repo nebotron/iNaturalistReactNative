@@ -88,7 +88,9 @@ import useSpeciesCount from "sharedHooks/useSpeciesCount";
 import useStoredLayout from "sharedHooks/useStoredLayout";
 import useSubjectDistances, { sortBySubjectDistance } from "sharedHooks/useSubjectDistances";
 import { useLineages } from "sharedHooks/useTaxonomicLineages";
-import type { HotspotSettings, ObserversSort } from "stores/createLayoutSlice";
+import type {
+  HotspotSettings, LifeListSort, ObserversSort,
+} from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
@@ -175,6 +177,31 @@ const ExploreResults = ( ) => {
       label: t( "Most-Species" ),
       text: t( "Observers-with-the-most-species-appear-first" ),
       value: "species_count",
+    },
+  };
+
+  const lifeListSortBy = useStore( s => s.layout.exploreLifeListSortBy );
+  const setLifeListSortBy = useStore( s => s.layout.setExploreLifeListSortBy );
+  const lifeListSortOptions: Record<LifeListSort, SortOption<LifeListSort>> = {
+    date_added_newest: {
+      label: t( "Date-Added-Newest-Default" ),
+      text: t( "Species-first-observed-most-recently-appear-first" ),
+      value: "date_added_newest",
+    },
+    date_added_oldest: {
+      label: t( "Date-Added-Oldest" ),
+      text: t( "Species-first-observed-longest-ago-appear-first" ),
+      value: "date_added_oldest",
+    },
+    rarest: {
+      label: t( "Rarest" ),
+      text: t( "Species-with-the-fewest-observations-on-iNaturalist-appear-first" ),
+      value: "rarest",
+    },
+    most_common: {
+      label: t( "Most-Common" ),
+      text: t( "Species-with-the-most-observations-on-iNaturalist-appear-first" ),
+      value: "most_common",
     },
   };
 
@@ -718,14 +745,24 @@ const ExploreResults = ( ) => {
         );
       case LIFELIST_TAB:
         return (
-          <LifeListView
-            key={listKey}
-            canFetch={canFetch}
-            isConnected={Boolean( isConnected )}
-            queryParams={baseSearchParams}
-            handleUpdateCount={handleLifeListCount}
-            scrollRestoreKey={scrollRestoreKey( "lifelist", baseSearchParams )}
-          />
+          <>
+            <LifeListView
+              key={listKey}
+              canFetch={canFetch}
+              isConnected={Boolean( isConnected )}
+              queryParams={baseSearchParams}
+              handleUpdateCount={handleLifeListCount}
+              scrollRestoreKey={scrollRestoreKey( `lifelist:${lifeListSortBy}`, baseSearchParams )}
+              sortBy={lifeListSortBy}
+            />
+            {/* Nothing to sort when there are no results */}
+            {lifeListCount !== 0 && (
+              <SortButton
+                onPress={() => setShowSortSheet( true )}
+                accessibilityLabel={t( "Change-life-list-sort-order" )}
+              />
+            )}
+          </>
         );
       case OBSERVERS_TAB:
         return (
@@ -899,6 +936,19 @@ const ExploreResults = ( ) => {
           selectedValue={observersSortBy}
           confirm={sortBy => {
             setObserversSortBy( sortBy as ObserversSort );
+            setShowSortSheet( false );
+          }}
+          onPressClose={() => setShowSortSheet( false )}
+        />
+      )}
+      {showSortSheet && state.activeTab === LIFELIST_TAB && (
+        <RadioButtonSheet
+          headerText={t( "SORT-LIFE-LIST" )}
+          immediate
+          radioValues={lifeListSortOptions}
+          selectedValue={lifeListSortBy}
+          confirm={sortBy => {
+            setLifeListSortBy( sortBy as LifeListSort );
             setShowSortSheet( false );
           }}
           onPressClose={() => setShowSortSheet( false )}

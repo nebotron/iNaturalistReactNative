@@ -59,6 +59,10 @@ export interface ExploreGridOverlays {
 // What observations/observers can order by
 export type ObserversSort = "observation_count" | "species_count";
 
+// What the Explore life list can order by. Rarity is the species' total
+// observations on all of iNaturalist.
+export type LifeListSort = "date_added_newest" | "date_added_oldest" | "rarest" | "most_common";
+
 // View and sort for Explore opened from a link on the Hotspots view, kept so
 // every hotspot link opens the same way. Sorts are null until changed there,
 // falling back to the Explore search's.
@@ -120,6 +124,8 @@ export interface LayoutSlice {
     setMapType: ( mapType: MAP_TYPES ) => void;
     exploreObserversSortBy: ObserversSort;
     setExploreObserversSortBy: ( sortBy: ObserversSort ) => void;
+    exploreLifeListSortBy: LifeListSort;
+    setExploreLifeListSortBy: ( sortBy: LifeListSort ) => void;
     usbDeleteAfterImport: boolean;
     setUsbDeleteAfterImport: ( usbDeleteAfterImport: boolean ) => void;
     gearNicknames: GearNicknames;
@@ -330,6 +336,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         exploreObserversSortBy: sortBy,
+      },
+    } ) ),
+    // How the Explore life list is ordered
+    exploreLifeListSortBy: "date_added_newest",
+    setExploreLifeListSortBy: sortBy => set( state => ( {
+      layout: {
+        ...state.layout,
+        exploreLifeListSortBy: sortBy,
       },
     } ) ),
     // Wildlife Hotspots settings, edited from the gear button on its map

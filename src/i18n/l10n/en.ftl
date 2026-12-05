@@ -312,6 +312,8 @@ Change-end-date = Change end date
 CHANGE-END-DATE = CHANGE END DATE
 # Accessibility label for a button that opens settings for the Explore hotspots view
 Change-hotspot-settings = Change hotspot settings
+# Accessibility label for a button that changes how the Explore life list is sorted
+Change-life-list-sort-order = Change life list sort order
 # Accessibility label for a button that allows users to sort observations
 Change-observations-sort-order = Change observations sort order
 # Accessibility label for a button that allows users to sort observers in Explore
@@ -1347,6 +1349,8 @@ More = More
 More-info = More info
 # Onboarding Impact screen: shown below the headline. Text in <1> tags is bold
 More-than-8000-scientific-studies-have-relied-on-iNaturalist = <1>8,000+ scientific studies</1><0> have relied on iNaturalist observations!</0>
+# Label for life list sort order: species with the most observations on iNaturalist first
+Most-Common = Most Common
 Most-faved = Most faved
 # Label for observers sort order, this option is selected by default
 Most-Observations-Default = Most Observations (Default)
@@ -1866,6 +1870,8 @@ Ranks-Zoosection = Zoosection
 Ranks-ZOOSECTION = ZOOSECTION
 Ranks-ZOOSUBSECTION = ZOOSUBSECTION
 Ranks-Zoosubsection = Zoosubsection
+# Label for life list sort order: species with the fewest observations on iNaturalist first
+Rarest = Rarest
 Read-more-on-Wikipedia = Read more on Wikipedia
 # Onboarding community identification screen: headline. The word "identify" is
 # underlined for emphasis
@@ -2133,6 +2139,8 @@ Sorry-this-observation-was-deleted = Sorry, this observation was deleted
 # Error message if the app tries to open a URL the operating system can't
 # handle
 Sorry-we-dont-know-how-to-open-that-URL = Sorry, we don't know how to open that URL: { $url }
+# Label for life list sort menu
+SORT-LIFE-LIST = SORT LIFE LIST
 # Accessibility label for a button that allows users to sort observations
 # Label for observations sort menu
 SORT-OBSERVATIONS = SORT OBSERVATIONS
@@ -2164,6 +2172,10 @@ Species = Species
 Species-are-grouped-by-genus-then-family-and-so-on = Species are grouped by genus, then by family, and so on
 # Description of the Date Observed: Oldest species sort order
 Species-first-observed-least-recently-appear-first = Species first observed least recently appear first
+# Description of a life list sort order
+Species-first-observed-longest-ago-appear-first = Species first observed longest ago appear first
+# Description of a life list sort order
+Species-first-observed-most-recently-appear-first = Species first observed most recently appear first
 # Description of the Date Observed: Newest species sort order
 Species-first-observed-recently-appear-first = Species first observed recently appear first
 # Species game explanation of lookalike species; taxon is a species name
@@ -2175,8 +2187,12 @@ Species-game-score = { $score }/{ $total }
 # Species game score, e.g. "7/10 (70% accuracy)"
 Species-game-score-with-accuracy = { $score }/{ $total } ({ $percent }% accuracy)
 Species-View = Species View
+# Description of a life list sort order
+Species-with-the-fewest-observations-on-iNaturalist-appear-first = Species with the fewest observations on iNaturalist appear first
 Species-with-the-least-observations-appear-first = Species with the least observations appear first
 Species-with-the-most-observations-appear-first = Species with the most observations appear first
+# Description of a life list sort order
+Species-with-the-most-observations-on-iNaturalist-appear-first = Species with the most observations on iNaturalist appear first
 SPECIES-WITHOUT-NUMBER =
     { $count ->
         [one] SPECIES
