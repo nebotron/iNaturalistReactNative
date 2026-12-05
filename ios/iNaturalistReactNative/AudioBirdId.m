@@ -13,6 +13,7 @@
 #import <UserNotifications/UserNotifications.h>
 #include "onnxruntime_c_api.h"
 
+#import "AudioClipWriter.h"
 #import "PowerProfile.h"
 
 // Live bird identification by sound. Taps the microphone, resamples to
@@ -74,30 +75,6 @@ static NSString *const kABProviderKey = @"AudioBirdIdProvider";
 // whole load; NeuralNetwork is the older format, with different op coverage.
 // The index of the one that opened is stored with the build's choice.
 #define AB_COREML_VARIANTS 3
-
-// Writes mono samples as AAC at `path`, replacing any file there.
-static BOOL ABWriteClip( NSString *path, const float *samples, AVAudioFrameCount frames,
-                         NSError **error )
-{
-  NSFileManager *fm = [NSFileManager defaultManager];
-  [fm createDirectoryAtPath:[path stringByDeletingLastPathComponent]
-withIntermediateDirectories:YES attributes:nil error:nil];
-  [fm removeItemAtPath:path error:nil];
-  AVAudioFile *file = [[AVAudioFile alloc]
-    initForWriting:[NSURL fileURLWithPath:path]
-          settings:@{ AVFormatIDKey: @( kAudioFormatMPEG4AAC ), AVSampleRateKey: @( AB_SR ),
-                      AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @64000 }
-      commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
-  // A nil format crashes AVAudioPCMBuffer's init, so a file that didn't open
-  // is reported instead.
-  if ( !file ) return NO;
-  AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat
-                                                          frameCapacity:frames];
-  if ( !buffer ) return NO;
-  buffer.frameLength = frames;
-  memcpy( buffer.floatChannelData[0], samples, frames * sizeof( float ) );
-  return [file writeFromBuffer:buffer error:error];
-}
 
 // Raises every sound the app plays, Audio ID clips and observation sounds
 // alike, to the same loud RMS level (at most 40 dB of gain), and soft-limits
@@ -287,10 +264,6 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   CFAbsoluteTime    _lastRelief; // inferQueue only
   dispatch_queue_t  _bufferQueue;
   dispatch_queue_t  _inferQueue;
-  // Clip writes and trims, one at a time: a clip is saved again under the
-  // same path when a later run scores higher, and two writers removing and
-  // creating one file at once fail to open it.
-  dispatch_queue_t  _clipQueue;
   OrtEnv           *_env;
   OrtSession       *_session;
   NSArray<NSNumber *> *_outputs;
@@ -332,8 +305,6 @@ RCT_EXPORT_MODULE( );
       DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM );
     _bufferQueue = dispatch_queue_create( "org.inat.audiobirdid.buffer", serial );
     _inferQueue  = dispatch_queue_create( "org.inat.audiobirdid.infer", serial );
-    _clipQueue   = dispatch_queue_create( "org.inat.audiobirdid.clip",
-      dispatch_queue_attr_make_with_qos_class( serial, QOS_CLASS_UTILITY, 0 ) );
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserver:self selector:@selector( audioInterrupted: )
                name:AVAudioSessionInterruptionNotification object:nil];
@@ -686,10 +657,13 @@ RCT_EXPORT_METHOD( saveClip:( NSString * )path
     AVAudioFrameCount frames = (AVAudioFrameCount)MIN( MAX( seconds, 0 ) * AB_SR, AB_HIST - back );
     NSData *window = [NSData dataWithBytes:self->_window + AB_HIST - back - frames
                                     length:frames * sizeof( float )];
-    dispatch_async( self->_clipQueue, ^{
+    dispatch_async( ABClipQueue( ), ^{
       NSError *error = nil;
-      if ( ABWriteClip( path, (const float *)window.bytes, frames, &error ) ) resolve( path );
-      else reject( @"clip", error.localizedDescription ?: @"Could not save the clip", error );
+      if ( ABWriteClip( path, (const float *)window.bytes, frames, AB_SR, &error ) ) {
+        resolve( path );
+        return;
+      }
+      reject( @"clip", error.localizedDescription ?: @"Could not save the clip", error );
     } );
   } );
 }
@@ -743,7 +717,7 @@ RCT_EXPORT_METHOD( trimClip:( NSString * )path
                    resolver:( RCTPromiseResolveBlock )resolve
                    rejecter:( RCTPromiseRejectBlock )reject )
 {
-  dispatch_async( _clipQueue, ^{
+  dispatch_async( ABClipQueue( ), ^{
     NSError *error = nil;
     AVAudioFile *file = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:path]
                                                       error:&error];
@@ -758,7 +732,7 @@ RCT_EXPORT_METHOD( trimClip:( NSString * )path
     AVAudioFramePosition f0 = MIN( (AVAudioFramePosition)MAX( from * AB_SR, 0 ), buffer.frameLength );
     AVAudioFramePosition f1 = MAX( MIN( (AVAudioFramePosition)( to * AB_SR ), buffer.frameLength ), f0 );
     if ( f1 > f0 && ABWriteClip( outPath, buffer.floatChannelData[0] + f0,
-                                 (AVAudioFrameCount)( f1 - f0 ), &error ) ) {
+                                 (AVAudioFrameCount)( f1 - f0 ), AB_SR, &error ) ) {
       resolve( outPath );
     } else {
       reject( @"clip", error.localizedDescription ?: @"Could not trim the clip", error );

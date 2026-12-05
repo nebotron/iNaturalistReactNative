@@ -98,6 +98,12 @@ jobs:
           echo "::warning::Built with the iOS $sdk SDK; App Store Connect requires the iOS 27 SDK (the xcode-27 runner) from April 2027"
         fi
 
+    # The native unit tests (ios/tests), before anything is built, so a build
+    # whose native code fails them never reaches TestFlight. Build
+    # 2026.1204.050503 shipped an Audio ID crash that ios/tests now covers.
+    - name: Run the native unit tests
+      run: ios/tests/run.sh
+
     # node_modules and the installed Pods tree in one cache, so an unchanged
     # set of lockfiles skips npm ci and patch-package entirely. node_modules is
     # cached after postinstall, so the patches are already applied. No
