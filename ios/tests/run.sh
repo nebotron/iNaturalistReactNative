@@ -9,7 +9,8 @@ set -euo pipefail
 cd "$( dirname "$0" )"
 src=../iNaturalistReactNative
 out=$( mktemp -d )
-flags=( -fobjc-arc -fmodules -I "$src" -framework Foundation -framework AVFoundation )
+flags=( -fobjc-arc -fmodules -I "$src" )
+frameworks=( -framework Foundation -framework AVFoundation )
 status=0
 for test in *Test.m; do
   [[ -n "${1:-}" && "$test" != *"$1"* ]] && continue
@@ -20,7 +21,7 @@ for test in *Test.m; do
     status=1
     continue
   fi
-  clang -g -O1 -fsanitize=address "${flags[@]}" "$test" -o "$out/$name"
+  clang -g -O1 -fsanitize=address "${flags[@]}" "${frameworks[@]}" "$test" -o "$out/$name"
   if ! "$out/$name"; then
     status=1
   fi
