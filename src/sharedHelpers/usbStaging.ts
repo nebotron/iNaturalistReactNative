@@ -174,7 +174,13 @@ const { ImageCropper } = NativeModules as {
     saveCroppedAsset?: (
       uri: string,
       crop: NormalizedCrop,
-    ) => Promise<{ uri: string; cropped: boolean }>;
+    ) => Promise<{
+      uri: string;
+      cropped: boolean;
+      // Why the crop's render was re-encoded rather than copied from the
+      // original JPEG as it is; null when it was copied
+      losslessSkipped?: string | null;
+    }>;
     addAssetsToAlbum?: ( phUris: string[], album: string ) => Promise<unknown>;
   };
 };
@@ -187,12 +193,20 @@ const isFullFrame = ( {
 
 // Saves a local photo to Photos, cropped as it is on its observation. On iOS
 // the crop is a PhotoKit edit over the full original, so Revert in Photos
-// recovers the whole image. Resolves the new asset's ph:// URI.
+// recovers the whole image, and a JPEG's crop is copied from the original
+// without re-encoding. Resolves the new asset's ph:// URI.
 export const saveLocalPhotoToLibrary = async ( path: string, crop?: NormalizedCrop ) => {
   if ( crop && !isFullFrame( crop ) && Platform.OS === "ios" && ImageCropper?.saveCroppedAsset ) {
-    const { uri, cropped } = await ImageCropper.saveCroppedAsset( `file://${path}`, crop );
+    const { uri, cropped, losslessSkipped } = await ImageCropper.saveCroppedAsset(
+      `file://${path}`,
+      crop,
+    );
     // The original still landed whole; only the edit over it didn't.
     if ( !cropped ) logger.warn( `Saved a faved USB photo to Photos without its crop: ${uri}` );
+    // Raws and HEICs are always rendered; a JPEG should have been copied
+    if ( losslessSkipped && !["camera raw", "not a JPEG"].includes( losslessSkipped ) ) {
+      logger.info( `USB staging: re-encoded a faved JPEG's crop (${losslessSkipped})` );
+    }
     await ImageCropper.addAssetsToAlbum?.( [uri], SHARED_LIBRARY_ALBUM_TITLE );
     return uri;
   }

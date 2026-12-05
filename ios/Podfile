@@ -103,6 +103,8 @@ target "iNaturalistReactNative" do
 
   pod "react-native-config", path: "../node_modules/react-native-config"
   pod "onnxruntime-c"
+  # Crops faved photos losslessly before saving them to Photos (ImageCropper.m)
+  pod "InatLosslessJpeg", path: "vendor/InatLosslessJpeg"
 
   envfiles = {
     "Debug" => "$(PODS_ROOT)/../../.env.staging",

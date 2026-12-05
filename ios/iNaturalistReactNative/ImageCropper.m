@@ -20,6 +20,11 @@
 #include <stdlib.h>
 #include <sys/utsname.h>
 #include "onnxruntime_c_api.h"
+#if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
+#import <InatLosslessJpeg/InatLosslessJpegCrop.h>
+#else
+#import "InatLosslessJpegCrop.h"
+#endif
 
 @interface ImageCropper : NSObject <RCTBridgeModule, PHPhotoLibraryChangeObserver>
 @end
@@ -4369,10 +4374,53 @@ RCT_EXPORT_METHOD( findLibraryOriginal
   } );
 }
 
+// The crop's rendering for Photos, without re-encoding: a JPEG original's DCT
+// blocks inside the crop are copied over as they are, stored upright. Nil, with
+// why in `skipped`, for anything that has to be decoded and re-encoded instead
+// (camera raws, HEIC, a file the copy refuses). `savedCrop` becomes the region
+// actually kept, which the block grid can move by up to 15 pixels at the top
+// and left.
+static NSData *losslessCroppedJpegData( NSString *path, NSDictionary **savedCrop,
+                                        NSString **skipped )
+{
+  if ( isCameraRawFile( path ) ) {
+    *skipped = @"camera raw";
+    return nil;
+  }
+  NSData *original = [NSData dataWithContentsOfFile:path
+                                            options:NSDataReadingMappedIfSafe
+                                              error:nil];
+  if ( !original ) {
+    *skipped = @"unreadable";
+    return nil;
+  }
+  NSDictionary *crop = *savedCrop;
+  InatLosslessJpegCropResult result;
+  char reason[256] = "";
+  if ( !InatLosslessJpegCrop( original.bytes, original.length,
+                              [crop[@"x"] doubleValue], [crop[@"y"] doubleValue],
+                              [crop[@"w"] doubleValue], [crop[@"h"] doubleValue],
+                              &result, reason, sizeof( reason ) ) ) {
+    *skipped = [NSString stringWithUTF8String:reason] ?: @"refused";
+    return nil;
+  }
+  double width = result.displayWidth;
+  double height = result.displayHeight;
+  *savedCrop = @{
+    @"x": @( result.cropX / width ),
+    @"y": @( result.cropY / height ),
+    @"w": @( result.cropWidth / width ),
+    @"h": @( result.cropHeight / height ),
+  };
+  return [NSData dataWithBytesNoCopy:result.data length:result.length freeWhenDone:YES];
+}
+
 // Saves an original image file to Photos with a crop applied as a PhotoKit
 // edit: the asset keeps the full original, shows the cropped render, and the
 // Photos app's Revert brings the full image back. crop is normalized
-// {x, y, w, h} in display orientation. Resolves the new asset's ph:// URI.
+// {x, y, w, h} in display orientation. Resolves the new asset's ph:// URI,
+// whether the crop was applied, and, when its render was re-encoded rather
+// than copied losslessly, why (losslessSkipped).
 RCT_EXPORT_METHOD( saveCroppedAsset
                   : ( NSString * )fileUri crop
                   : ( NSDictionary * )crop resolver
@@ -4382,33 +4430,40 @@ RCT_EXPORT_METHOD( saveCroppedAsset
   dispatch_async( photoSaveQueue( ), ^{
     NSString *input = [fileUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
     NSURL *inputURL = [NSURL fileURLWithPath:input];
-    CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
-    NSDictionary *srcMeta = nil;
-    if ( src ) {
-      srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
-      CFRelease( src );
-    }
-    // USB imports are often camera raws, whose decode needs the same lock and
-    // retries cropImage gives it; a bare decode that came back empty refused
-    // the save, which stopped the sweep at this photo on every run.
-    __block NSData *data = nil;
-    NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
-    int attempts = withRawDecodeRetries( input, attemptMs, attemptFreeMB, ^BOOL {
-      @autoreleasepool {
-        UIImage *image = [UIImage imageWithContentsOfFile:input];
-        if ( !image ) return NO;
-        CGFloat w = image.size.width * image.scale;
-        CGFloat h = image.size.height * image.scale;
-        CGRect rect = CGRectIntegral( CGRectMake(
-          [crop[@"x"] doubleValue] * w, [crop[@"y"] doubleValue] * h,
-          [crop[@"w"] doubleValue] * w, [crop[@"h"] doubleValue] * h ) );
-        // Full size: this is the render Photos shows over the kept original.
-        data = croppedJpegData( image, CGRectIntersection( rect, CGRectMake( 0, 0, w, h ) ),
-                                srcMeta, 1.0f, 0 );
-        return data != nil;
+    NSDictionary *savedCrop = crop;
+    NSString *losslessSkipped = nil;
+    __block NSData *data = losslessCroppedJpegData( input, &savedCrop, &losslessSkipped );
+    int attempts = 0;
+    if ( !data ) {
+      // Decoded whole and re-encoded at full size and quality: the render
+      // Photos shows over the kept original.
+      savedCrop = crop;
+      CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
+      NSDictionary *srcMeta = nil;
+      if ( src ) {
+        srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
+        CFRelease( src );
       }
-    } );
+      // USB imports are often camera raws, whose decode needs the same lock and
+      // retries cropImage gives it; a bare decode that came back empty refused
+      // the save, which stopped the sweep at this photo on every run.
+      NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
+      NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
+      attempts = withRawDecodeRetries( input, attemptMs, attemptFreeMB, ^BOOL {
+        @autoreleasepool {
+          UIImage *image = [UIImage imageWithContentsOfFile:input];
+          if ( !image ) return NO;
+          CGFloat w = image.size.width * image.scale;
+          CGFloat h = image.size.height * image.scale;
+          CGRect rect = CGRectIntegral( CGRectMake(
+            [crop[@"x"] doubleValue] * w, [crop[@"y"] doubleValue] * h,
+            [crop[@"w"] doubleValue] * w, [crop[@"h"] doubleValue] * h ) );
+          data = croppedJpegData( image, CGRectIntersection( rect, CGRectMake( 0, 0, w, h ) ),
+                                  srcMeta, 1.0f, 0 );
+          return data != nil;
+        }
+      } );
+    }
     if ( !data ) {
       reject( @"CROP_FAILED", [NSString stringWithFormat:
         @"Could not render cropped image (attempts=%d)", attempts], nil );
@@ -4420,8 +4475,12 @@ RCT_EXPORT_METHOD( saveCroppedAsset
       reject( @"CROP_FAILED", @"Could not write cropped image", nil );
       return;
     }
+    // The region the render holds, so Photos' editor opens on it
     NSData *adjustment = [NSJSONSerialization dataWithJSONObject:@{
-      @"crop": @{ @"x": crop[@"x"], @"y": crop[@"y"], @"w": crop[@"w"], @"h": crop[@"h"] },
+      @"crop": @{
+        @"x": savedCrop[@"x"], @"y": savedCrop[@"y"],
+        @"w": savedCrop[@"w"], @"h": savedCrop[@"h"],
+      },
     } options:0 error:nil];
 
     dispatch_async( dispatch_get_main_queue(), ^{
@@ -4456,6 +4515,7 @@ RCT_EXPORT_METHOD( saveCroppedAsset
             resolve( @{
               @"uri": [@"ph://" stringByAppendingString:localId],
               @"cropped": @( copyError == nil ),
+              @"losslessSkipped": losslessSkipped ?: [NSNull null],
             } );
           } else {
             reject( @"SAVE_FAILED", error.localizedDescription ?: @"unknown", error );
