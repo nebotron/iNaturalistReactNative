@@ -123,7 +123,7 @@ const prepareCropSource = async (
       logger.errorWithExtra( "crop_source_prepare_failed", {
         source: sourceUri,
         error: error?.message ?? String( error ),
-        // Why a raw decode drew nothing (see rawDecodeFailureDiagnostics).
+        // Why a decode drew nothing (see rawDecodeFailureDiagnostics).
         diagnostics: error?.userInfo?.diagnostics,
       } );
       return null;

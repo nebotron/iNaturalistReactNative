@@ -984,6 +984,12 @@ static BOOL isHeifFile( NSString *path )
 // at a time, and try a failed one again.
 static const int        kRawDecodeAttempts     = 3;
 static const useconds_t kRawDecodeRetryDelayUs = 300 * 1000;
+// Anything else gets one more try. On Dec 5 the cropper refused 14 Canon JPEGs
+// in one minute with "Decode drew no pixels" (one draw took 4ms, so nothing
+// was decoded at all), with 1-2GB still free, and showed "This photo could not
+// be opened" for each, while the same bulk crop prepared hundreds of others.
+// The retry only runs where the first try already failed.
+static const int        kDecodeAttempts        = 2;
 
 // Waiting for memory before each try didn't help: on Oct 22 a decode refused
 // with 2.4GB free, while others succeeded with 600MB, and the wait added 3s to
@@ -1022,10 +1028,10 @@ static NSLock *rawDecodeLock( void )
   return lock;
 }
 
-// Runs attempt until it returns YES -- once for anything but a raw, which gets
-// up to kRawDecodeAttempts tries, each holding the raw decode lock. Returns how
-// many tries it took. When passed, attemptMs gets how long each one ran, and
-// attemptFreeMB the memory it started with.
+// Runs attempt until it returns YES -- up to kDecodeAttempts tries for anything
+// but a raw, which gets up to kRawDecodeAttempts, each holding the raw decode
+// lock. Returns how many tries it took. When passed, attemptMs gets how long
+// each one ran, and attemptFreeMB the memory it started with.
 static int withRawDecodeRetries(
   NSString *path, NSMutableArray<NSNumber *> *attemptMs,
   NSMutableArray<NSNumber *> *attemptFreeMB, BOOL ( ^attempt )( void ) )
@@ -1033,7 +1039,7 @@ static int withRawDecodeRetries(
   BOOL raw      = isCameraRawFile( path );
   int  attempts = 0;
   BOOL done     = NO;
-  while ( !done && attempts < ( raw ? kRawDecodeAttempts : 1 ) ) {
+  while ( !done && attempts < ( raw ? kRawDecodeAttempts : kDecodeAttempts ) ) {
     if ( attempts > 0 ) usleep( kRawDecodeRetryDelayUs );
     attempts += 1;
     if ( raw ) {
@@ -1132,6 +1138,41 @@ static NSDictionary *coreImageRawProbe( NSString *path )
   };
 }
 
+// What is on disk: its size, the type and pixel size its header declares, and
+// whether a JPEG ends in its end-of-image marker -- a copy still being written,
+// or one cut short, is a whole header in front of missing pixels.
+static NSDictionary *imageFileIntegrity( NSString *path )
+{
+  NSMutableDictionary *d = [NSMutableDictionary dictionary];
+  d[@"bytes"] = @( [[[NSFileManager defaultManager]
+    attributesOfItemAtPath:path error:nil] fileSize] );
+  CGImageSourceRef src =
+    CGImageSourceCreateWithURL( (__bridge CFURLRef)[NSURL fileURLWithPath:path], nil );
+  if ( src ) {
+    NSString *type = (__bridge NSString *)CGImageSourceGetType( src );
+    if ( type ) d[@"type"] = type;
+    d[@"status"] = @( CGImageSourceGetStatus( src ) );
+    NSDictionary *props =
+      CFBridgingRelease( CGImageSourceCopyPropertiesAtIndex( src, 0, NULL ) );
+    id w = props[(__bridge NSString *)kCGImagePropertyPixelWidth];
+    id h = props[(__bridge NSString *)kCGImagePropertyPixelHeight];
+    if ( w && h ) d[@"declared"] = [NSString stringWithFormat:@"%@x%@", w, h];
+    CFRelease( src );
+  }
+  NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+  if ( handle ) {
+    unsigned long long end = [handle seekToEndOfFile];
+    if ( end >= 2 ) {
+      [handle seekToFileOffset:end - 2];
+      NSData *tail = [handle readDataOfLength:2];
+      const uint8_t *b = tail.bytes;
+      if ( tail.length == 2 ) d[@"jpegEOI"] = @( b[0] == 0xFF && b[1] == 0xD9 );
+    }
+    [handle closeFile];
+  }
+  return d;
+}
+
 // What the process looked like when a decode drew nothing: how long each
 // attempt ran (a refusal returns in tens of ms, a demosaic that ran takes on
 // the order of a second), the memory each started with, and the footprint now
@@ -1154,7 +1195,16 @@ static NSDictionary *rawDecodeFailureDiagnostics(
     d[@"footprintMB"]     = @( vm.phys_footprint >> 20 );
     d[@"footprintPeakMB"] = @( vm.ledger_phys_footprint_peak >> 20 );
   }
-  if ( !isCameraRawFile( path ) ) return d;
+  if ( !isCameraRawFile( path ) ) {
+    // Nothing said why a JPEG or HEIC drew nothing: whether the file is whole,
+    // whether ImageIO alone can draw it, and what the image frameworks logged.
+    d[@"file"] = imageFileIntegrity( path );
+    @autoreleasepool {
+      d[@"imageIO"]      = imageIOProbe( path );
+      d[@"frameworkLog"] = imageFrameworkLogSince( since );
+    }
+    return d;
+  }
   [rawDecodeLock( ) lock];
   @autoreleasepool {
     d[@"imageIO"]   = imageIOProbe( path );
@@ -2993,10 +3043,13 @@ RCT_EXPORT_METHOD( prepareCropSource
       return;
     }
     if ( !data && !( drawsOriginal && display ) ) {
+      NSMutableDictionary *diagnostics = [rawDecodeFailureDiagnostics(
+        input, decodeStarted, attemptMs, attemptFreeMB ) mutableCopy];
+      // Whether the eager decode came back, and what it decoded to: without it
+      // the lazy image was drawn instead.
+      diagnostics[@"decoded"] = decodedInfo;
       reject( @"PREPARE_FAILED", [NSString stringWithFormat:@"%@; attempts: %d",
-        encodeFailure ?: @"unknown", attempts],
-        diagnosticsError(
-          rawDecodeFailureDiagnostics( input, decodeStarted, attemptMs, attemptFreeMB ) ) );
+        encodeFailure ?: @"unknown", attempts], diagnosticsError( diagnostics ) );
       return;
     }
     [[NSFileManager defaultManager]
