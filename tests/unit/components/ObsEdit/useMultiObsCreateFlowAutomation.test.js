@@ -92,6 +92,46 @@ describe( "useMultiObsCreateFlowAutomation", ( ) => {
       expect( mockNavigate ).toHaveBeenCalledWith( "SuggestionsTaxonSearch", expect.anything( ) );
     } );
 
+    it( "does not reopen taxon search when the user backs out of it", ( ) => {
+      const { rerender } = renderHook(
+        ( { isOnSuggestions } ) => {
+          jest.mocked( useNavigationState ).mockReturnValue( isOnSuggestions );
+          return useMultiObsCreateFlowAutomation( {
+            currentObservation: soundObs,
+            isFetchingLocation: false,
+          } );
+        },
+        { initialProps: { isOnSuggestions: false } },
+      );
+      expect( mockNavigate ).toHaveBeenCalledTimes( 1 );
+
+      rerender( { isOnSuggestions: true } );
+      // Back on ObsEdit with the observation still unidentified
+      rerender( { isOnSuggestions: false } );
+
+      expect( mockNavigate ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "opens taxon search again for the next observation", ( ) => {
+      const nextObs = factory( "LocalObservation", {
+        latitude: 1.2,
+        longitude: -122.4,
+        observationPhotos: [],
+        uuid: "obs-sound-2",
+      } );
+      const { rerender } = renderHook(
+        ( { obs } ) => useMultiObsCreateFlowAutomation( {
+          currentObservation: obs,
+          isFetchingLocation: false,
+        } ),
+        { initialProps: { obs: soundObs } },
+      );
+
+      rerender( { obs: nextObs } );
+
+      expect( mockNavigate ).toHaveBeenCalledTimes( 2 );
+    } );
+
     it( "stays on the observation when it came from a share", ( ) => {
       mockRouteParams = { lastScreen: "PhotoSharing" };
 

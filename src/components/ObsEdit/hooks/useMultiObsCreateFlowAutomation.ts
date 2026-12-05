@@ -5,7 +5,7 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import type { NoBottomTabStackScreenProps } from "navigation/types";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { RealmObservation } from "realmModels/types";
 import hasValidCoordinates from "sharedHelpers/hasValidCoordinates";
 
@@ -25,6 +25,11 @@ const useMultiObsCreateFlowAutomation = ( {
   // photos; it should open on the new observation, not jump to taxon search.
   const fromShare = params?.lastScreen === "PhotoSharing";
   const isNewObs = !currentObservation?._created_at;
+  // The observation this has already opened Suggestions or taxon search for.
+  // Backing out of that screen refocuses ObsEdit with the observation still
+  // unidentified, and opening it again would trap the user between the two
+  // (e.g. an observation made from a saved Audio ID clip, which has no ID).
+  const openedForUuid = useRef<string | undefined>( undefined );
 
   const isOnSuggestions = useNavigationState( state => {
     const route = state.routes[state.index];
@@ -46,20 +51,27 @@ const useMultiObsCreateFlowAutomation = ( {
     if ( isFetchingLocation || !hasLocation || hasIdentification ) {
       return;
     }
+    const uuid = currentObservation?.uuid;
+    if ( uuid && openedForUuid.current === uuid ) {
+      return;
+    }
 
     if ( hasPhotos ) {
+      openedForUuid.current = uuid;
       navigation.push( "Suggestions", {
         entryScreen: "ObsEdit",
         lastScreen: "ObsEdit",
         hideSkip: false,
       } );
     } else if ( !fromShare ) {
+      openedForUuid.current = uuid;
       navigation.navigate( "SuggestionsTaxonSearch", {
         entryScreen: "ObsEdit",
         lastScreen: "ObsEdit",
       } );
     }
   }, [
+    currentObservation?.uuid,
     fromShare,
     hasIdentification,
     hasLocation,
