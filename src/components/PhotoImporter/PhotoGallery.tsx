@@ -144,8 +144,15 @@ const PhotoGallery = ( {
   // Re-listed as a USB import copies each file, so groups appear as they fill
   const usbImportActive = useUsbImportProgress( state => state.active );
   const usbImportSaved = useUsbImportProgress( state => state.saved );
+  // The first listing's cost, for the slow-open report: every open lists
+  // the staged photos, saved ones included (844 on Dec 5, nearly all hidden)
+  const stagedListRef = useRef<{ ms: number; count: number } | null>( null );
   useEffect( ( ) => {
-    listStagedPhotoNodes( ).then( setStagedPhotos ).catch( error => {
+    const startedAt = Date.now( );
+    listStagedPhotoNodes( ).then( nodes => {
+      stagedListRef.current ??= { ms: Date.now( ) - startedAt, count: nodes.length };
+      setStagedPhotos( nodes );
+    } ).catch( error => {
       logger.error( "Could not list staged SD card photos", error );
     } );
   }, [usbImportActive, usbImportSaved] );
@@ -197,6 +204,10 @@ const PhotoGallery = ( {
   const resumeStatusRef = useRef( "none" );
   // clearGalleryResume calls when this open started
   const resumeClearCountRef = useRef( 0 );
+  // How long the permission request and the change token took, each from
+  // when it was asked for (startMs below covers both, and the JS thread
+  // they waited behind, from opening)
+  const openPhasesRef = useRef<{ permissionMs?: number; tokenMs?: number }>( {} );
   // When the change-history read started (from opening) and finished, when
   // the unsaved photos it listed were read, and how many of each
   // (changed -1: unreadable)
@@ -356,7 +367,9 @@ const PhotoGallery = ( {
     resumeClearCountRef.current = getGalleryResumeClearCount( );
     // Before reading anything, so a change made while this open reads shows
     // up in the next open's history
+    const tokenAskedAt = Date.now( );
     changeTokenRef.current = await getPhotoLibraryChangeToken( );
+    openPhasesRef.current.tokenMs = Date.now( ) - tokenAskedAt;
     const resume = getLastGalleryResume( );
     if ( !resume || !changeTokenRef.current ) {
       loadFromTop( );
@@ -417,6 +430,7 @@ const PhotoGallery = ( {
     openedAtRef.current = Date.now( );
     if ( Platform.OS === "ios" ) {
       iosRequestReadWriteGalleryPermission( ).then( status => {
+        openPhasesRef.current.permissionMs = Date.now( ) - openedAtRef.current;
         if ( status === "granted" || status === "limited" ) {
           startLoading( );
         } else {
@@ -684,6 +698,10 @@ const PhotoGallery = ( {
         ms,
         // Permission and the first page; the rest is later pages and render
         firstPageMs: firstPageMsRef.current,
+        ...openPhasesRef.current,
+        // Listing the staged SD card photos, and how many there were
+        stagedListMs: stagedListRef.current?.ms,
+        stagedListed: stagedListRef.current?.count,
         resume: resumeStatusRef.current,
         ...resumeTimingRef.current,
         pages: pagesFetchedRef.current,

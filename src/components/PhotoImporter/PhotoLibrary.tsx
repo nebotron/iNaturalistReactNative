@@ -40,7 +40,11 @@ import {
   markDuplicatePhotosFromLibrary,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { getOriginalDevicePhotoUrisFromAssets } from "sharedHelpers/getOriginalDevicePhotoUri";
-import { aliasPreload, enqueuePreload } from "sharedHelpers/imageCropPreload";
+import {
+  aliasPreload,
+  enqueuePreload,
+  isPreloadRunning,
+} from "sharedHelpers/imageCropPreload";
 import {
   fileExtension,
   summarizeTypes,
@@ -60,6 +64,16 @@ import useStore from "stores/useStore";
 import * as uuid from "uuid";
 
 type PhotoNode = PhotoIdentifier["node"];
+
+// How one photo's copy went, for photo_import_slow
+interface CopyTiming {
+  ms: number;
+  // Tries the export took (iOS, where a retry means an iCloud download that
+  // failed at first); 1 elsewhere
+  attempts: number;
+  // Whether a crop prepare was decoding when it started
+  whilePreparing: boolean;
+}
 
 // A photo copied out of the device library: the file the import will use, and
 // the device asset it came from.
@@ -205,7 +219,11 @@ const PhotoLibrary = ( ) => {
 
   const copyImagesFromCameraRoll = useCallback( async (
     nodes: PhotoNode[],
-    onPhotoCopied?: ( node: PhotoNode, copied: CopiedPhoto | null ) => void,
+    onPhotoCopied?: (
+      node: PhotoNode,
+      copied: CopiedPhoto | null,
+      timing: CopyTiming,
+    ) => void,
   ) => {
     const path = photoLibraryPhotosPath;
     await mkdir( path );
@@ -227,7 +245,8 @@ const PhotoLibrary = ( ) => {
     // like a local JPEG — and the count alone cannot say which.
     const failedExtensions: string[] = [];
 
-    const copyNode = async ( node: PhotoNode ) => {
+    const copyNode = async ( node: PhotoNode ): Promise<CopiedPhoto & { attempts: number }> => {
+      let attempts = 1;
       let fileName = node.image.filename ?? `${uuid.v4()}.jpg`;
       if ( claimedFileNames.has( fileName ) ) {
         fileName = `${uuid.v4()}-${fileName}`;
@@ -252,7 +271,7 @@ const PhotoLibrary = ( ) => {
         if ( !ImageCropper?.exportPHAsset ) {
           throw new Error( "ImageCropper.exportPHAsset is unavailable" );
         }
-        const { attempts } = await ImageCropper.exportPHAsset( node.image.uri, destPath );
+        ( { attempts } = await ImageCropper.exportPHAsset( node.image.uri, destPath ) );
         // A retry succeeding is itself worth knowing: it confirms failed
         // imports are a slow/flaky iCloud download, not a hard failure.
         // The ph:// URI identifies the user's photo and belongs in a shared
@@ -286,6 +305,7 @@ const PhotoLibrary = ( ) => {
         // ph:// URI to a photo — which is what later gets deleted from the
         // device and recorded as uploaded.
         sourceAsset,
+        attempts,
       };
     };
 
@@ -293,9 +313,13 @@ const PhotoLibrary = ( ) => {
     // surfaced as the opaque "PHPhotosErrorDomain error -1") must not abort
     // the whole batch and throw the user out of the observation flow.
     const copyNodeOrNull = async ( node: PhotoNode ) => {
+      const startedAt = Date.now( );
+      const whilePreparing = isPreloadRunning( );
       try {
-        const copied = await copyNode( node );
-        onPhotoCopied?.( node, copied );
+        const { attempts, ...copied } = await copyNode( node );
+        onPhotoCopied?.( node, copied, {
+          ms: Date.now( ) - startedAt, attempts, whilePreparing,
+        } );
         return copied;
       } catch ( error ) {
         failedExtensions.push( fileExtension( node.image.filename ) );
@@ -304,7 +328,9 @@ const PhotoLibrary = ( ) => {
         // grid in has to take the cell back out, and a progress bar tracks how
         // much of the wait is left — a failed copy is over just as a good one
         // is.
-        onPhotoCopied?.( node, null );
+        onPhotoCopied?.( node, null, {
+          ms: Date.now( ) - startedAt, attempts: 1, whilePreparing,
+        } );
         return null;
       }
     };
@@ -371,6 +397,7 @@ const PhotoLibrary = ( ) => {
     const previouslyUploadedUris = getPreviouslyUploadedDevicePhotoUrisSet( realm );
     const importedUris: string[] = [];
     const unsettled = new Set<PhotoNode>( [...photoNodes, ...videoNodes] );
+    const copyTimings: CopyTiming[] = [];
 
     const settle = ( node: PhotoNode, resolution: GroupedPhotoResolution | null ) => {
       unsettled.delete( node );
@@ -386,7 +413,8 @@ const PhotoLibrary = ( ) => {
 
     const copyPhotos = async ( ) => {
       if ( photoNodes.length === 0 ) return;
-      await copyImagesFromCameraRoll( photoNodes, ( node, copied ) => {
+      await copyImagesFromCameraRoll( photoNodes, ( node, copied, timing ) => {
+        copyTimings.push( timing );
         if ( !copied ) {
           settle( node, null );
           return;
@@ -471,8 +499,25 @@ const PhotoLibrary = ( ) => {
     }
     const ms = Date.now( ) - startedAt;
     if ( ms > 3000 ) {
+      // What limits the copy: slow per photo with local files would gain from
+      // copying two at once; retried exports are iCloud downloads, which
+      // wouldn't; time shared with a crop prepare is the device being split.
+      const copyMs = copyTimings.map( timing => timing.ms ).sort( ( a, b ) => a - b );
       logger.infoWithExtra( "photo_import_slow", {
-        selected: total, ms, fileTypes, megabytes,
+        selected: total,
+        ms,
+        fileTypes,
+        megabytes,
+        copyMedianMs: copyMs.length
+          ? copyMs[Math.floor( copyMs.length / 2 )]
+          : null,
+        copyMaxMs: copyMs.length
+          ? copyMs[copyMs.length - 1]
+          : null,
+        copiesRetried: copyTimings.filter( timing => timing.attempts > 1 ).length,
+        copyMsWhilePreparing: copyTimings
+          .filter( timing => timing.whilePreparing )
+          .reduce( ( sum, timing ) => sum + timing.ms, 0 ),
       } );
     }
 
