@@ -3,6 +3,7 @@ import handleError from "api/error";
 import { ICONIC_TAXA_COUNTS_FIELDS } from "api/fields";
 import type {
   ApiDefaultResult,
+  ApiNotification,
   ApiObservationFilterParams,
   ApiObservationsSearchParams,
   ApiOpts,
@@ -285,7 +286,7 @@ const fetchObservationUpdates = async (
   params: ApiUntypedParams = {},
   opts: ApiOpts = {},
 ) => {
-  // Same endpoint, same guarantee, as fetchUnviewedObservationUpdatesCount
+  // Same endpoint, same guarantee, as fetchUnviewedObservationUpdates
   // below: /observations/updates 401s without a token, and getJWT() can return
   // null while isLoggedIn() is true. The app log has that 401, with
   // opts.api_token null.
@@ -301,26 +302,25 @@ const fetchObservationUpdates = async (
   }
 };
 
-const fetchUnviewedObservationUpdatesCount = async (
+// The unviewed updates themselves, with total_results counting all of them
+const fetchUnviewedObservationUpdates = async (
   params: ApiUntypedParams = {},
   opts: ApiOpts = {},
-) => {
+): Promise<ApiResponse<ApiNotification> | null> => {
   // This endpoint always 401s without a token. isLoggedIn() can be true (an
   // accessToken exists) while getJWT() returns null because a JWT refresh
   // failed, so the query still fires tokenless. Skip the guaranteed-failing
   // request rather than logging an auth error on every background poll.
-  if ( !opts?.api_token ) return 0;
+  if ( !opts?.api_token ) return null;
   try {
-    const { total_results: updatesCount } = await inatjs.observations.updates( {
+    return await inatjs.observations.updates( {
       ...params,
       viewed: false,
-      per_page: 0,
     }, opts );
-    return updatesCount;
   } catch ( e ) {
     return handleError( e as ErrorWithResponse, {
       context: {
-        functionName: "fetchUnviewedObservationUpdatesCount",
+        functionName: "fetchUnviewedObservationUpdates",
         opts,
       },
     } );
@@ -425,7 +425,7 @@ export {
   fetchRemoteObservations,
   fetchSpeciesCounts,
   fetchSubscriptions,
-  fetchUnviewedObservationUpdatesCount,
+  fetchUnviewedObservationUpdates,
   markAsReviewed,
   markAsUnreviewed,
   markObservationUpdatesViewed,

@@ -43,13 +43,10 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     resolveList = undefined;
     stopPersisting = persistQueries( queryClient, { writeDelayMs: 0 } );
     inatjs.observations.updates.mockImplementation( params => {
-      if ( params.per_page === 0 ) {
-        return Promise.resolve( {
-          ...makeResponse( ),
-          total_results: params.observations_by === "owner"
-            ? 1
-            : 0,
-        } );
+      if ( params.viewed === false ) {
+        return Promise.resolve( makeResponse( params.observations_by === "owner"
+          ? [mockUpdate]
+          : [] ) );
       }
       if ( params.observations_by === "following" ) {
         return Promise.resolve( makeResponse( [] ) );
@@ -62,6 +59,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
   } );
 
   afterEach( ( ) => {
+    inatjs.observations.viewedUpdates.mockReset( );
     // The preloaded list is kept for a day, and its timer would keep Jest running
     queryClient.clear( );
     stopPersisting( );
@@ -113,7 +111,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     queryClient.clear( );
     resolveList = undefined;
     const listRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.per_page !== 0 && params.observations_by === "owner" );
+      .filter( ( [params] ) => params.viewed !== false && params.observations_by === "owner" );
     const requestsBefore = listRequests( ).length;
 
     const { result } = renderHookInApp(
@@ -127,5 +125,39 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
       getNotificationsFullQueryKey( { observations_by: "owner" }, mockUser ),
     );
     expect( saved.pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
+  } );
+
+  it( "leaves out and clears updates whose comment was deleted", async ( ) => {
+    const orphanedObservation = factory( "RemoteObservation", { user: mockUser } );
+    const orphanedUpdate = {
+      id: 2,
+      comment_id: 999,
+      notifier_type: "Comment",
+      resource_uuid: orphanedObservation.uuid,
+      viewed: false,
+    };
+    // Shares an observation with an update the list shows
+    const orphanedSibling = { ...orphanedUpdate, id: 3, resource_uuid: mockObservation.uuid };
+    inatjs.observations.viewedUpdates.mockResolvedValue( {} );
+    inatjs.observations.updates.mockImplementation( params => Promise.resolve( makeResponse(
+      params.observations_by === "owner"
+        ? [mockUpdate, orphanedUpdate, orphanedSibling]
+        : [],
+    ) ) );
+
+    const { result } = renderHookInApp( ( ) => useUnviewedNotificationsCount( ) );
+    await waitFor( ( ) => {
+      expect( result.current.ownerUnviewedCount ).toEqual( 1 );
+    } );
+    await waitFor( ( ) => {
+      expect( inatjs.observations.viewedUpdates ).toHaveBeenCalledWith(
+        { id: orphanedObservation.uuid },
+        expect.anything( ),
+      );
+    } );
+    expect( inatjs.observations.viewedUpdates ).not.toHaveBeenCalledWith(
+      { id: mockObservation.uuid },
+      expect.anything( ),
+    );
   } );
 } );

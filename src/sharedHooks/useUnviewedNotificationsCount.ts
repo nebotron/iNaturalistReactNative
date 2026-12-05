@@ -1,6 +1,9 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { fetchUnviewedObservationUpdatesCount } from "api/observations";
+import {
+  fetchUnviewedObservationUpdates,
+  markObservationUpdatesViewed,
+} from "api/observations";
 import type { ApiObservationsUpdatesParams, ApiOpts } from "api/types";
 import { getJWT } from "components/LoginSignUp/AuthenticationService";
 import { prefetchImageData } from "components/SharedComponents/CachedImage";
@@ -12,6 +15,7 @@ import { AppState, Image } from "react-native";
 import { MMKV } from "react-native-mmkv";
 import Photo from "realmModels/Photo";
 import type { UserPojo } from "realmModels/User";
+import { log } from "sharedHelpers/logger";
 import {
   PERSISTED_QUERY_META,
   PERSISTED_QUERY_TTL_MS,
@@ -27,9 +31,12 @@ import {
   fetchNotificationsPage,
   getNextNotificationsPageParam,
   getNotificationsFullQueryKey,
+  hasNotifierContent,
 } from "./useInfiniteNotificationsScroll";
 
 const { useRealm } = RealmContext;
+
+const logger = log.extend( "useUnviewedNotificationsCount" );
 
 const TAB_PARAMS: Record<"owner" | "following", ApiObservationsUpdatesParams> = {
   owner: { observations_by: "owner" },
@@ -37,6 +44,51 @@ const TAB_PARAMS: Record<"owner" | "following", ApiObservationsUpdatesParams> = 
 };
 
 const NOTIFICATIONS_COUNT_KEY = "notificationsCount";
+
+// Enough to tell which unviewed updates the notifications list can show
+const UNVIEWED_UPDATE_FIELDS = {
+  resource_uuid: true,
+  comment: { id: true },
+  identification: { id: true },
+};
+// The most the endpoint returns at once
+const UNVIEWED_UPDATES_PER_PAGE = 200;
+
+// Counts only the unviewed updates the notifications list shows. An update
+// whose comment or identification was deleted is left out of the list, so
+// counting it gave a dot nothing could clear. Those are marked viewed on the
+// server, unless the observation has an update the list does show: viewing
+// that one clears them both.
+const fetchUnviewedCount = async (
+  params: ApiObservationsUpdatesParams,
+  optsWithAuth: ApiOpts,
+) => {
+  const response = await fetchUnviewedObservationUpdates( {
+    ...params,
+    fields: UNVIEWED_UPDATE_FIELDS,
+    per_page: UNVIEWED_UPDATES_PER_PAGE,
+  }, optsWithAuth );
+  if ( !response ) return 0;
+  const updates = response.results || [];
+  const orphaned = updates.filter( update => !hasNotifierContent( update ) );
+  if ( orphaned.length === 0 ) return response.total_results;
+
+  const shownUuids = new Set(
+    updates.filter( hasNotifierContent ).map( update => update.resource_uuid ),
+  );
+  const orphanedUuids = [...new Set( orphaned.map( update => update.resource_uuid ) )]
+    .filter( uuid => !shownUuids.has( uuid ) );
+  logger.info(
+    `${orphaned.length} unviewed ${params.observations_by} updates have no comment or `
+    + `identification, marking ${orphanedUuids.length} observations viewed`,
+  );
+  orphanedUuids.forEach( uuid => {
+    markObservationUpdatesViewed( { id: uuid }, optsWithAuth ).catch( ( ) => {
+      // Still left out of the count, and tried again on the next fetch
+    } );
+  } );
+  return Math.max( 0, response.total_results - orphaned.length );
+};
 
 // The server marks every update on an observation viewed at once. Mirror that
 // in the cached notification lists and take the same updates off the cached
@@ -206,19 +258,13 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
 
   const { data: ownerUnviewedCount, refetch: refetchOwner } = useAuthenticatedQuery(
     [NOTIFICATIONS_COUNT_KEY, "owner"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedObservationUpdatesCount(
-      { observations_by: "owner" },
-      optsWithAuth,
-    ),
+    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount( TAB_PARAMS.owner, optsWithAuth ),
     { enabled: !!currentUser, requireLoggedIn: true },
   );
 
   const { data: followingUnviewedCount, refetch: refetchFollowing } = useAuthenticatedQuery(
     [NOTIFICATIONS_COUNT_KEY, "following"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedObservationUpdatesCount(
-      { observations_by: "following" },
-      optsWithAuth,
-    ),
+    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount( TAB_PARAMS.following, optsWithAuth ),
     { enabled: !!currentUser, requireLoggedIn: true },
   );
 
