@@ -19,6 +19,7 @@ import {
   useGestureLockOwner,
 } from "sharedHelpers/gestureLock";
 import {
+  clampToCropPanLimits,
   computeCropMinScale,
   computeCropPanTranslateLimits,
 } from "sharedHelpers/cropPanTranslateLimits";
@@ -36,7 +37,7 @@ import { useAnimationEnd } from "./useAnimationEnd";
 import { useInteractionId } from "./useInteractionId";
 import { usePanGestureCount } from "./usePanGestureCount";
 import { clamp } from "./utils/clamp";
-import { letterboxLimit, limits } from "./utils/limits";
+import { limits } from "./utils/limits";
 import { sum } from "./utils/sum";
 
 const withTimingConfig: WithTimingConfig = {
@@ -68,24 +69,8 @@ export const useGestures = ( {
   onResetAnimationEnd,
   cropPanContext,
   onSwipeToClose,
-  allowLetterboxPan = false,
-  contentSize,
   gestureLock,
 }: ZoomableUseGesturesProps ) => {
-  // The image as drawn at scale 1 (resizeMode "contain"): letterbox panning
-  // keeps the viewport centre over this, not over the whole view, or a
-  // non-square photo could rest mostly off screen after zooming out.
-  const contentWidth = contentSize?.width ?? 0;
-  const contentHeight = contentSize?.height ?? 0;
-  const containFit = contentWidth > 0 && contentHeight > 0
-    ? Math.min( width / contentWidth, height / contentHeight )
-    : 0;
-  const drawnWidth = containFit > 0
-    ? contentWidth * containFit
-    : width;
-  const drawnHeight = containFit > 0
-    ? contentHeight * containFit
-    : height;
   const isInteracting = useRef( false );
   const isPinching = useRef( false );
   const { isPanning, startPan, endPan } = usePanGestureCount();
@@ -223,16 +208,10 @@ export const useGestures = ( {
       return;
     }
 
-    if ( scale.value > 1 || allowLetterboxPan ) {
-      // With letterboxing allowed, the image needn't cover the whole viewport
-      // ( width * ( scale - 1 ) / 2 ): see letterboxLimit.
-      const rightLimit = allowLetterboxPan
-        ? letterboxLimit( width, drawnWidth, scale.value )
-        : limits.right( width, scale );
+    if ( scale.value > 1 ) {
+      const rightLimit = limits.right( width, scale );
       const leftLimit = -rightLimit;
-      const bottomLimit = allowLetterboxPan
-        ? letterboxLimit( height, drawnHeight, scale.value )
-        : limits.bottom( height, scale );
+      const bottomLimit = limits.bottom( height, scale );
       const topLimit = -bottomLimit;
       const totalTranslateX = sum( translate.x, focal.x );
       const totalTranslateY = sum( translate.y, focal.y );
@@ -372,12 +351,8 @@ export const useGestures = ( {
       };
     }
 
-    const rightLimit = allowLetterboxPan
-      ? letterboxLimit( width, drawnWidth, scale.value )
-      : limits.right( width, scale );
-    const bottomLimit = allowLetterboxPan
-      ? letterboxLimit( height, drawnHeight, scale.value )
-      : limits.bottom( height, scale );
+    const rightLimit = limits.right( width, scale );
+    const bottomLimit = limits.bottom( height, scale );
     return {
       leftLimit: -rightLimit,
       rightLimit,
@@ -393,7 +368,7 @@ export const useGestures = ( {
     .minPointers( 1 )
     .maxPointers( 1 )
     .onTouchesDown( ( _, manager ) => {
-      if ( !cropPanContext && !allowLetterboxPan && scale.value <= 1 ) {
+      if ( !cropPanContext && scale.value <= 1 ) {
         manager.fail();
       }
     } )
@@ -571,15 +546,24 @@ export const useGestures = ( {
     .onStart( event => {
       if ( scale.value === 1 ) {
         runOnJS( onDoubleTap )( ZOOM_TYPE.ZOOM_IN );
+        let focalX = ( center.x - event.x ) * ( doubleTapScale - 1 );
+        let focalY = ( center.y - event.y ) * ( doubleTapScale - 1 );
+        if ( cropPanContext ) {
+          // Land where a pinch to the same scale could: the crop square stays
+          // within the photo.
+          const clamped = clampToCropPanLimits( cropPanContext, {
+            scale: doubleTapScale,
+            translateX: translate.x.value,
+            translateY: translate.y.value,
+            focalX,
+            focalY,
+          } );
+          focalX = clamped.focalX - translate.x.value;
+          focalY = clamped.focalY - translate.y.value;
+        }
         scale.value = withTiming( doubleTapScale, withTimingConfig );
-        focal.x.value = withTiming(
-          ( center.x - event.x ) * ( doubleTapScale - 1 ),
-          withTimingConfig,
-        );
-        focal.y.value = withTiming(
-          ( center.y - event.y ) * ( doubleTapScale - 1 ),
-          withTimingConfig,
-        );
+        focal.x.value = withTiming( focalX, withTimingConfig );
+        focal.y.value = withTiming( focalY, withTimingConfig );
       } else {
         runOnJS( onDoubleTap )( ZOOM_TYPE.ZOOM_OUT );
         reset();

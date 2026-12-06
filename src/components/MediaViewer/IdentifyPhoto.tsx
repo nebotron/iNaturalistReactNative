@@ -9,11 +9,14 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
+  useState,
 } from "react";
 import { StyleSheet } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
+import { clampToCropPanLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { GestureLock } from "sharedHelpers/gestureLock";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
@@ -21,7 +24,6 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeContainRect } from "sharedHelpers/normalizedCropTypes";
 import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
-import { letterboxLimit } from "sharedHooks/imageZoom/utils/limits";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 import {
   EXPOSURE_SNAP_THRESHOLD,
@@ -120,45 +122,6 @@ export const transformZoomedAroundCentre = (
   };
 };
 
-// Pull a transform back within the letterbox pan limits the gestures settle to
-// (see letterboxLimit), so a zoom-out eases the photo back toward the middle
-// instead of leaving it wherever the zoomed-in view was centred. imageWidth and
-// imageHeight are the photo's natural size; 0 treats it as filling the view.
-export const clampToLetterboxLimits = (
-  transform: ImageZoomTransform,
-  viewSize: number,
-  imageWidth: number,
-  imageHeight: number,
-): ImageZoomTransform => {
-  const contain = imageWidth > 0 && imageHeight > 0
-    ? computeContainRect( viewSize, viewSize, imageWidth, imageHeight )
-    : { width: viewSize, height: viewSize };
-  const clampAxis = ( translate: number, focal: number, drawn: number ) => {
-    const limit = letterboxLimit( viewSize, drawn, transform.scale );
-    const total = translate + focal;
-    return Math.min( limit, Math.max( -limit, total ) ) - translate;
-  };
-  return {
-    ...transform,
-    focalX: clampAxis( transform.translateX, transform.focalX, contain.width ),
-    focalY: clampAxis( transform.translateY, transform.focalY, contain.height ),
-  };
-};
-
-const zoomAroundCentre = (
-  img: SharedZoomableImageRef,
-  scale: number,
-  size: number,
-  imageSize: { width: number; height: number } | null,
-) => {
-  img.applyTransform( clampToLetterboxLimits(
-    transformZoomedAroundCentre( img.readTransform( ), scale, size / 2, size / 2 ),
-    size,
-    imageSize?.width ?? 0,
-    imageSize?.height ?? 0,
-  ) );
-};
-
 export interface IdentifyPhotoHandle {
   applyZoom: ( scale: number ) => void;
   saveCrop: ( ) => void;
@@ -176,7 +139,9 @@ interface IdentifyPhotoProps {
   testID?: string;
 }
 
-// A single subject-framed photo with one- or two-finger pan/zoom. The framed
+// A single subject-framed photo with one- or two-finger pan/zoom. The square
+// view is the crop, so the photo pans and pinches the way the crop editor and
+// the observation grid do: the square never leaves the photo. The framed
 // viewport is saved to the crop log (which syncs to Firebase) whenever a
 // gesture or slider zoom ends. `uri` keys subject detection and crop
 // persistence; `displayUri`, if provided and different, is what's shown.
@@ -192,30 +157,57 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
   testID,
 }, ref ) => {
   const imageRef = useRef<SharedZoomableImageRef | null>( null );
-  const dimsRef = useRef<{ width: number; height: number } | null>( null );
+  const [loadedDims, setLoadedDims] = useState<{ width: number; height: number } | null>(
+    null,
+  );
   const appliedRef = useRef( false );
   const detection = useSubjectDetectionForUri( uri );
+  const imageWidth = loadedDims?.width || detection?.imageWidth || 0;
+  const imageHeight = loadedDims?.height || detection?.imageHeight || 0;
+  const cropPanContext = useMemo( ( ) => (
+    imageWidth > 0 && imageHeight > 0 && size > 0
+      ? {
+        imageWidth,
+        imageHeight,
+        viewportWidth: size,
+        viewportHeight: size,
+        cropSize: size,
+      }
+      : undefined
+  ), [imageHeight, imageWidth, size] );
+  const handleImageDimensionsChange = useCallback(
+    ( dims: { width: number; height: number } ) => {
+      setLoadedDims( prev => (
+        prev?.width === dims.width && prev?.height === dims.height
+          ? prev
+          : dims
+      ) );
+    },
+    [],
+  );
 
   const saveCrop = useCallback( ( ) => {
-    const dims = dimsRef.current;
-    if ( !imageRef.current || !dims ) return;
+    if ( !imageRef.current || !loadedDims ) return;
     const crop = imageZoomTransformToNormalizedCrop(
-      dims.width,
-      dims.height,
+      loadedDims.width,
+      loadedDims.height,
       size,
       size,
       size,
       imageRef.current.readTransform( ),
     );
     saveAnimalCrop( uri, crop );
-  }, [size, uri] );
+  }, [loadedDims, size, uri] );
 
   const applyZoom = useCallback( ( scale: number ) => {
     const img = imageRef.current;
     if ( !img ) return;
     appliedRef.current = true;
-    zoomAroundCentre( img, scale, size, dimsRef.current );
-  }, [size] );
+    const zoomed = transformZoomedAroundCentre( img.readTransform( ), scale, size / 2, size / 2 );
+    img.applyTransform( cropPanContext
+      ? clampToCropPanLimits( cropPanContext, zoomed )
+      : zoomed );
+  }, [cropPanContext, size] );
 
   useImperativeHandle(
     ref,
@@ -227,26 +219,24 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
   // unless the user has already moved the image.
   useEffect( ( ) => {
     if ( appliedRef.current || !detection || !imageRef.current ) return;
-    // Clamped like any other resting position, so the first touch doesn't
-    // make the photo jump.
-    imageRef.current.applyTransform( clampToLetterboxLimits(
-      cropToZoomTransform(
-        detection.crop,
-        size,
-        detection.imageWidth,
-        detection.imageHeight,
-      ),
+    const framed = cropToZoomTransform(
+      detection.crop,
       size,
       detection.imageWidth,
       detection.imageHeight,
-    ) );
+    );
+    // A subject near an edge is framed as close to centre as the photo allows,
+    // as in the grid.
+    imageRef.current.applyTransform( cropPanContext
+      ? clampToCropPanLimits( cropPanContext, framed )
+      : framed );
     appliedRef.current = true;
-  }, [detection, size] );
+  }, [cropPanContext, detection, size] );
 
   const markMoved = useCallback( ( ) => { appliedRef.current = true; }, [] );
 
   const handleInteractionEnd = useCallback( ( ) => {
-    // Let the gesture's settling animation finish before reading the transform.
+    // Let a double-tap's zoom animation finish before reading the transform.
     setTimeout( saveCrop, 400 );
   }, [saveCrop] );
 
@@ -258,7 +248,7 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
       brightness={brightness}
       minScale={MIN_ZOOM}
       maxScale={MAX_ZOOM}
-      allowLetterboxPan
+      cropPanContext={cropPanContext}
       isDoubleTapEnabled
       isSingleTapEnabled={!!onSingleTap}
       onSingleTap={onSingleTap}
@@ -266,7 +256,7 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
       onInteractionStart={markMoved}
       onDoubleTap={markMoved}
       onInteractionEnd={handleInteractionEnd}
-      onImageDimensionsChange={dims => { dimsRef.current = dims; }}
+      onImageDimensionsChange={handleImageDimensionsChange}
       onLoad={onLoad}
       onError={onError}
       testID={testID}

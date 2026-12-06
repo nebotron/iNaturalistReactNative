@@ -1,4 +1,6 @@
+import { transformZoomedAroundCentre } from "components/MediaViewer/IdentifyPhoto";
 import {
+  clampToCropPanLimits,
   computeCropMinScale,
   computeCropPanTranslateLimits,
 } from "sharedHelpers/cropPanTranslateLimits";
@@ -231,5 +233,54 @@ describe( "computeCropMinScale", ( ) => {
       viewportHeight: 300,
       cropSize: 273,
     } ) ).toBe( 0 );
+  } );
+} );
+
+describe( "clampToCropPanLimits", ( ) => {
+  // The identify screen: the square view is the crop. A 4:3 landscape photo
+  // fills the view's width, letterboxed top and bottom.
+  const view = 400;
+  const context = {
+    imageWidth: 4000,
+    imageHeight: 3000,
+    viewportWidth: view,
+    viewportHeight: view,
+    cropSize: view,
+  };
+  const total = transform => transform.translateX + transform.focalX;
+  // Zoomed in 4x with the view near the photo's right edge.
+  const nearRightEdge = {
+    scale: 4, translateX: 0, translateY: 0, focalX: -550, focalY: 0,
+  };
+
+  it( "centres a wide photo once zoomed all the way out from near its edge", ( ) => {
+    const out = clampToCropPanLimits(
+      context,
+      transformZoomedAroundCentre( nearRightEdge, 1, view / 2, view / 2 ),
+    );
+    expect( out.scale ).toBe( 1 );
+    expect( total( out ) ).toBeCloseTo( 0 );
+    expect( out.focalY ).toBeCloseTo( 0 );
+  } );
+
+  it( "keeps the view covered by the photo part way out", ( ) => {
+    const out = clampToCropPanLimits(
+      context,
+      transformZoomedAroundCentre( nearRightEdge, 2, view / 2, view / 2 ),
+    );
+    // At 2x the photo is 800 wide, so it can shift at most 200 either way.
+    expect( Math.abs( total( out ) ) ).toBeLessThanOrEqual( 200 + 1e-6 );
+  } );
+
+  it( "leaves a framing already inside the photo alone", ( ) => {
+    expect( clampToCropPanLimits( context, nearRightEdge ) ).toEqual( nearRightEdge );
+  } );
+
+  it( "folds translate into focal", ( ) => {
+    const out = clampToCropPanLimits( context, {
+      scale: 4, translateX: -300, translateY: 0, focalX: -250, focalY: 0,
+    } );
+    expect( out.translateX ).toBe( 0 );
+    expect( total( out ) ).toBeCloseTo( -550 );
   } );
 } );

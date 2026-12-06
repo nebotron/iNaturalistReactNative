@@ -207,3 +207,35 @@ export function computeCropPanTranslateLimits(
     maxTotalTranslateY,
   };
 }
+
+// The transform moved the least distance that keeps the crop square within the
+// photo (see computeCropPanTranslateLimits), as one total offset in focal.
+// Pinching and panning clamp this way as they go; framing a photo, the zoom
+// slider and double-tap use this so they rest where a gesture would.
+export function clampToCropPanLimits(
+  context: CropPanContext,
+  transform: ImageZoomTransform,
+): ImageZoomTransform {
+  "worklet";
+
+  const limits = computeCropPanTranslateLimits( context, transform );
+  const clamp = ( value: number, min: number, max: number ) => Math.min(
+    max,
+    Math.max( min, value ),
+  );
+  return {
+    scale: transform.scale,
+    translateX: 0,
+    translateY: 0,
+    focalX: clamp(
+      transform.translateX + transform.focalX,
+      limits.minTotalTranslateX,
+      limits.maxTotalTranslateX,
+    ),
+    focalY: clamp(
+      transform.translateY + transform.focalY,
+      limits.minTotalTranslateY,
+      limits.maxTotalTranslateY,
+    ),
+  };
+}
