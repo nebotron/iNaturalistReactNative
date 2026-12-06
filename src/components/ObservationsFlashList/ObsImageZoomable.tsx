@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import { PixelRatio } from "react-native";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
-import { computeCropPanTranslateLimits } from "sharedHelpers/cropPanTranslateLimits";
+import { clampToCropPanLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -213,13 +213,7 @@ const ObsImageZoomable = ( {
     const framed = frameCropTransform( initialCrop, size, imageWidth, imageHeight );
     // Clamp the framing so a subject near an edge doesn't shift the image past
     // that edge (matches the crop clamping applied during gestures).
-    const limits = computeCropPanTranslateLimits( cropPanContext, framed );
-    const clamp = ( v: number, lo: number, hi: number ) => Math.min( Math.max( v, lo ), hi );
-    zoom.applyTransform( {
-      ...framed,
-      focalX: clamp( framed.focalX, limits.minTotalTranslateX, limits.maxTotalTranslateX ),
-      focalY: clamp( framed.focalY, limits.minTotalTranslateY, limits.maxTotalTranslateY ),
-    } );
+    zoom.applyTransform( clampToCropPanLimits( cropPanContext, framed ) );
     appliedRef.current = true;
     knownCropsRef.current = [initialCrop];
     // eslint-disable-next-line react-hooks/exhaustive-deps

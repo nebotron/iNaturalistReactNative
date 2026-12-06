@@ -118,7 +118,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     testID,
     cropPanContext,
     onSwipeToClose,
-    allowLetterboxPan,
     gestureLock,
     brightness = 1,
     fullResolution,
@@ -192,7 +191,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     ref: undefined,
     cropPanContext,
     onSwipeToClose,
-    allowLetterboxPan,
     gestureLock,
   } );
 

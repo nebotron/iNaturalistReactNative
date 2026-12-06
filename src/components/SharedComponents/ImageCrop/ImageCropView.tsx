@@ -25,8 +25,8 @@ import {
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  clampToCropPanLimits,
   computeCropMinScale,
-  computeCropPanTranslateLimits,
 } from "sharedHelpers/cropPanTranslateLimits";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
 import { log } from "sharedHelpers/logger";
@@ -317,26 +317,7 @@ const ImageCropView = ( {
       img.applyTransform( zoomed );
       return;
     }
-    const limits = computeCropPanTranslateLimits( cropPanContext, zoomed );
-    const clamp = ( value: number, min: number, max: number ) => Math.min(
-      max,
-      Math.max( min, value ),
-    );
-    img.applyTransform( {
-      scale: zoomed.scale,
-      translateX: 0,
-      translateY: 0,
-      focalX: clamp(
-        zoomed.translateX + zoomed.focalX,
-        limits.minTotalTranslateX,
-        limits.maxTotalTranslateX,
-      ),
-      focalY: clamp(
-        zoomed.translateY + zoomed.focalY,
-        limits.minTotalTranslateY,
-        limits.maxTotalTranslateY,
-      ),
-    } );
+    img.applyTransform( clampToCropPanLimits( cropPanContext, zoomed ) );
   }, [cropAreaHeight, cropPanContext, windowWidth] );
 
   // Zoom slider plus exposure. Brightness drives the preview live, is
