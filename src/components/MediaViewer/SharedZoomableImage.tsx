@@ -136,6 +136,11 @@ const SharedZoomableImage: ForwardRefRenderFunction<
   ref,
 ) => {
   const transformRef = useRef<ImageZoomTransformRefs | null>( null );
+  // The photo's natural size, so letterbox panning is limited by the photo as
+  // drawn rather than the whole (often square) viewport.
+  const [contentSize, setContentSize] = useState<{ width: number; height: number } | null>(
+    null,
+  );
   const viewSizeRef = useRef<{ width: number; height: number } | null>( null );
   // Where the native exposure overlay is available (iOS) it draws the
   // brightness, through the same GPU filter the saved crop is written with.
@@ -193,6 +198,9 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     cropPanContext,
     onSwipeToClose,
     allowLetterboxPan,
+    contentSize: renderImage
+      ? null
+      : contentSize,
     gestureLock,
   } );
 
@@ -314,6 +322,9 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                 fullResolution={fullResolution}
                 resizeMode="contain"
                 onLoad={( { width, height } ) => {
+                  setContentSize( prev => ( prev?.width === width && prev?.height === height
+                    ? prev
+                    : { width, height } ) );
                   onImageDimensionsChange?.( { width, height } );
                   onLoad?.( );
                 }}

@@ -69,8 +69,23 @@ export const useGestures = ( {
   cropPanContext,
   onSwipeToClose,
   allowLetterboxPan = false,
+  contentSize,
   gestureLock,
 }: ZoomableUseGesturesProps ) => {
+  // The image as drawn at scale 1 (resizeMode "contain"): letterbox panning
+  // keeps the viewport centre over this, not over the whole view, or a
+  // non-square photo could rest mostly off screen after zooming out.
+  const contentWidth = contentSize?.width ?? 0;
+  const contentHeight = contentSize?.height ?? 0;
+  const containFit = contentWidth > 0 && contentHeight > 0
+    ? Math.min( width / contentWidth, height / contentHeight )
+    : 0;
+  const drawnWidth = containFit > 0
+    ? contentWidth * containFit
+    : width;
+  const drawnHeight = containFit > 0
+    ? contentHeight * containFit
+    : height;
   const isInteracting = useRef( false );
   const isPinching = useRef( false );
   const { isPanning, startPan, endPan } = usePanGestureCount();
@@ -213,11 +228,11 @@ export const useGestures = ( {
       // the image ( width * scale / 2 ) rather than requiring the image to cover
       // the whole viewport ( width * ( scale - 1 ) / 2 ).
       const rightLimit = allowLetterboxPan
-        ? ( width * scale.value ) / 2
+        ? ( drawnWidth * scale.value ) / 2
         : limits.right( width, scale );
       const leftLimit = -rightLimit;
       const bottomLimit = allowLetterboxPan
-        ? ( height * scale.value ) / 2
+        ? ( drawnHeight * scale.value ) / 2
         : limits.bottom( height, scale );
       const topLimit = -bottomLimit;
       const totalTranslateX = sum( translate.x, focal.x );
@@ -359,10 +374,10 @@ export const useGestures = ( {
     }
 
     const rightLimit = allowLetterboxPan
-      ? ( width * scale.value ) / 2
+      ? ( drawnWidth * scale.value ) / 2
       : limits.right( width, scale );
     const bottomLimit = allowLetterboxPan
-      ? ( height * scale.value ) / 2
+      ? ( drawnHeight * scale.value ) / 2
       : limits.bottom( height, scale );
     return {
       leftLimit: -rightLimit,

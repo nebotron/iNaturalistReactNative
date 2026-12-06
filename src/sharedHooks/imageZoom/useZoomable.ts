@@ -29,6 +29,7 @@ export const useZoomable = ( {
   cropPanContext,
   onSwipeToClose,
   allowLetterboxPan,
+  contentSize,
   gestureLock,
 }: UseZoomableProps ) => {
   const {
@@ -70,6 +71,7 @@ export const useZoomable = ( {
     cropPanContext,
     onSwipeToClose,
     allowLetterboxPan,
+    contentSize,
     gestureLock,
   } );
   useZoomableHandle( ref, reset, zoom, applyTransform );

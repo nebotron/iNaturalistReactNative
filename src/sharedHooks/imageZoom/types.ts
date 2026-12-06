@@ -188,6 +188,12 @@ interface ZoomProps {
    */
   allowLetterboxPan?: boolean;
   /**
+   * The image's natural size. With allowLetterboxPan, the pan limits follow
+   * the image as drawn (fit inside the view) rather than the whole view, so a
+   * letterboxed photo can't be left mostly outside the viewport.
+   */
+  contentSize?: { width: number; height: number } | null;
+  /**
    * When provided, a downward swipe gesture (when not zoomed) will call this to close the viewer.
    * Moving the swipe-to-close gesture into the same GestureDetector as the zoom gestures
    * eliminates cross-detector coordination overhead that causes lag and jitter.
@@ -274,6 +280,7 @@ export type ZoomableUseGesturesProps = Pick<
     | "cropPanContext"
     | "onSwipeToClose"
     | "allowLetterboxPan"
+    | "contentSize"
     | "gestureLock"
   >;
 
