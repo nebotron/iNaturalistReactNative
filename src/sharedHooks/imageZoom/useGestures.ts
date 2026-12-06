@@ -32,6 +32,7 @@ import type {
   ProgrammaticZoomCallback,
   ZoomableUseGesturesProps,
 } from "./types";
+import { DOUBLE_TAP_MAX_DELAY_MS } from "./constants";
 import { ANIMATION_VALUE, ZOOM_TYPE } from "./types";
 import { useAnimationEnd } from "./useAnimationEnd";
 import { useInteractionId } from "./useInteractionId";
@@ -56,7 +57,6 @@ export const useGestures = ( {
   isSingleFingerPanEnabled = true,
   isPinchEnabled = true,
   isSingleTapEnabled = false,
-  isDoubleTapEnabled = false,
   onInteractionStart,
   onInteractionEnd,
   onPinchStart,
@@ -103,19 +103,23 @@ export const useGestures = ( {
   const { getInteractionId, updateInteractionId } = useInteractionId();
   const { onAnimationEnd } = useAnimationEnd( onResetAnimationEnd );
 
-  const reset = useCallback( () => {
+  // onDone (a JS function) runs once the zoom-out finishes.
+  const reset = useCallback( ( onDone?: () => void ) => {
     "worklet";
 
     const interactionId = getInteractionId();
 
     savedScale.value = 1;
     const lastScaleValue = scale.value;
-    scale.value = withTiming( 1, withTimingConfig, ( ...args ) => onAnimationEnd(
-      interactionId,
-      ANIMATION_VALUE.SCALE,
-      lastScaleValue,
-      ...args,
-    ) );
+    scale.value = withTiming( 1, withTimingConfig, ( ...args ) => {
+      onAnimationEnd(
+        interactionId,
+        ANIMATION_VALUE.SCALE,
+        lastScaleValue,
+        ...args,
+      );
+      if ( onDone ) runOnJS( onDone )();
+    } );
     initialFocal.x.value = 0;
     initialFocal.y.value = 0;
     savedFocal.x.value = 0;
@@ -296,15 +300,18 @@ export const useGestures = ( {
       // reframes a persisted crop, so leave the image exactly where the user
       // placed it: no settling, nudging, or reset on release.
       if ( !cropPanContext ) {
-        if ( isDoubleTapEnabled ) {
-          moveIntoView();
-        } else {
-          reset();
-        }
+        moveIntoView();
       }
       isInteracting.current = false;
       onInteractionEnd?.();
     }
+  };
+
+  // A double-tap is an interaction like a pinch, ending when its zoom
+  // animation does, so screens save its framing the same way.
+  const onDoubleTapStarted = ( zoomType: ZOOM_TYPE ) => {
+    onInteractionStarted();
+    onDoubleTap( zoomType );
   };
 
   const onPinchStarted: OnPinchStartCallback = event => {
@@ -415,7 +422,7 @@ export const useGestures = ( {
         bottomLimit,
       } = getPanClampLimits( );
 
-      if ( !cropPanContext && scale.value > 1 && isDoubleTapEnabled ) {
+      if ( !cropPanContext && scale.value > 1 ) {
         const clampedX = clamp( translate.x.value, leftLimit, rightLimit );
         const clampedY = clamp( translate.y.value, topLimit, bottomLimit );
         if ( clampedX !== translate.x.value ) {
@@ -536,16 +543,21 @@ export const useGestures = ( {
       releaseGestureLock( gestureLock, pinchLockOwner );
     } );
 
+  // Taps twice within DOUBLE_TAP_MAX_DELAY_MS zoom: in by doubleTapScale at the
+  // tapped point from the whole photo (or smaller), otherwise back to the
+  // whole photo.
   const doubleTapGesture = Gesture.Tap()
-    .enabled( isDoubleTapEnabled )
     .numberOfTaps( 2 )
     .maxDuration( 250 )
+    .maxDelay( DOUBLE_TAP_MAX_DELAY_MS )
     .onTouchesDown( ( _, manager ) => {
       if ( isLockHeldOutside( ) ) manager.fail();
     } )
     .onStart( event => {
-      if ( scale.value === 1 ) {
-        runOnJS( onDoubleTap )( ZOOM_TYPE.ZOOM_IN );
+      if ( scale.value <= 1 + 1e-3 ) {
+        runOnJS( onDoubleTapStarted )( ZOOM_TYPE.ZOOM_IN );
+        // As though zoomed from the whole photo, centred, so the tapped point
+        // stays under the finger
         let focalX = ( center.x - event.x ) * ( doubleTapScale - 1 );
         let focalY = ( center.y - event.y ) * ( doubleTapScale - 1 );
         if ( cropPanContext ) {
@@ -561,12 +573,15 @@ export const useGestures = ( {
           focalX = clamped.focalX - translate.x.value;
           focalY = clamped.focalY - translate.y.value;
         }
-        scale.value = withTiming( doubleTapScale, withTimingConfig );
+        savedScale.value = doubleTapScale;
+        scale.value = withTiming( doubleTapScale, withTimingConfig, finished => {
+          if ( finished ) runOnJS( onInteractionEnded )();
+        } );
         focal.x.value = withTiming( focalX, withTimingConfig );
         focal.y.value = withTiming( focalY, withTimingConfig );
       } else {
-        runOnJS( onDoubleTap )( ZOOM_TYPE.ZOOM_OUT );
-        reset();
+        runOnJS( onDoubleTapStarted )( ZOOM_TYPE.ZOOM_OUT );
+        reset( onInteractionEnded );
       }
     } );
 
@@ -630,9 +645,7 @@ export const useGestures = ( {
   if ( isSingleFingerPanEnabled ) {
     competingGestures.push( panOnlyGesture );
   }
-  if ( isDoubleTapEnabled || isSingleTapEnabled ) {
-    competingGestures.push( tapGestures );
-  }
+  competingGestures.push( tapGestures );
   if ( swipeToCloseGesture ) {
     competingGestures.push( swipeToCloseGesture );
   }

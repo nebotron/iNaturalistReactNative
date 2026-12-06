@@ -180,7 +180,6 @@ const CustomImageZoom = ( {
       style={zoomStyle}
       minScale={IMAGE_ZOOM_MIN_SCALE}
       maxScale={maxScale}
-      isDoubleTapEnabled
       isSingleTapEnabled={!!onSingleTap}
       onSingleTap={onSingleTap}
       onInteractionStart={() => setZooming?.( true )}

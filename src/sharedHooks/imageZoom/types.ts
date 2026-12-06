@@ -127,13 +127,6 @@ interface ZoomProps {
    */
   isSingleTapEnabled?: boolean;
   /**
-   * Enables or disables the double tap feature.
-   * When enabled, this feature prevents automatic reset of the zoom to its initial position, allowing continuous zooming.
-   * To return to the initial position, double tap again or zoom out to a scale level less than 1.
-   * @default false
-   */
-  isDoubleTapEnabled?: boolean;
-  /**
    * A callback triggered when the interaction starts.
    */
   onInteractionStart?: () => void;
@@ -253,7 +246,6 @@ export type ZoomableUseGesturesProps = Pick<
     | "isSingleFingerPanEnabled"
     | "isPinchEnabled"
     | "isSingleTapEnabled"
-    | "isDoubleTapEnabled"
     | "onInteractionStart"
     | "onInteractionEnd"
     | "onPinchStart"

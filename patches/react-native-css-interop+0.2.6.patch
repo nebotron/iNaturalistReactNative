@@ -1,0 +1,16 @@
+diff --git a/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js b/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
+index 254b7ba..693b5fd 100644
+--- a/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
++++ b/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
+@@ -11,6 +11,11 @@ const render_component_1 = require("./render-component");
+ const resolve_value_1 = require("./resolve-value");
+ const styles_1 = require("./styles");
+ function interop(component, configs, originalProps, ref) {
++    // iNat: counts renders through the interop for perf_interop
++    // (src/sharedHelpers/interopRenderStats.ts)
++    if (typeof globalThis.__inatInteropRender === "function") {
++        globalThis.__inatInteropRender(component, configs, originalProps);
++    }
+     const inheritedVariables = (0, react_1.useContext)(styles_1.VariableContext);
+     const inheritedContainers = (0, react_1.useContext)(globals_1.containerContext);
+     const props = { ...originalProps };

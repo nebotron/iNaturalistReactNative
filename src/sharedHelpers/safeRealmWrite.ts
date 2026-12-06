@@ -14,10 +14,13 @@ const safeRealmWrite = (
   // https://www.mongodb.com/docs/realm-sdks/react/latest/classes/Realm-1.html#beginTransaction.beginTransaction-1
   const started = Date.now( );
   realm.beginTransaction( );
+  // Waiting for the write lock, which another thread's write or the last
+  // commit's flush can hold, apart from the write itself
+  const beginMs = Date.now( ) - started;
   try {
     const response = action( );
     realm.commitTransaction( );
-    recordRealmWrite( description, Date.now( ) - started );
+    recordRealmWrite( description, Date.now( ) - started, beginMs );
     return response;
   } catch ( e ) {
     realm.cancelTransaction( );

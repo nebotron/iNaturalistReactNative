@@ -7,6 +7,7 @@ import RealmObservation from "realmModels/Observation";
 import type { RealmObservation as RealmObservationType } from "realmModels/types";
 import type { UserPojo } from "realmModels/User";
 import { useLayoutPrefs, useListItemObservation, useTranslation } from "sharedHooks";
+import useTapUnlessDoubleTap from "sharedHooks/imageZoom/useTapUnlessDoubleTap";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
@@ -98,11 +99,14 @@ const ObsPressable = ( {
   const setCombineSelection = useStore( state => state.setCombineSelection );
 
   const pressInPoint = useRef<{ x: number; y: number } | null>( null );
+  // A grid tile's photo zooms on a double-tap
+  const doubleTapAware = useTapUnlessDoubleTap( layout === "grid" );
 
   const observation = apiObservation || mappedRealmObs;
   if ( !observation ) return null;
 
   const onPressIn = ( event?: GestureResponderEvent ) => {
+    doubleTapAware.onPressIn( );
     const native = event?.nativeEvent;
     pressInPoint.current = native
       ? { x: native.pageX, y: native.pageY }
@@ -185,7 +189,7 @@ const ObsPressable = ( {
       onPressIn={onPressIn}
       onPress={event => {
         if ( wasSwipe( event ) ) return;
-        handlePress( );
+        doubleTapAware.tap( handlePress );
       }}
       // Stays defined while selecting: if it became undefined mid-press, Pressable would
       // fire onPress on release and immediately deselect the long-pressed observation

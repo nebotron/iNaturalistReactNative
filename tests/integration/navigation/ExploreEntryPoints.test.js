@@ -9,6 +9,7 @@ import inatjs from "inaturalistjs";
 import Observation from "realmModels/Observation";
 import { zustandStorage } from "stores/useStore";
 import factory, { makeResponse } from "tests/factory";
+import { waitOutDoubleTap } from "tests/helpers/doubleTap";
 import faker from "tests/helpers/faker";
 import { renderApp } from "tests/helpers/render";
 import setStoreStateLayout from "tests/helpers/setStoreStateLayout";
@@ -131,6 +132,7 @@ async function navigateToObsDetails( ) {
     `ObsPressable.${mockObservations[0].uuid}`,
   );
   await actor.press( firstObservation );
+  await waitOutDoubleTap( );
 }
 
 const pressExploreBackButton = async ( ) => {
