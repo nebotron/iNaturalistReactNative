@@ -21,6 +21,7 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeContainRect } from "sharedHelpers/normalizedCropTypes";
 import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
+import { letterboxLimit } from "sharedHooks/imageZoom/utils/limits";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 import {
   EXPOSURE_SNAP_THRESHOLD,
@@ -119,15 +120,43 @@ export const transformZoomedAroundCentre = (
   };
 };
 
+// Pull a transform back within the letterbox pan limits the gestures settle to
+// (see letterboxLimit), so a zoom-out eases the photo back toward the middle
+// instead of leaving it wherever the zoomed-in view was centred. imageWidth and
+// imageHeight are the photo's natural size; 0 treats it as filling the view.
+export const clampToLetterboxLimits = (
+  transform: ImageZoomTransform,
+  viewSize: number,
+  imageWidth: number,
+  imageHeight: number,
+): ImageZoomTransform => {
+  const contain = imageWidth > 0 && imageHeight > 0
+    ? computeContainRect( viewSize, viewSize, imageWidth, imageHeight )
+    : { width: viewSize, height: viewSize };
+  const clampAxis = ( translate: number, focal: number, drawn: number ) => {
+    const limit = letterboxLimit( viewSize, drawn, transform.scale );
+    const total = translate + focal;
+    return Math.min( limit, Math.max( -limit, total ) ) - translate;
+  };
+  return {
+    ...transform,
+    focalX: clampAxis( transform.translateX, transform.focalX, contain.width ),
+    focalY: clampAxis( transform.translateY, transform.focalY, contain.height ),
+  };
+};
+
 const zoomAroundCentre = (
   img: SharedZoomableImageRef,
   scale: number,
-  centreX: number,
-  centreY: number,
+  size: number,
+  imageSize: { width: number; height: number } | null,
 ) => {
-  img.applyTransform(
-    transformZoomedAroundCentre( img.readTransform( ), scale, centreX, centreY ),
-  );
+  img.applyTransform( clampToLetterboxLimits(
+    transformZoomedAroundCentre( img.readTransform( ), scale, size / 2, size / 2 ),
+    size,
+    imageSize?.width ?? 0,
+    imageSize?.height ?? 0,
+  ) );
 };
 
 export interface IdentifyPhotoHandle {
@@ -185,7 +214,7 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
     const img = imageRef.current;
     if ( !img ) return;
     appliedRef.current = true;
-    zoomAroundCentre( img, scale, size / 2, size / 2 );
+    zoomAroundCentre( img, scale, size, dimsRef.current );
   }, [size] );
 
   useImperativeHandle(
@@ -198,8 +227,15 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
   // unless the user has already moved the image.
   useEffect( ( ) => {
     if ( appliedRef.current || !detection || !imageRef.current ) return;
-    imageRef.current.applyTransform( cropToZoomTransform(
-      detection.crop,
+    // Clamped like any other resting position, so the first touch doesn't
+    // make the photo jump.
+    imageRef.current.applyTransform( clampToLetterboxLimits(
+      cropToZoomTransform(
+        detection.crop,
+        size,
+        detection.imageWidth,
+        detection.imageHeight,
+      ),
       size,
       detection.imageWidth,
       detection.imageHeight,

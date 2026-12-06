@@ -36,7 +36,7 @@ import { useAnimationEnd } from "./useAnimationEnd";
 import { useInteractionId } from "./useInteractionId";
 import { usePanGestureCount } from "./usePanGestureCount";
 import { clamp } from "./utils/clamp";
-import { limits } from "./utils/limits";
+import { letterboxLimit, limits } from "./utils/limits";
 import { sum } from "./utils/sum";
 
 const withTimingConfig: WithTimingConfig = {
@@ -224,15 +224,14 @@ export const useGestures = ( {
     }
 
     if ( scale.value > 1 || allowLetterboxPan ) {
-      // With letterboxing allowed, clamp only so the viewport center stays over
-      // the image ( width * scale / 2 ) rather than requiring the image to cover
-      // the whole viewport ( width * ( scale - 1 ) / 2 ).
+      // With letterboxing allowed, the image needn't cover the whole viewport
+      // ( width * ( scale - 1 ) / 2 ): see letterboxLimit.
       const rightLimit = allowLetterboxPan
-        ? ( drawnWidth * scale.value ) / 2
+        ? letterboxLimit( width, drawnWidth, scale.value )
         : limits.right( width, scale );
       const leftLimit = -rightLimit;
       const bottomLimit = allowLetterboxPan
-        ? ( drawnHeight * scale.value ) / 2
+        ? letterboxLimit( height, drawnHeight, scale.value )
         : limits.bottom( height, scale );
       const topLimit = -bottomLimit;
       const totalTranslateX = sum( translate.x, focal.x );
@@ -374,10 +373,10 @@ export const useGestures = ( {
     }
 
     const rightLimit = allowLetterboxPan
-      ? ( drawnWidth * scale.value ) / 2
+      ? letterboxLimit( width, drawnWidth, scale.value )
       : limits.right( width, scale );
     const bottomLimit = allowLetterboxPan
-      ? ( drawnHeight * scale.value ) / 2
+      ? letterboxLimit( height, drawnHeight, scale.value )
       : limits.bottom( height, scale );
     return {
       leftLimit: -rightLimit,
