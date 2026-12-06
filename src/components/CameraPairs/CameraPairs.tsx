@@ -24,6 +24,7 @@ type Setting = "focalLength" | "shutterSpeed" | "aperture" | "iso" | "focusDista
 const SETTINGS: Setting[] = ["focalLength", "focusDistance", "shutterSpeed", "aperture", "iso"];
 const VOTES_KEY = "camera-pair-votes";
 const ZOOMS_KEY = "camera-pair-zooms";
+const TOLERANCE_KEY = "camera-pair-tolerance";
 
 interface Entry {
   uuid: string;
@@ -382,7 +383,14 @@ const CameraPairs = ( ) => {
   useBackfillCameraInfo( observations );
   // Per-session seed so left/right is random but stable across re-renders
   const [seed] = useState( ( ) => Math.random( ) * 1000 );
-  const [toleranceText, setToleranceText] = useState( "20" );
+  const [toleranceText, setToleranceText] = useState( ( ) => {
+    const saved = zustandStorage.getItem( TOLERANCE_KEY );
+    return typeof saved === "string" ? saved : "20";
+  } );
+  const changeTolerance = useCallback( ( text: string ) => {
+    setToleranceText( text );
+    zustandStorage.setItem( TOLERANCE_KEY, text );
+  }, [] );
   const tolerance = ( parseFloat( toleranceText ) || 0 ) / 100;
   // Gear combination picked by tapping its preference bar
   const [gearFilter, setGearFilter] = useState<string | null>( null );
@@ -592,7 +600,7 @@ const CameraPairs = ( ) => {
               className="border border-lightGray rounded px-2 py-1 w-20"
               keyboardType="decimal-pad"
               value={toleranceText}
-              onChangeText={setToleranceText}
+              onChangeText={changeTolerance}
               accessibilityLabel={t( "Max-distance-difference-percent" )}
             />
             <Text className="ml-1">{t( "Percent-sign" )}</Text>
