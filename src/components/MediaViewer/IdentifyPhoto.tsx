@@ -34,23 +34,25 @@ import {
 import colors from "styles/tailwindColors";
 
 // Zoom slider: exponential mapping so equal slider travel is equal zoom ratio.
-// Slider position runs 0..1; scale runs minZoom..MAX_ZOOM as MIN * (MAX/MIN)^pos.
+// Slider position runs 0..1; scale runs minZoom..max as MIN * (MAX/MIN)^pos.
 // minZoom defaults to MIN_ZOOM; the crop editor lowers it so the far left of
 // the slider fits the whole photo inside the crop square.
 export const MIN_ZOOM = 1;
-const MAX_ZOOM = getTunable( "maxPhotoInspectZoom" );
+// The most any photo with a zoom slider can be zoomed, by slider or pinch:
+// the "Max photo zoom" setting, read each time so a change applies at once.
+export const maxPhotoZoom = ( ) => getTunable( "maxPhotoInspectZoom" );
 export const clampZoom = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
-  MAX_ZOOM,
+  maxPhotoZoom( ),
   Math.max( minZoom, scale ),
 );
 export const zoomPosToScale = ( pos: number, minZoom = MIN_ZOOM ) => (
-  minZoom * ( MAX_ZOOM / minZoom ) ** pos
+  minZoom * ( maxPhotoZoom( ) / minZoom ) ** pos
 );
 const zoomScaleToPos = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
   1,
   Math.max(
     0,
-    Math.log( clampZoom( scale, minZoom ) / minZoom ) / Math.log( MAX_ZOOM / minZoom ),
+    Math.log( clampZoom( scale, minZoom ) / minZoom ) / Math.log( maxPhotoZoom( ) / minZoom ),
   ),
 );
 
@@ -247,7 +249,7 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
       style={styles.image}
       brightness={brightness}
       minScale={MIN_ZOOM}
-      maxScale={MAX_ZOOM}
+      maxScale={maxPhotoZoom( )}
       cropPanContext={cropPanContext}
       isDoubleTapEnabled
       isSingleTapEnabled={!!onSingleTap}
@@ -359,7 +361,7 @@ export const ZoomBrightnessSliders = ( {
         value={zoomScaleToPos( zoomScale, minZoom )}
         snapValue={zoomSnapScale !== undefined
           && zoomSnapScale >= minZoom
-          && zoomSnapScale <= MAX_ZOOM
+          && zoomSnapScale <= maxPhotoZoom( )
           ? zoomScaleToPos( zoomSnapScale, minZoom )
           : undefined}
         snapThreshold={ZOOM_SNAP_THRESHOLD}

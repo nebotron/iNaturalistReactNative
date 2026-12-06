@@ -127,7 +127,7 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   ],
   maxPhotoInspectZoom: [
     t( "Tunable-maxPhotoInspectZoom" ),
-    t( "Tunable-maxPhotoInspectZoom-description" ),
+    t( "Tunable-maxPhotoZoom-description" ),
   ],
   targetLocationAccuracyM: [
     t( "Tunable-targetLocationAccuracyM" ),
