@@ -18,7 +18,6 @@
 #include <stddef.h>
 #include <unistd.h>
 #include <stdlib.h>
-#include <sys/utsname.h>
 #include "onnxruntime_c_api.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
@@ -26,15 +25,13 @@
 #import "InatLosslessJpegCrop.h"
 #endif
 
-@interface ImageCropper : NSObject <RCTBridgeModule, PHPhotoLibraryChangeObserver>
+@interface ImageCropper : NSObject <RCTBridgeModule>
 @end
 
 // Forward-declared so methods defined earlier in this file (updateAssetLocation)
-// can call these helpers, which are implemented further down near
-// deletePhotoAssets.
+// can call it; it is implemented further down.
 @interface ImageCropper ()
 - ( UIWindow * )inatKeyWindow;
-- ( NSString * )inatPresentedVCChain:( UIWindow * )window;
 @end
 
 // A dismissal's completion block runs before UIKit has finished tearing the
@@ -54,22 +51,12 @@ static void inatAfterDismissalSettles( void ( ^work )( void ) )
     work );
 }
 
-// A deletion whose completion handler never fires — the wedge this file keeps
-// chasing — used to leave the change observer registered and the requested
-// identifiers pending for the life of the process. Every later library change
-// then ran a main-queue fetch for a batch JS had abandoned two minutes
-// earlier, and a change much later still could resolve that dead promise.
-// Anything held until a PhotoKit completion handler fires needs releasing on a
-// timer as well; comfortably past JS's 120s timeout, so the observer fallback
-// below keeps its full window.
-static const NSTimeInterval kInatPendingDeleteWatchdogSeconds = 150;
-
 // ─── Photos-library write gate ──────────────────────────────────────────────
 //
 // performChanges' completion handler can simply stop firing (iOS 26; Apple
 // Developer Forums 806349), and the transaction it opened stays open in
-// photolibraryd afterwards — the watchdog above only gives up waiting for it,
-// it cannot cancel it. The Aug 9 app log shows what happens next: a 47-asset
+// photolibraryd afterwards — giving up waiting for it does not cancel it. The
+// Aug 9 app log shows what happens next: a 47-asset
 // deletion that never called back, the watchdog rejecting it at 150s, and a
 // new deletion issued 13ms later that photoDeletionContext caught stacking on
 // the still-running one (still outstanding at 150649ms). That one hung too,
@@ -111,22 +98,12 @@ static NSUInteger inatPhotoWriteBegan( NSString *label )
 // completion handler that fires long after the change observer already answered
 // for its transaction would otherwise clear a *later* write's gate and let a
 // second transaction stack behind it — the exact thing the gate exists to stop.
-// Pass 0 to clear whatever is outstanding, from evidence other than the
-// callback (see photoLibraryDidChange:).
 static void inatPhotoWriteEnded( NSUInteger generation )
 {
   @synchronized( inatPhotoWriteGateLock( ) ) {
-    if ( generation != 0 && generation != inatPhotoWriteGeneration ) { return; }
+    if ( generation != inatPhotoWriteGeneration ) { return; }
     inatOutstandingPhotoWriteLabel = nil;
     inatOutstandingPhotoWriteStartedAt = nil;
-  }
-}
-
-// What the library still owes us, or nil when it is free to write to.
-static NSString *inatOutstandingPhotoWriteLabelCopy( void )
-{
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    return inatOutstandingPhotoWriteLabel;
   }
 }
 
@@ -146,11 +123,10 @@ static NSString *inatOutstandingPhotoWrite( void )
 }
 
 // How long the outstanding write has to have been silent before the gate stops
-// taking its own word for it. Past the watchdog above, so a write that is
-// merely slow is never re-tested out from under itself: by then JS has given
-// up on it and the only question left is whether the *library* is still stuck.
-// (kInatPendingDeleteWatchdogSeconds + a margin; spelled out because a const
-// in C can't seed another const's initializer.)
+// taking its own word for it. Comfortably past JS's 120s timeout, so a write
+// that is merely slow is never re-tested out from under itself: by then JS has
+// given up on it and the only question left is whether the *library* is still
+// stuck.
 static const NSTimeInterval kInatGateRetestAfterSeconds = 165;
 // A healthy library answers a no-op transaction in ~20ms (the Sep 2 and Sep 4
 // probes of one were 18ms and 21ms), so anything near this is stuck.
@@ -197,7 +173,7 @@ static BOOL inatGateIsWorthRetesting( void )
 // location writes and a 370-photo cleanup refused in milliseconds, with the
 // library never asked once whether it was still stuck. It wasn't, as the writes
 // straight after the next launch show. So once the outstanding write is past
-// the watchdog — JS has abandoned it, and only the library's own state is still
+// that point — JS has abandoned it, and only the library's own state is still
 // in question — put a no-op transaction to PhotoKit and let the answer decide.
 static void inatWhenClearToWrite( void ( ^answer )( NSString *refusal ) )
 {
@@ -263,66 +239,7 @@ static void inatWhenClearToWrite( void ( ^answer )( NSString *refusal ) )
     } );
 }
 
-// What PhotoKit says about the assets a deletion was asked for.
-//
-// An asset this app is not allowed to delete — one synced from a computer, one
-// belonging to a shared album rather than this library — is not a slow delete.
-// deleteAssets has nothing it can do with it, and on iOS 26 that request
-// neither presents a confirmation nor calls its completion handler: it just
-// sits. The Aug 26 log is ten such assets. Every consent-free transaction
-// around them landed, every transaction carrying them hung, the same ten
-// survived three relaunches and a device restart, and one of them alone hung a
-// single-asset deletion on Aug 25 — which is size, staleness and the
-// confirmation dialog all ruled out at once.
-static NSString *inatAssetDeletabilitySummary( id<NSFastEnumeration> assets )
-{
-  NSUInteger userLibrary = 0, cloudShared = 0, itunesSynced = 0, otherSource = 0;
-  NSUInteger notDeletable = 0;
-  for ( PHAsset *asset in assets ) {
-    if ( asset.sourceType & PHAssetSourceTypeUserLibrary ) { userLibrary += 1; }
-    else if ( asset.sourceType & PHAssetSourceTypeCloudShared ) { cloudShared += 1; }
-    else if ( asset.sourceType & PHAssetSourceTypeiTunesSynced ) { itunesSynced += 1; }
-    else { otherSource += 1; }
-    if ( ![asset canPerformEditOperation:PHAssetEditOperationDelete] ) { notDeletable += 1; }
-  }
-  return [NSString stringWithFormat:
-    @"userLibrary=%lu cloudShared=%lu itunesSynced=%lu otherSource=%lu notDeletable=%lu",
-    ( unsigned long )userLibrary, ( unsigned long )cloudShared,
-    ( unsigned long )itunesSynced, ( unsigned long )otherSource,
-    ( unsigned long )notDeletable];
-}
-
-// The assets we didn't create go out in a single prompted transaction.
-//
-// They used to be chunked, ramping 15, 20, 25… on the theory that a prompted
-// transaction above ~19 assets never calls its completion handler. The write
-// gate above retires that theory: once the library stops answering, a
-// one-asset deletion hangs as readily as a 283-asset one, so the size of the
-// transaction is not what does it. The chunking's cost was real, though —
-// PhotoKit presents its confirmation once per transaction, so a few hundred
-// photos meant the user confirming the same cleanup nine times, at ~1.6s a
-// transaction. One transaction is one confirmation and one such wait however
-// many photos it carries.
-
-@implementation ImageCropper {
-  // Tracks the single in-flight deletePhotoAssets call (JS serializes calls
-  // through one chain, so at most one is ever pending) so
-  // photoLibraryDidChange: can tell whether it's watching for anything.
-  NSArray<NSString *> *_pendingDeleteIds;
-  NSUInteger _pendingDeleteRequestedCount;
-  RCTPromiseResolveBlock _pendingDeleteResolve;
-  BOOL _pendingDeleteSettled;
-  // Bumped per deletion so a watchdog can tell its own call from the one that
-  // replaced it.
-  NSUInteger _pendingDeleteGeneration;
-  // Whether the deletion's transaction is still outstanding, and how big it
-  // is. photoDeletionContext reports these, so the hang diagnostic that fires
-  // 5s in says whether PhotoKit ever took the transaction and how long it has
-  // been sitting on it.
-  BOOL _deleteTransactionActive;
-  NSUInteger _deleteTransactionCount;
-  NSDate *_deleteTransactionStartedAt;
-}
+@implementation ImageCropper
 
 RCT_EXPORT_MODULE( );
 
@@ -1749,11 +1666,10 @@ RCT_EXPORT_METHOD( exportPHAssetCurrentVersion
 // carries a location we leave it untouched (resolving @NO) rather than
 // overwriting the photo's own GPS metadata.
 //
-// Like deletePhotoAssets, this can trigger a system confirmation the first
+// Like a deletion, this can trigger a system confirmation the first
 // time an app modifies an asset it doesn't own - and iOS silently refuses to
 // present that confirmation over an already-presented modal, leaving
-// performChanges' completion handler (and this promise) hanging forever. See
-// inatPresentedVCChain / deletePhotoAssets for the diagnosed root cause;
+// performChanges' completion handler (and this promise) hanging forever. So
 // dismiss any presented modal first so the confirmation has somewhere to go.
 RCT_EXPORT_METHOD( updateAssetLocation
                   : ( NSString * )phUri latitude
@@ -3995,10 +3911,10 @@ RCT_EXPORT_METHOD( convertVideoToGif
   } );
 }
 
-// ─── Device photo deletion ──────────────────────────────────────────────────
+// ─── Key window ─────────────────────────────────────────────────────────────
 
-// The key/foreground window we'd delete photos from — the same window iOS uses
-// to present its deletion confirmation.
+// The key/foreground window — the same window iOS uses to present its Photos
+// confirmation.
 - ( UIWindow * )inatKeyWindow
 {
   // Prefer the window on a genuinely foreground-active scene rather than the
@@ -4034,228 +3950,6 @@ RCT_EXPORT_METHOD( convertVideoToGif
     }
   }
   return keyWindow;
-}
-
-// Describes the modal presentation chain above the root VC. If anything is
-// presented here, iOS cannot present its own deletion confirmation over it —
-// that is the suspected cause of deletePhotos hanging with no prompt.
-- ( NSString * )inatPresentedVCChain:( UIWindow * )window
-{
-  UIViewController *vc = window.rootViewController;
-  if ( !vc ) { return @"(no rootViewController)"; }
-  NSMutableString *chain = [NSMutableString stringWithString:NSStringFromClass( [vc class] )];
-  while ( vc.presentedViewController ) {
-    vc = vc.presentedViewController;
-    [chain appendFormat:@" > %@", NSStringFromClass( [vc class] )];
-  }
-  return chain;
-}
-
-// Every window on a foreground scene, by class, level and visibility. iOS puts
-// its deletion confirmation in a window of its own rather than in the key
-// window's presentation chain, so inatPresentedVCChain structurally cannot see
-// it: a hang where the alert was built but never made visible and one where it
-// was never built at all both read as "vcChain=UIViewController". This tells
-// them apart. The logged window *count* already varies across hangs (1 in the
-// Aug 4 morning, 2 in the evening) with nothing to say what the extra one is.
-- ( NSString * )inatWindowInventory
-{
-  NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
-  if ( @available( iOS 13.0, * ) ) {
-    for ( UIScene *scene in UIApplication.sharedApplication.connectedScenes ) {
-      if ( ![scene isKindOfClass:[UIWindowScene class]] ) continue;
-      [windows addObjectsFromArray:( ( UIWindowScene * )scene ).windows];
-    }
-  }
-  if ( windows.count == 0 ) {
-    [windows addObjectsFromArray:UIApplication.sharedApplication.windows];
-  }
-  NSMutableArray<NSString *> *described = [NSMutableArray array];
-  for ( UIWindow *w in windows ) {
-    [described addObject:[NSString stringWithFormat:
-      @"%@(level=%.0f,hidden=%d,key=%d,alpha=%.2f,root=%@)",
-      NSStringFromClass( [w class] ), ( double )w.windowLevel, w.isHidden, w.isKeyWindow,
-      w.alpha,
-      w.rootViewController ? NSStringFromClass( [w.rootViewController class] ) : @"nil"]];
-  }
-  return [described componentsJoinedByString:@" "];
-}
-
-// Returns a one-line snapshot of the state that governs whether the iOS
-// deletion confirmation can present, plus how many of the passed identifiers
-// actually resolve to real library assets. Logged from JS to Firebase right
-// before a delete so a hung delete still leaves the diagnosing context behind.
-RCT_EXPORT_METHOD( photoDeletionContext
-                  : ( NSArray<NSString *> * )phUris resolver
-                  : ( RCTPromiseResolveBlock )resolve rejecter
-                  : ( RCTPromiseRejectBlock )reject )
-{
-  dispatch_async( dispatch_get_main_queue(), ^{
-    UIWindow *keyWindow = [self inatKeyWindow];
-    NSString *vcChain = keyWindow
-      ? [self inatPresentedVCChain:keyWindow]
-      : @"(no key window)";
-    BOOL hasScene = NO;
-    long sceneState = -1;
-    NSUInteger foregroundActiveScenes = 0;
-    if ( @available( iOS 13.0, * ) ) {
-      hasScene = keyWindow.windowScene != nil;
-      if ( keyWindow.windowScene ) {
-        sceneState = ( long )keyWindow.windowScene.activationState;
-      }
-      for ( UIScene *scene in UIApplication.sharedApplication.connectedScenes ) {
-        if ( scene.activationState == UISceneActivationStateForegroundActive ) {
-          foregroundActiveScenes += 1;
-        }
-      }
-    }
-    long auth;
-    if ( @available( iOS 14.0, * ) ) {
-      auth = ( long )[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
-    } else {
-      auth = ( long )[PHPhotoLibrary authorizationStatus];
-    }
-
-    NSMutableArray<NSString *> *ids = [NSMutableArray array];
-    for ( NSString *u in ( phUris ?: @[] ) ) {
-      [ids addObject:( [u hasPrefix:@"ph://"] ? [u substringFromIndex:5] : u )];
-    }
-    PHFetchResult<PHAsset *> *contextFetched = ids.count > 0
-      ? [PHAsset fetchAssetsWithLocalIdentifiers:ids options:nil]
-      : nil;
-    NSUInteger fetchedCount = contextFetched.count;
-    NSString *assetSummary = contextFetched
-      ? inatAssetDeletabilitySummary( contextFetched )
-      : @"(nothing fetched)";
-
-    // Whether PhotoKit has taken the deletion's transaction at all, and how
-    // long it has been holding it. "transaction=idle" on a hang means the
-    // deletion never got as far as issuing one.
-    NSString *walk = self->_deleteTransactionActive
-      ? [NSString stringWithFormat:
-          @"transaction=active count=%lu ms=%.0f",
-          ( unsigned long )self->_deleteTransactionCount,
-          self->_deleteTransactionStartedAt
-            ? [[NSDate date] timeIntervalSinceDate:self->_deleteTransactionStartedAt] * 1000
-            : -1]
-      : @"transaction=idle";
-
-    NSString *info = [NSString stringWithFormat:
-      @"appState=%ld hasWindowScene=%d sceneState=%ld fgActiveScenes=%lu authStatus=%ld "
-      @"windows=%lu requested=%lu fetched=%lu %@ %@ outstanding=%@ vcChain=%@ windowList=[%@]",
-      ( long )UIApplication.sharedApplication.applicationState,
-      hasScene, sceneState, ( unsigned long )foregroundActiveScenes, auth,
-      ( unsigned long )UIApplication.sharedApplication.windows.count,
-      ( unsigned long )ids.count, ( unsigned long )fetchedCount, assetSummary,
-      // Which transaction the library still owes us, if any. The line above
-      // only covers deletions; a location write that never came back is the
-      // other way in, and nothing reported it.
-      walk, inatOutstandingPhotoWriteLabelCopy( ) ?: @"none",
-      vcChain, [self inatWindowInventory]];
-    resolve( info );
-  } );
-}
-
-// How many assets a hang reports in detail. Enough to see whether the stuck
-// batch is all one kind of photo; few enough to stay one readable log line.
-static const NSUInteger kInatAssetDiagnosticLimit = 8;
-
-// A per-asset dossier for the photos a deletion is stuck on, and the device it
-// is stuck on. Fired only from a hang, so it costs nothing on a working
-// deletion.
-//
-// The cheap explanations are used up. The Aug 26 log's ten stuck assets are
-// userLibrary, PhotoKit says every one of them can be deleted, and the
-// transaction still neither presents its confirmation nor calls back. What
-// separates them from the hundreds that did delete isn't in anything logged so
-// far — and the cutover is a date, not a batch: every prompted transaction
-// through Aug 25 04:03 worked, every one since has hung, one of them carrying
-// a single photo. That points at the device rather than at the request, which
-// is why the OS and model are in here and why this exists at all.
-RCT_EXPORT_METHOD( photoAssetDiagnostics
-                  : ( NSArray<NSString *> * )phUris resolver
-                  : ( RCTPromiseResolveBlock )resolve rejecter
-                  : ( RCTPromiseRejectBlock )reject )
-{
-  dispatch_async( dispatch_get_main_queue(), ^{
-    NSMutableArray<NSString *> *ids = [NSMutableArray array];
-    for ( NSString *u in ( phUris ?: @[] ) ) {
-      [ids addObject:( [u hasPrefix:@"ph://"] ? [u substringFromIndex:5] : u )];
-    }
-    PHFetchResult<PHAsset *> *fetched = ids.count > 0
-      ? [PHAsset fetchAssetsWithLocalIdentifiers:ids options:nil]
-      : nil;
-
-    NSDateFormatter *day = [[NSDateFormatter alloc] init];
-    day.dateFormat = @"yyyy-MM-dd";
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    NSUInteger reported = 0;
-    for ( PHAsset *asset in ( fetched ?: ( id )@[] ) ) {
-      if ( reported >= kInatAssetDiagnosticLimit ) { break; }
-      reported += 1;
-      // The resource types and UTIs say what the photo actually is — a plain
-      // JPEG, a RAW the app imported off a card, one half of a live photo.
-      NSMutableArray<NSString *> *resources = [NSMutableArray array];
-      for ( PHAssetResource *resource in [PHAssetResource assetResourcesForAsset:asset] ) {
-        [resources addObject:[NSString stringWithFormat:@"%ld/%@",
-          ( long )resource.type, resource.uniformTypeIdentifier ?: @"?"]];
-      }
-      [lines addObject:[NSString stringWithFormat:
-        @"{media=%ld sub=%lu %ldx%ld created=%@ hidden=%d fave=%d burst=%d "
-        @"canDelete=%d canEditContent=%d res=[%@]}",
-        ( long )asset.mediaType, ( unsigned long )asset.mediaSubtypes,
-        ( long )asset.pixelWidth, ( long )asset.pixelHeight,
-        asset.creationDate
-          ? [day stringFromDate:asset.creationDate]
-          : @"?",
-        asset.isHidden, asset.isFavorite, asset.representsBurst,
-        [asset canPerformEditOperation:PHAssetEditOperationDelete],
-        [asset canPerformEditOperation:PHAssetEditOperationContent],
-        [resources componentsJoinedByString:@" "]]];
-    }
-
-    struct utsname systemInfo;
-    uname( &systemInfo );
-    resolve( [NSString stringWithFormat:@"os=%@ model=%s requested=%lu fetched=%lu %@",
-      UIDevice.currentDevice.systemVersion, systemInfo.machine,
-      ( unsigned long )ids.count, ( unsigned long )fetched.count,
-      [lines componentsJoinedByString:@" "]] );
-  } );
-}
-
-// This app never deletes photos from the user's library: photos meant for
-// deletion are only filed into the "Imported to iNaturalist" album
-// (addAssetsToAlbum), for the user to delete themselves.
-
-// Watches for a pending deletion's assets to vanish. Nothing registers a
-// pending deletion any more (see the note above), so this always returns early.
-- ( void )photoLibraryDidChange:( PHChange * )changeInstance
-{
-  NSArray<NSString *> *ids = _pendingDeleteIds;
-  if ( !ids ) { return; }
-  dispatch_async( dispatch_get_main_queue(), ^{
-    if ( self->_pendingDeleteSettled || !self->_pendingDeleteResolve ) { return; }
-    PHFetchResult<PHAsset *> *stillPresent =
-      [PHAsset fetchAssetsWithLocalIdentifiers:ids options:nil];
-    if ( stillPresent.count > 0 ) { return; }
-    // The requested assets are gone, so the transaction did land whatever its
-    // completion handler is doing. Clear the write gate: a library that just
-    // carried out a deletion is answering, and holding the gate shut on the
-    // strength of a callback that will never arrive would refuse every write
-    // for the rest of the session.
-    inatPhotoWriteEnded( 0 );
-    self->_deleteTransactionActive = NO;
-    RCTPromiseResolveBlock resolve = self->_pendingDeleteResolve;
-    self->_pendingDeleteSettled = YES;
-    [[PHPhotoLibrary sharedPhotoLibrary] unregisterChangeObserver:self];
-    self->_pendingDeleteResolve = nil;
-    self->_pendingDeleteIds = nil;
-    resolve( @{
-      @"deleted": @( self->_pendingDeleteRequestedCount ),
-      @"requested": @( self->_pendingDeleteRequestedCount ),
-      @"viaChangeObserver": @YES,
-    } );
-  } );
 }
 
 // ─── Library original lookup ────────────────────────────────────────────────
