@@ -288,7 +288,6 @@ const ObsImageZoomable = ( {
       maxScale={MAX_SCALE}
       isPinchEnabled
       isSingleFingerPanEnabled={false}
-      isDoubleTapEnabled={false}
       isSingleTapEnabled={false}
       cropPanContext={cropPanContext}
       onInteractionEnd={handleInteractionEnd}

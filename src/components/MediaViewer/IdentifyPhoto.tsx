@@ -237,11 +237,6 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
 
   const markMoved = useCallback( ( ) => { appliedRef.current = true; }, [] );
 
-  const handleInteractionEnd = useCallback( ( ) => {
-    // Let a double-tap's zoom animation finish before reading the transform.
-    setTimeout( saveCrop, 400 );
-  }, [saveCrop] );
-
   return (
     <SharedZoomableImage
       ref={imageRef}
@@ -251,13 +246,11 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
       minScale={MIN_ZOOM}
       maxScale={maxPhotoZoom( )}
       cropPanContext={cropPanContext}
-      isDoubleTapEnabled
       isSingleTapEnabled={!!onSingleTap}
       onSingleTap={onSingleTap}
       onScaleChange={onScaleChange}
       onInteractionStart={markMoved}
-      onDoubleTap={markMoved}
-      onInteractionEnd={handleInteractionEnd}
+      onInteractionEnd={saveCrop}
       onImageDimensionsChange={handleImageDimensionsChange}
       onLoad={onLoad}
       onError={onError}

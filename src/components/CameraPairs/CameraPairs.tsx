@@ -210,7 +210,6 @@ const PairPhoto = ( { entry, size, onOpen }: {
       maxScale={20}
       isPinchEnabled
       isSingleFingerPanEnabled={false}
-      isDoubleTapEnabled={false}
       isSingleTapEnabled
       onSingleTap={( ) => onOpen( entry.uuid )}
       onImageDimensionsChange={setDims}

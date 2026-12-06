@@ -18,6 +18,7 @@ import {
   waitForMyObservationsScreen,
   waitForMyObsGridItems,
 } from "tests/helpers/addObsBottomSheet";
+import { waitOutDoubleTap } from "tests/helpers/doubleTap";
 import { renderApp } from "tests/helpers/render";
 import setStoreStateLayout from "tests/helpers/setStoreStateLayout";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
@@ -175,8 +176,10 @@ describe( "Photo Import", ( ) => {
     const secondUri = `${galleryPath}/${secondNode.image.filename}`;
     const firstPhoto = await screen.findByTestId( `GroupPhotos.${firstUri}` );
     await actor.press( firstPhoto );
+    await waitOutDoubleTap( );
     const secondPhoto = await screen.findByTestId( `GroupPhotos.${secondUri}` );
     await actor.press( secondPhoto );
+    await waitOutDoubleTap( );
     const combineButton = await screen.findByLabelText( /Combine Photos/ );
     await actor.press( combineButton );
     const importButton = await screen.findByLabelText( /IMPORT 1 OBSERVATION/ );

@@ -7,6 +7,7 @@ import {
   reloadRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import useStore, { zustandStorage } from "stores/useStore";
+import { waitOutDoubleTap } from "tests/helpers/doubleTap";
 import { renderComponent } from "tests/helpers/render";
 
 const groupPhotosOnlyState = { routes: [{ name: "GroupPhotos" }] };
@@ -75,13 +76,16 @@ describe( "GroupPhotos undo", ( ) => {
     expect( screen.getByTestId( "GroupPhotos.undo" ) ).toBeDisabled( );
   } );
 
-  it( "undoes a combine, then a separate, one step at a time", ( ) => {
+  it( "undoes a combine, then a separate, one step at a time", async ( ) => {
     const groups = threePhotos( );
     useStore.setState( { groupedPhotos: groups } );
     renderComponent( <GroupPhotosContainer /> );
 
     fireEvent.press( screen.getByTestId( "GroupPhotos.file:///local_1.jpg" ) );
+
+    await waitOutDoubleTap( );
     fireEvent.press( screen.getByTestId( "GroupPhotos.file:///local_2.jpg" ) );
+    await waitOutDoubleTap( );
     fireEvent.press( screen.getByLabelText( /Combine Photos/ ) );
     expect( uris( ) ).toHaveLength( 2 );
     const combined = useStore.getState( ).groupedPhotos;

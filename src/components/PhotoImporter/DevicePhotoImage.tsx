@@ -10,6 +10,7 @@ import useDeviceImageThumbnail, {
   invalidateDeviceImageThumbnail,
   isGeneratedThumbnailUri,
 } from "sharedHelpers/useDeviceImageThumbnail";
+import useTapUnlessDoubleTap from "sharedHooks/imageZoom/useTapUnlessDoubleTap";
 
 // Plain styles with cssInterop={false}: NativeWind wraps every View and
 // Pressable in hooks of its own, className or not, and the photo grids draw
@@ -79,6 +80,8 @@ const DevicePhotoImage = ( {
   zoomBrightness,
 }: Props ) => {
   const zoomable = !!onZoomCropChange && !!zoomSourceUri;
+  // A pinchable cell's photo zooms on a double-tap
+  const doubleTapAware = useTapUnlessDoubleTap( zoomable );
   // What the cell draws. A pinchable cell draws the original, at full
   // resolution rather than as a thumbnail, since the crop it reports is
   // applied to the original.
@@ -163,7 +166,8 @@ const DevicePhotoImage = ( {
       cssInterop={false}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
+      onPressIn={doubleTapAware.onPressIn}
+      onPress={( ) => doubleTapAware.tap( onPress )}
       testID={testID}
     >
       {image}
