@@ -50,6 +50,9 @@ interface Props {
   // from the (possibly tone-mapped) display `uri`. Defaults to `uri`.
   detectUri?: string;
   cropPanContext?: CropPanContext;
+  // How far the photo can be zoomed (defaults to 100x). A screen with a zoom
+  // slider passes the slider's maximum, so a pinch never outruns it.
+  maxScale?: number;
   brightness?: BrightnessGain;
   fullResolution?: boolean;
   onLongPress?: () => void;
@@ -79,6 +82,7 @@ const CustomImageZoom = ( {
   restoreFramedCrop = false,
   detectUri,
   cropPanContext,
+  maxScale = IMAGE_ZOOM_MAX_SCALE,
   brightness = 1,
   fullResolution,
   onLongPress,
@@ -175,7 +179,7 @@ const CustomImageZoom = ( {
       uri={uri}
       style={zoomStyle}
       minScale={IMAGE_ZOOM_MIN_SCALE}
-      maxScale={IMAGE_ZOOM_MAX_SCALE}
+      maxScale={maxScale}
       isDoubleTapEnabled
       isSingleTapEnabled={!!onSingleTap}
       onSingleTap={onSingleTap}

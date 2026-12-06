@@ -2573,12 +2573,12 @@ Tunable-maxConcurrentUploads = Concurrent uploads
 Tunable-maxConcurrentUploads-description = How many observations are uploaded at the same time. Higher values can finish a large queue sooner on a fast connection, but each upload gets a smaller share of a slow connection.
 # Label for a tunable parameter in settings
 Tunable-maxPhotoInspectZoom = Max photo inspection zoom
-# Description of a tunable parameter in settings
-Tunable-maxPhotoInspectZoom-description = How far you can zoom in on a photo when looking at it closely during identification, as a multiple of its fitted size. 20 means up to 20 times larger.
 # Label for a tunable parameter in settings
 Tunable-maxPhotosPerObservation = Max photos per observation
 # Description of a tunable parameter in settings
 Tunable-maxPhotosPerObservation-description = Largest number of photos one observation can have. The camera and photo picker stop adding photos once an observation reaches this number.
+# Description of a tunable parameter in settings
+Tunable-maxPhotoZoom-description = How far you can zoom in on a photo that has a zoom slider, whether identifying, playing the IDing game or cropping, as a multiple of its fitted size. 20 means up to 20 times larger.
 # Label for a tunable parameter in settings
 Tunable-mediaCacheDays = Media cache lifetime (days)
 # Description of a tunable parameter in settings

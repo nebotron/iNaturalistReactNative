@@ -1,5 +1,6 @@
 import CustomImageZoom from "components/MediaViewer/CustomImageZoom";
 import {
+  maxPhotoZoom,
   MIN_ZOOM,
   transformZoomedAroundCentre,
   ZoomBrightnessSliders,
@@ -549,6 +550,7 @@ const ImageCropView = ( {
               zoomRef={zoomRef}
               autoReset={!initialCrop}
               cropPanContext={cropPanContext}
+              maxScale={maxPhotoZoom( )}
               brightness={liveBrightness}
               // DESIGN REQUIREMENT: the cropper always shows the photo at full
               // resolution -- the plain image and the brightened preview alike
