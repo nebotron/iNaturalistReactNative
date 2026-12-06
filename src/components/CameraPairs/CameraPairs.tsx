@@ -385,7 +385,9 @@ const CameraPairs = ( ) => {
   const [seed] = useState( ( ) => Math.random( ) * 1000 );
   const [toleranceText, setToleranceText] = useState( ( ) => {
     const saved = zustandStorage.getItem( TOLERANCE_KEY );
-    return typeof saved === "string" ? saved : "20";
+    return typeof saved === "string"
+      ? saved
+      : "20";
   } );
   const changeTolerance = useCallback( ( text: string ) => {
     setToleranceText( text );
