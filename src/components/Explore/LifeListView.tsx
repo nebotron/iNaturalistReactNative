@@ -2,6 +2,8 @@ import type { ListRenderItemInfo } from "@shopify/flash-list";
 import ExploreFlashList from "components/Explore/components/ExploreFlashList";
 import type { Lifer } from "components/LifeList/LiferGridItem";
 import { LiferGridItem } from "components/LifeList/LiferGridItem";
+import { ActivityIndicator } from "components/SharedComponents";
+import { View } from "components/styledComponents";
 import React, {
   useEffect, useMemo, useRef, useState,
 } from "react";
@@ -168,15 +170,28 @@ const LifeListView = ( {
     paddingTop,
   } ), [flashListStyle, paddingTop] );
 
+  // Still loading with some species already shown: the sort can put new ones
+  // anywhere, so the spinner goes at the top rather than in the footer. The
+  // empty list already shows its own spinner.
+  const showHeaderSpinner = isFetching && lifers.length > 0;
+  const listHeader = useMemo( ( ) => ( showHeaderSpinner
+    ? (
+      <View className="items-center py-4">
+        <ActivityIndicator size={25} testID="LifeListView.loading" />
+      </View>
+    )
+    : null ), [showHeaderSpinner] );
+
   return (
     <ExploreFlashList
       canFetch={canFetch}
       contentContainerStyle={contentContainerStyle}
       data={rows}
       fetchNextPage={( ) => undefined}
-      // The empty list already shows a spinner, so skip the footer one
-      hideLoadingWheel={!isFetching || lifers.length === 0}
+      // The header shows the spinner instead
+      hideLoadingWheel
       isFetchingNextPage={isFetching}
+      ListHeaderComponent={listHeader}
       isConnected={isConnected}
       keyExtractor={( item: Row ) => item.lifer.uuid}
       layout="grid"

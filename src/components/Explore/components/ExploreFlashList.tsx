@@ -24,6 +24,7 @@ interface Props<T> {
   isConnected: boolean | null;
   keyExtractor?: FlashListProps<T>["keyExtractor"];
   layout?: "grid" | "user";
+  ListHeaderComponent?: FlashListProps<T>["ListHeaderComponent"];
   numColumns?: number;
   // Turns on pull to refresh, which works with no results too
   onRefresh?: ( ) => Promise<void>;
@@ -46,6 +47,7 @@ const ExploreFlashList = <T extends object, >( {
   isConnected,
   keyExtractor,
   layout,
+  ListHeaderComponent,
   numColumns,
   onRefresh,
   refreshAccessibilityLabel,
@@ -130,6 +132,7 @@ const ExploreFlashList = <T extends object, >( {
         ItemSeparatorComponent={renderItemSeparator}
         ListEmptyComponent={renderEmptyComponent}
         ListFooterComponent={renderFooter}
+        ListHeaderComponent={ListHeaderComponent}
         contentContainerStyle={contentContainerStyle}
         data={data}
         keyExtractor={keyExtractor}
