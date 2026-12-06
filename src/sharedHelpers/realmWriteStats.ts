@@ -9,11 +9,21 @@ const logger = log.extend( "realmWriteStats" );
 // 21-27) but not what wrote them, and the CPU profiles spend ~3% of JS samples
 // in Realm_begin/commit_transaction without saying whose. A label with many
 // commits is a candidate for batching; one with a high ms total is a candidate
-// for skipping unchanged writes.
+// for skipping unchanged writes. beginMs is the part spent in
+// beginTransaction, waiting for the write lock: up to half the JS samples of
+// some slow screen transitions sat there (perf_transition_js, Dec 3-5), and a
+// high beginMs says another writer or the last commit's flush held the lock,
+// where a high ms with a low beginMs says the write itself was slow.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 const TOP_LABELS = 12;
 
-interface Tally { n: number; ms: number; maxMs: number }
+interface Tally {
+  n: number;
+  ms: number;
+  maxMs: number;
+  beginMs: number;
+  maxBeginMs: number;
+}
 
 let tallies = new Map<string, Tally>( );
 let windowStart = Date.now( );
@@ -25,20 +35,29 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
   }
   let commits = 0;
   let totalMs = 0;
+  let totalBeginMs = 0;
   tallies.forEach( tally => {
     commits += tally.n;
     totalMs += tally.ms;
+    totalBeginMs += tally.beginMs;
   } );
   const top = [...tallies.entries( )]
     .sort( ( a, b ) => b[1].ms - a[1].ms || b[1].n - a[1].n )
     .slice( 0, TOP_LABELS )
-    .map( ( [label, { n, ms, maxMs }] ) => [label, {
-      n, ms: Math.round( ms ), maxMs: Math.round( maxMs ),
+    .map( ( [label, {
+      n, ms, maxMs, beginMs, maxBeginMs,
+    }] ) => [label, {
+      n,
+      ms: Math.round( ms ),
+      maxMs: Math.round( maxMs ),
+      beginMs: Math.round( beginMs ),
+      maxBeginMs: Math.round( maxBeginMs ),
     }] );
   logger.infoWithExtra( "realm_write_summary", {
     windowSec: Math.round( ( now - windowStart ) / 1000 ),
     commits,
     totalMs: Math.round( totalMs ),
+    totalBeginMs: Math.round( totalBeginMs ),
     labels: tallies.size,
     byLabel: JSON.stringify( Object.fromEntries( top ) ),
   } );
@@ -46,11 +65,20 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
   windowStart = now;
 };
 
-export const recordRealmWrite = ( description: string, ms: number, now = Date.now( ) ) => {
-  const tally = tallies.get( description ) ?? { n: 0, ms: 0, maxMs: 0 };
+export const recordRealmWrite = (
+  description: string,
+  ms: number,
+  beginMs = 0,
+  now = Date.now( ),
+) => {
+  const tally = tallies.get( description ) ?? {
+    n: 0, ms: 0, maxMs: 0, beginMs: 0, maxBeginMs: 0,
+  };
   tally.n += 1;
   tally.ms += ms;
   tally.maxMs = Math.max( tally.maxMs, ms );
+  tally.beginMs += beginMs;
+  tally.maxBeginMs = Math.max( tally.maxBeginMs, beginMs );
   tallies.set( description, tally );
   if ( now - windowStart >= SUMMARY_INTERVAL_MS ) flushRealmWriteStats( now );
 };
