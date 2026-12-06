@@ -1,5 +1,5 @@
 import { readFile } from "@dr.pogodin/react-native-fs";
-import { Platform } from "react-native";
+import { NativeModules, Platform } from "react-native";
 
 import { taxonomyPath } from "./mlModel";
 
@@ -45,8 +45,20 @@ interface OfflineTaxonEntry {
 let taxonomyCache: Map<number, OfflineTaxonEntry> | null = null;
 let loadingPromise: Promise<Map<number, OfflineTaxonEntry>> | null = null;
 
+// iOS reads the file natively (TextFile.m), as the HTTP cache does.
+// react-native-fs passes file contents as base64, so through it the whole
+// taxonomy file is decoded from base64 and UTF-8 in JavaScript: 58% of a 4.8 s
+// My Observations > Suggestions transition (perf_transition_js, Dec 3-5).
+const { TextFile } = NativeModules as {
+  TextFile?: { readUtf8: ( path: string ) => Promise<string> };
+};
+
+const readTaxonomyFile = ( ): Promise<string> => ( TextFile
+  ? TextFile.readUtf8( taxonomyPath )
+  : readFile( taxonomyPath, "utf8" ) );
+
 async function buildTaxonomyCache(): Promise<Map<number, OfflineTaxonEntry>> {
-  const content = await readFile( taxonomyPath, "utf8" );
+  const content = await readTaxonomyFile( );
   const map = new Map<number, OfflineTaxonEntry>();
 
   if ( Platform.OS === "ios" ) {
