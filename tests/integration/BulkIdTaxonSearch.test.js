@@ -104,3 +104,23 @@ it( "advances to the next observation after choosing a taxon from search", async
     expect( screen.getByText( "SKIP (LEAVE UNKNOWN)" ) ).toBeVisible( );
   } );
 } );
+
+it( "unmounts My Observations while bulk ID covers it, and brings it back", async ( ) => {
+  const observations = [makeObservation( ), makeObservation( )];
+  await Promise.all( observations.map( obs => Observation.saveLocalObservationForUpload(
+    obs,
+    global.mockRealms[__filename],
+  ) ) );
+  renderAppWithComponent( );
+  await actor.press( await screen.findByTestId( "BulkIDButton" ) );
+  await waitFor( ( ) => {
+    expect( screen.getByText( "SKIP (LEAVE UNKNOWN)" ) ).toBeVisible( );
+  } );
+  await waitFor( ( ) => {
+    expect( screen.queryByTestId( "BulkIDButton" ) ).toBeNull( );
+  } );
+
+  await actor.press( await screen.findByTestId( "header-back-button" ) );
+  expect( await screen.findByTestId( "BulkIDButton" ) ).toBeVisible( );
+  expect( useStore.getState( ).bulkUploadMode ).toBe( false );
+} );

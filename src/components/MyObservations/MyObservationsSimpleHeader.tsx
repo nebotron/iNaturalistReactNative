@@ -64,6 +64,7 @@ const MyObservationsSimpleHeader = ( {
   const setObservations = useStore( state => state.setObservations );
   const resetObservationFlowSlice = useStore( state => state.resetObservationFlowSlice );
   const setBulkUploadMode = useStore( state => state.setBulkUploadMode );
+  const setMyObsOffsetToRestore = useStore( state => state.setMyObsOffsetToRestore );
 
   const handleSearchButtonPress = ( ) => {
     if ( !isConnected ) {
@@ -99,6 +100,9 @@ const MyObservationsSimpleHeader = ( {
     }
     resetObservationFlowSlice( );
     setObservations( observations );
+    // My Observations isn't kept mounted under the bulk ID flow, so it comes
+    // back scrolled to where it was from here
+    setMyObsOffsetToRestore( );
     setBulkUploadMode( true );
     navigation.navigate( "Suggestions", {
       entryScreen: "ObsEdit",
