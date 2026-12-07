@@ -4,6 +4,7 @@ import useMultiObsSaveAndAdvance from "components/ObsEdit/hooks/useMultiObsSaveA
 import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
 import { useCallback, useRef } from "react";
 import { Keyboard } from "react-native";
+import { trackUiWork } from "sharedHelpers/uiDelayTracker";
 import { useExitObservationFlow } from "sharedHooks";
 import useStore from "stores/useStore";
 
@@ -63,6 +64,7 @@ const useNavigateWithTaxonSelected = (
 
   const navigateWithTaxonSelected = useCallback( async ( selectedTaxon: object | undefined ) => {
     if ( savingRef.current ) return;
+    const tappedAt = Date.now( );
     // Skipping in the bulk ID flow leaves the observation unknown (it's
     // already saved) and moves on to the next one
     if ( selectedTaxon === undefined && isBulkIdFlow ) {
@@ -95,6 +97,11 @@ const useNavigateWithTaxonSelected = (
         await saveAndAdvance( bulkUploadMode
           ? UPLOAD
           : "save" );
+        // Tap to the next observation being put up, so the log shows how long
+        // picking a species in a multi-observation flow keeps the user waiting
+        trackUiWork( isBulkIdFlow
+          ? "bulk_id_taxon_selected"
+          : "multi_obs_taxon_selected", tappedAt );
       } catch ( error ) {
         savingRef.current = false;
         throw error;
