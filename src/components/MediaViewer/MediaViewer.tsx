@@ -408,7 +408,8 @@ const MediaViewer = ( {
 
   // Like Photos, a tap on the photo hides everything drawn over it (header,
   // thumbnails and photo buttons) and another brings it back. The status bar
-  // stays hidden either way, so the clock and battery never sit on the photo.
+  // hides and returns with them, so the clock and battery never sit on a
+  // photo shown on its own.
   const [chromeVisible, setChromeVisible] = useState( true );
   // A sound has no photo to tap and its controls are its content, so they
   // always show on one.
@@ -479,7 +480,7 @@ const MediaViewer = ( {
     >
       <StatusBar
         barStyle="light-content"
-        hidden={!uriToCrop}
+        hidden={!uriToCrop && !chromeShown}
         showHideTransition="fade"
       />
       {uriToCrop
