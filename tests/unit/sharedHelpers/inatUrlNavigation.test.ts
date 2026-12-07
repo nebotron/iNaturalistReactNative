@@ -23,6 +23,24 @@ describe( "parseInatUrl", ( ) => {
     expect( parseInatUrl( href ) ).toBeNull( );
   } );
 
+  it.each( [
+    [`${HOST}/people/kueda`, "kueda"],
+    [`${HOST}/people/477`, "477"],
+    ["https://inaturalist.org/people/kueda/followers", "kueda"],
+    [`${HOST}/users/477`, "477"],
+  ] )( "recognizes %s as user %s", ( href, id ) => {
+    expect( parseInatUrl( href ) ).toEqual( { type: "user", id } );
+  } );
+
+  it.each( [
+    `${HOST}/people/search`,
+    `${HOST}/people/leaderboard/2024`,
+    `${HOST}/users/edit`,
+    `${HOST}/users/sign_in`,
+  ] )( "does not treat %s as a profile", href => {
+    expect( parseInatUrl( href ) ).toBeNull( );
+  } );
+
   it( "keeps a project journal link as a project", ( ) => {
     expect( parseInatUrl( `${HOST}/projects/city-nature/journal/12345` ) ).toEqual( {
       type: "project",
@@ -57,6 +75,47 @@ describe( "openInatUrl", ( ) => {
     }
 
     await expect( openInatUrl( parsed, navigation ) ).resolves.toBe( false );
+    expect( dispatch ).not.toHaveBeenCalled( );
+  } );
+
+  it.each( [
+    [`${HOST}/people/kueda`, { login: "kueda" }],
+    [`${HOST}/people/477`, { userId: 477 }],
+    [`${HOST}/users/477`, { userId: 477 }],
+  ] )( "pushes UserProfile for %s", async ( href, params ) => {
+    const dispatch = jest.fn( );
+    const parsed = parseInatUrl( href );
+
+    if ( !parsed ) {
+      throw new Error( "expected a user link" );
+    }
+
+    await expect( openInatUrl( parsed, { dispatch } ) ).resolves.toBe( true );
+    expect( dispatch ).toHaveBeenCalledWith( StackActions.push( "UserProfile", params ) );
+  } );
+
+  it( "pushes ObsDetails straight from an observation UUID link", async ( ) => {
+    const dispatch = jest.fn( );
+    const uuid = "0f2c2b1a-9d3e-4b8a-8c1d-2e3f4a5b6c7d";
+    const parsed = parseInatUrl( `${HOST}/observations/${uuid.toUpperCase( )}` );
+
+    if ( !parsed ) {
+      throw new Error( "expected an observation link" );
+    }
+
+    await expect( openInatUrl( parsed, { dispatch } ) ).resolves.toBe( true );
+    expect( dispatch ).toHaveBeenCalledWith( StackActions.push( "ObsDetails", { uuid } ) );
+  } );
+
+  it.each( ["new", "kueda"] )( "leaves /observations/%s for the browser", async segment => {
+    const dispatch = jest.fn( );
+    const parsed = parseInatUrl( `${HOST}/observations/${segment}` );
+
+    if ( !parsed ) {
+      throw new Error( "expected an observation link" );
+    }
+
+    await expect( openInatUrl( parsed, { dispatch } ) ).resolves.toBe( false );
     expect( dispatch ).not.toHaveBeenCalled( );
   } );
 } );

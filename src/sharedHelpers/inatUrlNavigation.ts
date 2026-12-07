@@ -3,6 +3,7 @@ import { StackActions } from "@react-navigation/native";
 import { searchObservations } from "api/observations";
 import { searchProjects } from "api/projects";
 import { getJWT } from "components/LoginSignUp/AuthenticationService";
+import { openExternalWebBrowser } from "sharedHelpers/util";
 
 const ALLOWED_HOSTS = [
   "www.inaturalist.org",
@@ -15,7 +16,13 @@ export type InatUrlTarget =
   | { type: "observation"; id: string }
   | { type: "taxon"; id: string }
   | { type: "project"; id: string }
-  | { type: "post"; id: string };
+  | { type: "post"; id: string }
+  | { type: "user"; id: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// /people/<segment> pages that aren't a person's profile
+const NON_PROFILE_PEOPLE_PATHS = ["search", "leaderboard", "new"];
 
 function parseNumericId( segment: string ): number | null {
   // Matches IDs like "1234" and also slugs that start with a number ID "1234-taxon-name"
@@ -49,6 +56,16 @@ export function parseInatUrl( href: string ): InatUrlTarget | null {
       return { type: "post", id: firstSegment };
     case "projects":
       return { type: "project", id: firstSegment };
+    case "people":
+      // A person's profile, by login or ID: /people/kueda or /people/477
+      return NON_PROFILE_PEOPLE_PATHS.includes( firstSegment )
+        ? null
+        : { type: "user", id: firstSegment };
+    case "users":
+      // Only /users/<id> is a profile; /users/edit, /users/sign_in etc. are not
+      return /^\d+$/.test( firstSegment )
+        ? { type: "user", id: firstSegment }
+        : null;
     default:
       return null;
   }
@@ -104,8 +121,24 @@ export async function openInatUrl(
       }
       return false;
     }
+    case "user": {
+      const params = /^\d+$/.test( id )
+        ? { userId: Number( id ) }
+        : { login: decodeURIComponent( id ) };
+      navigation.dispatch( StackActions.push( "UserProfile", params ) );
+      return true;
+    }
     case "observation": {
-      const observationId = parseNumericId( id );
+      if ( UUID.test( id ) ) {
+        navigation.dispatch( StackActions.push( "ObsDetails", { uuid: id.toLowerCase( ) } ) );
+        return true;
+      }
+      // Anything but an ID (/observations/new, /observations/<login>) isn't one
+      // observation; searching for a null id would open an arbitrary one
+      if ( !/^\d+$/.test( id ) ) {
+        return false;
+      }
+      const observationId = Number( id );
       // Currently, ObsDetails can only handle a uuid as nav param. So, we do the same thing we do
       // in useLinking, get a UUID for the ID from the link via the API.
       const searchParams = { id: observationId };
@@ -125,4 +158,22 @@ export async function openInatUrl(
     default:
       return false;
   }
+}
+
+// Opens an iNat link on its screen in the app when there is one, and anything
+// else in the browser
+export async function openUrlInApp(
+  href: string,
+  navigation: NavigationProp<ParamListBase>,
+): Promise<void> {
+  let parsed: InatUrlTarget | null = null;
+  try {
+    parsed = parseInatUrl( href );
+  } catch {
+    // Not a URL new URL( ) can read; let the OS try
+  }
+  if ( parsed && await openInatUrl( parsed, navigation ) ) {
+    return;
+  }
+  await openExternalWebBrowser( href );
 }
