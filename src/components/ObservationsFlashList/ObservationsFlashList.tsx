@@ -11,6 +11,7 @@ import {
 import { prefetchImageData } from "components/SharedComponents/CachedImage";
 import { View } from "components/styledComponents";
 import { RealmContext } from "providers/contexts";
+import type { ComponentProps } from "react";
 import React, {
   useCallback,
   useEffect,
@@ -57,6 +58,58 @@ const LIST_PREFETCH_ITEMS = 5;
 
 // unlike the other FlashList Component props, Separator does _not_ accept an Element
 const ItemSeparator = () => <View className="border-b border-lightGray" />;
+
+interface ListItem {
+  uuid: string;
+  empty?: boolean;
+  user?: { id?: number };
+}
+
+type UploadAwareObsPressableProps = Omit<
+  ComponentProps<typeof ObsPressable>,
+  "onItemPress" | "onUploadButtonPress" | "queued" | "unsynced" | "uploadProgress"
+> & {
+  item: ListItem;
+  onItemPress: ( item: ListItem, obsNeedsSync: boolean ) => void;
+  onUploadButtonPress: ( uuid: string ) => void;
+};
+
+// A cell that reads its own upload state with narrow selectors, the way
+// MyObservations/SmallGridObsItemContainer does. Reading the whole upload queue
+// and progress list in the list's renderItem re-rendered every visible cell on
+// every upload progress tick, and My Observations stays mounted under the bulk
+// ID flow, where each species picked starts an upload: those renders (ObsPressable
+// in the Suggestions screen's CPU profiles) held up the next tap.
+const UploadAwareObsPressable = ( {
+  item,
+  onItemPress,
+  onUploadButtonPress,
+  ...props
+}: UploadAwareObsPressableProps ) => {
+  const realm = useRealm( );
+  const { uuid } = item;
+  const queued = useStore( state => state.uploadQueue.includes( uuid ) );
+  const activeProgress = useStore(
+    state => state.totalUploadProgress.find( o => o.uuid === uuid )?.totalProgress,
+  );
+  const obsNeedsSync = RealmObservation.isUnsyncedObservation( realm, item );
+  const uploadProgress = obsNeedsSync
+    ? activeProgress || 0
+    : activeProgress;
+
+  return (
+    <ObsPressable
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      {...props}
+      uuid={uuid}
+      onItemPress={( ) => onItemPress( item, obsNeedsSync )}
+      onUploadButtonPress={( ) => onUploadButtonPress( uuid )}
+      queued={queued}
+      unsynced={obsNeedsSync}
+      uploadProgress={uploadProgress}
+    />
+  );
+};
 
 interface Props {
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -126,8 +179,6 @@ const ObservationsFlashList = ( {
   const currentUser = useCurrentUser( );
   const navigation = useNavigation( );
   const navigateToObsEdit = useNavigateToObsEdit( );
-  const uploadQueue = useStore( state => state.uploadQueue );
-  const totalUploadProgress = useStore( state => state.totalUploadProgress );
   const [refreshing, setRefreshing] = useState( false );
 
   const onRefresh = async ( ) => {
@@ -163,9 +214,38 @@ const ObservationsFlashList = ( {
     ? Math.ceil( ( windowHeight * GRID_PREFETCH_SCREENS ) / rowHeight ) * numColumns
     : LIST_PREFETCH_ITEMS;
 
+  const onItemPress = useCallback( ( item: ListItem, obsNeedsSync: boolean ) => {
+    const { uuid } = item;
+    if ( obsNeedsSync && !isDefaultMode ) {
+      const realmObservation = realm.objectForPrimaryKey( "Observation", uuid );
+      navigateToObsEdit( realmObservation );
+    } else {
+      // Uniquely identify the list this observation appears in so we can ensure
+      // ObsDetails doesn't get pushed onto the stack twice after multiple taps
+      navigation.navigate( {
+        key: `Obs-${obsListKey}-${uuid}`,
+        name: "ObsDetails",
+        // Pass explore observation so ObsDetails can render immediately
+        // while the full remote fetch completes in the background
+        params: {
+          uuid,
+          preloadedObservation: obsNeedsSync
+            ? undefined
+            : item,
+        },
+      } );
+    }
+  }, [
+    isDefaultMode,
+    navigateToObsEdit,
+    navigation,
+    obsListKey,
+    realm,
+  ] );
+
   const renderItem = useCallback( ( {
     item,
-  }: { item: { uuid: string; empty: boolean; user?: { id?: number } } } ) => {
+  }: { item: ListItem } ) => {
     // Empty box
     if ( item.empty ) {
       return (
@@ -178,47 +258,13 @@ const ObservationsFlashList = ( {
       );
     }
     const { uuid } = item;
-    const onUploadButtonPress = ( ) => handleIndividualUploadPress( uuid );
-    // TODO: may want push this into one connected wrapper that serves list, grid, and small-grid
-    // layouts (probably folded into ObsPressable) that subscribes to the upload store with
-    // narrow selectors, the way MyObservations/SmallGridObsItemContainer now does. Computing it
-    // here means every visible cell re-renders on every upload progress tick.
-    const obsNeedsSync = RealmObservation.isUnsyncedObservation( realm, item );
-    const obsUploadState = totalUploadProgress.find( o => o.uuid === uuid );
-    const uploadProgress = obsNeedsSync
-      ? obsUploadState?.totalProgress || 0
-      : obsUploadState?.totalProgress;
-
-    const queued = uploadQueue.includes( uuid );
-
-    const onItemPress = ( ) => {
-      if ( obsNeedsSync && !isDefaultMode ) {
-        const realmObservation = realm.objectForPrimaryKey( "Observation", uuid );
-        navigateToObsEdit( realmObservation );
-      } else {
-        // Uniquely identify the list this observation appears in so we can ensure
-        // ObsDetails doesn't get pushed onto the stack twice after multiple taps
-        navigation.navigate( {
-          key: `Obs-${obsListKey}-${uuid}`,
-          name: "ObsDetails",
-          // Pass explore observation so ObsDetails can render immediately
-          // while the full remote fetch completes in the background
-          params: {
-            uuid,
-            preloadedObservation: obsNeedsSync
-              ? undefined
-              : item,
-          },
-        } );
-      }
-    };
 
     // Add a unique key to ensure component recreation
     // so images don't get recycled and show on the wrong taxon
     const itemKey = `uuid-${uuid}`;
 
     return (
-      <ObsPressable
+      <UploadAwareObsPressable
         currentUser={currentUser}
         explore={explore}
         gridItemStyle={gridItemStyle}
@@ -231,13 +277,11 @@ const ObservationsFlashList = ( {
         apiObservation={explore
           ? item
           : undefined}
+        item={item}
         uuid={uuid}
         key={itemKey}
         onItemPress={onItemPress}
-        onUploadButtonPress={onUploadButtonPress}
-        queued={queued}
-        unsynced={obsNeedsSync}
-        uploadProgress={uploadProgress}
+        onUploadButtonPress={handleIndividualUploadPress}
         squareCorners={squareCorners}
         // Explore shows other people's observations too; only the user's own can be selected
         selectable={selectable && ( !explore || (
@@ -255,14 +299,8 @@ const ObservationsFlashList = ( {
     hideObsStatus,
     isSimpleObsStatus,
     hideRGLabel,
-    isDefaultMode,
     layout,
-    navigateToObsEdit,
-    navigation,
-    obsListKey,
-    realm,
-    totalUploadProgress,
-    uploadQueue,
+    onItemPress,
     squareCorners,
     fullWidthGrid,
     selectable,
