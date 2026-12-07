@@ -1,17 +1,24 @@
-import { screen } from "@testing-library/react-native";
+import { screen, userEvent } from "@testing-library/react-native";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
 import { renderComponent } from "tests/helpers/render";
 
 const mockObservations = [];
+const mockFetchNextPage = jest.fn( );
+const mockQueryState = {};
+const defaultQueryState = {
+  status: "success",
+  hasNextPage: false,
+  isFetchingNextPage: false,
+};
 
 jest.mock( "components/Explore/hooks/useInfiniteExploreScroll", ( ) => ( {
   __esModule: true,
   default: ( ) => ( {
     observations: mockObservations,
     totalResults: mockObservations.length,
-    fetchNextPage: jest.fn( ),
-    isLoading: false,
+    fetchNextPage: mockFetchNextPage,
+    ...mockQueryState,
   } ),
 } ) );
 
@@ -32,9 +39,9 @@ jest.mock(
   } ),
 );
 
-const renderIdentifyView = ( ) => renderComponent(
+const renderIdentifyView = ( { canFetch = true } = {} ) => renderComponent(
   <IdentifyView
-    canFetch
+    canFetch={canFetch}
     queryParams={{}}
     handleUpdateCount={jest.fn( )}
   />,
@@ -43,6 +50,8 @@ const renderIdentifyView = ( ) => renderComponent(
 describe( "IdentifyView", ( ) => {
   beforeEach( ( ) => {
     mockObservations.length = 0;
+    mockFetchNextPage.mockClear( );
+    Object.assign( mockQueryState, defaultQueryState );
   } );
 
   it( "shows the photo count for an observation with photos", ( ) => {
@@ -87,5 +96,42 @@ describe( "IdentifyView", ( ) => {
     expect( screen.getByTestId( "IdentifyView.noEvidence" ) ).toBeVisible( );
     // Previously this read "1/0" with a spinner that never resolved
     expect( screen.getByText( "0/0" ) ).toBeVisible( );
+  } );
+
+  it( "says there are no results once the search comes back empty", ( ) => {
+    renderIdentifyView( );
+
+    expect( screen.getByText( "No results found" ) ).toBeVisible( );
+  } );
+
+  it( "waits rather than saying there are no results before it can search", ( ) => {
+    // e.g. still finding the location for a Nearby search: the query is
+    // disabled, so it isn't loading and has no results
+    Object.assign( mockQueryState, { status: "pending" } );
+    renderIdentifyView( { canFetch: false } );
+
+    expect( screen.getByTestId( "IdentifyView.loading" ) ).toBeVisible( );
+    expect( screen.queryByText( "No results found" ) ).toBeNull( );
+  } );
+
+  it( "waits for the next page after going past the ones loaded", async ( ) => {
+    mockObservations.push( { uuid: "only-one", observation_photos: [] } );
+    Object.assign( mockQueryState, { hasNextPage: true, isFetchingNextPage: true } );
+    renderIdentifyView( );
+
+    await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
+
+    expect( screen.getByTestId( "IdentifyView.loading" ) ).toBeVisible( );
+    expect( screen.queryByText( "No results found" ) ).toBeNull( );
+    // A page is already loading: asking again would cancel and restart it
+    expect( mockFetchNextPage ).not.toHaveBeenCalled( );
+  } );
+
+  it( "loads the next page near the end when none is loading", ( ) => {
+    mockObservations.push( { uuid: "only-one", observation_photos: [] } );
+    Object.assign( mockQueryState, { hasNextPage: true } );
+    renderIdentifyView( );
+
+    expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
   } );
 } );

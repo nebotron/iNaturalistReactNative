@@ -109,7 +109,9 @@ const IdentifyView = ( {
     observations,
     totalResults,
     fetchNextPage,
-    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    status,
   } = useInfiniteExploreScroll( {
     params: queryParams,
     enabled: !!canFetch,
@@ -211,12 +213,21 @@ const IdentifyView = ( {
   }, [] );
 
   const goToNext = useCallback( ( ) => {
-    setCurrentIndex( prev => {
-      const next = prev + 1;
-      if ( next >= observations.length - PAGINATION_THRESHOLD ) fetchNextPage( );
-      return next;
-    } );
-  }, [fetchNextPage, observations.length] );
+    setCurrentIndex( prev => prev + 1 );
+  }, [] );
+
+  // Load the next page as the end of what's loaded gets close, or once it's
+  // been passed. Only when nothing is loading already: asking React Query for
+  // the next page while it's loading one cancels that request and starts it
+  // again, so tapping Next faster than a page arrives never let one finish and
+  // ran into the end of the list as "No results found". A page that failed is
+  // tried again once the search recovers (status goes back to success).
+  const nearEnd = observations.length > 0
+    && currentIndex >= observations.length - PAGINATION_THRESHOLD;
+  useEffect( ( ) => {
+    if ( !nearEnd || !hasNextPage || isFetchingNextPage || status !== "success" ) return;
+    fetchNextPage( );
+  }, [nearEnd, hasNextPage, isFetchingNextPage, status, fetchNextPage] );
 
   const goToMedia = useCallback( ( delta: number ) => {
     setSelectedMediaIndex( prev => Math.min(
@@ -271,14 +282,6 @@ const IdentifyView = ( {
     ( params, optsWithAuth ) => markAsReviewed( params, optsWithAuth ),
   );
 
-  if ( isLoading && observations.length === 0 ) {
-    return (
-      <View className="flex-1 items-center justify-center">
-        <ActivityIndicator size={40} />
-      </View>
-    );
-  }
-
   if ( !observation && isConnected === false ) {
     // Nothing can load until back online, and cached results aren't shown here
     return (
@@ -289,9 +292,27 @@ const IdentifyView = ( {
   }
 
   if ( !observation ) {
+    // Only say there's nothing once the search has actually come back with
+    // nothing more. Until then it's waiting: on the location or excluded
+    // species before it can search at all (canFetch false, when the query is
+    // disabled and so not "loading" either), on the first page, or on the next
+    // page after Next went past the ones loaded.
+    const exhausted = canFetch && status === "success" && !hasNextPage && !isFetchingNextPage;
+    if ( exhausted || status === "error" ) {
+      return (
+        <View className="flex-1 items-center justify-center p-4">
+          <Body2 className="text-center">
+            {exhausted
+              ? t( "No-results-found" )
+              // Tried again in the background (useInfiniteExploreScroll)
+              : t( "Something-went-wrong" )}
+          </Body2>
+        </View>
+      );
+    }
     return (
-      <View className="flex-1 items-center justify-center p-4">
-        <Body2 className="text-center">{t( "No-results-found" )}</Body2>
+      <View className="flex-1 items-center justify-center">
+        <ActivityIndicator size={40} testID="IdentifyView.loading" />
       </View>
     );
   }
