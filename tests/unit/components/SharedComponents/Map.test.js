@@ -67,7 +67,7 @@ describe( "Map", ( ) => {
     );
     const { urlTemplate } = ( await screen.findByTestId( "Map.UrlTile" ) ).props;
     // Paging, sorting, bounds and empty values left out, the rest in a fixed order
-    expect( urlTemplate ).toBe( `${baseUrl}?d1=2025-01-01&taxon_id=3` );
+    expect( urlTemplate ).toBe( `${baseUrl}?d1=2025-01-01&taxon_id=3&color=%236A1B9A` );
   } );
 
   it( "caches observation tiles on disk", async ( ) => {

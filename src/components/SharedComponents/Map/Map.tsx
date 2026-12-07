@@ -28,7 +28,7 @@ import {
 } from "sharedHelpers/observationTileCache";
 import { useDebugMode, useDeviceOrientation } from "sharedHooks";
 import useLocationPermission from "sharedHooks/useLocationPermission";
-import type { MAP_TYPES } from "stores/createLayoutSlice";
+import { MAP_TYPES } from "stores/createLayoutSlice";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
@@ -85,6 +85,16 @@ const NON_TILE_PARAMS = new Set( [
 // natively (see patches/react-native-maps).
 const PREVIOUS_TILES_MS = 8000;
 const KEEPS_PREVIOUS_TILES = Platform.OS === "android";
+
+// /grid draws one color and shows density only through opacity (0.3 for the
+// sparsest cells, 1 for the densest), so the color's lightness against the
+// basemap is all the contrast there is. The API's default orange-red is close
+// to the street map's lightness, so sparse and dense cells look alike. A dark
+// purple stands apart from a light street map, a bright yellow from dark
+// satellite imagery.
+const gridColor = ( mapType: MAP_TYPES ) => ( mapType === MAP_TYPES.HYBRID
+  ? "#FFD600"
+  : "#6A1B9A" );
 
 const getDefaultRegion = ( initialLatitude?: number, initialLongitude?: number ) => ( {
   latitude: initialLatitude || 25, // Default to something US centric
@@ -399,14 +409,16 @@ const Map = ( {
 
   const showPointTiles = currentZoom > 13;
 
-  // We want green points and (default) orange grid. The /heatmap endpoint's
+  // We want green points and a density grid. The /heatmap endpoint's
   // density-to-color mapping isn't tied to a fixed scale, so pairing it with
   // a hardcoded color gradient made the colors look inconsistent between
   // zoom levels. /grid uses a fixed color scale tuned per zoom level, so it
   // stays visually consistent as you zoom in and out.
   const tileUrlTemplate = showPointTiles
     ? `${TILE_URL}/points/{z}/{x}/{y}.png?${queryString}&color=%2374ac00`
-    : `${TILE_URL}/grid/{z}/{x}/{y}.png?${queryString}`;
+    : `${TILE_URL}/grid/{z}/{x}/{y}.png?${queryString}&color=${
+      encodeURIComponent( gridColor( mapType ) )
+    }`;
 
   const { isConnected } = useNetInfo( );
   const isOffline = isConnected === false;
