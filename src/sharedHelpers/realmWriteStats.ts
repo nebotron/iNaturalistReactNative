@@ -27,6 +27,9 @@ interface Tally {
 
 let tallies = new Map<string, Tally>( );
 let windowStart = Date.now( );
+// Commits since launch, for perf_disk (diskWriteStats.ts)
+let commitsTotal = 0;
+export const realmCommitsTotal = ( ) => commitsTotal;
 
 export const flushRealmWriteStats = ( now = Date.now( ) ) => {
   if ( tallies.size === 0 ) {
@@ -74,6 +77,7 @@ export const recordRealmWrite = (
   const tally = tallies.get( description ) ?? {
     n: 0, ms: 0, maxMs: 0, beginMs: 0, maxBeginMs: 0,
   };
+  commitsTotal += 1;
   tally.n += 1;
   tally.ms += ms;
   tally.maxMs = Math.max( tally.maxMs, ms );

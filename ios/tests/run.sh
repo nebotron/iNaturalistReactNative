@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compiles and runs each ios/tests/*Test.m on a Mac, against the app's native
+# Compiles and runs each ios/tests/*Test.m (and *Test.mm, as C++17) on a Mac, against the app's native
 # sources in ios/iNaturalistReactNative, with AddressSanitizer, after running
 # the Clang static analyzer over it (which flags nil passed where a value is
 # required). Needs only Xcode's command line tools, not a build of the app.
@@ -14,9 +14,12 @@ out=$( mktemp -d )
 flags=( -fobjc-arc -fmodules -I "$src" )
 frameworks=( -framework Foundation -framework AVFoundation )
 status=0
-for test in *Test.m; do
+shopt -s nullglob
+for test in *Test.m *Test.mm; do
   [[ -n "${1:-}" && "$test" != *"$1"* ]] && continue
-  name=${test%.m}
+  name=${test%.*}
+  compiler=( clang )
+  [[ "$test" == *.mm ]] && compiler=( clang++ -std=c++17 )
   echo "== $name"
   includes=()
   sources=()
@@ -35,13 +38,13 @@ for test in *Test.m; do
       esac
     done < "$name.sources"
   fi
-  if ! clang --analyze -Xclang -analyzer-werror -o /dev/null "${flags[@]}" \
+  if ! "${compiler[@]}" --analyze -Xclang -analyzer-werror -o /dev/null "${flags[@]}" \
     ${includes[@]+"${includes[@]}"} "$test"; then
     echo "$name: static analyzer found problems"
     status=1
     continue
   fi
-  clang -g -O1 -fsanitize=address "${flags[@]}" "${frameworks[@]}" \
+  "${compiler[@]}" -g -O1 -fsanitize=address "${flags[@]}" "${frameworks[@]}" \
     ${includes[@]+"${includes[@]}"} "$test" \
     ${sources[@]+"${sources[@]}"} -o "$out/$name"
   if ! "$out/$name"; then

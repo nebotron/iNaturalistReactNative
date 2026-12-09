@@ -14,6 +14,7 @@
 #include "onnxruntime_c_api.h"
 
 #import "AudioClipWriter.h"
+#import "AudioModelKeeper.h"
 #import "PowerProfile.h"
 
 // Live bird identification by sound. Taps the microphone, resamples to
@@ -56,6 +57,10 @@
 // whether that's where the footprint goes.
 #define AB_RELIEF_MB    1200
 #define AB_RELIEF_EVERY 10
+// The audio model is freed once nothing has used it for this long (see
+// AudioModelKeeper.h). Long enough that going from listening to the history
+// and back keeps it; opening it again takes about 5 s with CoreML.
+#define AB_MODEL_IDLE_S 300
 
 // Raises every sound the app plays, Audio ID clips and observation sounds
 // alike, to the same loud RMS level (at most 40 dB of gain), and soft-limits
@@ -256,6 +261,7 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   NSMutableArray<NSArray *> *_frameRuns;
   float             _minScore;
   OrtSession       *_geoSession;
+  ABModelKeeper     _keeper; // inferQueue only: when _session can be freed
   BOOL              _wantListening;
   dispatch_source_t _watchdog;
   CHHapticEngine   *_haptics;
@@ -290,6 +296,8 @@ RCT_EXPORT_MODULE( );
                name:AVAudioSessionInterruptionNotification object:nil];
     [nc addObserver:self selector:@selector( mediaServicesReset )
                name:AVAudioSessionMediaServicesWereResetNotification object:nil];
+    [nc addObserver:self selector:@selector( memoryWarning )
+               name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
   }
   return self;
 }
@@ -377,7 +385,10 @@ RCT_EXPORT_MODULE( );
   return [self openSession:path];
 }
 
-- (BOOL)loadModel
+// Opens the audio model if it isn't open, and marks it in use: by listening,
+// until stopListeningWithModel, or by a recorded sound being scored, until
+// relinquishModel.
+- (BOOL)loadModelForListening:(BOOL)listening
 {
   __block BOOL ok = NO;
   dispatch_sync( _inferQueue, ^{
@@ -386,8 +397,56 @@ RCT_EXPORT_MODULE( );
       self->_session = path ? [self openAudioModel:path] : NULL;
     }
     ok = self->_session != NULL;
+    if ( !ok ) return;
+    if ( listening ) {
+      ABModelKeeperStartListening( &self->_keeper );
+    } else {
+      ABModelKeeperAcquire( &self->_keeper );
+    }
   } );
   return ok;
+}
+
+// inferQueue only. Frees the audio model AB_MODEL_IDLE_S from now unless
+// something uses it in the meantime.
+- (void)scheduleModelRelease:(uint64_t)generation
+{
+  dispatch_after( dispatch_time( DISPATCH_TIME_NOW, (int64_t)AB_MODEL_IDLE_S * NSEC_PER_SEC ),
+                  _inferQueue, ^{
+    if ( !ABModelKeeperShouldRelease( &self->_keeper, generation ) ) return;
+    [self releaseModel:[NSString stringWithFormat:@"unused for %d s", AB_MODEL_IDLE_S]];
+  } );
+}
+
+// inferQueue only
+- (void)releaseModel:(NSString *)reason
+{
+  if ( !_session ) return;
+  OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( _session );
+  _session = NULL;
+  [self status:[@"model released: " stringByAppendingString:reason]];
+}
+
+- (void)stopListeningWithModel
+{
+  dispatch_async( _inferQueue, ^{
+    [self scheduleModelRelease:ABModelKeeperStopListening( &self->_keeper )];
+  } );
+}
+
+// A recorded sound has been scored, or failed to be
+- (void)relinquishModel
+{
+  dispatch_async( _inferQueue, ^{
+    [self scheduleModelRelease:ABModelKeeperRelinquish( &self->_keeper )];
+  } );
+}
+
+- (void)memoryWarning
+{
+  dispatch_async( _inferQueue, ^{
+    if ( ABModelKeeperIdle( &self->_keeper ) ) [self releaseModel:@"memory warning"];
+  } );
 }
 
 // The BirdNET geomodel's occurrence score for each of its species at a place
@@ -432,12 +491,13 @@ RCT_EXPORT_METHOD( start:( NSArray<NSNumber *> * )outputs
     self->_minScore = (float)minScore;
   } );
   ABSpectrogramReset( );
-  if ( ![self loadModel] ) {
+  if ( ![self loadModelForListening:YES] ) {
     reject( @"model", @"Could not load the audio model", nil );
     return;
   }
   [[AVAudioSession sharedInstance] requestRecordPermission:^( BOOL granted ) {
     if ( !granted ) {
+      [self stopListeningWithModel];
       reject( @"permission", @"Microphone permission denied", nil );
       return;
     }
@@ -446,6 +506,7 @@ RCT_EXPORT_METHOD( start:( NSArray<NSNumber *> * )outputs
       self->_wantListening = YES;
       if ( ![self startEngine:&error] ) {
         self->_wantListening = NO;
+        [self stopListeningWithModel];
         reject( @"engine", error.localizedDescription ?: @"Could not start the microphone", error );
         return;
       }
@@ -673,10 +734,21 @@ RCT_EXPORT_METHOD( scoreSound:( NSString * )uri
                    resolver:( RCTPromiseResolveBlock )resolve
                    rejecter:( RCTPromiseRejectBlock )reject )
 {
-  if ( ![self loadModel] ) {
+  if ( ![self loadModelForListening:NO] ) {
     reject( @"model", @"Could not load the audio model", nil );
     return;
   }
+  // The model stays loaded until this settles, one way or the other
+  RCTPromiseResolveBlock outerResolve = resolve;
+  RCTPromiseRejectBlock outerReject = reject;
+  resolve = ^( id result ) {
+    [self relinquishModel];
+    outerResolve( result );
+  };
+  reject = ^( NSString *code, NSString *message, NSError *error ) {
+    [self relinquishModel];
+    outerReject( code, message, error );
+  };
   NSString *name = [NSUUID UUID].UUIDString;
   [self withLocalSound:uri name:name done:^( NSURL *source, NSError *error ) {
     AVAudioPCMBuffer *out = source ? ABReadMono( source, &error ) : nil;
@@ -726,10 +798,21 @@ RCT_EXPORT_METHOD( clipTimeline:( NSString * )uri
                    resolver:( RCTPromiseResolveBlock )resolve
                    rejecter:( RCTPromiseRejectBlock )reject )
 {
-  if ( ![self loadModel] ) {
+  if ( ![self loadModelForListening:NO] ) {
     reject( @"model", @"Could not load the audio model", nil );
     return;
   }
+  // The model stays loaded until this settles, one way or the other
+  RCTPromiseResolveBlock outerResolve = resolve;
+  RCTPromiseRejectBlock outerReject = reject;
+  resolve = ^( id result ) {
+    [self relinquishModel];
+    outerResolve( result );
+  };
+  reject = ^( NSString *code, NSString *message, NSError *error ) {
+    [self relinquishModel];
+    outerReject( code, message, error );
+  };
   if ( outputs.count == 0 ) {
     resolve( @[] );
     return;
@@ -914,6 +997,7 @@ RCT_EXPORT_METHOD( stop )
     self->_watchdog = nil;
     [self stopEngine];
     INatPowerSetActivity( @"AudioIdListening", NO );
+    [self stopListeningWithModel];
   } );
 }
 

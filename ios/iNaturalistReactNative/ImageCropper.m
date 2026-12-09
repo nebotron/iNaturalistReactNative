@@ -13,7 +13,9 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTViewManager.h>
 #import <UIKit/UIKit.h>
+#include <dlfcn.h>
 #include <mach/mach.h>
+#include <sys/resource.h>
 #include <malloc/malloc.h>
 #include <stddef.h>
 #include <unistd.h>
@@ -3386,6 +3388,36 @@ RCT_EXPORT_METHOD( memoryStats
   resolve( @{
     @"footprintMB": @( footprintMB( ) ),
     @"freeMB":      @( freeMB( ) ),
+  } );
+}
+
+// Bytes this process has written since launch, for perf_disk
+// (src/sharedHelpers/diskWriteStats.ts). MetricKit reports disk writes per
+// screen once a day and not what wrote them (My Observations 252 MB/min,
+// PhotoLibrary 188 MB/min, Nov 29 - Dec 8). logicalMB counts what the app
+// asked to write, as MetricKit's cumulativeLogicalWrites does; diskMB what
+// reached storage. proc_pid_rusage's header (libproc.h) isn't in the iOS SDK,
+// so it's looked up at run time; null where it can't be read.
+typedef int ( *ProcPidRusageFn )( int pid, int flavor, rusage_info_t *buffer );
+
+RCT_EXPORT_METHOD( diskWrites
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  static ProcPidRusageFn procPidRusage;
+  static dispatch_once_t once;
+  dispatch_once( &once, ^{
+    procPidRusage = (ProcPidRusageFn)dlsym( RTLD_DEFAULT, "proc_pid_rusage" );
+  } );
+  struct rusage_info_v4 info;
+  if ( !procPidRusage
+       || procPidRusage( getpid( ), RUSAGE_INFO_V4, (rusage_info_t *)&info ) != 0 ) {
+    resolve( [NSNull null] );
+    return;
+  }
+  resolve( @{
+    @"logicalMB": @( info.ri_logical_writes / 1048576.0 ),
+    @"diskMB":    @( info.ri_diskio_byteswritten / 1048576.0 ),
   } );
 }
 

@@ -6,7 +6,9 @@ jest.mock( "sharedHelpers/logger", ( ) => ( {
 } ) );
 
 let mockHighWater: ( ( footprintMB: number ) => void ) | null = null;
+let mockHeapMB = 100;
 jest.mock( "sharedHelpers/memoryWatermark", ( ) => ( {
+  jsHeap: ( ) => ( { heapMB: mockHeapMB, allocatedMB: mockHeapMB } ),
   memoryProfileContext: ( ) => ( { screen: "Explore" } ),
   setMemoryHighWaterListener: ( listener: ( footprintMB: number ) => void ) => {
     mockHighWater = listener;
@@ -20,6 +22,7 @@ const makeBinding = ( startJsResult = true ) => ( {
   stopJs: jest.fn( ( ) => true ),
   startNative: jest.fn( ( ) => true ),
   reportNative: jest.fn( ( ) => true ),
+  census: jest.fn( ( ) => true ),
 } );
 
 type Binding = ReturnType<typeof makeBinding>;
@@ -34,6 +37,7 @@ describe( "heapProfile", ( ) => {
     jest.useFakeTimers( );
     globals.__DEV__ = false;
     mockHighWater = null;
+    mockHeapMB = 100;
     mockWarn.mockClear( );
     jest.spyOn( AppState, "addEventListener" ).mockImplementation( ( _, listener ) => {
       appStateListener = listener as ( state: string ) => void;
@@ -102,6 +106,23 @@ describe( "heapProfile", ( ) => {
     // Nothing more to stop
     appStateListener( "background" );
     expect( profiler.stopJs ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  it( "takes a census of a large JS heap once, on backgrounding", ( ) => {
+    const profiler = makeBinding( );
+    globals.__inatHeapProfiler = profiler;
+    start( );
+    appStateListener( "background" );
+    expect( profiler.census ).not.toHaveBeenCalled( );
+
+    mockHeapMB = 250;
+    appStateListener( "active" );
+    appStateListener( "background" );
+    expect( profiler.census ).toHaveBeenCalledTimes( 1 );
+    expect( profiler.census ).toHaveBeenCalledWith( expect.stringContaining( "background" ) );
+    appStateListener( "active" );
+    appStateListener( "background" );
+    expect( profiler.census ).toHaveBeenCalledTimes( 1 );
   } );
 
   it( "reports everything alive at a new high water, at most every half hour", ( ) => {

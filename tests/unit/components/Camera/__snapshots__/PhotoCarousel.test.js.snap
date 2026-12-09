@@ -40,9 +40,12 @@ exports[`PhotoCarousel renders correctly 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -114,15 +117,20 @@ exports[`PhotoCarousel renders correctly 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View
@@ -174,9 +182,12 @@ exports[`PhotoCarousel renders correctly 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -248,15 +259,20 @@ exports[`PhotoCarousel renders correctly 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View
@@ -308,9 +324,12 @@ exports[`PhotoCarousel renders correctly 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -382,15 +401,20 @@ exports[`PhotoCarousel renders correctly 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View
@@ -483,9 +507,12 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -557,15 +584,20 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View
@@ -617,9 +649,12 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -691,15 +726,20 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View
@@ -751,9 +791,12 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
         onFocusCapture={[Function]}
         onLayout={[Function]}
         style={
-          {
-            "flexDirection": "row",
-          }
+          [
+            {
+              "flexDirection": "row",
+            },
+            null,
+          ]
         }
       >
         <View
@@ -825,15 +868,20 @@ exports[`PhotoCarousel renders correctly for large screen 1`] = `
                     }
                   }
                   style={
-                    {
-                      "bottom": 0,
-                      "height": undefined,
-                      "left": 0,
-                      "position": "absolute",
-                      "right": 0,
-                      "top": 0,
-                      "width": undefined,
-                    }
+                    [
+                      {
+                        "bottom": 0,
+                        "left": 0,
+                        "position": "absolute",
+                        "right": 0,
+                        "top": 0,
+                      },
+                      {
+                        "height": undefined,
+                        "width": undefined,
+                      },
+                      undefined,
+                    ]
                   }
                 />
                 <View

@@ -87,6 +87,9 @@ const countMemoryWork = ( key: string, delta: number ) => {
   jsCounters[key] = ( jsCounters[key] ?? 0 ) + delta;
 };
 
+// The counts of that work so far, for perf_disk (diskWriteStats.ts)
+export const memoryWorkCounts = ( ): Record<string, number> => ( { ...jsCounters } );
+
 export const setMemoryGauge = ( key: string, value: number ) => {
   jsCounters[key] = value;
 };
@@ -147,7 +150,7 @@ export const setMemoryQueryClient = ( client: QueryClient ) => {
 // much of it is the JS heap, and how much the React Query cache holds: queries,
 // how many have a screen observing them, infinite-query pages, and the items
 // in their results arrays.
-const jsHeap = ( ) => {
+export const jsHeap = ( ) => {
   if ( typeof HermesInternal === "undefined" ) return null;
   // React Native types HermesInternal as {}; getInstrumentedStats is Hermes's
   const hermes = HermesInternal as {

@@ -5,6 +5,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { useReactNavigationDevTools } from "@rozenite/react-navigation-plugin";
 import type { PropsWithChildren } from "react";
 import React, { useRef } from "react";
+import { noteScreenDisk, startDiskWriteStats } from "sharedHelpers/diskWriteStats";
 import startHeapProfiles from "sharedHelpers/heapProfile";
 import { noteScreenMemory, startMemoryWatermark } from "sharedHelpers/memoryWatermark";
 import setPowerProfileScreen from "sharedHelpers/powerProfile";
@@ -37,6 +38,7 @@ const OfflineNavigationGuard = ( { children }: PropsWithChildren ) => {
       logFirebaseScreenView( currentRouteName );
       setPowerProfileScreen( currentRouteName );
       noteScreenMemory( currentRouteName );
+      noteScreenDisk( currentRouteName );
     }
     routeNameRef.current = currentRouteName;
     if ( currentRouteName === "Login" && !isConnected ) {
@@ -58,6 +60,7 @@ const OfflineNavigationGuard = ( { children }: PropsWithChildren ) => {
         setPowerProfileScreen( routeNameRef.current );
         noteScreenMemory( routeNameRef.current );
         startMemoryWatermark( );
+        startDiskWriteStats( routeNameRef.current );
         startHeapProfiles( );
         // The action listener is documented as debugging-only, which is exactly
         // what this is: it's the only hook that fires when navigation is asked

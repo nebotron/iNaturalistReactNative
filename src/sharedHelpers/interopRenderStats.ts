@@ -3,8 +3,7 @@ import { log } from "sharedHelpers/logger";
 
 const logger = log.extend( "interopRenderStats" );
 
-// Renders through NativeWind's interop (react-native-css-interop), which wraps
-// every View, Text, Pressable... whether or not it has a className, by
+// Renders through NativeWind's interop (react-native-css-interop), by
 // component and className, as one perf_interop line at most every
 // SUMMARY_INTERVAL_MS and on backgrounding. Young-generation GC is 75% of JS
 // samples (68 profiles, Dec 3-6), the interop is in 17% of them and allocates
@@ -12,7 +11,9 @@ const logger = log.extend( "interopRenderStats" );
 // which components. Says whether converting the hottest classNames to
 // StyleSheet, or skipping the interop for elements without a className, would
 // pay. Called from the patch in
-// patches/react-native-css-interop+0.2.6.patch.
+// patches/react-native-css-interop+0.2.6.patch. Elements with no className
+// (43% of these renders, Dec 5-9) now skip the interop there, so they show up
+// here only when a style prop carries one remapProps made.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 const TOP = 20;
 // classNames kept apart per component; the rest are counted as OTHER

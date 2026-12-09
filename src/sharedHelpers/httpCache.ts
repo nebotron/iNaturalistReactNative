@@ -139,6 +139,10 @@ const emptyStats = ( ): HttpCacheStats => ( {
 
 let stats = emptyStats( );
 let statsListener: ( ( ) => void ) | undefined;
+// Characters of bodies written since launch, for perf_disk (diskWriteStats.ts),
+// which sets them against the bytes the process wrote
+let writtenCharsTotal = 0;
+export const httpCacheWrittenChars = ( ) => writtenCharsTotal;
 
 export const takeHttpCacheStats = ( ): HttpCacheStats => {
   const taken = stats;
@@ -167,6 +171,7 @@ const timed = async <T>(
     tally.chars += chars( result );
     tally.ms += ms;
     tally.maxMs = Math.max( tally.maxMs, ms );
+    if ( kind === "write" ) writtenCharsTotal += chars( result );
     return result;
   } catch ( error ) {
     stats.failures += 1;
