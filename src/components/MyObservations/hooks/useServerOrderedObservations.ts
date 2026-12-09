@@ -33,6 +33,7 @@ interface UseServerOrderedObservationsResult {
   observationIds: { uuid: string }[];
   isLoading: boolean;
   isFetchingNextPage: boolean;
+  hasNextPage: boolean;
   error: Error | null;
   totalResults?: number;
   fetchNextPage: ( ) => void;
@@ -65,6 +66,7 @@ const useServerOrderedObservations = ( {
     data,
     isLoading,
     isFetchingNextPage,
+    hasNextPage,
     error,
     fetchNextPage,
     refetch,
@@ -96,6 +98,8 @@ const useServerOrderedObservations = ( {
           : null;
       },
       enabled: enabled && !!currentUser,
+      // Written to Realm, which a cached copy shouldn't overwrite
+      cacheFirst: false,
     },
   );
 
@@ -108,6 +112,7 @@ const useServerOrderedObservations = ( {
     observationIds,
     isLoading,
     isFetchingNextPage,
+    hasNextPage: !!hasNextPage,
     error,
     totalResults: pages[0]?.total_results,
     fetchNextPage,

@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unused-prop-types */
 import { useNavigation } from "@react-navigation/native";
-import type { FlashListRef } from "@shopify/flash-list";
+import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import {
   ActivityIndicator,
   Body3,
@@ -8,19 +8,28 @@ import {
   CustomRefreshControl,
   InfiniteScrollLoadingWheel,
 } from "components/SharedComponents";
+import { prefetchImageData } from "components/SharedComponents/CachedImage";
 import { View } from "components/styledComponents";
 import { RealmContext } from "providers/contexts";
+import type { ComponentProps } from "react";
 import React, {
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type {
   LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle,
 } from "react-native";
-import { Animated } from "react-native";
+import { Animated, PixelRatio, useWindowDimensions } from "react-native";
 import RealmObservation from "realmModels/Observation";
-import type { RealmObservation as RealmObservationType } from "realmModels/types";
+import Photo from "realmModels/Photo";
+import type {
+  RealmObservation as RealmObservationType,
+  RealmPhoto,
+} from "realmModels/types";
+import photoUriForPixelSize from "sharedHelpers/photoUriForPixelSize";
 import {
   useCurrentUser,
   useFeatureFlag,
@@ -33,13 +42,79 @@ import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import useStore from "stores/useStore";
 
 import ObsPressable from "./ObsPressable";
+import { photoFromObservation } from "./util";
 
 const { useRealm } = RealmContext;
 
 const AnimatedFlashList = Animated.createAnimatedComponent( CustomFlashList );
 
+// Tunable: scales how far ahead of the scroll the grid both mounts cells and
+// prefetches photos. Raise it to trade memory and data for fewer blank tiles
+// on fast flings; lower it to save them. 1 is the original 1.5 / 4 screens.
+const GRID_LOOKAHEAD_SCALE = 2;
+// How far past the viewport grid cells are mounted, in screen heights, so
+// their photos have downloaded and decoded at tile size before they scroll in
+const GRID_DRAW_SCREENS = 1.5 * GRID_LOOKAHEAD_SCALE;
+// How far past the viewport photo data is prefetched into the disk cache, in
+// screen heights, so the mounted-ahead cells above find it already there
+const GRID_PREFETCH_SCREENS = 4 * GRID_LOOKAHEAD_SCALE;
+// The list layout's rows vary in height, so it prefetches a fixed count
+const LIST_PREFETCH_ITEMS = 5;
+
 // unlike the other FlashList Component props, Separator does _not_ accept an Element
 const ItemSeparator = () => <View className="border-b border-lightGray" />;
+
+interface ListItem {
+  uuid: string;
+  empty?: boolean;
+  user?: { id?: number };
+}
+
+type UploadAwareObsPressableProps = Omit<
+  ComponentProps<typeof ObsPressable>,
+  "onItemPress" | "onUploadButtonPress" | "queued" | "unsynced" | "uploadProgress"
+> & {
+  item: ListItem;
+  onItemPress: ( item: ListItem, obsNeedsSync: boolean ) => void;
+  onUploadButtonPress: ( uuid: string ) => void;
+};
+
+// A cell that reads its own upload state with narrow selectors, the way
+// MyObservations/SmallGridObsItemContainer does. Reading the whole upload queue
+// and progress list in the list's renderItem re-rendered every visible cell on
+// every upload progress tick, and My Observations stays mounted under the bulk
+// ID flow, where each species picked starts an upload: those renders (ObsPressable
+// in the Suggestions screen's CPU profiles) held up the next tap.
+const UploadAwareObsPressable = ( {
+  item,
+  onItemPress,
+  onUploadButtonPress,
+  ...props
+}: UploadAwareObsPressableProps ) => {
+  const realm = useRealm( );
+  const { uuid } = item;
+  const queued = useStore( state => state.uploadQueue.includes( uuid ) );
+  const activeProgress = useStore(
+    state => state.totalUploadProgress.find( o => o.uuid === uuid )?.totalProgress,
+  );
+  const obsNeedsSync = RealmObservation.isUnsyncedObservation( realm, item );
+  const uploadProgress = obsNeedsSync
+    ? activeProgress || 0
+    : activeProgress;
+
+  return (
+    <ObsPressable
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      {...props}
+      uuid={uuid}
+      onItemPress={( ) => onItemPress( item, obsNeedsSync )}
+      onUploadButtonPress={( ) => onUploadButtonPress( uuid )}
+      queued={queued}
+      unsynced={obsNeedsSync}
+      uploadProgress={uploadProgress}
+    />
+  );
+};
 
 interface Props {
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -66,7 +141,11 @@ interface Props {
   // TODO: type data / observations
   ref?: React.Ref<FlashListRef<( { uuid: string} )>>;
   listHeaderContent?: React.ReactElement | null;
+  // See CustomFlashList
+  scrollRestoreKey?: string;
   showNoResults?: boolean;
+  fullWidthGrid?: boolean;
+  selectable?: boolean;
   testID: string;
 }
 
@@ -92,7 +171,10 @@ const ObservationsFlashList = ( {
   onScroll,
   ref,
   listHeaderContent,
+  scrollRestoreKey,
   showNoResults,
+  fullWidthGrid = false,
+  selectable = false,
   testID,
 }: Props ) => {
   const {
@@ -103,8 +185,6 @@ const ObservationsFlashList = ( {
   const navigation = useNavigation( );
   const navigateToObsEdit = useNavigateToObsEdit( );
   const matchV2Enabled = useFeatureFlag( FeatureFlag.MatchV2Enabled );
-  const uploadQueue = useStore( state => state.uploadQueue );
-  const totalUploadProgress = useStore( state => state.totalUploadProgress );
   const [refreshing, setRefreshing] = useState( false );
 
   const onRefresh = async ( ) => {
@@ -117,61 +197,92 @@ const ObservationsFlashList = ( {
     flashListStyle,
     gridItemStyle,
     numColumns,
-  } = useGridLayout( layout );
+    squareCorners,
+  } = useGridLayout(
+    layout === "list"
+      ? "list"
+      : undefined,
+    fullWidthGrid
+      ? "fullWidth"
+      : "default",
+  );
   const { t } = useTranslation( );
+  const { height: windowHeight } = useWindowDimensions( );
 
-  const renderItem = useCallback( ( { item }: { item: { uuid: string; empty: boolean } } ) => {
+  const isGrid = layout === "grid";
+  const rowHeight = isGrid && typeof gridItemStyle?.height === "number"
+    ? gridItemStyle.height + 2 * ( Number( gridItemStyle.margin ) || 0 )
+    : null;
+  const drawDistance = rowHeight
+    ? Math.round( windowHeight * GRID_DRAW_SCREENS )
+    : undefined;
+  const prefetchItemsAhead = rowHeight
+    ? Math.ceil( ( windowHeight * GRID_PREFETCH_SCREENS ) / rowHeight ) * numColumns
+    : LIST_PREFETCH_ITEMS;
+
+  const onItemPress = useCallback( ( item: ListItem, obsNeedsSync: boolean ) => {
+    const { uuid } = item;
+    const realmObservation = realm.objectForPrimaryKey<RealmObservationType>(
+      "Observation",
+      uuid,
+    );
+    // Advanced mode: anything with unsynced changes opens in ObsEdit
+    const opensInObsEditInAdvancedMode = obsNeedsSync && !isDefaultMode;
+    // MOB-2041: with Match V2, Match is only for drafts, so in either mode anything with
+    // unsynced changes, we'll open in ObsEdit instead of SavedMatch or ObsDetails
+    const opensInObsEditWithMatchV2 = matchV2Enabled && obsNeedsSync;
+    if (
+      realmObservation
+      && ( opensInObsEditInAdvancedMode || opensInObsEditWithMatchV2 )
+    ) {
+      navigateToObsEdit( realmObservation );
+    } else {
+      // Uniquely identify the list this observation appears in so we can ensure
+      // ObsDetails doesn't get pushed onto the stack twice after multiple taps
+      navigation.navigate( {
+        key: `Obs-${obsListKey}-${uuid}`,
+        name: "ObsDetails",
+        // Pass explore observation so ObsDetails can render immediately
+        // while the full remote fetch completes in the background
+        params: {
+          uuid,
+          preloadedObservation: obsNeedsSync
+            ? undefined
+            : item,
+        },
+      } );
+    }
+  }, [
+    isDefaultMode,
+    matchV2Enabled,
+    navigateToObsEdit,
+    navigation,
+    obsListKey,
+    realm,
+  ] );
+
+  const renderItem = useCallback( ( {
+    item,
+  }: { item: ListItem } ) => {
     // Empty box
     if ( item.empty ) {
       return (
         <View
-          className="rounded-[15px] border-dotted border-4 border-lightGray"
+          className={fullWidthGrid
+            ? "border-dotted border-4 border-lightGray"
+            : "rounded-[15px] border-dotted border-4 border-lightGray"}
           style={gridItemStyle}
         />
       );
     }
     const { uuid } = item;
-    const onUploadButtonPress = ( ) => handleIndividualUploadPress( uuid );
-    // TODO: may want push this into one connected wrapper that serves list, grid, and small-grid
-    // layouts (probably folded into ObsPressable) that subscribes to the upload store with
-    // narrow selectors, the way MyObservations/SmallGridObsItemContainer now does. Computing it
-    // here means every visible cell re-renders on every upload progress tick.
-    const obsNeedsSync = RealmObservation.isUnsyncedObservation( realm, item );
-    const obsUploadState = totalUploadProgress.find( o => o.uuid === uuid );
-    const uploadProgress = obsNeedsSync
-      ? obsUploadState?.totalProgress || 0
-      : obsUploadState?.totalProgress;
 
-    const queued = uploadQueue.includes( uuid );
-
-    const onItemPress = ( ) => {
-      const realmObservation = realm.objectForPrimaryKey<RealmObservationType>(
-        "Observation",
-        uuid,
-      );
-      // Advanced mode: anything with unsynced changes opens in ObsEdit
-      const opensInObsEditInAdvancedMode = obsNeedsSync && !isDefaultMode;
-      // MOB-2041: with Match V2, Match is only for drafts, so in either mode anything with
-      // unsynced changes, we'll open in ObsEdit instead of SavedMatch or ObsDetails
-      const opensInObsEditWithMatchV2 = matchV2Enabled && obsNeedsSync;
-      if (
-        realmObservation
-        && ( opensInObsEditInAdvancedMode || opensInObsEditWithMatchV2 )
-      ) {
-        navigateToObsEdit( realmObservation );
-      } else {
-        // Uniquely identify the list this observation appears in so we can ensure
-        // ObsDetails doesn't get pushed onto the stack twice after multiple taps
-        navigation.navigate( {
-          key: `Obs-${obsListKey}-${uuid}`,
-          name: "ObsDetails",
-          params: { uuid },
-        } );
-      }
-    };
+    // Add a unique key to ensure component recreation
+    // so images don't get recycled and show on the wrong taxon
+    const itemKey = `uuid-${uuid}`;
 
     return (
-      <ObsPressable
+      <UploadAwareObsPressable
         currentUser={currentUser}
         explore={explore}
         gridItemStyle={gridItemStyle}
@@ -184,12 +295,16 @@ const ObservationsFlashList = ( {
         apiObservation={explore
           ? item
           : undefined}
+        item={item}
         uuid={uuid}
+        key={itemKey}
         onItemPress={onItemPress}
-        onUploadButtonPress={onUploadButtonPress}
-        queued={queued}
-        unsynced={obsNeedsSync}
-        uploadProgress={uploadProgress}
+        onUploadButtonPress={handleIndividualUploadPress}
+        squareCorners={squareCorners}
+        // Explore shows other people's observations too; only the user's own can be selected
+        selectable={selectable && ( !explore || (
+          !!currentUser && item.user?.id === currentUser.id
+        ) )}
       />
     );
   }, [
@@ -202,15 +317,11 @@ const ObservationsFlashList = ( {
     hideObsStatus,
     isSimpleObsStatus,
     hideRGLabel,
-    isDefaultMode,
     layout,
-    matchV2Enabled,
-    navigateToObsEdit,
-    navigation,
-    obsListKey,
-    realm,
-    totalUploadProgress,
-    uploadQueue,
+    onItemPress,
+    squareCorners,
+    fullWidthGrid,
+    selectable,
   ] );
 
   const itemSeparatorComponent = useMemo( ( ) => {
@@ -285,10 +396,70 @@ const ObservationsFlashList = ( {
     }
   }, [dataCanBeFetched, onEndReached] );
 
-  const handleEndReached = useCallback( ( ) => {
-    if ( !dataCanBeFetched || explore ) return;
+  // Use a ref so the stable callback below always sees the current data
+  const dataRef = useRef<unknown[]>( data );
+  useEffect( ( ) => {
+    dataRef.current = data;
+  }, [data] );
 
-    if ( fetchFromLastObservation && data.length > 0 ) {
+  // The URL each layout's tile draws its photo from (before ObsImage picks a
+  // size for the tile), so a prefetch fills the cache entry the tile reads:
+  // ObsGridItem uses large, ObsListItem small.
+  const tilePhotoUri = useCallback( ( photo: RealmPhoto ) => ( layout === "grid"
+    ? Photo.displayLocalOrRemoteLargePhoto( photo )
+    : Photo.displayLocalOrRemoteSmallPhoto( photo ) ), [layout] );
+
+  const handleViewableItemsChanged = useCallback(
+    ( { viewableItems }: { viewableItems: ViewToken<unknown>[] } ) => {
+      const maxVisibleIndex = viewableItems.reduce(
+        ( max, token ) => Math.max( max, token.index ?? -1 ),
+        -1,
+      );
+      if ( maxVisibleIndex < 0 ) return;
+
+      const currentData = dataRef.current;
+
+      // The first photo of each upcoming item only. Every carousel photo of the
+      // items on screen too queued 434 photos in 10 s while scrolling the list
+      // on Nov 29, and memory climbed 2.5 GB in 30 s to an out-of-memory kill.
+      const nextItemUrls: string[] = [];
+      for (
+        let i = maxVisibleIndex + 1;
+        i <= maxVisibleIndex + prefetchItemsAhead && i < currentData.length;
+        i += 1
+      ) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const obs = currentData[i] as any;
+        if ( !obs?.empty ) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const photo = photoFromObservation( obs );
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const url = tilePhotoUri( photo as any );
+          if ( url ) nextItemUrls.push( url );
+        }
+      }
+
+      // The sizes the grid tiles draw, so the prefetch fills the cache they read
+      const tilePx = layout !== "list" && typeof gridItemStyle?.width === "number"
+        ? Math.ceil( gridItemStyle.width * PixelRatio.get( ) )
+        : null;
+      // Local files are already on disk
+      const allUrls = nextItemUrls
+        .filter( url => /^https?:\/\//i.test( url ) )
+        .map( url => ( tilePx
+          ? photoUriForPixelSize( url, tilePx )
+          : url ) );
+      if ( allUrls.length > 0 ) {
+        prefetchImageData( allUrls );
+      }
+    },
+    [gridItemStyle, layout, prefetchItemsAhead, tilePhotoUri],
+  );
+
+  const handleEndReached = useCallback( ( ) => {
+    if ( !dataCanBeFetched ) return;
+
+    if ( !explore && fetchFromLastObservation && data.length > 0 ) {
       const lastItem = data[data.length - 1];
       if ( lastItem?.uuid && !lastItem?.empty ) {
         const lastObs = realm.objectForPrimaryKey( "Observation", lastItem.uuid );
@@ -319,6 +490,7 @@ const ObservationsFlashList = ( {
       ListHeaderComponent={listHeaderContent}
       contentContainerStyle={contentContainerStyle}
       data={data}
+      drawDistance={drawDistance}
       ref={ref}
       key={numColumns}
       keyExtractor={keyExtractor}
@@ -327,8 +499,10 @@ const ObservationsFlashList = ( {
       onEndReached={handleEndReached}
       onMomentumScrollEnd={onMomentumScrollEnd}
       onScroll={onScroll}
+      onViewableItemsChanged={handleViewableItemsChanged}
       renderItem={renderItem}
       refreshControl={refreshControl}
+      scrollRestoreKey={scrollRestoreKey}
       testID={testID}
     />
   );

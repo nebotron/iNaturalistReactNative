@@ -9,6 +9,7 @@ import inatjs from "inaturalistjs";
 import Observation from "realmModels/Observation";
 import { zustandStorage } from "stores/useStore";
 import factory, { makeResponse } from "tests/factory";
+import { waitOutDoubleTap } from "tests/helpers/doubleTap";
 import faker from "tests/helpers/faker";
 import { renderApp } from "tests/helpers/render";
 import setStoreStateLayout from "tests/helpers/setStoreStateLayout";
@@ -131,6 +132,7 @@ async function navigateToObsDetails( ) {
     `ObsPressable.${mockObservations[0].uuid}`,
   );
   await actor.press( firstObservation );
+  await waitOutDoubleTap( );
 }
 
 const pressExploreBackButton = async ( ) => {
@@ -172,9 +174,9 @@ describe( "logged in", ( ) => {
       expect( inatjs.observations.search ).toHaveBeenCalledWith( expect.objectContaining( {
         taxon_id: mockTaxon.id,
         verifiable: true,
-      } ), {
+      } ), expect.objectContaining( {
         api_token: TEST_JWT,
-      } );
+      } ) );
       // Seeding the entry point's context at mount means Explore never searches
       // with its default state, i.e. no subject and nearby
       const exploreSearches = inatjs.observations.search.mock.calls
@@ -225,9 +227,9 @@ describe( "logged in", ( ) => {
       expect( inatjs.observations.search ).toHaveBeenCalledWith( expect.objectContaining( {
         user_id: mockUser.id,
         verifiable: true,
-      } ), {
+      } ), expect.objectContaining( {
         api_token: TEST_JWT,
-      } );
+      } ) );
       const header = await screen.findByTestId( "ExploreHeader" );
       expect( within( header ).getByText( mockUser.login ) ).toBeVisible( );
 
@@ -304,9 +306,9 @@ describe( "logged in", ( ) => {
       expect( inatjs.observations.search ).toHaveBeenCalledWith( expect.objectContaining( {
         place_id: mockPlace.id,
         verifiable: true,
-      } ), {
+      } ), expect.objectContaining( {
         api_token: TEST_JWT,
-      } );
+      } ) );
       const header = await screen.findByTestId( "ExploreHeader" );
       expect( within( header ).queryByTestId( "ExploreHeader.subject" ) ).toBeNull( );
       expect( within( header ).getByText( mockPlace.display_name ) ).toBeVisible( );

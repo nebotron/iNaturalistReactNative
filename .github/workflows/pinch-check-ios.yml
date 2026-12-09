@@ -1,0 +1,65 @@
+##
+# Pinches a photo in the Group Photos grid on an iOS Simulator, records the
+# screen, and fails if the photo blanks (e2e/pinch-check). Runs on the
+# simulator-app artifact of an App Store listing run (appstore-ios.yml), so
+# no build of its own; uploads the recordings, frames and report as the
+# pinch-check artifact.
+##
+name: Pinch check (iOS)
+on:
+  workflow_dispatch:
+    inputs:
+      app_run_id:
+        description: The appstore-ios.yml run whose simulator-app artifact to pinch.
+        type: string
+        required: true
+      runner:
+        description: macOS runner image.
+        type: string
+        default: macos-26
+
+jobs:
+  pinch:
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v6
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: simulator-app
+        path: ${{ runner.temp }}/app
+        run-id: ${{ inputs.app_run_id }}
+        github-token: ${{ github.token }}
+
+    - name: Unpack the app
+      run: cd "$RUNNER_TEMP/app" && ditto -x -k app.zip .
+
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Install Maestro
+      env:
+        MAESTRO_VERSION: 1.41.0
+      run: |
+        curl -fsSL --retry 3 "https://get.maestro.mobile.dev" | bash
+        echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+    - name: Pinch
+      run: |
+        e2e/pinch-check/run.sh "$RUNNER_TEMP/app/iNaturalistReactNative.app" \
+          "$RUNNER_TEMP/pinch"
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: pinch-check
+        path: |
+          ${{ runner.temp }}/pinch/*.mp4
+          ${{ runner.temp }}/pinch/*.png
+          ${{ runner.temp }}/pinch/*.jpg
+          ${{ runner.temp }}/pinch/report.json
+          ${{ runner.temp }}/pinch/debug
+        retention-days: 14

@@ -15,11 +15,11 @@ import trim from "lodash/trim";
 import MarkdownIt from "markdown-it";
 import type { PropsWithChildren } from "react";
 import React, { memo, useMemo } from "react";
-import { Linking, useWindowDimensions } from "react-native";
+import { useWindowDimensions } from "react-native";
 import WebView from "react-native-webview";
 import type { IOptions } from "sanitize-html";
 import sanitizeHtml from "sanitize-html";
-import { openInatUrl, parseInatUrl } from "sharedHelpers/inatUrlNavigation";
+import { openUrlInApp } from "sharedHelpers/inatUrlNavigation";
 import colors from "styles/tailwindColors";
 
 // Keep aligned with Post::ALLOWED_TAGS in inaturalist/inaturalist (Rails);
@@ -218,17 +218,8 @@ const UserText = ( {
           navigation.push( "UserProfile", { login } );
           return;
         }
-        const parsed = parseInatUrl( href );
-        if ( parsed ) {
-          event.preventDefault( );
-          const handled = await openInatUrl( parsed, navigation );
-          if ( handled ) {
-            return;
-          }
-          // If not handled fall through to use Linking
-        }
-        // This is any other regular link
-        Linking.openURL( href );
+        event.preventDefault( );
+        await openUrlInApp( href, navigation );
       },
     },
   };

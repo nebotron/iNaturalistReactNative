@@ -64,6 +64,8 @@ describe( "Suggestions", ( ) => {
 
   it( "should fetch offline suggestions for current photo", async ( ) => {
     renderComponent( <Suggestions
+      photoUris={[]}
+      selectedPhotoUri=""
       suggestions={{
         ...initialSuggestions,
         otherSuggestions: mockSuggestionsList,
@@ -79,20 +81,26 @@ describe( "Suggestions", ( ) => {
   } );
 
   it( "should display empty text if no suggestions are found", ( ) => {
-    renderComponent( <Suggestions suggestions={initialSuggestions} /> );
+    renderComponent(
+      <Suggestions photoUris={[]} selectedPhotoUri="" suggestions={initialSuggestions} />,
+    );
     const emptyText = i18next
       .t( "iNaturalist-has-no-ID-suggestions-for-this-photo" );
     expect( screen.getByText( emptyText ) ).toBeVisible( );
   } );
 
   it( "should allow user to bypass suggestions screen", ( ) => {
-    renderComponent( <Suggestions suggestions={initialSuggestions} /> );
+    renderComponent(
+      <Suggestions photoUris={[]} selectedPhotoUri="" suggestions={initialSuggestions} />,
+    );
     const bypassText = screen.getByText( /Add an ID Later/ );
     expect( bypassText ).toBeVisible( );
   } );
 
   it( "should display loading wheel and text when suggestions are loading", ( ) => {
     renderComponent( <Suggestions
+      photoUris={[]}
+      selectedPhotoUri=""
       suggestions={initialSuggestions}
       isLoading
     /> );
@@ -115,6 +123,8 @@ describe( "Suggestions", ( ) => {
     it( "should display loading wheel and vision result when coming from AICamera", async ( ) => {
       renderComponent(
         <Suggestions
+          photoUris={[]}
+          selectedPhotoUri=""
           suggestions={initialSuggestions}
           isLoading
           onTaxonChosen={mockOnTaxonChosen}
@@ -131,6 +141,8 @@ describe( "Suggestions", ( ) => {
     it( "should display no vision result if not coming from AICamera", async ( ) => {
       renderComponent(
         <Suggestions
+          photoUris={[]}
+          selectedPhotoUri=""
           suggestions={initialSuggestions}
           isLoading
           onTaxonChosen={mockOnTaxonChosen}
@@ -145,6 +157,8 @@ describe( "Suggestions", ( ) => {
 
   it( "should create an id when taxon is pressed", async ( ) => {
     renderComponent( <Suggestions
+      photoUris={[]}
+      selectedPhotoUri=""
       suggestions={{
         ...initialSuggestions,
         otherSuggestions: mockSuggestionsList,
@@ -157,6 +171,46 @@ describe( "Suggestions", ( ) => {
     fireEvent.press( taxonResult );
     await waitFor( ( ) => {
       expect( mockCreateId ).toHaveBeenCalled( );
+    } );
+  } );
+
+  describe( "with photos and sounds", ( ) => {
+    const photoUri = "https://example.com/photo/medium.jpg";
+    const soundUri = "https://example.com/sound.wav";
+
+    it( "shows a thumbnail for each sound after the photos", ( ) => {
+      const onPressSound = jest.fn( );
+      renderComponent( <Suggestions
+        photoUris={[photoUri]}
+        selectedPhotoUri={photoUri}
+        soundUris={[soundUri]}
+        onPressPhoto={jest.fn( )}
+        onPressSound={onPressSound}
+        suggestions={initialSuggestions}
+        onTaxonChosen={mockOnTaxonChosen}
+      /> );
+      expect( screen.getByTestId( `ObsPhotoSelectionList.${photoUri}` ) ).toBeVisible( );
+      const soundThumbnail = screen.getByTestId( `ObsPhotoSelectionList.sound.${soundUri}` );
+      expect( soundThumbnail ).toBeVisible( );
+      fireEvent.press( soundThumbnail );
+      expect( onPressSound ).toHaveBeenCalledWith( soundUri );
+    } );
+
+    it( "keeps the photo thumbnails available while a sound is selected", ( ) => {
+      const onPressPhoto = jest.fn( );
+      renderComponent( <Suggestions
+        photoUris={[photoUri]}
+        selectedPhotoUri=""
+        soundUri={soundUri}
+        soundUris={[soundUri]}
+        onPressPhoto={onPressPhoto}
+        onPressSound={jest.fn( )}
+        suggestions={initialSuggestions}
+        onTaxonChosen={mockOnTaxonChosen}
+      /> );
+      expect( screen.getByTestId( `ObsPhotoSelectionList.sound.${soundUri}` ) ).toBeSelected( );
+      fireEvent.press( screen.getByTestId( `ObsPhotoSelectionList.${photoUri}` ) );
+      expect( onPressPhoto ).toHaveBeenCalledWith( photoUri );
     } );
   } );
 } );

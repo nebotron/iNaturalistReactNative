@@ -1,6 +1,7 @@
 import { RealmContext } from "providers/contexts";
-import { useMemo } from "react";
 import Observation, { UNSYNCED_FILTER } from "realmModels/Observation";
+import { recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
+import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 
 const { useQuery } = RealmContext;
 
@@ -21,6 +22,8 @@ const KEY_PATHS = [
 interface ObservationCounts {
   numUnuploadedObservations: number;
   numObsMissingBasics: number;
+  numObsMissingLocationOrDate: number;
+  numUnuploadedObsNoTaxon: number;
 }
 
 const useObservationCounts = ( ): ObservationCounts => {
@@ -33,14 +36,31 @@ const useObservationCounts = ( ): ObservationCounts => {
     [],
   );
 
-  return useMemo(
-    ( ) => ( {
-      numUnuploadedObservations: unsyncedObs.length,
-      numObsMissingBasics: unsyncedObs
-        .filter( obs => obs.missingBasics( ) ).length,
-    } ),
-    [unsyncedObs],
-  );
+  // One pass over every unsynced observation, and none while the screen is out
+  // of sight. Three .filter passes, each materializing every observation and
+  // missingBasics reading its photo list, were 9 of the 56 samples in the
+  // heaviest JS stacks leaving Group Photos (perf_transition_js, Dec 2-5).
+  return useMemoWhileFocused( ( ) => {
+    const startedAt = Date.now( );
+    const counts = {
+      numUnuploadedObservations: 0,
+      numObsMissingBasics: 0,
+      numObsMissingLocationOrDate: 0,
+      numUnuploadedObsNoTaxon: 0,
+    };
+    unsyncedObs.forEach( obs => {
+      counts.numUnuploadedObservations += 1;
+      if ( obs.missingBasics( ) ) counts.numObsMissingBasics += 1;
+      if ( obs.missingLocationOrDate( ) ) counts.numObsMissingLocationOrDate += 1;
+      if ( !obs.taxon ) counts.numUnuploadedObsNoTaxon += 1;
+    } );
+    recordMyObsWalk(
+      "useObservationCounts",
+      Date.now( ) - startedAt,
+      counts.numUnuploadedObservations,
+    );
+    return counts;
+  }, [unsyncedObs] );
 };
 
 export default useObservationCounts;

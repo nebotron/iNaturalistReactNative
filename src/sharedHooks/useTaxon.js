@@ -4,6 +4,7 @@ import { LIMITED_TAXON_FIELDS } from "api/fields";
 import { fetchTaxon } from "api/taxa";
 import i18n from "i18next";
 import { RealmContext } from "providers/contexts";
+import { useEffect } from "react";
 import Taxon from "realmModels/Taxon";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
@@ -21,6 +22,9 @@ const ONE_WEEK_MS = (
   * 7 // day / wk
 );
 
+// When the response saved for each taxon id was fetched (dataUpdatedAt)
+const savedResponses = new Map( );
+
 // $FlowIgnore
 const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Object => {
   const realm = useRealm( );
@@ -28,6 +32,7 @@ const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Objec
   const taxonId = Number( taxon?.id );
 
   const localTaxon = taxonId && realm.objectForPrimaryKey( "Taxon", taxonId );
+  const hasLocalTaxon = !!localTaxon;
 
   const canFetchTaxon = !!taxonId;
   const outOfDate = localTaxon
@@ -61,6 +66,7 @@ const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Objec
 
   const {
     data: remoteTaxon,
+    dataUpdatedAt,
     error,
     isLoading,
     refetch,
@@ -77,7 +83,14 @@ const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Objec
     ? Taxon.mapApiToRealm( remoteTaxon, realm )
     : null;
 
-  if ( localTaxonNeedsSync && mappedRemoteTaxon ) {
+  // Each response once, whichever instance gets it: a taxon with no common
+  // name or photo still needs a sync once saved, so every component mounting
+  // with the cached response saved it again (381 commits, 13.7 s of JS, up to
+  // 90 in 87 s, Dec 3-6). A missing local copy is always saved.
+  useEffect( ( ) => {
+    if ( !localTaxonNeedsSync || !mappedRemoteTaxon ) return;
+    if ( hasLocalTaxon && savedResponses.get( taxonId ) === dataUpdatedAt ) return;
+    savedResponses.set( taxonId, dataUpdatedAt );
     safeRealmWrite( realm, ( ) => {
       realm.create(
         "Taxon",
@@ -85,14 +98,16 @@ const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Objec
         "modified",
       );
     }, "saving remote taxon in useTaxon" );
-  }
+  }, [localTaxonNeedsSync, hasLocalTaxon, mappedRemoteTaxon, dataUpdatedAt, taxonId, realm] );
 
   // Local is best, local-ish version of remote will be available sooner, use
-  // whatever was passed in as a last resort
+  // whatever was passed in as a last resort. A local copy without a name is a
+  // stub (e.g. an identification's taxon synced with only id and is_active),
+  // so it would render blank.
   return {
     error,
     refetch,
-    taxon: localTaxon || mappedRemoteTaxon || taxon,
+    taxon: ( localTaxon?.name && localTaxon ) || mappedRemoteTaxon || taxon,
     // Apparently useQuery isLoading is true if the query is disabled
     isLoading: enabled && isLoading,
   };

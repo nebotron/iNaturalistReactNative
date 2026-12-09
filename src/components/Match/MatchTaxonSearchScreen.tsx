@@ -19,8 +19,11 @@ const { useRealm } = RealmContext;
 
 const MatchTaxonSearchScreen = ( ) => {
   const [taxonQuery, setTaxonQuery] = useState( "" );
-  const [selectedTaxon, setSelectedTaxon] = useState<ApiTaxon | null>( null );
-  const { taxa, isLoading, isLocal } = useTaxonSearch( taxonQuery );
+  // null until a choice is made; a choice of Unknown has no taxon
+  const [selection, setSelection] = useState<{ taxon?: ApiTaxon } | null>( null );
+  const {
+    taxa, isLoading, addRecentTaxon,
+  } = useTaxonSearch( taxonQuery );
   const { t } = useTranslation( );
   const realm = useRealm( );
   const navigation = useNavigation<
@@ -34,13 +37,15 @@ const MatchTaxonSearchScreen = ( ) => {
   // This effect is largely lifted from useNavigateWithTaxonSelected, which
   // seems fairly specific to Suggestions
   useEffect( ( ) => {
-    if ( selectedTaxon === null ) { return; }
+    if ( selection === null ) { return; }
     updateObservationKeys( {
       owners_identification_from_vision: false,
-      taxon: selectedTaxon,
+      taxon: selection.taxon,
     } );
 
-    saveObservation( getCurrentObservation(), cameraRollUris, realm )
+    saveObservation( getCurrentObservation(), cameraRollUris, realm, {
+      locationInBackground: true,
+    } )
       .then( ( ) => navigation.navigate( "TabNavigator", {
         screen: "ObservationsTab",
         params: {
@@ -48,13 +53,13 @@ const MatchTaxonSearchScreen = ( ) => {
         },
       } ) );
 
-    setSelectedTaxon( null );
+    setSelection( null );
   }, [
     cameraRollUris,
     getCurrentObservation,
     navigation,
     realm,
-    selectedTaxon,
+    selection,
     updateObservationKeys,
   ] );
 
@@ -67,20 +72,25 @@ const MatchTaxonSearchScreen = ( ) => {
         accessibilityHint={t( "Chooses-taxon" )}
         fetchRemote={false}
         first={index === 0}
-        handleTaxonOrEditPress={() => setSelectedTaxon( taxon )}
+        handleTaxonOrEditPress={() => {
+          addRecentTaxon( taxon );
+          setSelection( { taxon } );
+        }}
         hideNavButtons
         taxon={taxon}
         testID={`Search.taxa.${taxon.id}`}
       />
     ),
-    [setSelectedTaxon, t],
+    [addRecentTaxon, setSelection, t],
   );
+
+  const chooseUnknown = useCallback( ( ) => setSelection( {} ), [] );
 
   return (
     <TaxonSearch
       focusAfterTransition
       isLoading={isLoading}
-      isLocal={isLocal}
+      onSelectUnknown={chooseUnknown}
       query={taxonQuery}
       renderItem={renderTaxonResult}
       setQuery={setTaxonQuery}

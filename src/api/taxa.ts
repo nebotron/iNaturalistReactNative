@@ -8,6 +8,7 @@ import type {
 } from "./types";
 
 const ANCESTOR_FIELDS = {
+  id: true,
   name: true,
   preferred_common_name: true,
   rank: true,
@@ -126,10 +127,66 @@ const fetchMatchTaxon = async (
     );
   }
 };
+// The most taxa /taxa returns in one page
+export const MAX_TAXA_PER_SEARCH = 500;
+
+// Global observation counts for a batch of taxa. Deliberately does not go
+// through fetchTaxon: this can run over every species a user has seen, so it
+// asks for the two fields it needs instead of ancestors, photos and summaries.
+// Searches by id rather than fetching /taxa/:ids, which takes only 30 ids;
+// this takes up to MAX_TAXA_PER_SEARCH, and inaturalistjs sends a query too
+// long for a URL as a POST.
+async function fetchTaxaObservationsCounts(
+  ids: number[],
+  opts: ApiOpts = {},
+) {
+  try {
+    const response = await inatjs.taxa.search( {
+      id: ids.join( "," ),
+      per_page: Math.min( ids.length, MAX_TAXA_PER_SEARCH ),
+      fields: { id: true, observations_count: true },
+    }, opts );
+    return response?.results || [];
+  } catch ( e ) {
+    return handleError( e, {
+      context: { functionName: "fetchTaxaObservationsCounts", ids, opts },
+    } );
+  }
+}
+
+// Default photos for a batch of taxa, for lists that would otherwise fetch
+// each taxon in full at once and get rate limited
+async function fetchTaxaBasics(
+  ids: number[],
+  opts: ApiOpts = {},
+  params: ApiUntypedParams = {},
+) {
+  try {
+    const response = await inatjs.taxa.fetch( ids, {
+      fields: {
+        id: true,
+        ancestor_ids: true,
+        default_photo: { id: true, url: true },
+        iconic_taxon_name: true,
+        name: true,
+        preferred_common_name: true,
+        rank: true,
+        rank_level: true,
+      },
+      ...params,
+    }, opts );
+    return response?.results || [];
+  } catch ( e ) {
+    return handleError( e as ErrorWithResponse, {
+      context: { functionName: "fetchTaxaBasics", ids, opts },
+    } );
+  }
+}
 
 async function searchTaxa( params: ApiUntypedParams = {}, opts: ApiOpts = {} ) {
   try {
-    const searchParams = { ...PARAMS, ...params };
+    // matched_term says which name the query hit, e.g. a 4-letter bird code
+    const searchParams = { fields: { ...FIELDS, matched_term: true }, ...params };
     const { results } = await inatjs.taxa.search( searchParams, opts );
     return results;
   } catch ( e ) {
@@ -139,6 +196,8 @@ async function searchTaxa( params: ApiUntypedParams = {}, opts: ApiOpts = {} ) {
 
 export {
   fetchMatchTaxon,
+  fetchTaxaBasics,
+  fetchTaxaObservationsCounts,
   fetchTaxon,
   searchTaxa,
 };

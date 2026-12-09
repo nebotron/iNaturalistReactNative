@@ -1,13 +1,18 @@
+import { placeUnsyncedAndUploads } from "components/MyObservations/helpers/iconicTaxaSections";
 import { RealmContext } from "providers/contexts";
 import { useMyObservations } from "providers/MyObservationsContext";
 import { useMemo } from "react";
-import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
+import type { RealmObservation } from "realmModels/types";
+import {
+  OBSERVATIONS_SORT,
+  observationSortToRealmSort,
+} from "sharedHelpers/observationsSort";
 import { useCurrentUser } from "sharedHooks";
 import useLocalObservationIds from "sharedHooks/useLocalObservationIds";
 
 import useServerOrderedObservations from "./useServerOrderedObservations";
 
-const { useQuery } = RealmContext;
+const { useQuery, useRealm } = RealmContext;
 
 const NOOP_REFETCH = ( ) => undefined;
 const NOOP_FETCH_NEXT_PAGE = ( ) => undefined;
@@ -33,15 +38,25 @@ interface UseMyObservationsQueryResult {
 
 const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
   const { state } = useMyObservations( );
+  const realm = useRealm( );
   const currentUser = useCurrentUser( );
   const isDefaultSort = state.observationsSort === OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST;
   const hasActiveSearch = !!state.searchedTaxon;
-  const sortLocally = !isDefaultSort && !currentUser;
-  const isServerAuthoritative = ( !isDefaultSort || hasActiveSearch ) && !!currentUser;
+  // Subject distance only exists in local photo EXIF, and the API can't order by taxonomy, so
+  // those are always sorted locally
+  const isLocalOnlySort = state.observationsSort === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST
+    || state.observationsSort === OBSERVATIONS_SORT.TAXONOMY;
+  const sortLocally = !isDefaultSort && ( !currentUser || isLocalOnlySort );
+  const isServerAuthoritative = ( !isDefaultSort || hasActiveSearch )
+    && !!currentUser && !isLocalOnlySort;
 
   const localObservationIds = useLocalObservationIds(
     sortLocally
       ? state.observationsSort
+      : undefined,
+    // The server does the searching otherwise
+    isLocalOnlySort
+      ? state.searchedTaxon?.id
       : undefined,
   );
 
@@ -49,6 +64,7 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
     observationIds: serverObservationIds,
     isLoading,
     isFetchingNextPage,
+    hasNextPage,
     error,
     totalResults,
     fetchNextPage,
@@ -59,7 +75,8 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
     enabled: isServerAuthoritative,
   } );
 
-  // if we want obs from the server, we'll want to prepend local, unsynced obs to the top
+  // if we want obs from the server, local, unsynced obs are merged in, ordered by the same sort
+  const unsyncedSort = observationSortToRealmSort( state.observationsSort );
   const unsyncedObs = useQuery<{ uuid: string }>(
     {
       type: "Observation",
@@ -68,10 +85,10 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
           "needs_sync == true AND "
           + "(_deleted_at == nil OR _pending_deletion == false OR _pending_deletion == nil)",
         )
-        .sorted( "_created_at", true ),
-      keyPaths: ["uuid"],
+        .sorted( [unsyncedSort] ),
+      keyPaths: ["uuid", "_created_at", "observed_on_string"],
     },
-    [],
+    [unsyncedSort[0], unsyncedSort[1]],
   );
 
   const unsyncedObservationIds = useMemo(
@@ -83,15 +100,24 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
   const observationIds = useMemo( ( ) => {
     if ( !isServerAuthoritative ) return localObservationIds;
     const unsyncedUuids = new Set( unsyncedObservationIds.map( o => o.uuid ) );
-    return [
-      ...unsyncedObservationIds,
-      ...serverObservationIds.filter( o => !unsyncedUuids.has( o.uuid ) ),
-    ];
+    const serverIds = serverObservationIds.filter( o => !unsyncedUuids.has( o.uuid ) );
+    return placeUnsyncedAndUploads( {
+      sort: state.observationsSort,
+      sectionUuids: serverIds.map( o => o.uuid ),
+      hasMore: hasNextPage,
+      unsyncedUuids: unsyncedObservationIds.map( o => o.uuid ),
+      uploadUuids: [],
+      getObservationByUuid: uuid => realm
+        .objectForPrimaryKey<RealmObservation>( "Observation", uuid ),
+    } ).map( uuid => ( { uuid } ) );
   }, [
     isServerAuthoritative,
     localObservationIds,
     unsyncedObservationIds,
     serverObservationIds,
+    state.observationsSort,
+    hasNextPage,
+    realm,
   ] );
 
   return {

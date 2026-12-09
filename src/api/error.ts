@@ -114,15 +114,22 @@ async function handleError(
   // Get context from options if available
   const originalContext = options?.context || null;
   const context = createContext( e, options, originalContext );
+  // Callers that pass throw: false, like reactQueryRetry, don't await this,
+  // so a throw from any branch would be an unhandled rejection
+  const fail = ( error: INatApiError | ErrorWithResponse ) => {
+    if ( options.throw === false ) return error;
+    throw error;
+  };
   if ( !e.response ) {
     if ( e.status === 429 ) {
       logger.error( "429 without a response in handleError:", JSON.stringify( context ) );
-      throw new INatApiTooManyRequestsError( context );
-    } else if ( e.status === 401 ) {
-      logger.error( "401 without a response in handleError:", JSON.stringify( context ) );
-      throw new INatApiUnauthorizedError( context );
+      return fail( new INatApiTooManyRequestsError( context ) );
     }
-    throw e;
+    if ( e.status === 401 ) {
+      logger.error( "401 without a response in handleError:", JSON.stringify( context ) );
+      return fail( new INatApiUnauthorizedError( context ) );
+    }
+    return fail( e );
   }
 
   // 429 responses don't return JSON so the parsing that we do below will
@@ -131,10 +138,11 @@ async function handleError(
   // matter. We log it anyhow.
   if ( e.response.status === 429 ) {
     logger.error( "429 with a response in handleError:", JSON.stringify( context ) );
-    throw new INatApiTooManyRequestsError( context );
-  } else if ( e.response.status === 401 ) {
+    return fail( new INatApiTooManyRequestsError( context ) );
+  }
+  if ( e.response.status === 401 ) {
     logger.error( "401 with a response in handleError:", JSON.stringify( context ) );
-    throw new INatApiUnauthorizedError( context );
+    return fail( new INatApiUnauthorizedError( context ) );
   }
 
   // Try to parse JSON in the response if this was an HTTP error. If we can't
@@ -150,10 +158,7 @@ async function handleError(
         + `(status: ${e.response.status})`;
       logger.error( jsonError );
     }
-    if ( options.throw === false ) {
-      return e;
-    }
-    throw e;
+    return fail( e );
   }
   // Handle some of the insanity of our errors
   if ( errorJson.errors ) {
@@ -184,10 +189,7 @@ async function handleError(
   }
   // Default to throw errors. We almost never want supress an error at
   // this low level
-  if ( options.throw === false ) {
-    return error;
-  }
-  throw error;
+  return fail( error );
 }
 
 export default handleError;

@@ -55,3 +55,118 @@ index 9b04cad..b2b2762 100644
        } else {
          // Failback to system font.
          font = RCTDefaultFontWithFontProperties(fontProperties);
+diff --git a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm b/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm
+index 4f709dc..9e74eff 100644
+--- a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm
++++ b/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm
+@@ -557,6 +557,29 @@ typedef struct {
+                             shouldPerfLog:(BOOL)shouldPerfLog
+                            moduleProvider:(id<RCTModuleProvider>)moduleProvider
+ {
++  // A module needing main queue setup is created by whichever thread asks first, which then
++  // dispatch_syncs its setup to main. If the main thread asks for it meanwhile, it waits on that
++  // thread, and both block until the watchdog kills the app. Create such modules only on main.
++  if (!RCTIsMainQueue()) {
++    Class moduleClass = moduleProvider ? [moduleProvider class] : [self _getModuleClassFromName:moduleName];
++    if ([self _shouldCreateObjCModule:moduleClass] && [self _requiresMainQueueSetup:moduleClass]) {
++      {
++        std::lock_guard<std::mutex> guard(moduleHolder->mutex());
++        if (moduleHolder->isDoneCreatingModule()) {
++          return moduleHolder->getModule();
++        }
++      }
++      __block id<RCTBridgeModule> module = nil;
++      RCTUnsafeExecuteOnMainQueueSync(^{
++        module = [self _provideObjCModule:moduleName
++                             moduleHolder:moduleHolder
++                            shouldPerfLog:shouldPerfLog
++                           moduleProvider:moduleProvider];
++      });
++      return module;
++    }
++  }
++
+   bool shouldCreateModule = false;
+ 
+   {
+diff --git a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+--- a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
++++ b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+@@ -685,6 +685,8 @@ type ScrollViewState = {
+ };
+ 
+ const IS_ANIMATING_TOUCH_START_THRESHOLD_MS = 16;
++// A momentum scroll that has sent no scroll event for this long has stopped
++const STOPPED_SCROLLING_THRESHOLD_MS = 100;
+ 
+ export type ScrollViewComponentStatics = $ReadOnly<{
+   Context: typeof ScrollViewContext,
+@@ -750,6 +752,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+   _isTouching: boolean = false;
+   _lastMomentumScrollBeginTime: number = 0;
+   _lastMomentumScrollEndTime: number = 0;
++  _lastScrollTime: number = 0;
+ 
+   // Reset to false every time becomes responder. This is used to:
+   // - Determine if the scroll view has been scrolled and therefore should
+@@ -1135,6 +1138,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+   }
+ 
+   _handleScroll = (e: ScrollEvent) => {
++    this._lastScrollTime = global.performance.now();
+     this._observedScrollSinceBecomingResponder = true;
+     this.props.onScroll && this.props.onScroll(e);
+   };
+@@ -1314,10 +1318,23 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+     const now = global.performance.now();
+     const timeSinceLastMomentumScrollEnd =
+       now - this._lastMomentumScrollEndTime;
+-    const isAnimating =
+-      timeSinceLastMomentumScrollEnd < IS_ANIMATING_TOUCH_START_THRESHOLD_MS ||
+-      this._lastMomentumScrollEndTime < this._lastMomentumScrollBeginTime;
+-    return isAnimating;
++    if (timeSinceLastMomentumScrollEnd < IS_ANIMATING_TOUCH_START_THRESHOLD_MS) {
++      return true;
++    }
++    if (this._lastMomentumScrollEndTime >= this._lastMomentumScrollBeginTime) {
++      return false;
++    }
++    // Momentum began and no end has arrived. The end event can go missing
++    // (e.g. a touch that stops the deceleration) or arrive after the next
++    // touch, and trusting it alone made the list swallow taps after it had
++    // visibly stopped, so a row took two taps. Scroll events arrive every
++    // frame while the content moves, so once they've stopped, it has stopped.
++    const scrolledSinceMomentumBegan =
++      this._lastScrollTime > this._lastMomentumScrollBeginTime;
++    return (
++      !scrolledSinceMomentumBegan ||
++      now - this._lastScrollTime < STOPPED_SCROLLING_THRESHOLD_MS
++    );
+   };
+ 
+   /**
+diff --git a/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm b/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
+index 0303970..72ee78e 100644
+--- a/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
++++ b/node_modules/react-native/Libraries/Network/RCTHTTPRequestHandler.mm
+@@ -169,6 +169,20 @@ RCT_EXPORT_MODULE()
+   [delegate URLRequest:task didReceiveData:data];
+ }
+ 
++// JSON responses are cached in JS (sharedHelpers/httpCache.ts), which decides
++// when one is served, e.g. offline. Keeping them in NSURLCache too wrote each
++// one to disk twice and let iOS answer a fetch with a copy up to max-age old
++// (the API sends up to 5 minutes) that the JS cache didn't know about.
++- (void)URLSession:(NSURLSession *)session
++             dataTask:(NSURLSessionDataTask *)dataTask
++    willCacheResponse:(NSCachedURLResponse *)proposedResponse
++    completionHandler:(void (^)(NSCachedURLResponse *cachedResponse))completionHandler
++{
++  NSString *mimeType = proposedResponse.response.MIMEType;
++  BOOL isJSON = mimeType && [mimeType rangeOfString:@"json" options:NSCaseInsensitiveSearch].location != NSNotFound;
++  completionHandler(isJSON ? nil : proposedResponse);
++}
++
+ - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error
+ {
+   id<RCTURLRequestDelegate> delegate;

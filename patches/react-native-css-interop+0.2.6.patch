@@ -1,0 +1,76 @@
+diff --git a/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js b/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
+index 254b7ba..693b5fd 100644
+--- a/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
++++ b/node_modules/react-native-css-interop/dist/runtime/native/native-interop.js
+@@ -11,6 +11,11 @@ const render_component_1 = require("./render-component");
+ const resolve_value_1 = require("./resolve-value");
+ const styles_1 = require("./styles");
+ function interop(component, configs, originalProps, ref) {
++    // iNat: counts renders through the interop for perf_interop
++    // (src/sharedHelpers/interopRenderStats.ts)
++    if (typeof globalThis.__inatInteropRender === "function") {
++        globalThis.__inatInteropRender(component, configs, originalProps);
++    }
+     const inheritedVariables = (0, react_1.useContext)(styles_1.VariableContext);
+     const inheritedContainers = (0, react_1.useContext)(globals_1.containerContext);
+     const props = { ...originalProps };
+diff --git a/node_modules/react-native-css-interop/dist/runtime/wrap-jsx.js b/node_modules/react-native-css-interop/dist/runtime/wrap-jsx.js
+index ef8c26e..d7c4757 100644
+--- a/node_modules/react-native-css-interop/dist/runtime/wrap-jsx.js
++++ b/node_modules/react-native-css-interop/dist/runtime/wrap-jsx.js
+@@ -3,18 +3,53 @@ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.default = wrapJSX;
+ const api_1 = require("./api");
+ const react_native_safe_area_context_1 = require("./third-party-libs/react-native-safe-area-context");
++const styles_1 = require("./native/styles");
++// iNat: whether an element needs the interop: it names a className (or a
++// *ClassName prop, such as contentContainerClassName), or a style prop holds
++// a style only the interop can read (what remapProps makes of a className
++// for the element it renders, and vars()). An element with neither gets
++// nothing from the interop but its cost: 43% of renders through it had no
++// className (perf_interop, Dec 5-9), and it was in 21% of JS samples. For
++// className the key, not its value, decides, so className={undefined} keeps
++// the interop and an element keeps its type from render to render.
++function hasOpaqueStyle(value) {
++    if (!value || typeof value !== "object")
++        return false;
++    if (Array.isArray(value)) {
++        for (const item of value) {
++            if (hasOpaqueStyle(item))
++                return true;
++        }
++        return false;
++    }
++    return styles_1.opaqueStyles.has(value);
++}
++function needsInterop(props) {
++    for (const key in props) {
++        if (key === "className" || key.endsWith("ClassName"))
++            return true;
++        if ((key === "style" || key.endsWith("Style")) && hasOpaqueStyle(props[key]))
++            return true;
++    }
++    return false;
++}
++// iNat: registers the built-in components once, rather than a require on
++// every element (0.5% of JS samples)
++let componentsLoaded = false;
+ function wrapJSX(jsx) {
+     return function (type, props, ...rest) {
+         if (type === "react-native-css-interop-jsx-pragma-check") {
+             return true;
+         }
+-        if (process.env.NODE_ENV !== "test")
++        if (!componentsLoaded && process.env.NODE_ENV !== "test") {
+             require("./components");
++            componentsLoaded = true;
++        }
+         type = (0, react_native_safe_area_context_1.maybeHijackSafeAreaProvider)(type);
+         if (props && props.cssInterop === false) {
+             delete props.cssInterop;
+         }
+-        else {
++        else if (props && needsInterop(props)) {
+             type = api_1.interopComponents.get(type) ?? type;
+         }
+         return jsx.call(jsx, type, props, ...rest);

@@ -8,35 +8,81 @@ import {
   ActivityIndicator,
   INatIconButton,
 } from "components/SharedComponents";
+import { RealmContext } from "providers/contexts";
 import type { Node } from "react";
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback, useMemo, useRef, useState,
+} from "react";
 import { Alert } from "react-native";
+import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
   useAuthenticatedMutation,
   useTranslation,
 } from "sharedHooks";
 import colors from "styles/tailwindColors";
+import withRetry from "uploaders/utils/retry";
+
+const { useRealm } = RealmContext;
+
+const OBS_IMAGE_ACTION_ICON_SIZE = 50;
+
+// The server can 404 an observation for a little while after creating it (the
+// uploader retries its own fave for the same reason), so a fave tapped just as
+// an upload finishes retries a 404 instead of showing an error.
+const JUST_UPLOADED_MS = 2 * 60 * 1000;
+
+const callFaveApi = ( apiFn, { uuid, justUploaded }, optsWithAuth ) => ( justUploaded
+  ? withRetry( ( ) => apiFn( { uuid }, optsWithAuth ), { alsoRetryStatuses: [404] } )
+  : apiFn( { uuid }, optsWithAuth ) );
+
+// handleError JSON-parses API error messages, so a message can be a string, an
+// array, or a nested object like { error: "..." } or { errors: { base: [...] } }.
+// Collect the strings so the alert never shows "[object Object]".
+const apiErrorText = ( value: Object | string | number | boolean | null | void ): string => {
+  if ( value === null || value === undefined ) return "";
+  if ( typeof value === "string" ) return value;
+  if ( typeof value === "number" || typeof value === "boolean" ) return String( value );
+  const parts = Array.isArray( value )
+    ? value.map( apiErrorText )
+    : Object.values( value ).map( apiErrorText );
+  return parts.filter( Boolean ).join( "; " );
+};
 
 type Props = {
   observation: Object,
   currentUser?: Object,
-  afterToggleFave: Function,
-  top?: boolean
+  afterToggleFave?: Function,
+  stacked?: boolean,
 }
 
 const FaveButton = ( {
   observation,
   currentUser,
   afterToggleFave = ( ) => undefined,
-  top = false,
+  stacked = false,
 }: Props ): Node => {
   const { t } = useTranslation( );
+  const realm = useRealm( );
   const uuid = observation?.uuid;
   const [loading, setLoading] = useState( false );
+
+  const isUnuploaded = useMemo( ( ) => {
+    if ( !observation ) return false;
+    // Real Realm observations expose wasSynced( ). Observations mapped for the
+    // MyObservations screen are plain objects without that method, so fall back
+    // to checking for a server-assigned id, which is only set once uploaded.
+    return typeof observation.wasSynced === "function"
+      ? !observation.wasSynced( )
+      : !observation.id;
+  }, [observation] );
 
   const observationFaved = useMemo( ( ) => {
     if ( !observation ) return null;
     const faves = observation.votes?.filter( vote => vote?.vote_scope === null ) || [];
+
+    if ( isUnuploaded ) {
+      return faves.length > 0;
+    }
 
     if ( currentUser && faves.length > 0 ) {
       const viewerFaved = faves.find( fave => fave.user_id === currentUser.id );
@@ -46,14 +92,33 @@ const FaveButton = ( {
   }, [
     currentUser,
     observation,
+    isUnuploaded,
   ] );
 
-  const [isFaved, setIsFaved] = useState( observationFaved || false );
+  const [isFaved, setIsFavedState] = useState( observationFaved || false );
+  // Taps that queue up while the JS thread is busy all run before the button
+  // re-renders, so they would all see the same `isFaved` and the spinner
+  // wouldn't be up yet to block them. Each one then sent its own fave, and the
+  // server, which doesn't dedupe concurrent faves, stored every one. These refs
+  // update synchronously, so a queued tap sees the state the one before it set.
+  const isFavedRef = useRef( isFaved );
+  const requestInFlightRef = useRef( false );
+  const setIsFaved = useCallback( faved => {
+    isFavedRef.current = faved;
+    setIsFavedState( faved );
+  }, [] );
 
   const showErrorAlert = error => {
-    let msg = error?.json?.errors.map( err => err.message ).join( "; " );
-    if ( error.status === 401 ) {
+    let msg = apiErrorText( error?.json?.errors?.map( err => err?.message ) )
+      || apiErrorText( error?.json?.error );
+    if ( error?.status === 401 ) {
       msg = t( "You-need-log-in-to-do-that" );
+    } else if ( error?.status === 429 ) {
+      msg = t( "Connection-problem-Please-try-again-later" );
+    } else if ( !msg ) {
+      msg = error?.message?.match( /Network request failed/ )
+        ? t( "Connection-problem-Please-try-again-later" )
+        : t( "Something-went-wrong" );
     }
     Alert.alert(
       t( "Error-title" ),
@@ -63,65 +128,158 @@ const FaveButton = ( {
     );
   };
 
+  // Mirrors the fave state onto the local Realm record. This has to happen for
+  // uploaded observations too, not just unuploaded ones: nothing else refreshes
+  // votes when faving from a list (e.g. the MyObservations grid), so without it
+  // Realm keeps a stale fave and features that read it — the imported album — never
+  // see the change.
+  const writeLocalFave = useCallback( faved => {
+    if ( realm.isClosed || !uuid ) return;
+    // observation may be a plain object mapped for display (e.g. on the
+    // MyObservations screen), so look up the Realm-managed record by uuid
+    // rather than writing directly to the prop we were passed.
+    const realmObservation = realm.objectForPrimaryKey( "Observation", uuid );
+    if ( !realmObservation || !realmObservation.isValid( ) ) return;
+    const userId = currentUser?.id || 0;
+    safeRealmWrite( realm, ( ) => {
+      const otherVotes = ( realmObservation.votes || [] )
+        // Drop this user's fave; other users' faves and scoped votes stay put.
+        // user_id 0 is the placeholder used when faving while logged out.
+        .filter( v => !(
+          v?.vote_scope === null && ( v?.user_id === userId || v?.user_id === 0 )
+        ) )
+        .map( v => ( {
+          id: v.id,
+          created_at: v.created_at,
+          user_id: v.user_id,
+          vote_flag: v.vote_flag,
+          vote_scope: v.vote_scope,
+        } ) );
+      realmObservation.votes = faved
+        ? [...otherVotes, {
+          id: Math.floor( Math.random( ) * 1e9 ),
+          user_id: userId,
+          vote_flag: true,
+          vote_scope: null,
+        }]
+        : otherVotes;
+    }, "toggling favorite locally" );
+  }, [realm, uuid, currentUser] );
+
   const { mutate: createUnfaveMutate } = useAuthenticatedMutation(
-    ( faveOrUnfaveParams, optsWithAuth ) => unfaveObservation( faveOrUnfaveParams, optsWithAuth ),
+    ( params, optsWithAuth ) => callFaveApi( unfaveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( false );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( true );
+        writeLocalFave( true );
         setLoading( false );
       },
     },
   );
 
   const { mutate: createFaveMutate } = useAuthenticatedMutation(
-    ( faveOrUnfaveParams, optsWithAuth ) => faveObservation( faveOrUnfaveParams, optsWithAuth ),
+    ( params, optsWithAuth ) => callFaveApi( faveObservation, params, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        requestInFlightRef.current = false;
         afterToggleFave( true );
         setLoading( false );
       },
       onError: error => {
+        requestInFlightRef.current = false;
         showErrorAlert( error );
         setIsFaved( false );
+        writeLocalFave( false );
         setLoading( false );
       },
     },
   );
 
   const toggleFave = useCallback( ( ) => {
+    if ( requestInFlightRef.current ) return;
+    const newIsFaved = !isFavedRef.current;
+    // Decide from Realm at tap time, not from the prop: an upload can finish
+    // while this screen is open without the prop changing identity, and a
+    // fave stored locally after the uploader's last look at it never reaches
+    // the server. While the upload is in flight, the local fave is what the
+    // uploader sends once the observation exists on the server.
+    const realmObservation = uuid && !realm.isClosed
+      ? realm.objectForPrimaryKey( "Observation", uuid )
+      : null;
+    const unuploadedNow = realmObservation && realmObservation.isValid( )
+      ? !realmObservation.wasSynced( )
+      : isUnuploaded;
+    if ( unuploadedNow ) {
+      setLoading( true );
+      writeLocalFave( newIsFaved );
+      setIsFaved( newIsFaved );
+      setLoading( false );
+      afterToggleFave( newIsFaved );
+      return;
+    }
     if ( !currentUser ) return;
+    requestInFlightRef.current = true;
     setLoading( true );
-    if ( isFaved ) {
-      setIsFaved( false );
-      createUnfaveMutate( { uuid } );
+    setIsFaved( newIsFaved );
+    // Optimistic: the server is the source of truth, but Realm has to reflect
+    // the change now so a later refetch isn't the only thing that can. Reverted
+    // in the mutation's onError below.
+    writeLocalFave( newIsFaved );
+    const syncedAt = realmObservation && realmObservation.isValid( )
+      ? realmObservation._synced_at
+      : null;
+    const justUploaded = !!syncedAt && Date.now( ) - syncedAt.getTime( ) < JUST_UPLOADED_MS;
+    if ( newIsFaved ) {
+      createFaveMutate( { uuid, justUploaded } );
     } else {
-      setIsFaved( true );
-      createFaveMutate( { uuid } );
+      createUnfaveMutate( { uuid, justUploaded } );
     }
   }, [
     currentUser,
     createFaveMutate,
     createUnfaveMutate,
-    isFaved,
+    setIsFaved,
     uuid,
+    realm,
+    isUnuploaded,
+    writeLocalFave,
+    afterToggleFave,
   ] );
 
   if ( !observation ) {
     return null;
   }
 
+  if ( !isUnuploaded && !currentUser ) {
+    return null;
+  }
+
+  const positionClassName = stacked
+    ? undefined
+    : "absolute top-3 right-3";
+
+  const iconSize = stacked
+    ? OBS_IMAGE_ACTION_ICON_SIZE
+    : 25;
+  const buttonWidth = stacked
+    ? OBS_IMAGE_ACTION_ICON_SIZE
+    : undefined;
+  const buttonHeight = stacked
+    ? OBS_IMAGE_ACTION_ICON_SIZE
+    : undefined;
+
   if ( loading ) {
     return (
       <ActivityIndicator
-        className={classNames( "absolute bottom-5 right-5", {
-          "top-0": top,
-        } )}
-        size={25}
+        className={classNames( positionClassName )}
+        size={iconSize}
       />
     );
   }
@@ -131,12 +289,13 @@ const FaveButton = ( {
       icon={isFaved
         ? "star"
         : "star-bold-outline"}
-      size={25}
+      size={iconSize}
+      width={buttonWidth}
+      height={buttonHeight}
       onPress={toggleFave}
       color={colors.white}
-      className={classNames( "absolute bottom-3 right-3", {
-        "top-0": top,
-      } )}
+      dropShadow
+      className={classNames( positionClassName )}
       accessibilityLabel={isFaved
         ? t( "Remove-favorite" )
         : t( "Add-favorite" )}

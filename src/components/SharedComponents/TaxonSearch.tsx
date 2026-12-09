@@ -2,16 +2,14 @@ import type { ParamListBase } from "@react-navigation/native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import EmptySearchResults from "components/Explore/SearchScreens/EmptySearchResults";
-import {
-  Body2,
-  INatIcon,
-  SearchBar,
-} from "components/SharedComponents";
+import IconicTaxonIcon from "components/SharedComponents/IconicTaxonIcon";
+import SearchBar from "components/SharedComponents/SearchBar";
+import Body1 from "components/SharedComponents/Typography/Body1";
 import { ScreenShell } from "components/SharedComponents/ViewWrapper";
-import { View } from "components/styledComponents";
+import { Pressable, View } from "components/styledComponents";
 import { useStackHost } from "navigation/StackHostContext";
 import React, {
-  useEffect, useEffectEvent, useMemo, useRef,
+  useEffect, useEffectEvent, useMemo, useRef, useState,
 } from "react";
 import type { ListRenderItem, TextInput } from "react-native";
 import { FlatList, Keyboard } from "react-native";
@@ -26,6 +24,21 @@ const DROP_SHADOW = getShadow( {
 
 const EMPTY_TAXA: RealmTaxon[] = [];
 
+// Typing at least this much of "unknown" offers it as a choice, so short
+// queries like "u" don't put it above every result
+const MIN_UNKNOWN_QUERY_LENGTH = 3;
+
+const normalizeQuery = ( text: string ) => text.trim( ).toLocaleLowerCase( );
+
+// Whether the query is the start of the word "unknown", in English or the
+// user's language
+const queryMatchesUnknown = ( query: string, unknownLabel: string ) => {
+  const cleanedQuery = normalizeQuery( query );
+  if ( cleanedQuery.length < MIN_UNKNOWN_QUERY_LENGTH ) return false;
+  return [unknownLabel, "unknown"]
+    .some( label => normalizeQuery( label ).startsWith( cleanedQuery ) );
+};
+
 interface Props {
   query?: string;
   setQuery: ( newQuery: string ) => void;
@@ -35,7 +48,12 @@ interface Props {
   // component is rendered as its own navigation screen.
   focusAfterTransition?: boolean;
   isLoading?: boolean;
-  isLocal?: boolean;
+  // When provided, searching for "unknown" offers an Unknown row that calls
+  // this, so the observation can be explicitly left without a taxon
+  onSelectUnknown?: ( ) => void;
+  // Accessibility hint for the Unknown row, for screens where it means
+  // something other than leaving an observation without a taxon
+  unknownAccessibilityHint?: string;
   renderItem: ListRenderItem<RealmTaxon>;
   taxa: RealmTaxon[];
 }
@@ -43,21 +61,26 @@ interface Props {
 const TaxonSearch = ( {
   focusAfterTransition = false,
   isLoading = false,
-  isLocal = false,
+  onSelectUnknown,
   query = "",
   renderItem,
   setQuery,
   taxa = EMPTY_TAXA,
+  unknownAccessibilityHint,
 }: Props ) => {
+  const { t } = useTranslation( );
   const { hasBottomTabBar } = useStackHost( );
   const { bottom } = useSafeAreaInsets( );
   const paddingBottom = !hasBottomTabBar
     ? bottom
     : 0;
-  const { t } = useTranslation( );
   const { keyboardHeight, keyboardShown } = useKeyboardInfo( );
   const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>( );
   const searchInputRef = useRef<TextInput>( null );
+  // Freeze the results while a finger is down. Online results replace local
+  // ones whenever they arrive, and if that happens mid-tap the row under the
+  // finger unmounts or moves and the tap is lost, so it took a second tap
+  const [heldTaxa, setHeldTaxa] = useState<RealmTaxon[] | null>( null );
 
   useEffect( ( ) => ( ) => {
     searchInputRef.current?.blur( );
@@ -85,8 +108,32 @@ const TaxonSearch = ( {
     return unsubscribeTransitionEnd;
   }, [focusAfterTransition, navigation] );
 
+  const showUnknown = !!onSelectUnknown
+    && queryMatchesUnknown( query, t( "Unknown--taxon" ) );
+
+  const unknownHeader = showUnknown
+    ? (
+      <Pressable
+        className="flex-row items-center px-4 py-3 border-y-[1px] border-lightGray"
+        onPress={( ) => {
+          searchInputRef.current?.blur( );
+          Keyboard.dismiss( );
+          onSelectUnknown?.( );
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={t( "Unknown--taxon" )}
+        accessibilityHint={unknownAccessibilityHint
+          ?? t( "Leaves-this-observation-without-a-taxon" )}
+        testID="Search.taxa.unknown"
+      >
+        <IconicTaxonIcon imageClassName="w-[62px] h-[62px]" />
+        <Body1 className="ml-3">{t( "Unknown--taxon" )}</Body1>
+      </Pressable>
+    )
+    : null;
+
   const emptyListComponent = useMemo( ( ) => (
-    query.length > 0
+    query.length > 0 && !showUnknown
       ? (
         <EmptySearchResults
           isLoading={isLoading}
@@ -95,7 +142,7 @@ const TaxonSearch = ( {
         />
       )
       : null
-  ), [query.length, isLoading] );
+  ), [query.length, isLoading, showUnknown] );
 
   // Make sure all of the results can be scrolled to even with the keyboard
   // up
@@ -118,23 +165,17 @@ const TaxonSearch = ( {
           autoFocus={!focusAfterTransition && query === ""}
           input={searchInputRef}
         />
-        { isLocal && (
-          <View className="flex-row items-center gap-x-[19px] mt-[21px]">
-            <View accessibilityElementsHidden importantForAccessibility="no" aria-hidden>
-              <INatIcon name="offline" size={34} />
-            </View>
-            <Body2 className="flex-1">
-              { t( "Showing-offline-search-results--taxa" )}
-            </Body2>
-          </View>
-        ) }
       </View>
       <FlatList
         // "always" does not dismiss the IME; dismiss manually on leave/select.
         keyboardShouldPersistTaps="always"
-        data={taxa}
+        data={heldTaxa || taxa}
+        onTouchStart={( ) => setHeldTaxa( taxa )}
+        onTouchEnd={( ) => setHeldTaxa( null )}
+        onTouchCancel={( ) => setHeldTaxa( null )}
         renderItem={renderItem}
         keyExtractor={taxon => String( taxon.id )}
+        ListHeaderComponent={unknownHeader}
         ListEmptyComponent={emptyListComponent}
         ListFooterComponent={footerComponent}
       />

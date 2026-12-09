@@ -32,7 +32,7 @@ index db9d4f0..b6b35c0 100644
 -  end
  end
 diff --git a/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt b/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
-index 5cf4dba..f75e080 100644
+index 5cf4dba..c15b1a5 100644
 --- a/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
 +++ b/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
 @@ -21,6 +21,7 @@ import coil.annotation.ExperimentalCoilApi
@@ -68,9 +68,26 @@ index 5cf4dba..f75e080 100644
    override fun createViewInstance(reactContext: ThemedReactContext): AppCompatImageView {
      return AppCompatImageView(reactContext)
    }
-@@ -171,12 +183,16 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+@@ -114,6 +126,9 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+     val headers = options.getMap("headers")
+     val ignoreQueryParamsForCacheKey =
+       if (options.hasKey("ignoreQueryParamsForCacheKey")) options.getBoolean("ignoreQueryParamsForCacheKey") else false
++    // Decode at most this many pixels on the long side instead of the full image
++    val maxPixelSize =
++      if (options.hasKey("maxPixelSize")) options.getDouble("maxPixelSize").toInt() else 0
+ 
+     val borderRadii = BorderRadii(
+       uniform = if (options.hasKey("borderRadius")) options.getDouble("borderRadius") else 0.0,
+@@ -170,13 +185,23 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+       }
      }
  
++    if (maxPixelSize > 0) {
++      requestBuilder = requestBuilder
++        .size(coil.size.Size(maxPixelSize, maxPixelSize))
++        .scale(Scale.FIT)
++    }
++
      val imageLoader = view.context.imageLoader;
 +    requests.remove(view)?.dispose()
 +    var disposable: Disposable? = null
@@ -87,7 +104,7 @@ index 5cf4dba..f75e080 100644
            val event = Arguments.createMap()
            event.putString("source", url)
            event.putString("height", result.intrinsicHeight.toString())
-@@ -215,7 +231,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+@@ -215,7 +240,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
              view.setImageDrawable(result)
            }
          },
@@ -97,7 +114,7 @@ index 5cf4dba..f75e080 100644
            val event = Arguments.createMap()
            event.putString("error", "failed to load image")
            val reactContext = view.context as ReactContext
-@@ -244,7 +261,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+@@ -244,7 +270,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
        .allowHardware(allowHardware)
        .build()
  
@@ -107,3 +124,534 @@ index 5cf4dba..f75e080 100644
    }
  
    private fun setViewBorderRadius(view: AppCompatImageView, borderRadii: BorderRadii) {
+diff --git a/node_modules/@candlefinance/faster-image/ios/CachePolicy.swift b/node_modules/@candlefinance/faster-image/ios/CachePolicy.swift
+index e1cb690..99dc5af 100644
+--- a/node_modules/@candlefinance/faster-image/ios/CachePolicy.swift
++++ b/node_modules/@candlefinance/faster-image/ios/CachePolicy.swift
+@@ -2,16 +2,34 @@
+ enum CachePolicy: String {
+     case memory, discWithCacheControl, discNoCacheControl, memoryAndDisc
+     
++    // Pipelines are shared instead of being rebuilt per view. Every
++    // ImagePipeline owns its own operation queues and in-flight task pool, so
++    // constructing one per mounted image (the upstream behavior) both
++    // multiplies thread pools across a scrolling list and stops Nuke from
++    // coalescing duplicate requests for the same URL.
++    private static let memoryPipeline = ImagePipeline.shared
++
++    private static let urlCachePipeline = ImagePipeline(configuration: .withURLCache)
++
++    /// Aggressive disk cache (`DataCache`) that ignores HTTP cache headers.
++    ///
++    /// The size limit is deliberately unbounded. `DataCache` writes to
++    /// `Library/Caches`, which iOS purges under disk pressure and excludes from
++    /// backups, so the system already evicts on our behalf and can let the
++    /// cache grow to the free space actually available. Nuke's own hourly LRU
++    /// sweep short-circuits on `guard size > sizeLimit`, so it becomes a no-op
++    /// rather than throwing away images the device still has room for.
++    static let dataCachePipeline = ImagePipeline(configuration: .withDataCache(sizeLimit: .max))
++
+     var pipeline: ImagePipeline {
+         switch self {
+         case .memory:
+-            return .shared
++            return Self.memoryPipeline
+         case .discWithCacheControl, .memoryAndDisc:
+           // A configuration with an HTTP disk cache (URLCache) with a size limit of 150 MB. This is a default configuration. Also uses shared for in-memory caching.
+-            return ImagePipeline(configuration: .withURLCache)
++            return Self.urlCachePipeline
+         case .discNoCacheControl:
+-          // A configuration with an aggressive disk cache (DataCache) with a size limit of 150 MB. An HTTP cache (URLCache) is disabled.
+-            return ImagePipeline(configuration: .withDataCache)
++            return Self.dataCachePipeline
+         }
+     }
+ }
+diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
+index a8401df..f667897 100644
+--- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
++++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
+@@ -12,4 +12,14 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
+ 
+ RCT_EXTERN_METHOD(prefetch:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
+ 
++RCT_EXTERN_METHOD(prefetchData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(stopPrefetchingData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(cachedSources:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(seedCache:(NSArray *)sources fromPath:(NSString *)path withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(setMemoryCacheLimit:(nonnull NSNumber *)megabytes)
++
+ @end
+diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
+index d653e1c..aee9aca 100644
+--- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
++++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
+@@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
+     DispatchQueue.global(qos: .userInteractive).async {
+       ImagePipeline.shared.cache.removeAll()
+       ImageCache.shared.removeAll()
++      // The aggressive DataCache is a separate store from the shared
++      // pipeline's, so clearing the shared one alone leaves it on disk.
++      CachePolicy.dataCachePipeline.cache.removeAll()
+       DataLoader.sharedUrlCache.removeAllCachedResponses()
+       URLSession.shared.invalidateAndCancel()
+       DispatchQueue.main.async {
+@@ -23,14 +26,96 @@ final class FasterImageViewManager: RCTViewManager {
+     }
+   }
+   
++  // Retained for the lifetime of the app. ImagePrefetcher.deinit cancels every
++  // task it started, so a prefetcher scoped to prefetch(sources:) cancelled its
++  // own work the moment the method returned, making prefetching a no-op. It is
++  // pinned to the aggressive disk-cache pipeline so prefetched bytes land in
++  // the same store the views read from.
++  private static let prefetcher = ImagePrefetcher(pipeline: CachePolicy.dataCachePipeline)
++
+   @objc(prefetch:withResolver:withRejecter:)
+   func prefetch(sources: [String],
+                 resolve: @escaping RCTPromiseResolveBlock,
+                 reject: @escaping RCTPromiseRejectBlock) {
+-    let prefetcher = ImagePrefetcher()
+-    prefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
++    Self.prefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
++    resolve(true)
++  }
++
++  // Downloads into the disk cache only, without decoding. For lists whose
++  // cells decode at their own size (maxPixelSize): a decoded full-size image
++  // in the memory cache is keyed apart from the cells' thumbnails, so
++  // prefetching into memory decoded every upcoming photo for nothing.
++  static let dataPrefetcher = ImagePrefetcher(
++    pipeline: CachePolicy.dataCachePipeline,
++    destination: .diskCache
++  )
++
++  @objc(prefetchData:withResolver:withRejecter:)
++  func prefetchData(sources: [String],
++                    resolve: @escaping RCTPromiseResolveBlock,
++                    reject: @escaping RCTPromiseRejectBlock) {
++    FasterImageMemoryStats.add("dataPrefetchCalls")
++    FasterImageMemoryStats.add("dataPrefetchUrls", sources.count)
++    Self.dataPrefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
+     resolve(true)
+   }
++
++  // Drops prefetchData downloads the caller no longer needs, queued or under
++  // way. The prefetcher runs two at a time in the order asked, so a list that
++  // moves on (Identify, swiping past observations) otherwise keeps it busy
++  // with photos nobody will see while the ones coming up wait behind them. A
++  // view loading the same URL keeps its own request.
++  @objc(stopPrefetchingData:withResolver:withRejecter:)
++  func stopPrefetchingData(sources: [String],
++                           resolve: @escaping RCTPromiseResolveBlock,
++                           reject: @escaping RCTPromiseRejectBlock) {
++    Self.dataPrefetcher.stopPrefetching(with: sources.compactMap(URL.init(string:)))
++    resolve(true)
++  }
++
++  // The subset of `sources` already in the memory or disk cache, so JS can
++  // show a cached lower-resolution variant while a larger one downloads.
++  @objc(cachedSources:withResolver:withRejecter:)
++  func cachedSources(sources: [String],
++                     resolve: @escaping RCTPromiseResolveBlock,
++                     reject: @escaping RCTPromiseRejectBlock) {
++    let pipeline = CachePolicy.dataCachePipeline
++    resolve(sources.filter { source in
++      guard let url = URL(string: source) else { return false }
++      return pipeline.cache.containsCachedImage(for: ImageRequest(url: url))
++    })
++  }
++
++  // Store a local file's bytes in the disk cache under each of `sources`, so a
++  // photo the app has just uploaded loads from disk under its new remote URL
++  // instead of downloading the bytes it already has. Resolves once the data is
++  // staged, at which point DataCache serves it to readers.
++  @objc(seedCache:fromPath:withResolver:withRejecter:)
++  func seedCache(sources: [String],
++                 path: String,
++                 resolve: @escaping RCTPromiseResolveBlock,
++                 reject: @escaping RCTPromiseRejectBlock) {
++    DispatchQueue.global(qos: .utility).async {
++      guard let data = FileManager.default.contents(atPath: path) else {
++        resolve(false)
++        return
++      }
++      let cache = CachePolicy.dataCachePipeline.cache
++      for url in sources.compactMap(URL.init(string:)) {
++        cache.storeCachedData(data, for: ImageRequest(url: url))
++      }
++      resolve(true)
++    }
++  }
++
++  // The decoded images kept in memory, shared by every pipeline. Nuke's
++  // default let it grow to ~500 MB while swiping through Identify, though only
++  // the photos on and next to the screen are shown again soon; the compressed
++  // bytes stay in the disk cache either way, so a miss decodes again from there.
++  @objc(setMemoryCacheLimit:)
++  func setMemoryCacheLimit(megabytes: NSNumber) {
++    ImageCache.shared.costLimit = megabytes.intValue * 1024 * 1024
++  }
+ }
+ 
+ struct ImageOptions: Decodable {
+@@ -55,6 +140,46 @@ struct ImageOptions: Decodable {
+   let colorMatrix: [[Double]]?
+   let ignoreQueryParamsForCacheKey: Bool?
+   let priority: String?
++  // Decode at most this many pixels on the long side (ImageIO thumbnail)
++  // instead of the full image. Only the decoded image is smaller: the original
++  // bytes stay in the disk cache under the plain URL, shared with full-size
++  // requests.
++  let maxPixelSize: Double?
++  // [x, y, w, h], fractions of the image: keep only this region of the
++  // decoded image. A tile framed on a small subject draws a sharp copy of the
++  // part it shows rather than holding the whole photo decoded at that
++  // sharpness (up to 130MB for a 32MP photo, for a few hundred pixels shown).
++  let cropRect: [Double]?
++}
++
++// Keeps a region of the decoded image, redrawn so the rest of the bitmap is
++// freed rather than kept alive behind a cropped view of it
++struct NormalizedCropProcessor: ImageProcessing, Hashable {
++  let x: Double
++  let y: Double
++  let w: Double
++  let h: Double
++
++  func process(_ image: PlatformImage) -> PlatformImage? {
++    // Pixels of the image as drawn (oriented), whatever its scale
++    let width = image.size.width * image.scale
++    let height = image.size.height * image.scale
++    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
++    let rect = CGRect(x: x * width, y: y * height, width: w * width, height: h * height)
++      .integral.intersection(bounds)
++    guard rect.width >= 1, rect.height >= 1 else { return nil }
++    let format = UIGraphicsImageRendererFormat.preferred()
++    format.scale = 1
++    if let alpha = image.cgImage?.alphaInfo {
++      format.opaque = alpha == CGImageAlphaInfo.none
++        || alpha == .noneSkipLast || alpha == .noneSkipFirst
++    }
++    return UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
++      image.draw(in: CGRect(x: -rect.minX, y: -rect.minY, width: width, height: height))
++    }
++  }
++
++  var identifier: String { "org.inaturalist/crop?\(x),\(y),\(w),\(h)" }
+ }
+ 
+ struct BorderRadii {
+@@ -88,6 +213,37 @@ extension ImageRequest.Priority {
+   }
+ }
+ 
++// What the image pipeline holds and has been asked for, for the app's memory
++// snapshots (ImageCropper memorySnapshot). The app reads it through the
++// Objective-C runtime, so it needn't import this pod's module.
++@objc(FasterImageMemoryStats)
++final class FasterImageMemoryStats: NSObject {
++  private static let lock = NSLock()
++  nonisolated(unsafe) private static var counts = [String: Int]()
++
++  static func add(_ key: String, _ amount: Int = 1) {
++    lock.lock()
++    counts[key, default: 0] += amount
++    lock.unlock()
++  }
++
++  // Off the main thread only: the prefetchers' counts wait for the pipeline queue
++  @objc static func stats() -> NSDictionary {
++    lock.lock()
++    var result: [String: Any] = counts
++    lock.unlock()
++    result["dataPrefetchPending"] = FasterImageViewManager.dataPrefetcher.pendingTaskCount
++    if let dataCache = CachePolicy.dataCachePipeline.configuration.dataCache as? DataCache {
++      let staged = dataCache.stagedChanges
++      result["dataCacheStaged"] = staged.count
++      result["dataCacheStagedMB"] = Double(staged.bytes / 104857) / 10
++    }
++    result["imageCacheMB"] = Double(ImageCache.shared.totalCost / 104857) / 10
++    result["imageCacheCount"] = ImageCache.shared.totalCount
++    return result as NSDictionary
++  }
++}
++
+ /// A wrapper around `LazyImageView` to make it compatible with React Native.
+ final class FasterImageView: UIView {
+   
+@@ -97,6 +253,7 @@ final class FasterImageView: UIView {
+     self.priority = .normal
+     
+     super.init(frame: .zero)
++    FasterImageMemoryStats.add("liveViews")
+     addSubview(lazyImageView)
+     lazyImageView.translatesAutoresizingMaskIntoConstraints = false
+     NSLayoutConstraint.activate([
+@@ -106,6 +263,12 @@ final class FasterImageView: UIView {
+       lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+     ])
+     lazyImageView.pipeline = .shared
++    // LazyImageView's default placeholder is an opaque secondarySystemBackground
++    // view (light grey, or near black in dark mode) shown until the image loads.
++    // A copy drawn over another image -- a sharper decode over a grid photo as
++    // a pinch starts, an image over its cached smaller variant -- then hid the
++    // image beneath it for the whole decode, a flash. Loading is transparent.
++    lazyImageView.placeholderView = nil
+     lazyImageView.onCompletion = { [weak self] result in
+       DispatchQueue.main.async {
+         self?.completionHandler(with: result)
+@@ -117,6 +280,17 @@ final class FasterImageView: UIView {
+     fatalError("init(coder:) has not been implemented")
+   }
+   
++  deinit {
++    FasterImageMemoryStats.add("liveViews", -1)
++    if isLoading { FasterImageMemoryStats.add("loadsInFlight", -1) }
++    FasterImageMemoryStats.add("heldDecodedKB", -heldDecodedKB)
++  }
++
++  // For the app's memory snapshots: whether this view's image is loading, and
++  // the decoded pixels it holds on to while it shows it
++  private var isLoading = false
++  private var heldDecodedKB = 0
++  
+   // MARK: - Views
+   
+   private lazy var lazyImageView = LazyImageView()
+@@ -176,6 +350,8 @@ final class FasterImageView: UIView {
+         grayscale = options.grayscale ?? 0.0
+         colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
+         ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
++        maxPixelSize = options.maxPixelSize
++        cropRect = options.cropRect?.count == 4 ? options.cropRect : nil
+         
+         if let url = URL(string: options.url) {
+           var urlRequestFromOptions = URLRequest(url: url)
+@@ -284,6 +460,11 @@ final class FasterImageView: UIView {
+     
+   var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
+       didSet {
++          // The identity matrix is the default and changes nothing, but as a
++          // processor it sent every image through a Core Image render pass,
++          // including each disk-cache hit (and it overwrote grayscale).
++          let identity: [[Double]] = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
++          if colorMatrix == identity { return }
+           if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
+               lazyImageView.processors = [
+                   ImageProcessors.CoreImageFilter(
+@@ -424,9 +605,36 @@ final class FasterImageView: UIView {
+     }
+   }
+   
++  var maxPixelSize: Double? = nil
++  var cropRect: [Double]? = nil
++
+   var urlRequest: URLRequest? = nil {
+     didSet {
+-      lazyImageView.request = ImageRequest(urlRequest: urlRequest!, priority: priority)
++      var userInfo: [ImageRequest.UserInfoKey: Any]? = nil
++      if let maxPixelSize, maxPixelSize > 0 {
++        userInfo = [
++          .thumbnailKey: ImageRequest.ThumbnailOptions(maxPixelSize: Float(maxPixelSize)),
++        ]
++      }
++      var processors: [any ImageProcessing] = []
++      if let cropRect {
++        processors.append(NormalizedCropProcessor(
++          x: cropRect[0], y: cropRect[1], w: cropRect[2], h: cropRect[3]
++        ))
++      }
++      lazyImageView.request = ImageRequest(
++        urlRequest: urlRequest!,
++        processors: processors,
++        priority: priority,
++        userInfo: userInfo
++      )
++      if !isLoading {
++        isLoading = true
++        FasterImageMemoryStats.add("loadsInFlight", 1)
++      }
++      if (maxPixelSize ?? 0) <= 0 {
++        FasterImageMemoryStats.add("fullSizeRequests", 1)
++      }
+     }
+   }
+   
+@@ -436,15 +644,30 @@ final class FasterImageView: UIView {
+ 
+ fileprivate extension FasterImageView {
+   
++  // Counts this view's load as finished, and what its decoded image holds
++  func noteLoaded(_ image: UIImage?) {
++    if isLoading {
++      isLoading = false
++      FasterImageMemoryStats.add("loadsInFlight", -1)
++    }
++    guard let cgImage = image?.cgImage else { return }
++    let decodedKB = cgImage.bytesPerRow * cgImage.height / 1024
++    FasterImageMemoryStats.add("heldDecodedKB", decodedKB - heldDecodedKB)
++    FasterImageMemoryStats.add("decodedKB", decodedKB)
++    heldDecodedKB = decodedKB
++  }
++
+   func completionHandler(with result: Result<ImageResponse, Error>) {
+     switch result {
+     case .success(let value):
++      noteLoaded(value.image)
+       onSuccess?([
+         "width": value.image.size.width,
+         "height": value.image.size.height,
+         "source": value.urlResponse?.url?.absoluteString ?? ""
+       ])
+     case .failure(let error):
++      noteLoaded(nil)
+       onError?([
+         "error": error.localizedDescription,
+       ])
+diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
+index 8a63cf1..ba75366 100644
+--- a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
++++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
+@@ -65,6 +65,18 @@ public final class DataCache: DataCaching, @unchecked Sendable {
+ 
+     var flushInterval: DispatchTimeInterval = .seconds(1)
+ 
++    /// The writes accepted and not yet flushed to disk, which are held in
++    /// memory until they are, for the app's memory snapshots
++    public var stagedChanges: (count: Int, bytes: Int) {
++        lock.lock()
++        defer { lock.unlock() }
++        var bytes = 0
++        for change in staging.changes.values {
++            if case let .add(data) = change.type { bytes += data.count }
++        }
++        return (staging.changes.count, bytes)
++    }
++
+     private struct Metadata: Codable {
+         var lastSweepDate: Date?
+     }
+@@ -143,7 +155,14 @@ public final class DataCache: DataCaching, @unchecked Sendable {
+         guard let url = url(for: key) else {
+             return nil
+         }
+-        return try? decompressed(Data(contentsOf: url))
++        guard let data = try? Data(contentsOf: url) else {
++            return nil
++        }
++        // Mark the file as just used, so the app's own trim of this directory
++        // (which drops the oldest modification dates first) evicts the least
++        // recently used images rather than the least recently downloaded.
++        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
++        return try? decompressed(data)
+     }
+ 
+     /// Returns `true` if the cache contains the data for the given key.
+diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift
+index adb40b8..8f17197 100644
+--- a/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift
++++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift
+@@ -368,6 +368,7 @@ extension Color {
+ /// - parameter options: Image loading options.
+ /// - parameter scale: The scale factor to assume when interpreting the image data, defaults to 1.
+ func makeThumbnail(data: Data, options: ImageRequest.ThumbnailOptions, scale: CGFloat = 1.0) -> PlatformImage? {
++    let createThumbnailWithTransform = options.createThumbnailWithTransform
+     guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+         return nil
+     }
+@@ -384,8 +385,12 @@ func makeThumbnail(data: Data, options: ImageRequest.ThumbnailOptions, scale: CG
+     }
+ 
+ #if canImport(UIKit)
++    // With createThumbnailWithTransform, ImageIO has already rotated the
++    // pixels to the EXIF orientation; tagging the image with it again turns
++    // a sideways-stored photo (every portrait iPhone photo) a second time.
+     var orientation: UIImage.Orientation = .up
+-    if let imageProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [AnyHashable: Any],
++    if !createThumbnailWithTransform,
++       let imageProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [AnyHashable: Any],
+        let orientationValue = imageProperties[kCGImagePropertyOrientation as String] as? UInt32,
+        let cgOrientation = CGImagePropertyOrientation(rawValue: orientationValue) {
+         orientation = UIImage.Orientation(cgOrientation)
+diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Prefetching/ImagePrefetcher.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Prefetching/ImagePrefetcher.swift
+index 210ca60..afe85d7 100644
+--- a/node_modules/@candlefinance/faster-image/ios/Nuke/Prefetching/ImagePrefetcher.swift
++++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Prefetching/ImagePrefetcher.swift
+@@ -54,6 +54,13 @@ public final class ImagePrefetcher: @unchecked Sendable {
+ 
+     private let pipeline: ImagePipeline
+     private var tasks = [TaskLoadImageKey: Task]()
++
++    /// The prefetches started and not yet finished, queued or loading, for the
++    /// app's memory snapshots. Waits for the pipeline queue, so it must never
++    /// be read on it.
++    public var pendingTaskCount: Int {
++        pipeline.queue.sync { tasks.count }
++    }
+     private let destination: Destination
+     private var _priority: ImageRequest.Priority = .low
+     let queue = OperationQueue() // internal for testing
+diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
+index 2f4b6b7..6e3649b 100644
+--- a/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
++++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Tasks/TaskLoadImage.swift
+@@ -18,13 +18,25 @@ final class TaskLoadImage: AsyncPipelineTask<ImageResponse>, @unchecked Sendable
+                 return // The final image is loaded
+             }
+         }
+-        if let data = pipeline.cache.cachedData(for: request) {
++        if let data = pipeline.cache.cachedData(for: request) ?? cachedOriginalDataForThumbnail() {
+             decodeCachedData(data)
+         } else {
+             fetchImage()
+         }
+     }
+ 
++    // With `.storeOriginalData` a thumbnail (maxPixelSize) is never stored on
++    // disk, only the original bytes under the plain URL's key, so decode the
++    // thumbnail from those rather than downloading again (or failing offline).
++    private func cachedOriginalDataForThumbnail() -> Data? {
++        guard request.thumbnail != nil, request.processors.isEmpty else {
++            return nil
++        }
++        var original = request
++        original.userInfo[.thumbnailKey] = nil
++        return pipeline.cache.cachedData(for: original)
++    }
++
+     private func decodeCachedData(_ data: Data) {
+         let context = ImageDecodingContext(request: request, data: data, cacheType: .disk)
+         guard let decoder = pipeline.delegate.imageDecoder(for: context, pipeline: pipeline) else {
+diff --git a/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts b/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
+index 445d872..e709a1d 100644
+--- a/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
++++ b/node_modules/@candlefinance/faster-image/lib/typescript/index.d.ts
+@@ -26,6 +26,9 @@ export type ImageOptions = {
+     allowHardware?: boolean;
+     ignoreQueryParamsForCacheKey?: boolean;
+     priority?: 'veryLow' | 'low' | 'normal' | 'high' | 'veryHigh';
++    maxPixelSize?: number;
++    // [x, y, w, h], fractions of the image: keep only this region (iOS)
++    cropRect?: number[];
+ };
+ /**
+  * FasterImageProps
+diff --git a/node_modules/@candlefinance/faster-image/src/index.tsx b/node_modules/@candlefinance/faster-image/src/index.tsx
+index aeafc34..6a5d9f4 100644
+--- a/node_modules/@candlefinance/faster-image/src/index.tsx
++++ b/node_modules/@candlefinance/faster-image/src/index.tsx
+@@ -80,6 +80,9 @@ export type ImageOptions = {
+   allowHardware?: boolean;
+   ignoreQueryParamsForCacheKey?: boolean;
+   priority?: 'veryLow' | 'low' | 'normal' | 'high' | 'veryHigh';
++  maxPixelSize?: number;
++  // [x, y, w, h], fractions of the image: keep only this region (iOS)
++  cropRect?: number[];
+ };
+ 
+ /**

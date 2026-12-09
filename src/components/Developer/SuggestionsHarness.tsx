@@ -15,7 +15,7 @@ import {
 import React, { useEffect, useReducer, useState } from "react";
 import { launchImageLibrary } from "react-native-image-picker";
 import type { UseSuggestionsSuggestion } from "sharedHooks/useSuggestions/types";
-import useSuggestions from "sharedHooks/useSuggestions/useSuggestions";
+import useSuggestionsV2 from "sharedHooks/useSuggestions/useSuggestionsV2";
 
 import {
   CODE, H1, H2, P,
@@ -106,7 +106,7 @@ const SuggestionsProbe = ( {
     usingOfflineSuggestions,
     urlWillCrashOffline,
     retry,
-  } = useSuggestions( {
+  } = useSuggestionsV2( {
     photoUri, location, enabled, onlineTimeoutMs,
   } );
 
@@ -179,7 +179,7 @@ const SuggestionsHarness = ( ) => {
   return (
     <ScrollViewWrapper>
       <View className="p-5">
-        <H1>useSuggestions</H1>
+        <H1>useSuggestionsV2</H1>
         <P>
           Toggle airplane mode to test offline paths. Remounting keeps the
           React Query cache, so the same photo and location reuse the last
