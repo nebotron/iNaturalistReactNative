@@ -105,8 +105,9 @@ notes of what did and did not work at the end of this skill.
 - Quiet shares are a floor (clips only exist around detections), but a gate that drops right
   detections at any savings fails the "no right lost" rule regardless.
 - Audio ID's power use goes down instead by running the model on CoreML / the Neural Engine
-  (`-checkCoreML` in AudioBirdId.m, chosen per build after comparing against the CPU; look for
-  "model provider" in the app log).
+  (`-openAudioModel` in AudioBirdId.m, NeuralNetwork format, CPU only if it fails to open;
+  look for "model provider" in the app log). The per-build CoreML-vs-CPU check it replaced
+  matched scores to 0.0005 on all 32 builds it ran, so it was removed.
 
 ### Live vs. Identify (call-only) scores
 

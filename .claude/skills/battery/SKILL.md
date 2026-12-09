@@ -58,8 +58,8 @@ python3 scripts/app_log.py --grep "<screen or feature>"
 python3 scripts/app_log.py --grep "model provider|slow_ui_work|slow_screen_transition"
 ```
 
-The log says what the app actually did: which model provider Audio ID chose
-and why (`model provider cpu: …`, with CoreML's open errors), inference times,
+The log says what the app actually did: whether Audio ID runs on CoreML
+(`model provider coreml: load …`, or `model provider cpu: …` with CoreML's open error), inference times,
 upload sizes, crop timings, UI stalls. Never run `--clear`.
 
 ## 3. Trace to code

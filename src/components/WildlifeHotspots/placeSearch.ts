@@ -147,6 +147,25 @@ async function searchNominatim( text: string, nearbyLatLng?: LatLng ): Promise<P
   } ) );
 }
 
+// Which provider answered each search since the last summary, so the log can
+// show whether the Photon and Nominatim fallbacks still earn their place.
+type PlaceSearchProvider = "apple" | "photon" | "nominatim" | "none";
+const answeredBy: Record<PlaceSearchProvider, number> = {
+  apple: 0, photon: 0, nominatim: 0, none: 0,
+};
+const answered = ( provider: PlaceSearchProvider, results: PlaceResult[] ) => {
+  answeredBy[provider] += 1;
+  return results;
+};
+
+// Logs and resets the counts, when there were any searches.
+export const logPlaceSearchSummary = ( ) => {
+  const counts = Object.entries( answeredBy );
+  if ( counts.every( ( [, count] ) => count === 0 ) ) return;
+  logger.info( `place_search_summary ${counts.map( ( [k, v] ) => `${k}=${v}` ).join( " " )}` );
+  ( Object.keys( answeredBy ) as PlaceSearchProvider[] ).forEach( k => { answeredBy[k] = 0; } );
+};
+
 // Suggestions carry their own coordinates, so selecting one needs no follow-up
 // place details lookup.
 export async function searchPlaces(
@@ -165,22 +184,25 @@ export async function searchPlaces(
           : 0,
         MAX_SUGGESTIONS,
       );
-      if ( appleResults.length > 0 ) return appleResults;
+      if ( appleResults.length > 0 ) return answered( "apple", appleResults );
     } catch ( error ) {
       logger.error( "Apple place search threw", error );
     }
   }
   try {
     const photonResults = await searchPhoton( text, nearbyLatLng );
-    if ( photonResults.length > 0 ) return photonResults;
+    if ( photonResults.length > 0 ) return answered( "photon", photonResults );
   } catch ( error ) {
     logger.error( "Photon search threw", error );
   }
   try {
-    return await searchNominatim( text, nearbyLatLng );
+    const nominatimResults = await searchNominatim( text, nearbyLatLng );
+    return answered( nominatimResults.length > 0
+      ? "nominatim"
+      : "none", nominatimResults );
   } catch ( error ) {
     logger.error( "Nominatim search threw", error );
-    return [];
+    return answered( "none", [] );
   }
 }
 

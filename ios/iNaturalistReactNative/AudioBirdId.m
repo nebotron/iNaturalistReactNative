@@ -56,25 +56,6 @@
 // whether that's where the footprint goes.
 #define AB_RELIEF_MB    1200
 #define AB_RELIEF_EVERY 10
-// Where audio_id.onnx runs, decided once per build (see -checkCoreML):
-// "<build>:coreml", "<build>:cpu", or "<build>:checking" while a check runs.
-static NSString *const kABProviderKey = @"AudioBirdIdProvider";
-// How far CoreML's scores may stray from the CPU's on the check's audio. The
-// app reports a species at 0.5, so this keeps a score from crossing it unless
-// it was within a few hundredths already.
-// Frame logits are compared as probabilities too.
-#define AB_COREML_MAX_SCORE_DIFF 0.03f
-// CoreML is kept when a run takes at most this long, even if the CPU is
-// faster: the Neural Engine draws far less power per run, and a run this short
-// still finishes well inside the AB_STEP (2.5 s) between runs, so no window is
-// dropped and every window is still scored.
-#define AB_COREML_MAX_RUN_MS 1250
-// CoreML execution provider settings tried in order, stopping at the first
-// that opens. MLProgram on the Neural Engine is preferred; static input shapes
-// keep any node CoreML can't size up front on the CPU instead of failing the
-// whole load; NeuralNetwork is the older format, with different op coverage.
-// The index of the one that opened is stored with the build's choice.
-#define AB_COREML_VARIANTS 3
 
 // Raises every sound the app plays, Audio ID clips and observation sounds
 // alike, to the same loud RMS level (at most 40 dB of gain), and soft-limits
@@ -275,7 +256,6 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   NSMutableArray<NSArray *> *_frameRuns;
   float             _minScore;
   OrtSession       *_geoSession;
-  BOOL              _checkCoreML; // inferQueue only: compare CoreML once listening
   BOOL              _wantListening;
   dispatch_source_t _watchdog;
   CHHapticEngine   *_haptics;
@@ -328,19 +308,16 @@ RCT_EXPORT_MODULE( );
 
 - (OrtSession *)openSession:(NSString *)path
 {
-  return [self openSession:path coreMLCache:nil variant:0 error:NULL];
+  return [self openSession:path coreML:NO error:NULL];
 }
 
-// With `cache`, the parts of the model CoreML supports run there (on the
+// With `coreML`, the parts of the model CoreML supports run there (on the
 // Neural Engine, which draws far less power than two CPU cores), and the
-// rest stay on the CPU. CoreML converts the model on first load and keeps it
-// in `cache`; without one it would write the converted model out again on
-// every load.
-// `variant` picks one of the AB_COREML_VARIANTS provider settings. On failure,
-// `errorMessage` says why: without it a failed CoreML load was only ever
-// reported as "failed to open", and the build fell back to the CPU for good.
-- (OrtSession *)openSession:(NSString *)path coreMLCache:(NSString *)cache
-                    variant:(int)variant error:(NSString **)errorMessage
+// rest stay on the CPU. Only the NeuralNetwork format opens: MLProgram, with
+// or without static input shapes, failed with an ORT initializer error on
+// every build that tried it. On failure, `errorMessage` says why.
+- (OrtSession *)openSession:(NSString *)path coreML:(BOOL)coreML
+                      error:(NSString **)errorMessage
 {
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
   OrtStatus *status = NULL;
@@ -361,27 +338,14 @@ RCT_EXPORT_MODULE( );
   // weights while loading, before CoreML takes its part of the graph, so the
   // model runs as it did before; without it they'd be dequantized every run.
   status = ort->AddSessionConfigEntry( opts, "session.disable_quant_qdq", "1" );
-  if ( !status && cache ) {
-    [[NSFileManager defaultManager] createDirectoryAtPath:cache withIntermediateDirectories:YES
-                                               attributes:nil error:nil];
+  if ( !status && coreML ) {
     // Every run is one window, and a fixed batch lets the shape arithmetic
     // fold away, leaving CoreML larger static pieces of the graph.
     status = ort->AddFreeDimensionOverrideByName( opts, "batch", 1 );
     if ( !status ) {
-      const char *keys[4], *values[4];
-      size_t count = 0;
-      keys[count] = "MLComputeUnits"; values[count++] = "CPUAndNeuralEngine";
-      if ( variant == 2 ) {
-        keys[count] = "ModelFormat"; values[count++] = "NeuralNetwork";
-      } else {
-        keys[count] = "ModelFormat"; values[count++] = "MLProgram";
-        // Only MLProgram models can be cached.
-        keys[count] = "ModelCacheDirectory"; values[count++] = cache.UTF8String;
-        if ( variant == 1 ) {
-          keys[count] = "RequireStaticInputShapes"; values[count++] = "1";
-        }
-      }
-      status = ort->SessionOptionsAppendExecutionProvider( opts, "CoreML", keys, values, count );
+      const char *keys[] = { "MLComputeUnits", "ModelFormat" };
+      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork" };
+      status = ort->SessionOptionsAppendExecutionProvider( opts, "CoreML", keys, values, 2 );
     }
   }
   OrtSession *session = NULL;
@@ -395,151 +359,22 @@ RCT_EXPORT_MODULE( );
   return session;
 }
 
-- (NSString *)coreMLCache
-{
-  NSString *caches = NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask,
-                                                          YES ).firstObject;
-  return [caches stringByAppendingPathComponent:@"AudioIdCoreML"];
-}
-
-// inferQueue only. The CoreML session if this build's check chose it, else
-// the CPU one, and flags a check for this build if it hasn't had one.
+// inferQueue only. The model on CoreML, else on the CPU. Its scores on CoreML
+// matched the CPU's to 0.0005 on every build checked, at the same run time and
+// with Audio ID's CPU use going from ~25% to ~14% while listening.
 - (OrtSession *)openAudioModel:(NSString *)path
 {
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSString *build = [NSBundle mainBundle].infoDictionary[@"CFBundleVersion"] ?: @"";
-  NSString *choice = [defaults stringForKey:kABProviderKey];
-  NSString *coreMLPrefix = [build stringByAppendingString:@":coreml"];
-  if ( [choice hasPrefix:coreMLPrefix] ) {
-    // "<build>:coreml" (variant 0, as stored before there were variants) or
-    // "<build>:coreml<variant>"
-    int variant = MIN( MAX( [[choice substringFromIndex:coreMLPrefix.length] intValue], 0 ),
-                       AB_COREML_VARIANTS - 1 );
-    NSString *error = nil;
-    OrtSession *session = [self openSession:path coreMLCache:[self coreMLCache]
-                                    variant:variant error:&error];
-    if ( session ) return session;
-    [self status:[NSString stringWithFormat:@"model provider cpu: CoreML variant %d "
-                  @"failed to reopen: %@", variant, error ?: @"unknown"]];
-  } else if ( [choice isEqualToString:[build stringByAppendingString:@":checking"]] ) {
-    // The last check never finished: the app died during it, quite possibly
-    // because of it, so don't try again on this build.
-    [defaults setObject:[build stringByAppendingString:@":cpu"] forKey:kABProviderKey];
-    [[NSFileManager defaultManager] removeItemAtPath:[self coreMLCache] error:nil];
-    [self status:@"model provider cpu: CoreML check did not finish"];
-  } else if ( ![choice hasPrefix:[build stringByAppendingString:@":"]] ) {
-    _checkCoreML = YES;
-  }
-  return [self openSession:path];
-}
-
-// The largest difference between two runs' outputs, as probabilities: with
-// `logits`, through a sigmoid first, so fp16 drift far below zero, where no
-// score is near being heard, doesn't count.
-static float ABMaxDiff( NSData *a, NSData *b, BOOL logits )
-{
-  if ( !a || !b || a.length != b.length ) return INFINITY;
-  const float *p = (const float *)a.bytes, *q = (const float *)b.bytes;
-  float diff = 0;
-  for ( NSUInteger i = 0; i < a.length / sizeof( float ); i++ ) {
-    float d = logits
-      ? fabsf( 1 / ( 1 + expf( -p[i] ) ) - 1 / ( 1 + expf( -q[i] ) ) )
-      : fabsf( p[i] - q[i] );
-    if ( isnan( d ) ) return INFINITY;
-    diff = MAX( diff, d );
-  }
-  return diff;
-}
-
-// inferQueue only. Runs the model on CoreML and on the CPU over silence and
-// the microphone's latest window, and keeps CoreML for this build if every
-// score agrees and it keeps up (AB_COREML_MAX_RUN_MS, or no slower than the
-// CPU); otherwise the CPU, as before. Reported as a status line.
-- (void)checkCoreML
-{
-  _checkCoreML = NO;
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSString *build = [NSBundle mainBundle].infoDictionary[@"CFBundleVersion"] ?: @"";
-  NSString *path = [[NSBundle mainBundle] pathForResource:@"audio_id" ofType:@"onnx"];
-  NSString *cache = [self coreMLCache];
-  if ( !path || !_session ) return;
-  // Converted models from earlier builds are stale, and large.
-  [[NSFileManager defaultManager] removeItemAtPath:cache error:nil];
-  [defaults setObject:[build stringByAppendingString:@":checking"] forKey:kABProviderKey];
   CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
-  OrtSession *coreML = NULL;
-  int variant = 0;
-  NSMutableArray<NSString *> *openErrors = [NSMutableArray array];
-  for ( ; variant < AB_COREML_VARIANTS && !coreML; variant++ ) {
-    NSString *openError = nil;
-    coreML = [self openSession:path coreMLCache:cache variant:variant error:&openError];
-    if ( !coreML ) {
-      [openErrors addObject:[NSString stringWithFormat:@"variant %d: %@", variant,
-                             openError ?: @"unknown"]];
-      [[NSFileManager defaultManager] removeItemAtPath:cache error:nil];
-    }
-  }
-  if ( coreML ) variant--;
-  double loadMs = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
-
-  float *audio = (float *)calloc( AB_WIN, sizeof( float ) );
-  float scoreDiff = coreML ? 0 : INFINITY;
-  double cpuMs = INFINITY, coreMLMs = INFINITY;
   NSString *error = nil;
-  for ( int input = 0; input < 2 && coreML; input++ ) {
-    if ( input == 1 ) {
-      dispatch_sync( _bufferQueue, ^{
-        memcpy( audio, self->_modelWindow, AB_WIN * sizeof( float ) );
-      } );
-    }
-    NSData *results[2][2] = { { nil, nil }, { nil, nil } };
-    OrtSession *sessions[2] = { _session, coreML };
-    for ( int k = 0; k < 2; k++ ) {
-      // The first run warms up; the second is timed.
-      for ( int rep = 0; rep < 2; rep++ ) {
-        NSData *frames = nil;
-        NSInteger frameCount = 0;
-        CFAbsoluteTime start = CFAbsoluteTimeGetCurrent( );
-        NSData *probs = [self run:sessions[k] input:audio length:AB_WIN inputName:"input"
-                       outputName:"output" outputs:nil frames:&frames frameCount:&frameCount
-                            error:&error];
-        double ms = ( CFAbsoluteTimeGetCurrent( ) - start ) * 1000;
-        if ( rep == 1 && input == 1 ) {
-          if ( k == 0 ) cpuMs = ms; else coreMLMs = ms;
-        }
-        results[k][0] = probs;
-        results[k][1] = frames;
-      }
-    }
-    scoreDiff = MAX( scoreDiff, ABMaxDiff( results[0][0], results[1][0], NO ) );
-    scoreDiff = MAX( scoreDiff, ABMaxDiff( results[0][1], results[1][1], YES ) );
+  OrtSession *session = [self openSession:path coreML:YES error:&error];
+  double loadMs = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
+  if ( session ) {
+    [self status:[NSString stringWithFormat:@"model provider coreml: load %.0f ms", loadMs]];
+    return session;
   }
-  free( audio );
-
-  BOOL useCoreML = coreML && scoreDiff <= AB_COREML_MAX_SCORE_DIFF
-    && ( coreMLMs <= AB_COREML_MAX_RUN_MS || coreMLMs <= cpuMs );
-  const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
-  if ( useCoreML ) {
-    ort->ReleaseSession( _session );
-    _session = coreML;
-  } else {
-    if ( coreML ) ort->ReleaseSession( coreML );
-    [[NSFileManager defaultManager] removeItemAtPath:cache error:nil];
-  }
-  [defaults setObject:useCoreML
-                        ? [build stringByAppendingFormat:@":coreml%d", variant]
-                        : [build stringByAppendingString:@":cpu"]
-               forKey:kABProviderKey];
-  [self status:[NSString stringWithFormat:
-    @"model provider %@: CoreML %@, load %.0f ms, run %.0f ms vs CPU %.0f ms, "
-    @"max score diff %.4f%@%@",
-    useCoreML ? @"coreml" : @"cpu",
-    coreML ? [NSString stringWithFormat:@"opened (variant %d)", variant] : @"failed to open",
-    loadMs, coreMLMs, cpuMs, scoreDiff,
-    error ? [@", error: " stringByAppendingString:error] : @"",
-    openErrors.count
-      ? [@", open errors: " stringByAppendingString:[openErrors componentsJoinedByString:@"; "]]
-      : @""]];
+  [self status:[NSString stringWithFormat:@"model provider cpu: CoreML failed to open: %@",
+                error ?: @"unknown"]];
+  return [self openSession:path];
 }
 
 - (BOOL)loadModel
@@ -616,11 +451,6 @@ RCT_EXPORT_METHOD( start:( NSArray<NSNumber *> * )outputs
       }
       [self startWatchdog];
       INatPowerSetActivity( @"AudioIdListening", YES );
-      // Once listening, so the check (a model conversion and a few runs, once
-      // per build) delays a few runs rather than the start.
-      dispatch_async( self->_inferQueue, ^{
-        if ( self->_checkCoreML ) [self checkCoreML];
-      } );
       AVAudioFormat *f = [self->_engine.inputNode outputFormatForBus:0];
       resolve( @{ @"sampleRate": @( f.sampleRate ), @"channels": @( f.channelCount ),
                   @"outputsGeneration": @( generation ) } );
