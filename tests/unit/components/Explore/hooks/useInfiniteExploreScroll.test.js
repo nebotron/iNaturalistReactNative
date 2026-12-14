@@ -271,6 +271,22 @@ describe( "useInfiniteExploreScroll", ( ) => {
       expect( apiParams ).toMatchObject( { popular: true, per_page: 200 } );
     } );
 
+    it( "counts the viewer's faves again after pulling to refresh", async ( ) => {
+      // Every fave is on the first page, so the scan asked for a next page once, at one page
+      inatjs.observations.search
+        .mockResolvedValueOnce( favedPage( [10, 9], [9] ) )
+        .mockResolvedValueOnce( favedPage( [], [] ) )
+        .mockResolvedValueOnce( favedPage( [11, 10, 9], [11, 9] ) )
+        .mockResolvedValue( favedPage( [], [] ) );
+      const { result } = renderExploreScroll( FAVED_PARAMS );
+      await waitFor( ( ) => expect( result.current.totalResults ).toEqual( 1 ) );
+
+      // The refresh is back to one page, and has to ask for the next page again
+      await act( ( ) => result.current.handlePullToRefresh( ) );
+      await waitFor( ( ) => expect( result.current.totalResults ).toEqual( 2 ) );
+      expect( uuidsOf( result ) ).toEqual( ["obs-11", "obs-9"] );
+    } );
+
     it( "stops scanning after a batch of pages until more are asked for", async ( ) => {
       let nextId = 100000;
       inatjs.observations.search.mockImplementation( async ( ) => {

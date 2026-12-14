@@ -265,7 +265,12 @@ const useInfiniteExploreScroll = (
     ? favedByBatch.fromPage
     : 0;
   const pageCount = pages?.length ?? 0;
-  const requestedAtPageRef = useRef<number | null>( null );
+  const firstPage = pages?.[0];
+  // The pages loaded when the next page was last asked for, so it's asked for
+  // once. Kept with the first page, since a pull to refresh replaces the pages
+  // with a new first page alone, and has to ask for the next one again even
+  // when that's the same number of pages as last time.
+  const requestedAtPageRef = useRef<{ firstPage: unknown; pageCount: number } | null>( null );
   useEffect( ( ) => {
     if ( favedBy == null || !enabled ) {
       requestedAtPageRef.current = null;
@@ -281,12 +286,16 @@ const useInfiniteExploreScroll = (
     ) return;
     if ( observations.length >= wanted ) return;
     if ( pageCount - fromPage >= FAVED_BY_MAX_PAGES_PER_BATCH ) return;
-    if ( requestedAtPageRef.current === pageCount ) return;
-    requestedAtPageRef.current = pageCount;
+    if (
+      requestedAtPageRef.current?.firstPage === firstPage
+      && requestedAtPageRef.current?.pageCount === pageCount
+    ) return;
+    requestedAtPageRef.current = { firstPage, pageCount };
     fetchNextPage( );
   }, [
     favedBy,
     enabled,
+    firstPage,
     pageCount,
     hasNextPage,
     isFetchingNextPage,
