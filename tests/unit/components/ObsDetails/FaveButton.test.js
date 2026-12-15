@@ -10,6 +10,7 @@ import i18next from "i18next";
 import React from "react";
 import { Alert } from "react-native";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import useStore from "stores/useStore";
 import factory from "tests/factory";
 import { renderComponent } from "tests/helpers/render";
 import withRetry from "uploaders/utils/retry";
@@ -136,6 +137,53 @@ describe( "FaveButton", () => {
     it( "does not retry for an observation uploaded long ago", async ( ) => {
       await tapFaveOnSyncedObservation( new Date( Date.now( ) - 60 * 60 * 1000 ) );
       expect( withRetry ).not.toHaveBeenCalled( );
+    } );
+  } );
+
+  describe( "super-faves", ( ) => {
+    const showFaveButton = votes => {
+      const currentUser = factory( "LocalUser" );
+      const observation = factory( "RemoteObservation", {
+        votes: votes( currentUser ),
+      } );
+      renderComponent( <FaveButton observation={observation} currentUser={currentUser} /> );
+      return observation;
+    };
+    const ownFave = user => [factory( "RemoteVote", { user_id: user.id, vote_scope: null } )];
+
+    beforeEach( ( ) => {
+      useStore.setState( { superFaves: {} } );
+      faveObservation.mockClear( );
+      faveObservation.mockResolvedValue( {} );
+    } );
+
+    it( "long-pressing an unfaved observation faves and super-faves it", async ( ) => {
+      const observation = showFaveButton( ( ) => [] );
+      fireEvent( screen.getByLabelText( i18next.t( "Add-favorite" ) ), "longPress" );
+      expect( await screen.findByLabelText( i18next.t( "Remove-super-favorite" ) ) )
+        .toBeVisible( );
+      expect( faveObservation ).toHaveBeenCalledTimes( 1 );
+      expect( useStore.getState( ).superFaves[observation.uuid].id ).toBe( observation.id );
+    } );
+
+    it( "tapping a super-fave steps it down to a regular fave", async ( ) => {
+      const observation = showFaveButton( ownFave );
+      useStore.getState( ).setSuperFave( observation.uuid, observation.id );
+      fireEvent.press(
+        await screen.findByLabelText( i18next.t( "Remove-super-favorite" ) ),
+      );
+      expect( await screen.findByLabelText( i18next.t( "Remove-favorite" ) ) ).toBeVisible( );
+      expect( useStore.getState( ).superFaves[observation.uuid] ).toBeUndefined( );
+      expect( faveObservation ).not.toHaveBeenCalled( );
+    } );
+
+    it( "drops the super-fave when the fave fails", async ( ) => {
+      jest.spyOn( Alert, "alert" ).mockImplementation( ( ) => undefined );
+      faveObservation.mockRejectedValue( new Error( "Network request failed" ) );
+      const observation = showFaveButton( ( ) => [] );
+      fireEvent( screen.getByLabelText( i18next.t( "Add-favorite" ) ), "longPress" );
+      expect( await screen.findByLabelText( i18next.t( "Add-favorite" ) ) ).toBeVisible( );
+      expect( useStore.getState( ).superFaves[observation.uuid] ).toBeUndefined( );
     } );
   } );
 } );

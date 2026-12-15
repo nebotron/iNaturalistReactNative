@@ -79,6 +79,9 @@ const buildExploreQueryParams = (
   // freshly resolved. Callers mustn't fetch while excludesSpecies is true until
   // they have these.
   excludedSpeciesIds?: number[],
+  // Server ids of the observations super-faved on this device, for the
+  // super-fave filter
+  superFavedIds?: number[],
 ): ExploreQueryParams => {
   const params: ExploreQueryParams = {
     per_page: PER_PAGE,
@@ -138,7 +141,7 @@ const buildExploreQueryParams = (
   }
 
   // Advanced Search filters
-  const filterParams = filtersToApiParams( state.filters, currentUserId );
+  const filterParams = filtersToApiParams( state.filters, currentUserId, superFavedIds );
   const paramsWithFilters: ExploreQueryParams = {
     ...params,
     ...filterParams,

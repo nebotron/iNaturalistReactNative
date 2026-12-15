@@ -1,4 +1,6 @@
-import filtersToApiParams from "components/Explore/helpers/filtersToApiParams";
+import filtersToApiParams, {
+  MAX_SUPER_FAVE_IDS,
+} from "components/Explore/helpers/filtersToApiParams";
 import {
   defaultExploreFilters,
   ESTABLISHMENT_MEAN,
@@ -241,5 +243,35 @@ describe( "filtersToApiParams", ( ) => {
     expect( filtersToApiParams( makeFilters( { favedByMe: true } ) ).popular ).toBeUndefined( );
     expect( filtersToApiParams( makeFilters( { favedByMe: true } ) ).faved_by ).toBeUndefined( );
     expect( filtersToApiParams( makeFilters( ), 42 ).faved_by ).toBeUndefined( );
+  } );
+
+  describe( "super-faved by me", ( ) => {
+    it( "searches the super-faved ids among the viewer's faves", ( ) => {
+      expect( filtersToApiParams(
+        makeFilters( { favedByMe: true, superFavedByMe: true } ),
+        5,
+        [3, 4],
+      ) ).toEqual( expect.objectContaining( { popular: true, faved_by: 5, id: [3, 4] } ) );
+    } );
+
+    it( "matches nothing when there are no super-faves", ( ) => {
+      expect( filtersToApiParams(
+        makeFilters( { superFavedByMe: true } ),
+        5,
+        [],
+      ).id ).toEqual( [0] );
+    } );
+
+    it( "asks for only the most recent super-faves past the limit", ( ) => {
+      const ids = Array.from( { length: MAX_SUPER_FAVE_IDS + 2 }, ( _, i ) => i + 1 );
+      const params = filtersToApiParams( makeFilters( { superFavedByMe: true } ), 5, ids );
+      expect( params.id ).toHaveLength( MAX_SUPER_FAVE_IDS );
+      expect( params.id[0] ).toBe( 3 );
+    } );
+
+    it( "does nothing without a signed-in user", ( ) => {
+      expect( filtersToApiParams( makeFilters( { superFavedByMe: true } ), null, [3] ).id )
+        .toBeUndefined( );
+    } );
   } );
 } );

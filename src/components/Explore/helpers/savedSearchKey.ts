@@ -62,6 +62,9 @@ const filtersKey = ( filters: ExploreFilters ): string => {
     favedByMe: filters.favedByMe
       ? "true"
       : "",
+    superFavedByMe: filters.superFavedByMe
+      ? "true"
+      : "",
     user: String( filters.user?.id ?? "" ),
     unobservedByUser: String( filters.unobservedByUser?.id ?? "" ),
     excludeSpeciesInSavedSearch: filters.excludeSpeciesInSavedSearch ?? "",

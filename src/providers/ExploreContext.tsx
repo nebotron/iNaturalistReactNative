@@ -220,6 +220,8 @@ export interface ExploreFilters {
   evidenceTypes?: EVIDENCE_TYPE[] | null;
   // Observations the signed-in user has faved
   favedByMe?: boolean | null;
+  // Only the ones they've super-faved on this device. Implies favedByMe.
+  superFavedByMe?: boolean | null;
   // User / project, in Explore parlance we always consider taxon to be the "subject"
   user?: ApiUser | null;
   unobservedByUser?: ApiUser | null;

@@ -10,6 +10,7 @@ const countedDefaults = {
   taxonFilters: null,
   evidenceTypes: null,
   favedByMe: null,
+  superFavedByMe: null,
 };
 
 type CountedKey = keyof typeof countedDefaults;

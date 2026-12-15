@@ -108,6 +108,8 @@ Add-observations = Add observations
 Add-optional-notes = Add optional notes
 # Button to add another waypoint to a multi-stop route on the Wildlife Hotspots screen
 Add-stop = Add stop
+# Accessibility action on the fave star; a super-favorite is a second, more selective level of favorite kept on this device
+Add-super-favorite = Add super-favorite
 ADD-TAXON-FILTER = ADD TAXON FILTER
 # Heading over observations an Audio ID clip can be added to
 Add-to-observation = Add to observation
@@ -1662,6 +1664,8 @@ Lowest = Lowest
 LOWEST-RANK = LOWEST RANK
 # Display name for the iconic taxa category for mammalia
 Macro-mode = Macro mode
+# Accessibility hint for tapping a super-favorited star
+Makes-this-a-regular-favorite = Makes this a regular favorite.
 # Species game option for an organism's sex
 Male--sex = Male
 Mammals = Mammals
@@ -2109,6 +2113,8 @@ Once-you-create-and-upload-observations = Once you create & upload observations,
 # Message in the warning sheet on the add-to-projects screen when leaving with
 # unfinished required info
 One-or-more-projects-still-need-required-info = One or more projects still need required info. Leave and only the completed ones will be saved.
+# Explore filter, shown under "Faved by me", for observations the user super-favorited
+Only-super-faves-observations-filter = Only super-faves
 # Adjective, as in geoprivacy
 Open = Open
 # Button in the check-your-email sheet after requesting a password reset that
@@ -2609,6 +2615,8 @@ Remove-Photos = Remove Photos
 Remove-project-filter = Remove project filter
 # Accessibility label for a button that removes an intermediate stop from a multi-stop route
 Remove-stop = Remove stop
+# Accessibility label and action on a super-favorited star
+Remove-super-favorite = Remove super-favorite
 # Accessibility label for the button that removes the selected taxon filter on
 # the Explore filters screen
 Remove-taxon-filter = Remove taxon filter

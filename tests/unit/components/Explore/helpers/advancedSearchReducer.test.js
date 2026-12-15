@@ -454,3 +454,29 @@ describe( "advancedSearchReducer", ( ) => {
     } );
   } );
 } );
+
+describe( "super-faved by me filter", ( ) => {
+  it( "turns on faved by me along with it", ( ) => {
+    const { filters } = advancedSearchReducer( makeDraft( ), {
+      type: "TOGGLE_SUPER_FAVED_BY_ME",
+    } );
+    expect( filters.favedByMe ).toBe( true );
+    expect( filters.superFavedByMe ).toBe( true );
+  } );
+
+  it( "is turned off with faved by me", ( ) => {
+    const { filters } = advancedSearchReducer( makeDraft( {
+      filters: { favedByMe: true, superFavedByMe: true },
+    } ), { type: "TOGGLE_FAVED_BY_ME" } );
+    expect( filters.favedByMe ).toBeNull( );
+    expect( filters.superFavedByMe ).toBeNull( );
+  } );
+
+  it( "leaves faved by me on when turned off itself", ( ) => {
+    const { filters } = advancedSearchReducer( makeDraft( {
+      filters: { favedByMe: true, superFavedByMe: true },
+    } ), { type: "TOGGLE_SUPER_FAVED_BY_ME" } );
+    expect( filters.favedByMe ).toBe( true );
+    expect( filters.superFavedByMe ).toBeNull( );
+  } );
+} );

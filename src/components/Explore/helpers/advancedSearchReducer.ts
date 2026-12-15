@@ -110,6 +110,7 @@ export type AdvancedSearchAction =
   | { type: "SET_PHOTO_LICENSE"; photoLicense: PHOTO_LICENSE }
   | { type: "TOGGLE_EVIDENCE_TYPE"; evidenceType: EVIDENCE_TYPE }
   | { type: "TOGGLE_FAVED_BY_ME" }
+  | { type: "TOGGLE_SUPER_FAVED_BY_ME" }
   | { type: "RESET" };
 
 const withFilters = (
@@ -264,11 +265,14 @@ export const advancedSearchReducer = (
       } );
     }
     case "TOGGLE_FAVED_BY_ME":
-      return withFilters( draft, {
-        favedByMe: draft.filters.favedByMe
-          ? null
-          : true,
-      } );
+      // Super-faves are a subset of faves, so unchecking faves unchecks both
+      return withFilters( draft, draft.filters.favedByMe
+        ? { favedByMe: null, superFavedByMe: null }
+        : { favedByMe: true } );
+    case "TOGGLE_SUPER_FAVED_BY_ME":
+      return withFilters( draft, draft.filters.superFavedByMe
+        ? { superFavedByMe: null }
+        : { favedByMe: true, superFavedByMe: true } );
     case "RESET":
       return defaultAdvancedSearchDraft;
     default: {

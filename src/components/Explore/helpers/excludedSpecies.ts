@@ -43,6 +43,8 @@ interface ExcludedSpeciesContext {
   apiToken: string | null;
   // The signed-in user, for the reviewed filter of a referenced saved search
   currentUserId?: number | null;
+  // For a referenced saved search that filters to super-faves
+  superFavedIds?: number[];
   offline?: boolean;
   // Where Nearby is, for a referenced saved search that searches nearby
   getNearbyCoords: ( ) => Promise<NearbyCoords | undefined>;
@@ -154,7 +156,13 @@ const savedSearchSpeciesIds = async (
   }
   const {
     per_page: _perPage, order: _order, order_by: _orderBy, ...params
-  } = buildExploreQueryParams( search, nearbyCoords, context.currentUserId, nestedIds );
+  } = buildExploreQueryParams(
+    search,
+    nearbyCoords,
+    context.currentUserId,
+    nestedIds,
+    context.superFavedIds,
+  );
   return fetchSpeciesIds( name, { ...params }, context );
 };
 

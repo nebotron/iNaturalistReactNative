@@ -92,6 +92,7 @@ import type {
   HotspotSettings, LifeListSort, ObserversSort,
 } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
+import { superFavedIds as toSuperFavedIds } from "stores/createSuperFavesSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 
@@ -306,14 +307,29 @@ const ExploreResults = ( ) => {
   const excludedSpeciesReady = !excludedSpecies.active || !!excludedSpeciesIds;
   const canFetch = !needsPermission && nearbyResolved && excludedSpeciesReady;
 
+  // Only read for the super-fave filter, so super-faving from another search's
+  // results doesn't refetch it
+  const superFaves = useStore( storeState => (
+    state.filters.superFavedByMe
+      ? storeState.superFaves
+      : null
+  ) );
+  const superFavedIds = useMemo(
+    ( ) => ( superFaves
+      ? toSuperFavedIds( superFaves )
+      : undefined ),
+    [superFaves],
+  );
+
   const queryParams = useMemo(
     ( ) => buildExploreQueryParams(
       state,
       nearbyCoords,
       currentUserId,
       excludedSpeciesIds,
+      superFavedIds,
     ),
-    [state, nearbyCoords, currentUserId, excludedSpeciesIds],
+    [state, nearbyCoords, currentUserId, excludedSpeciesIds, superFavedIds],
   );
 
   // Taxonomic order is sorted on device, so it loads its results in bigger pages up front
