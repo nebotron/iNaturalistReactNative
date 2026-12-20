@@ -5,11 +5,11 @@ import type {
 import SharedZoomableImage from "components/MediaViewer/SharedZoomableImage";
 import React, {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { PixelRatio } from "react-native";
+import { PixelRatio, StyleSheet } from "react-native";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import { clampToCropPanLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
@@ -26,6 +26,25 @@ const DETAIL_FULL_PX = 4096;
 // How much of the photo around the framed window the sharper copy keeps, so
 // clamping at an edge or a small pan still lands on sharp pixels
 const REGION_MARGIN = 1.2;
+
+const styles = StyleSheet.create( {
+  hidden: { opacity: 0 },
+} );
+
+// Dimensions of photos already drawn, by uri. A grid cell remounts whenever
+// the list recycles it onto a photo (every scroll), and a framed photo can't
+// be framed until its dimensions are known: without these it waited for the
+// image to load each time, drawing the whole photo, zoomed out, in between.
+const MAX_KNOWN_DIMS = 2000;
+const knownDims = new Map<string, { width: number; height: number }>( );
+const rememberDims = ( uri: string, dims: { width: number; height: number } ) => {
+  knownDims.delete( uri );
+  knownDims.set( uri, dims );
+  if ( knownDims.size > MAX_KNOWN_DIMS ) {
+    const oldest = knownDims.keys( ).next( ).value;
+    if ( oldest !== undefined ) knownDims.delete( oldest );
+  }
+};
 
 interface Props {
   uri: string;
@@ -139,19 +158,22 @@ const ObsImageZoomable = ( {
   testID = "ObsList.photo",
 }: Props ) => {
   const zoomRef = useRef<SharedZoomableImageRef | null>( null );
-  const [loadedDims, setLoadedDims] = useState<{ width: number; height: number } | null>( null );
+  const [loadedDims, setLoadedDims] = useState<{ width: number; height: number } | null>(
+    ( ) => knownDims.get( uri ) ?? null,
+  );
   const imageWidth = knownImageWidth || loadedDims?.width || 0;
   const imageHeight = knownImageHeight || loadedDims?.height || 0;
 
   const handleImageDimensionsChange = useCallback(
     ( dims: { width: number; height: number } ) => {
+      rememberDims( uri, dims );
       setLoadedDims( prev => (
         prev?.width === dims.width && prev?.height === dims.height
           ? prev
           : dims
       ) );
     },
-    [],
+    [uri],
   );
 
   const cropPanContext = {
@@ -200,7 +222,14 @@ const ObsImageZoomable = ( {
   // resolving) until the user pinches. With followCrop, any crop different
   // from the one shown is applied.
   const appliedRef = useRef( false );
-  useEffect( ( ) => {
+  // A photo that starts framed stays hidden until it can be framed (its
+  // dimensions are known), so it never shows whole first. One whose crop turns
+  // up later is already showing, whole, and reframes when it does.
+  const [startsFramed] = useState( !!initialCrop );
+  const framed = !startsFramed || ( imageWidth > 0 && imageHeight > 0 );
+  // Before paint, so a photo whose dimensions are already known is drawn
+  // framed from its first frame.
+  useLayoutEffect( ( ) => {
     if ( !initialCrop ) return;
     if ( followCrop ) {
       if ( knownCropsRef.current.some( crop => isSameCrop( crop, initialCrop ) ) ) return;
@@ -281,7 +310,7 @@ const ObsImageZoomable = ( {
       detailRegion={( detail && region ) || undefined}
       onInteractionStart={handleInteractionStart}
       brightness={brightness}
-      style={{ width: size, height: size }}
+      style={[{ width: size, height: size }, !framed && styles.hidden]}
       // scale 1 renders the whole image contained (letterboxed) in the square, so
       // allowing pinch down to 1 lets the user shrink the photo until it fully fits.
       minScale={1}

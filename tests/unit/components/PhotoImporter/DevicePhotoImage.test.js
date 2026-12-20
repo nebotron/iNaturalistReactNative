@@ -76,6 +76,67 @@ describe( "DevicePhotoImage", ( ) => {
       expect( screen.getByTestId( "ObsList.photo" ) ).toBe( photo );
     } );
 
+    describe( "framed", ( ) => {
+      const CROP = {
+        x: 0.25, y: 0.25, w: 0.5, h: 0.5,
+      };
+      const renderFramed = uri => (
+        <DevicePhotoImage
+          uri={uri}
+          cellWidth={100}
+          style={CELL_STYLE}
+          zoomSourceUri={uri}
+          zoomCrop={CROP}
+          onZoomCropChange={jest.fn( )}
+        />
+      );
+      // Native image views drawing the photo; a local file is drawn by
+      // FasterImageView, which carries no role or label of its own
+      const drawnImages = uri => screen.root.findAll( node => (
+        typeof node.type === "string" && node.props.source?.url === uri
+      ) );
+      // The image inside the zoomable photo reports its dimensions
+      const loadPhoto = ( ) => {
+        const native = screen.getByTestId( "ObsList.photo" ).findAll( node => (
+          typeof node.type === "string" && typeof node.props.onSuccess === "function"
+        ) )[0];
+        fireEvent( native, "success", { nativeEvent: { width: 4000, height: 3000 } } );
+      };
+
+      it( "never shows a framed photo whole before its framing is applied", ( ) => {
+        const uri = "file://framed-first-view.jpg";
+        render( renderFramed( uri ) );
+
+        // Nothing drawing the photo shows: not the plain image (the whole
+        // photo), nor the zoomable one, which can't be framed until the
+        // photo's dimensions are known
+        expect( drawnImages( uri ).length ).toBeGreaterThan( 0 );
+        drawnImages( uri ).forEach( image => expect( image ).not.toBeVisible( ) );
+
+        loadPhoto( );
+
+        expect( screen.getByTestId( "ObsList.photo" ) ).toBeVisible( );
+      } );
+
+      it( "shows a framed photo at once when the list remounts its cell", ( ) => {
+        render( renderFramed( "file://framed-scrolled-back.jpg" ) );
+        loadPhoto( );
+        screen.unmount( );
+
+        // Scrolling recycles the cell; the photo's dimensions are remembered,
+        // so it's framed from the first frame rather than waiting to load
+        const uri = "file://framed-scrolled-back.jpg";
+        render( renderFramed( uri ) );
+
+        expect( screen.getByTestId( "ObsList.photo" ) ).toBeVisible( );
+        // Framed before loading: the sharper copy of the framed window, which
+        // can only be placed once the photo's dimensions are known, is there
+        expect(
+          drawnImages( uri ).some( image => image.props.source.cropRect ),
+        ).toBe( true );
+      } );
+    } );
+
     it( "draws a new photo afresh", ( ) => {
       render( renderPinchable( "file://original.jpg", "file://photo.jpg" ) );
       const photo = screen.getByTestId( "ObsList.photo" );

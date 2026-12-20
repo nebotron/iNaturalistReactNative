@@ -167,7 +167,12 @@ const ObsImage = ( {
   if ( displayUri && !showZoomable && plainShownUri !== displayUri ) {
     setPlainShownUri( displayUri );
   }
-  const showPlain = !!displayUri && (
+  // The plain image draws the whole photo, so a photo the caller frames is
+  // left to the zoomable image, which shows only once it's framed: drawing
+  // the plain one first flashed every framed Group Photos cell zoomed out as
+  // the list recycled it on scroll.
+  const framedByCaller = cropControlled && !!zoomCrop;
+  const showPlain = !!displayUri && !framedByCaller && (
     !showZoomable
     || ( plainShownUri === displayUri && zoomLoadedUri !== displayUri )
   );
