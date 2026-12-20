@@ -180,6 +180,7 @@ describe( "frameUncroppedGroupPhotos", ( ) => {
       uri: "file://cropped-2.jpg",
       cropOriginalUri: "file://plain.jpg",
       crop,
+      brightness: 1,
     } );
   } );
 

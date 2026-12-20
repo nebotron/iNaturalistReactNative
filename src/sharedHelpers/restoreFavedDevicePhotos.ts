@@ -70,15 +70,19 @@ const findObsPhoto = (
 // day) and was retried on every Realm write.
 const restoreSource = async (
   photo: RealmPhoto,
-): Promise<{ uri: string; crop?: NormalizedCrop } | null> => {
-  // The uncropped original with the crop over it, as the device had it plus
-  // the edit.
+): Promise<{ uri: string; crop?: NormalizedCrop; brightness?: number } | null> => {
+  // The uncropped, unadjusted original with the crop and brightness over it,
+  // as the device had it plus the edit.
   const original = cropOriginalUriFromPath( photo.cropOriginalLocalFilePath );
   if ( await fileExists( original ) ) {
-    return { uri: original as string, crop: savedNormalizedCrop( photo ) ?? undefined };
+    return {
+      uri: original as string,
+      crop: savedNormalizedCrop( photo ) ?? undefined,
+      brightness: photo.cropBrightness ?? 1,
+    };
   }
-  // Else the observation's photo as it is: already cropped, locally or as
-  // uploaded.
+  // Else the observation's photo as it is: already cropped and brightened,
+  // locally or as uploaded.
   const local = Photo.getLocalPhotoUri( photo.localFilePath );
   if ( await fileExists( local ) ) return { uri: local as string };
   const remote = Photo.displayOriginalPhoto( photo.url );
@@ -99,7 +103,7 @@ const restoreOne = async (
   if ( !source ) return null;
   const local = await ensureLocalImageForCrop( source.uri, "original" );
   return enqueuePhotoLibraryWrite(
-    ( ) => saveLocalPhotoToLibrary( stripFilePrefix( local ), source.crop ),
+    ( ) => saveLocalPhotoToLibrary( stripFilePrefix( local ), source.crop, source.brightness ),
   );
 };
 

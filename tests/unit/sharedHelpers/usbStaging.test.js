@@ -116,7 +116,54 @@ describe( "saveFavedStagedPhotos", ( ) => {
     await staging.saveFavedStagedPhotos( [uri( "1_CROPPED.JPG" )] );
     delete NativeModules.ImageCropper;
 
-    expect( saveCroppedAsset ).toHaveBeenCalledWith( "file:///docs/usbStaging/1_CROPPED.JPG", crop );
+    expect( saveCroppedAsset ).toHaveBeenCalledWith(
+      "file:///docs/usbStaging/1_CROPPED.JPG",
+      crop,
+      1,
+    );
+  } );
+
+  it( "applies the crop's brightness to the edit saved over the original", async ( ) => {
+    const { NativeModules } = jest.requireActual( "react-native" );
+    const saveCroppedAsset = jest.fn( async ( ) => ( { uri: "ph://CROPPED", cropped: true } ) );
+    NativeModules.ImageCropper = { saveCroppedAsset, addAssetsToAlbum: jest.fn( ) };
+    const crop = {
+      x: 0.1, y: 0.2, w: 0.5, h: 0.6,
+    };
+    const staging = loadStaging( );
+    mockFiles = ["1_BRIGHT.JPG", "1_OBS.JPG"];
+    staging.recordStagedImportCrop( uri( "1_BRIGHT.JPG" ), crop, 2 );
+    await staging.saveFavedStagedPhotos( [uri( "1_BRIGHT.JPG" )] );
+    // The observation's own crop and brightness win over the import's
+    staging.recordStagedImportCrop( uri( "1_OBS.JPG" ), crop, 2 );
+    await staging.saveFavedStagedPhotos(
+      [uri( "1_OBS.JPG" )],
+      { [uri( "1_OBS.JPG" )]: crop },
+      { [uri( "1_OBS.JPG" )]: 1.5 },
+    );
+    delete NativeModules.ImageCropper;
+
+    expect( saveCroppedAsset ).toHaveBeenCalledWith( "file:///docs/usbStaging/1_BRIGHT.JPG", crop, 2 );
+    expect( saveCroppedAsset ).toHaveBeenCalledWith( "file:///docs/usbStaging/1_OBS.JPG", crop, 1.5 );
+  } );
+
+  it( "saves an uncropped photo's brightness as an edit too", async ( ) => {
+    const { NativeModules } = jest.requireActual( "react-native" );
+    const saveCroppedAsset = jest.fn( async ( ) => ( { uri: "ph://BRIGHT", cropped: true } ) );
+    NativeModules.ImageCropper = { saveCroppedAsset, addAssetsToAlbum: jest.fn( ) };
+    const staging = loadStaging( );
+    mockFiles = ["1_WHOLE.JPG"];
+    const whole = {
+      x: 0, y: 0, w: 1, h: 1,
+    };
+    await staging.saveFavedStagedPhotos(
+      [uri( "1_WHOLE.JPG" )],
+      { [uri( "1_WHOLE.JPG" )]: whole },
+      { [uri( "1_WHOLE.JPG" )]: 2 },
+    );
+    delete NativeModules.ImageCropper;
+
+    expect( saveCroppedAsset ).toHaveBeenCalledWith( "file:///docs/usbStaging/1_WHOLE.JPG", whole, 2 );
   } );
 } );
 

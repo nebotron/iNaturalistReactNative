@@ -28,6 +28,7 @@ export interface RealmPhoto extends RealmObject {
   cropY?: number;
   cropW?: number;
   cropH?: number;
+  cropBrightness?: number;
 }
 
 export interface RealmSound extends RealmObject {

@@ -51,7 +51,7 @@ export default {
     User,
     Vote,
   ],
-  schemaVersion: 83,
+  schemaVersion: 84,
   path: `${DocumentDirectoryPath}/db.realm`,
   // https://github.com/realm/realm-js/pull/6076 embedded constraints
   migrationOptions: {

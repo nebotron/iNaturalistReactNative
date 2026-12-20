@@ -191,6 +191,7 @@ class ObservationPhoto extends Realm.Object {
         : {
           cropOriginalUri: galleryPhoto.image?.cropOriginalUri,
           crop: galleryPhoto.image?.crop,
+          brightness: galleryPhoto.image?.brightness,
         };
       return ObservationPhoto.new(
         uri,

@@ -21,6 +21,8 @@ interface GroupedPhotoImage {
   key?: string;
   cropOriginalUri?: string;
   crop?: NormalizedCrop;
+  // Exposure gain baked into the cropped file (1 = unchanged)
+  brightness?: number;
 }
 
 interface GroupedPhotoItem {
@@ -69,7 +71,7 @@ async function cropGroupPhotoFile(
   const cropOriginalUri = cropOriginalUriFromPath( cropOriginalPath ) || sourceUri;
   saveAnimalCrop( displayUri, crop );
   return {
-    uri: croppedUri, cropOriginalUri, crop,
+    uri: croppedUri, cropOriginalUri, crop, brightness,
   };
 }
 
@@ -101,7 +103,7 @@ export async function applyGroupPhotosCrop(
     brightness,
   );
   if ( existingPhoto?.originalDevicePhotoUri ) {
-    recordStagedImportCrop( existingPhoto.originalDevicePhotoUri, crop );
+    recordStagedImportCrop( existingPhoto.originalDevicePhotoUri, crop, brightness );
   }
   if ( update.uri ) {
     // The slider reads brightness by uri, so a re-crop of the cropped file

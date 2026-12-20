@@ -208,6 +208,9 @@ class Photo extends Realm.Object {
       ...( cropMetadata?.crop
         ? normalizedCropToStorage( cropMetadata.crop )
         : {} ),
+      ...( cropMetadata?.brightness && cropMetadata.brightness !== 1
+        ? { cropBrightness: cropMetadata.brightness }
+        : {} ),
     };
   }
 
@@ -378,6 +381,9 @@ class Photo extends Realm.Object {
       cropY: "double?",
       cropW: "double?",
       cropH: "double?",
+      // Exposure gain baked into the cropped file (1 or unset = unchanged).
+      // The crop original keeps the unadjusted pixels.
+      cropBrightness: "double?",
       hidden: "bool?",
     },
   };

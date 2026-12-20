@@ -228,13 +228,18 @@ const unfileFromAlbum = async ( realm: Realm, entries: OutboxEntry[] ) => {
   const staged = entries.filter( entry => isUnsavedStagedPhoto( entry.uri ) );
   if ( staged.length > 0 ) {
     const crops: Record<string, NormalizedCrop> = {};
+    const brightnesses: Record<string, number> = {};
     staged.forEach( ( { uri } ) => {
-      const crop = savedNormalizedCrop( obsPhotoFor( realm, uri )?.photo ?? {} );
+      const photo = obsPhotoFor( realm, uri )?.photo;
+      const crop = savedNormalizedCrop( photo ?? {} );
       if ( crop ) crops[uri] = crop;
+      // Unset on photos cropped before it was kept: the import's applies
+      if ( photo?.cropBrightness ) brightnesses[uri] = photo.cropBrightness;
     } );
     const { saved, failed } = await saveFavedStagedPhotos(
       staged.map( entry => entry.uri ),
       crops,
+      brightnesses,
     );
     // New assets the photo picker would otherwise offer for import again.
     if ( saved.length > 0 && !realm.isClosed ) recordUploadedDevicePhotoUris( realm, saved );

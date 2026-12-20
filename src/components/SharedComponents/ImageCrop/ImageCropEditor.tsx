@@ -883,6 +883,9 @@ const ImageCropEditor = ( ) => {
               localFilePath: resizedPath,
               cropOriginalLocalFilePath,
               ...Photo.cropMetadataFromNormalizedCrop( crop ),
+              // Baked into the cropped file, not the crop original, so a save
+              // to Photos can apply it as an edit over the original
+              cropBrightness: brightness,
               _updated_at: new Date( ),
             },
           };

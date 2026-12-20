@@ -80,7 +80,7 @@ describe( "restoreFavedDevicePhotos", ( ) => {
 
     const { saved } = await restoreFavedDevicePhotos( realm, ["ph://GONE"], identity );
 
-    expect( mockSave ).toHaveBeenCalledWith( "/caches/downloaded.jpg", undefined );
+    expect( mockSave ).toHaveBeenCalledWith( "/caches/downloaded.jpg", undefined, undefined );
     expect( saved ).toEqual( ["ph://RESTORED"] );
     expect( restoredUriFor( "ph://GONE" ) ).toEqual( "ph://RESTORED" );
   } );
@@ -131,6 +131,33 @@ describe( "restoreFavedDevicePhotos", ( ) => {
     expect( mockSave ).toHaveBeenCalledWith(
       `${photoUploadPath}/orig.jpg`,
       expect.objectContaining( { x: 0.1, w: 0.5 } ),
+      1,
+    );
+  } );
+
+  it( "saves the crop's brightness as part of the edit, not into the original", async ( ) => {
+    mockExisting.mockResolvedValue( [] );
+    const { photoUploadPath } = require( "appConstants/paths" );
+    mockFiles.add( `${photoUploadPath}/orig.jpg` );
+    const realm = realmWith( [{
+      originalDevicePhotoUri: "ph://BRIGHT",
+      photo: {
+        url: "https://static.inaturalist.org/photos/1/square.jpg",
+        cropOriginalLocalFilePath: "photoUploads/orig.jpg",
+        cropX: 0.1,
+        cropY: 0.2,
+        cropW: 0.5,
+        cropH: 0.6,
+        cropBrightness: 2,
+      },
+    }] );
+
+    await restoreFavedDevicePhotos( realm, ["ph://BRIGHT"], identity );
+
+    expect( mockSave ).toHaveBeenCalledWith(
+      `${photoUploadPath}/orig.jpg`,
+      expect.objectContaining( { x: 0.1, w: 0.5 } ),
+      2,
     );
   } );
 
@@ -151,7 +178,7 @@ describe( "restoreFavedDevicePhotos", ( ) => {
 
     await restoreFavedDevicePhotos( realm, ["ph://SWEPT"], identity );
 
-    expect( mockSave ).toHaveBeenCalledWith( "/caches/downloaded.jpg", undefined );
+    expect( mockSave ).toHaveBeenCalledWith( "/caches/downloaded.jpg", undefined, undefined );
   } );
 
   it( "stops trying a photo that keeps failing", async ( ) => {

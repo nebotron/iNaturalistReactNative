@@ -4141,24 +4141,35 @@ static NSData *losslessCroppedJpegData( NSString *path, NSDictionary **savedCrop
   return [NSData dataWithBytesNoCopy:result.data length:result.length freeWhenDone:YES];
 }
 
-// Saves an original image file to Photos with a crop applied as a PhotoKit
-// edit: the asset keeps the full original, shows the cropped render, and the
-// Photos app's Revert brings the full image back. crop is normalized
+// Saves an original image file to Photos with a crop and an exposure gain
+// (brightness, 1 = unchanged) applied as a PhotoKit edit: the asset keeps the
+// full, unadjusted original, shows the cropped and adjusted render, and the
+// Photos app's Revert brings the original back. crop is normalized
 // {x, y, w, h} in display orientation. Resolves the new asset's ph:// URI,
-// whether the crop was applied, and, when its render was re-encoded rather
+// whether the edit was applied, and, when its render was re-encoded rather
 // than copied losslessly, why (losslessSkipped).
 RCT_EXPORT_METHOD( saveCroppedAsset
                   : ( NSString * )fileUri crop
-                  : ( NSDictionary * )crop resolver
+                  : ( NSDictionary * )crop brightness
+                  : ( nonnull NSNumber * )brightness resolver
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
   dispatch_async( photoSaveQueue( ), ^{
     NSString *input = [fileUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
     NSURL *inputURL = [NSURL fileURLWithPath:input];
+    float gain = [brightness floatValue];
+    if ( !isfinite( gain ) || gain <= 0 ) gain = 1.0f;
     NSDictionary *savedCrop = crop;
     NSString *losslessSkipped = nil;
-    __block NSData *data = losslessCroppedJpegData( input, &savedCrop, &losslessSkipped );
+    // A lossless copy keeps the original's pixels as they are, so it can't
+    // carry a brightness change: an adjusted crop is always rendered.
+    __block NSData *data = nil;
+    if ( gain == 1.0f ) {
+      data = losslessCroppedJpegData( input, &savedCrop, &losslessSkipped );
+    } else {
+      losslessSkipped = @"brightness";
+    }
     int attempts = 0;
     if ( !data ) {
       // Decoded whole and re-encoded at full size and quality: the render
@@ -4185,7 +4196,7 @@ RCT_EXPORT_METHOD( saveCroppedAsset
             [crop[@"x"] doubleValue] * w, [crop[@"y"] doubleValue] * h,
             [crop[@"w"] doubleValue] * w, [crop[@"h"] doubleValue] * h ) );
           data = croppedJpegData( image, CGRectIntersection( rect, CGRectMake( 0, 0, w, h ) ),
-                                  srcMeta, 1.0f, 0 );
+                                  srcMeta, gain, 0 );
           return data != nil;
         }
       } );
@@ -4201,12 +4212,14 @@ RCT_EXPORT_METHOD( saveCroppedAsset
       reject( @"CROP_FAILED", @"Could not write cropped image", nil );
       return;
     }
-    // The region the render holds, so Photos' editor opens on it
+    // The region the render holds, so Photos' editor opens on it, and the
+    // exposure gain baked into it
     NSData *adjustment = [NSJSONSerialization dataWithJSONObject:@{
       @"crop": @{
         @"x": savedCrop[@"x"], @"y": savedCrop[@"y"],
         @"w": savedCrop[@"w"], @"h": savedCrop[@"h"],
       },
+      @"brightness": @( gain ),
     } options:0 error:nil];
 
     dispatch_async( dispatch_get_main_queue(), ^{

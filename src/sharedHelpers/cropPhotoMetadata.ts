@@ -15,6 +15,8 @@ interface CropOriginalStorage {
 export interface GroupedPhotoCropMetadata {
   cropOriginalUri?: string;
   crop?: NormalizedCrop;
+  // Exposure gain baked into the cropped file (1 = unchanged)
+  brightness?: number;
 }
 
 export function savedNormalizedCrop(

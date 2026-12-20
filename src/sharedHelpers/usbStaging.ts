@@ -45,6 +45,8 @@ const savedKey = ( name: string ) => `saved/${name}`;
 // local-only and can be lost (e.g. to a re-download), so a faved photo would
 // otherwise be saved to Photos uncropped.
 const cropKey = ( name: string ) => `crop/${name}`;
+// Staged name → the brightness gain baked into its import crop, when not 1.
+const brightnessKey = ( name: string ) => `brightness/${name}`;
 // Staged name → when its retention clock started.
 const clockKey = ( name: string ) => `clock/${name}`;
 // The names whose clocks started on each day, as numbered entries, so adding
@@ -100,10 +102,21 @@ export const stagedPathFor = ( relativePath: string ) => (
 
 const stagedNameFromUri = ( uri: string ) => uri.match( /\/usbStaging\/([^/]+)$/ )?.[1];
 
-export const recordStagedImportCrop = ( uri: string, crop: NormalizedCrop ) => {
+const getImportBrightness = ( name: string ) => store.getNumber( brightnessKey( name ) );
+
+export const recordStagedImportCrop = (
+  uri: string,
+  crop: NormalizedCrop,
+  brightness = 1,
+) => {
   const name = stagedNameFromUri( uri );
   if ( !name ) return;
   store.set( cropKey( name ), JSON.stringify( crop ) );
+  if ( brightness !== 1 ) {
+    store.set( brightnessKey( name ), brightness );
+  } else {
+    store.delete( brightnessKey( name ) );
+  }
 };
 
 // The Photos asset a staged photo URI was saved as, or the URI itself.
@@ -174,6 +187,7 @@ const { ImageCropper } = NativeModules as {
     saveCroppedAsset?: (
       uri: string,
       crop: NormalizedCrop,
+      brightness: number,
     ) => Promise<{
       uri: string;
       cropped: boolean;
@@ -191,20 +205,38 @@ const isFullFrame = ( {
   x <= 0.001 && y <= 0.001 && w >= 0.999 && h >= 0.999
 );
 
-// Saves a local photo to Photos, cropped as it is on its observation. On iOS
-// the crop is a PhotoKit edit over the full original, so Revert in Photos
-// recovers the whole image, and a JPEG's crop is copied from the original
-// without re-encoding. Resolves the new asset's ph:// URI.
-export const saveLocalPhotoToLibrary = async ( path: string, crop?: NormalizedCrop ) => {
-  if ( crop && !isFullFrame( crop ) && Platform.OS === "ios" && ImageCropper?.saveCroppedAsset ) {
-    const { uri, cropped, losslessSkipped } = await ImageCropper.saveCroppedAsset(
+const FULL_FRAME: NormalizedCrop = {
+  x: 0, y: 0, w: 1, h: 1,
+};
+
+// Saves a local photo to Photos, cropped and brightened as it is on its
+// observation (brightness is the exposure gain, 1 = unchanged). On iOS the
+// crop and brightness are a PhotoKit edit over the untouched original, so
+// Revert in Photos recovers the original image, and an unbrightened JPEG's
+// crop is copied from the original without re-encoding. Resolves the new
+// asset's ph:// URI.
+export const saveLocalPhotoToLibrary = async (
+  path: string,
+  crop?: NormalizedCrop,
+  brightness = 1,
+) => {
+  const adjusted = brightness !== 1 && brightness > 0;
+  const cropped = !!crop && !isFullFrame( crop );
+  if ( ( cropped || adjusted ) && Platform.OS === "ios" && ImageCropper?.saveCroppedAsset ) {
+    const { uri, cropped: edited, losslessSkipped } = await ImageCropper.saveCroppedAsset(
       `file://${path}`,
-      crop,
+      crop ?? FULL_FRAME,
+      adjusted
+        ? brightness
+        : 1,
     );
     // The original still landed whole; only the edit over it didn't.
-    if ( !cropped ) logger.warn( `Saved a faved USB photo to Photos without its crop: ${uri}` );
+    if ( !edited ) logger.warn( `Saved a faved photo to Photos without its edit: ${uri}` );
     // Raws and HEICs are always rendered; a JPEG should have been copied
-    if ( losslessSkipped && !["camera raw", "not a JPEG"].includes( losslessSkipped ) ) {
+    if (
+      losslessSkipped
+      && !["camera raw", "not a JPEG", "brightness"].includes( losslessSkipped )
+    ) {
       logger.info( `USB staging: re-encoded a faved JPEG's crop (${losslessSkipped})` );
     }
     await ImageCropper.addAssetsToAlbum?.( [uri], SHARED_LIBRARY_ALBUM_TITLE );
@@ -255,12 +287,14 @@ const logStagingBreakdown = (
 };
 
 // Saves the staged photos among a faved observation's device photos to
-// Photos, each once, cropped as it is on the observation (crops: device photo
-// URI → crop). Resolves the new assets' URIs, and the device photos whose save
-// failed and should be tried again.
+// Photos, each once, cropped and brightened as it is on the observation
+// (crops: device photo URI → crop; brightnesses: device photo URI → the
+// exposure gain baked into that crop). Resolves the new assets' URIs, and the
+// device photos whose save failed and should be tried again.
 export const saveFavedStagedPhotos = async (
   deviceUris: string[],
   crops: Record<string, NormalizedCrop> = {},
+  brightnesses: Record<string, number> = {},
 ): Promise<{ saved: string[]; failed: string[] }> => {
   const saved: string[] = [];
   const failed: string[] = [];
@@ -276,9 +310,12 @@ export const saveFavedStagedPhotos = async (
       ?? getImportCrop( name )
       ?? getAnimalCrop( `file://${path}` )
       ?? undefined;
+    // The exposure gain baked into that crop: the observation's, else the
+    // import's (observations from before the observation kept it).
+    const brightness = brightnesses[uri] ?? getImportBrightness( name ) ?? 1;
     // eslint-disable-next-line no-await-in-loop
     const ok = await enqueuePhotoLibraryWrite(
-      ( ) => saveLocalPhotoToLibrary( path, crop ),
+      ( ) => saveLocalPhotoToLibrary( path, crop, brightness ),
     ).then( savedUri => {
       if ( savedUri ) saved.push( savedUri );
       // Recorded even without a URI, so it's saved once, not on every fave.
@@ -346,6 +383,7 @@ export const expireStagedPhotos = async (
           await unlink( `${usbStagingPath}/${name}` ).catch( ( ) => undefined );
           store.delete( clockKey( name ) );
           store.delete( cropKey( name ) );
+          store.delete( brightnessKey( name ) );
           removed.add( name );
         }
         store.delete( dueKey( day, index ) );
