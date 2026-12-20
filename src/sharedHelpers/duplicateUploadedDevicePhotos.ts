@@ -7,6 +7,7 @@ import {
   getGalleryAssetDevicePhotoUri,
   normalizeDevicePhotoUri,
 } from "sharedHelpers/getOriginalDevicePhotoUri";
+import { recordMyObsUpdate, recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 
 // getPreviouslyUploadedDevicePhotoUrisSet walks every saved observation's
@@ -15,15 +16,17 @@ import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 // changed in between (a background burst on build 1122.21 spent 87% of its JS
 // samples here). So the full set is kept per Realm and kept up to date by
 // Realm's own notifications, which cover every writer (creations and deletions
-// always notify; modifications only for the key path read here). New
-// observations and index rows are added to it; a deletion or a changed photo
-// list drops it, since what it took away can't be told from the set.
+// always notify; modifications only for the key path read here).
+//
+// It is kept per observation (by uuid), so a changed photo list or a deleted
+// observation is folded in without walking every observation again. Dropping
+// the set for those instead meant every Group Photos save (which edits the
+// observations it just created) left the next import to walk all ~8,300
+// observations synchronously in the tap that opens the crop editor: 62% of
+// that transition's JS samples on build 1215. Folding a change in twice does
+// no harm, since each one sets an observation's URIs rather than adding them.
 // recordUploadedDevicePhotoUris adds its rows at once, since its callers ask
 // again right after it, before any notification arrives.
-//
-// Dropping it for new observations too meant the picker opened right after an
-// import walked every saved observation during its first render (the import
-// saves in the background), on top of a library read already slowed by it.
 export const getDevicePhotoUrisFromObservation = (
   observation: Pick<RealmObservation, "observationPhotos">,
 ): string[] => (
@@ -32,25 +35,70 @@ export const getDevicePhotoUrisFromObservation = (
     .filter( ( uri ): uri is string => !!uri )
 );
 
+type ObservationWithUris = Pick<RealmObservation, "uuid" | "observationPhotos">
+  & { isValid?: ( ) => boolean };
+
+interface UriSetState {
+  // Index rows, which are never deleted except by forgetUploadedDevicePhotoUris
+  indexed: Set<string>;
+  // Observations holding at least one device photo URI, by uuid
+  byObservation: Map<string, { observation: ObservationWithUris; uris: string[] }>;
+  // How many of those observations hold each URI
+  observationUriCounts: Map<string, number>;
+}
+
 const OBSERVATION_URI_KEY_PATHS = ["observationPhotos.originalDevicePhotoUri"];
+// Its name in perf_myobs_walk: full walks, and why a cached set was dropped
+const URI_SET_WALK = "uploadedUriSet";
 let uriSetCache: {
   realm: Realm;
-  uris: Set<string> | null;
+  state: UriSetState | null;
   stopListening: ( ) => void;
 } | null = null;
 
-const invalidateUriSetCache = ( realm?: Realm ) => {
-  if ( uriSetCache && ( !realm || uriSetCache.realm === realm ) ) uriSetCache.uris = null;
+const dropUriSetCache = ( realm: Realm, reason: string ) => {
+  if ( uriSetCache?.realm !== realm || !uriSetCache.state ) return;
+  uriSetCache.state = null;
+  recordMyObsUpdate( `${URI_SET_WALK}Dropped.${reason}` );
 };
 
-// Into the set, if one is cached: one that isn't is walked afresh with these
-// already in Realm.
+const cachedStateFor = ( realm: Realm ) => ( uriSetCache?.realm === realm
+  ? uriSetCache.state
+  : null );
+
+const countUris = ( counts: Map<string, number>, uris: string[], delta: number ) => {
+  uris.forEach( uri => {
+    const count = ( counts.get( uri ) ?? 0 ) + delta;
+    if ( count > 0 ) {
+      counts.set( uri, count );
+    } else {
+      counts.delete( uri );
+    }
+  } );
+};
+
+// Sets an observation's URIs to what it holds now
+const setObservationUris = ( state: UriSetState, observation: ObservationWithUris ) => {
+  const { uuid } = observation;
+  const previous = state.byObservation.get( uuid );
+  if ( previous ) countUris( state.observationUriCounts, previous.uris, -1 );
+  const uris = [...new Set( getDevicePhotoUrisFromObservation( observation ) )];
+  if ( uris.length === 0 ) {
+    state.byObservation.delete( uuid );
+    return;
+  }
+  state.byObservation.set( uuid, { observation, uris } );
+  countUris( state.observationUriCounts, uris, 1 );
+};
+
+// Into the index part of the set, if one is cached: one that isn't is walked
+// afresh with these already in Realm.
 const addToUriSetCache = ( realm: Realm, uris: ( string | null | undefined )[] ) => {
-  if ( uriSetCache?.realm !== realm || !uriSetCache.uris ) return;
-  const cached = uriSetCache.uris;
+  const state = cachedStateFor( realm );
+  if ( !state ) return;
   uris.forEach( uri => {
     const normalized = normalizeDevicePhotoUri( uri );
-    if ( normalized ) cached.add( normalized );
+    if ( normalized ) state.indexed.add( normalized );
   } );
 };
 
@@ -70,22 +118,37 @@ const cacheFor = ( realm: Realm ) => {
     collection,
     changes,
   ) => {
-    if ( changes.deletions.length > 0 || changes.newModifications.length > 0 ) {
-      invalidateUriSetCache( realm );
-      return;
+    const state = cachedStateFor( realm );
+    if ( !state ) return;
+    const changed = changes.deletions.length + changes.insertions.length
+      + changes.newModifications.length;
+    if ( changed === 0 ) return;
+    recordMyObsUpdate( URI_SET_WALK );
+    if ( changes.deletions.length > 0 ) {
+      // Deleted observations can't be read back, but the ones holding URIs
+      // are tracked, and those report themselves invalid
+      const tracked = [...state.byObservation.values( )];
+      if ( tracked.some( ( { observation } ) => typeof observation.isValid !== "function" ) ) {
+        dropUriSetCache( realm, "untrackableDeletion" );
+        return;
+      }
+      tracked.forEach( ( { observation, uris } ) => {
+        if ( observation.isValid?.( ) ) return;
+        countUris( state.observationUriCounts, uris, -1 );
+        state.byObservation.delete( observation.uuid );
+      } );
     }
-    addToUriSetCache( realm, changes.insertions.flatMap( index => ( collection[index]
-      ? getDevicePhotoUrisFromObservation( collection[index] )
-      : [] ) ) );
+    [...changes.insertions, ...changes.newModifications].forEach( index => {
+      const observation = collection[index];
+      if ( observation ) setObservationUris( state, observation );
+    } );
   };
   const onIndexedChange: Realm.CollectionChangeCallback<UploadedDevicePhotoUri> = (
     collection,
     changes,
   ) => {
-    if ( changes.deletions.length > 0 ) {
-      invalidateUriSetCache( realm );
-      return;
-    }
+    // Deleted rows are ignored: only forgetUploadedDevicePhotoUris deletes
+    // them, and it takes them out of the set itself.
     // A modified row is one recorded again (uri is its primary key)
     addToUriSetCache( realm, [...changes.insertions, ...changes.newModifications]
       .map( index => collection[index]?.uri ) );
@@ -94,7 +157,7 @@ const cacheFor = ( realm: Realm ) => {
   indexed.addListener( onIndexedChange );
   uriSetCache = {
     realm,
-    uris: null,
+    state: null,
     stopListening: ( ) => {
       if ( realm.isClosed ) return;
       observations.removeListener( onObservationsChange );
@@ -160,6 +223,10 @@ export const forgetUploadedDevicePhotoUris = (
       }
     } );
   }, "forgetting uploaded device photo URIs" );
+  const state = cachedStateFor( realm );
+  if ( forgotten && state ) {
+    normalizedUris.forEach( uri => state.indexed.delete( uri ) );
+  }
   // Shown in the photo picker again, maybe above where it resumes
   if ( forgotten ) clearGalleryResume( );
 };
@@ -174,31 +241,50 @@ export const recordUploadedDevicePhotoUrisFromObservation = (
   );
 };
 
-const collectPreviouslyUploadedDevicePhotoUris = (
+// Every index row, and every saved observation's device photo URIs, but the
+// excluded ones
+const collectUriSetState = (
   realm: Realm,
   excludeObservationUuids: string[],
-): Set<string> => {
-  const previouslyUploadedUris = new Set<string>( );
+): UriSetState => {
+  const startedAt = Date.now( );
+  const state: UriSetState = {
+    indexed: new Set( ),
+    byObservation: new Map( ),
+    observationUriCounts: new Map( ),
+  };
 
   realm.objects<UploadedDevicePhotoUri>( UploadedDevicePhotoUri.schema.name )
     .forEach( record => {
       const uri = normalizeDevicePhotoUri( record.uri );
       if ( uri ) {
-        previouslyUploadedUris.add( uri );
+        state.indexed.add( uri );
       }
     } );
 
   const savedObservations = realm.objects<RealmObservation>( "Observation" )
     .filtered( "NOT ( uuid IN $0 )", excludeObservationUuids );
 
+  let observationCount = 0;
   savedObservations.forEach( observation => {
-    getDevicePhotoUrisFromObservation( observation ).forEach( uri => {
-      previouslyUploadedUris.add( uri );
-    } );
+    observationCount += 1;
+    setObservationUris( state, observation );
   } );
 
-  return previouslyUploadedUris;
+  recordMyObsWalk(
+    excludeObservationUuids.length === 0
+      ? URI_SET_WALK
+      : `${URI_SET_WALK}Uncached`,
+    Date.now( ) - startedAt,
+    observationCount,
+  );
+  return state;
 };
+
+const uriSetFromState = ( state: UriSetState ) => new Set( [
+  ...state.indexed,
+  ...state.observationUriCounts.keys( ),
+] );
 
 export const getPreviouslyUploadedDevicePhotoUrisSet = (
   realm: Realm,
@@ -207,10 +293,10 @@ export const getPreviouslyUploadedDevicePhotoUrisSet = (
   const cache = excludeObservationUuids.length === 0
     ? cacheFor( realm )
     : null;
-  if ( !cache ) return collectPreviouslyUploadedDevicePhotoUris( realm, excludeObservationUuids );
-  cache.uris ??= collectPreviouslyUploadedDevicePhotoUris( realm, [] );
-  // A copy, so a caller adding to its set can't change anyone else's
-  return new Set( cache.uris );
+  if ( !cache ) return uriSetFromState( collectUriSetState( realm, excludeObservationUuids ) );
+  cache.state ??= collectUriSetState( realm, [] );
+  // A new set, so a caller adding to it can't change anyone else's
+  return uriSetFromState( cache.state );
 };
 
 // The same for a single photo, against a set the caller already has. An import

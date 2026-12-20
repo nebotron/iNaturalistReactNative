@@ -394,7 +394,9 @@ const PhotoLibrary = ( ) => {
 
     // Read once for the whole import: the set walks every saved observation,
     // and marking each photo as it lands would otherwise walk them per photo.
-    const previouslyUploadedUris = getPreviouslyUploadedDevicePhotoUrisSet( realm );
+    // Read when the first photo lands rather than here, which runs in the tap
+    // right after navigating to the crop editor and held up its first render.
+    let previouslyUploadedUris: Set<string> | null = null;
     const importedUris: string[] = [];
     const unsettled = new Set<PhotoNode>( [...photoNodes, ...videoNodes] );
     const copyTimings: CopyTiming[] = [];
@@ -419,6 +421,7 @@ const PhotoLibrary = ( ) => {
           settle( node, null );
           return;
         }
+        previouslyUploadedUris ??= getPreviouslyUploadedDevicePhotoUrisSet( realm );
         const photo = markDuplicatePhotoFromLibrary(
           previouslyUploadedUris,
           copied,

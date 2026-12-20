@@ -822,12 +822,16 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
         : null,
     };
   } ),
-  updateObservationKeys: ( keysAndValues, setUnsavedChanges = true ) => set( state => ( {
-    observations: updateObservationKeysWithState( keysAndValues, state ),
-    currentObservation:
-      updateObservationKeysWithState( keysAndValues, state )[state.currentObservationIndex],
-    unsavedChanges: !!setUnsavedChanges,
-  } ) ),
+  // Worked out once: each pass converts the values (a Realm taxon, in bulk ID)
+  // and the current observation to plain objects
+  updateObservationKeys: ( keysAndValues, setUnsavedChanges = true ) => set( state => {
+    const observations = updateObservationKeysWithState( keysAndValues, state );
+    return {
+      observations,
+      currentObservation: observations[state.currentObservationIndex],
+      unsavedChanges: !!setUnsavedChanges,
+    };
+  } ),
   // For situations where a consumer needs access to this part of state
   // immediately, not after a couple render cycles
   getCurrentObservation: ( ) => get( ).currentObservation,

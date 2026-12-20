@@ -1,3 +1,4 @@
+import { Realm } from "@realm/react";
 import useStore from "stores/useStore";
 import factory from "tests/factory";
 
@@ -74,6 +75,33 @@ describe( "observation flow slice", ( ) => {
       const state = useStore.getState( );
       expect( state.currentObservationIndex ).toBe( 1 );
       expect( state.currentObservation?.uuid ).toBe( obs1.uuid );
+    } );
+  } );
+
+  describe( "updateObservationKeys", ( ) => {
+    // Picking a species in bulk ID passes the Realm taxon itself
+    it( "converts a Realm value once and shares the result with currentObservation", ( ) => {
+      const obs0 = factory( "LocalObservation", { uuid: "obs-0" } );
+      const obs1 = factory( "LocalObservation", { uuid: "obs-1" } );
+      useStore.setState( {
+        observations: [obs0, obs1],
+        currentObservationIndex: 1,
+        currentObservation: obs1,
+      } );
+      const taxon = Object.create( Realm.Object.prototype );
+      taxon.toJSON = jest.fn( ( ) => ( { id: 47126, name: "Plantae" } ) );
+
+      useStore.getState( ).updateObservationKeys( { taxon } );
+
+      const state = useStore.getState( );
+      expect( taxon.toJSON ).toHaveBeenCalledTimes( 1 );
+      expect( state.currentObservation ).toBe( state.observations[1] );
+      expect( state.currentObservation ).toEqual( expect.objectContaining( {
+        uuid: "obs-1",
+        taxon: { id: 47126, name: "Plantae" },
+      } ) );
+      expect( state.observations[0] ).toBe( obs0 );
+      expect( state.unsavedChanges ).toBe( true );
     } );
   } );
 

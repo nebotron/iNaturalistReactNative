@@ -106,6 +106,9 @@ const GALLERY_INCLUDE: GalleryInclude = Platform.OS === "android"
   ? ["filename", "fileSize", "filepath", "imageSize", "location"]
   : ["filename", "fileSize", "imageSize", "location"];
 
+// How long newly saved photos wait to be folded into the imported set
+const IMPORTED_URIS_BATCH_MS = 300;
+
 const getSelectionKey = ( node: PhotoNode ) => node.image.uri;
 
 const readImportedKeys = ( realm: Realm ) => new Set(
@@ -239,14 +242,27 @@ const PhotoGallery = ( {
   // screen sitting open in the tab stack. Additions are folded in one change
   // at a time, since recomputing the whole set means walking every saved
   // observation.
+  //
+  // An import records its photos one at a time, so the additions are batched
+  // for a moment: each new set re-renders the screen and re-derives the grid,
+  // and that ran once per photo behind the crop editor.
   useEffect( ( ) => {
-    const addUris = ( uris: ( string | null )[] ) => {
-      const newUris = uris.filter( ( uri ): uri is string => !!uri ).map( devicePhotoKey );
-      if ( newUris.length === 0 ) return;
+    let pending: string[] = [];
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    const flush = ( ) => {
+      flushTimer = null;
+      const newUris = pending;
+      pending = [];
       setImportedUris( prev => {
         if ( newUris.every( uri => prev.has( uri ) ) ) return prev;
         return new Set( [...prev, ...newUris] );
       } );
+    };
+    const addUris = ( uris: ( string | null )[] ) => {
+      const newUris = uris.filter( ( uri ): uri is string => !!uri ).map( devicePhotoKey );
+      if ( newUris.length === 0 ) return;
+      pending.push( ...newUris );
+      flushTimer ??= setTimeout( flush, IMPORTED_URIS_BATCH_MS );
     };
 
     const uploadedRecords = realm.objects( "UploadedDevicePhotoUri" );
@@ -272,6 +288,7 @@ const PhotoGallery = ( {
     uploadedRecords.addListener( uploadedListener );
     observations.addListener( observationListener );
     return ( ) => {
+      if ( flushTimer ) clearTimeout( flushTimer );
       uploadedRecords.removeListener( uploadedListener );
       observations.removeListener( observationListener );
     };
@@ -788,6 +805,13 @@ const PhotoGallery = ( {
     gridItemWidth,
   ] );
 
+  // A new object each render made FlashList re-render every visible cell on
+  // every render of this screen
+  const gridExtraData = useMemo(
+    ( ) => ( { selectedUris, importedUris } ),
+    [selectedUris, importedUris],
+  );
+
   const getPhotoUri = useCallback( ( item: PhotoGalleryListItem ) => ( item.type === "photo"
     ? item.node.image.uri
     : undefined ), [] );
@@ -868,7 +892,7 @@ const PhotoGallery = ( {
         renderPhoto={renderPhoto}
         getPhotoUri={getPhotoUri}
         onEndReached={loadMore}
-        extraData={{ selectedUris, importedUris }}
+        extraData={gridExtraData}
       />
       {fillingFirstScreen && (
         <View

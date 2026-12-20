@@ -38,6 +38,7 @@ import {
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { clearCropSources } from "sharedHelpers/imageCropPreload";
 import { log } from "sharedHelpers/logger";
+import mapWithConcurrency from "sharedHelpers/mapWithConcurrency";
 import { awaitPendingGroupPhotoCrops } from "sharedHelpers/pendingGroupPhotoCrops";
 import type { PrefetchTimings } from "sharedHelpers/prefetchObservationSuggestions";
 import {
@@ -588,6 +589,11 @@ const GroupPhotosContainer = ( ) => {
     // photo had been resized and saved — by which time the user was already
     // looking at Suggestions.
     const BATCH_SIZE = 10;
+    // Groups resized at once within a batch. With all ten at once the resizes
+    // added up to 3.1x the wall time (34 imports, Dec 19-20): only about three
+    // made progress and the rest waited, at up to 11 s per 32 MP photo, each
+    // holding its decoded image meanwhile.
+    const CREATE_CONCURRENCY = 3;
     // Prefetches go through shared queues (on-device one at a time, online
     // three at a time), so every batch's CV work can be handed off as it lands.
     const prefetches: Promise<PrefetchTimings>[] = [];
@@ -609,15 +615,24 @@ const GroupPhotosContainer = ( ) => {
       for ( let i = 0; i < groupsToImport.length; i += BATCH_SIZE ) {
         const batch = groupsToImport.slice( i, i + BATCH_SIZE );
         // eslint-disable-next-line no-await-in-loop
-        const batchResults = await Promise.allSettled(
-          batch.map( async ( group, batchIndex ) => {
-            // Photos nobody framed are imported at the framing the grid drew
-            const framed = await frameUncroppedGroupPhotos(
-              group,
-              ( storedGroups[i + batchIndex]?.photos || [] ).map( photo => photo.image.uri ),
-            );
-            return createObservationFromGroupedMedia( framed, createTimings );
-          } ),
+        const batchResults = await mapWithConcurrency(
+          batch,
+          CREATE_CONCURRENCY,
+          async ( group, batchIndex ): Promise<PromiseSettledResult<RealmObservationPojo>> => {
+            try {
+              // Photos nobody framed are imported at the framing the grid drew
+              const framed = await frameUncroppedGroupPhotos(
+                group,
+                ( storedGroups[i + batchIndex]?.photos || [] ).map( photo => photo.image.uri ),
+              );
+              return {
+                status: "fulfilled",
+                value: await createObservationFromGroupedMedia( framed, createTimings ),
+              };
+            } catch ( reason ) {
+              return { status: "rejected", reason };
+            }
+          },
         );
         endStep( "createMs" );
         const observationsToSave: RealmObservationPojo[] = [];

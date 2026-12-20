@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type {
   AnimatableValue,
   AnimationCallback,
@@ -53,26 +53,38 @@ export const useAnimationEnd = (
   onResetAnimationEnd?: OnResetAnimationEndCallback,
 ) => {
   const endValues = useSharedValue<InteractionEndValues>( {} );
+  // Called through a stable function, so a new callback from the parent each
+  // render doesn't make reset (and every gesture built on it) new as well
+  const onResetAnimationEndRef = useRef( onResetAnimationEnd );
+  useEffect( ( ) => {
+    onResetAnimationEndRef.current = onResetAnimationEnd;
+  }, [onResetAnimationEnd] );
+  const hasOnResetAnimationEnd = !!onResetAnimationEnd;
+  const callOnResetAnimationEnd = useCallback(
+    ( ...args: Parameters<OnResetAnimationEndCallback> ) => (
+      onResetAnimationEndRef.current?.( ...args ) ),
+    [],
+  );
 
   const onAnimationEnd: OnAnimationEndCallback = useCallback(
     ( interactionId, value, lastValue, finished, current ) => {
       "worklet";
 
-      if ( onResetAnimationEnd ) {
+      if ( hasOnResetAnimationEnd ) {
         const currentEndValues = endValues.value[interactionId] || {};
         currentEndValues[value] = { lastValue, finished, current };
         if ( isAnimationComplete( currentEndValues ) ) {
           const completed = !Object.values( currentEndValues ).some(
             item => !item.finished,
           );
-          runOnJS( onResetAnimationEnd )( completed, currentEndValues );
+          runOnJS( callOnResetAnimationEnd )( completed, currentEndValues );
           delete endValues.value[interactionId];
         } else {
           endValues.value[interactionId] = currentEndValues;
         }
       }
     },
-    [onResetAnimationEnd, endValues.value],
+    [callOnResetAnimationEnd, endValues, hasOnResetAnimationEnd],
   );
 
   return { onAnimationEnd };

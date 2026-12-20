@@ -3,7 +3,7 @@ import DevicePhotoImage from "components/PhotoImporter/DevicePhotoImage";
 import DuplicateUploadBadge from
   "components/SharedComponents/DuplicateUploadBadge/DuplicateUploadBadge";
 import { View } from "components/styledComponents";
-import React, { useCallback } from "react";
+import React, { memo, useCallback } from "react";
 import type { ViewStyle } from "react-native";
 import { Text } from "react-native";
 import { useTranslation } from "sharedHooks";
@@ -62,4 +62,7 @@ const PhotoGalleryImage = ( {
   );
 };
 
-export default PhotoGalleryImage;
+// Memoized: an import running behind the crop editor updates the picker once
+// per photo, and every update used to re-render every visible cell (13% of
+// the JS samples on ImageCropEditor in build 1215).
+export default memo( PhotoGalleryImage );
