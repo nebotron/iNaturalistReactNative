@@ -483,81 +483,92 @@ const MediaViewer = ( {
         hidden={!uriToCrop && !chromeShown}
         showHideTransition="fade"
       />
-      {uriToCrop
-        ? (
-          <View
-            className="flex-1"
-            style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
+      {/* The viewer stays mounted under the cropper, so closing the cropper
+          returns to the same photo, thumbnail scroll and zoom as before */}
+      <View
+        className="flex-1"
+        accessibilityElementsHidden={!!uriToCrop}
+        importantForAccessibility={uriToCrop
+          ? "no-hide-descendants"
+          : "auto"}
+        pointerEvents={uriToCrop
+          ? "none"
+          : "auto"}
+      >
+        {/* The photo fills the whole screen, under the status bar, the
+            Dynamic Island and the home indicator, with the controls
+            drawn over it */}
+        <MainMediaDisplay
+          autoPlaySound={autoPlaySound}
+          autoDetectSubject={autoDetectSubject}
+          controlsBottom={photoControlsBottom}
+          controlsOpacity={chromeOpacity}
+          controlsVisible={chromeShown}
+          displayRef={mainMediaDisplayRef}
+          editable={editable}
+          photos={photos}
+          sounds={sounds}
+          soundObservation={soundObservation
+            ?? { latitude, longitude, time_observed_at: timeObservedAt }}
+          onClose={onClose}
+          onTapPhoto={toggleChrome}
+          selectedMediaIndex={selectedMediaIndex}
+          horizontalScroll={horizontalScroll}
+          setSelectedMediaIndex={setSelectedMediaIndex}
+          onCropPhoto={onCropPhoto}
+          onDeletePhoto={photoUri => setMediaToDelete( { type: "photo", uri: photoUri } )}
+          onDeleteSound={soundUri => setMediaToDelete( { type: "sound", uri: soundUri } )}
+          onSharePhoto={handleSharePhoto}
+          onCropLocalPhoto={onEditPhoto
+            ? setLocalFilePathToCrop
+            : undefined}
+          onRotatePhoto={onEditPhoto
+            ? rotatePhoto
+            : undefined}
+        />
+        <Animated.View
+          style={[styles.topOverlay, { paddingTop: insets.top, opacity: chromeOpacity }]}
+          pointerEvents={chromePointerEvents}
+        >
+          {renderedHeader}
+        </Animated.View>
+        {showSelector && (
+          <Animated.View
+            style={[
+              styles.bottomOverlay,
+              { paddingBottom: insets.bottom, opacity: chromeOpacity },
+            ]}
+            pointerEvents={chromePointerEvents}
           >
-            {renderedHeader}
-            <PhotoCropper
-              uri={uriToCrop}
-              saving={savingCrop}
-              onCancel={closeCropper}
-              onCrop={cropPhoto}
-            />
-          </View>
-        )
-        : (
-          <>
-            {/* The photo fills the whole screen, under the status bar, the
-                Dynamic Island and the home indicator, with the controls
-                drawn over it */}
-            <MainMediaDisplay
-              autoPlaySound={autoPlaySound}
-              autoDetectSubject={autoDetectSubject}
-              controlsBottom={photoControlsBottom}
-              controlsOpacity={chromeOpacity}
-              controlsVisible={chromeShown}
-              displayRef={mainMediaDisplayRef}
+            <MediaSelector
               editable={editable}
               photos={photos}
               sounds={sounds}
-              soundObservation={soundObservation
-                ?? { latitude, longitude, time_observed_at: timeObservedAt }}
-              onClose={onClose}
-              onTapPhoto={toggleChrome}
+              scrollToIndex={scrollToIndex}
+              onReorderPhotos={handleReorderPhotos}
+              isLargeScreen={isLargeScreen}
               selectedMediaIndex={selectedMediaIndex}
-              horizontalScroll={horizontalScroll}
-              setSelectedMediaIndex={setSelectedMediaIndex}
-              onCropPhoto={onCropPhoto}
-              onDeletePhoto={photoUri => setMediaToDelete( { type: "photo", uri: photoUri } )}
-              onDeleteSound={soundUri => setMediaToDelete( { type: "sound", uri: soundUri } )}
-              onSharePhoto={handleSharePhoto}
-              onCropLocalPhoto={onEditPhoto
-                ? setLocalFilePathToCrop
-                : undefined}
-              onRotatePhoto={onEditPhoto
-                ? rotatePhoto
-                : undefined}
             />
-            <Animated.View
-              style={[styles.topOverlay, { paddingTop: insets.top, opacity: chromeOpacity }]}
-              pointerEvents={chromePointerEvents}
-            >
-              {renderedHeader}
-            </Animated.View>
-            {showSelector && (
-              <Animated.View
-                style={[
-                  styles.bottomOverlay,
-                  { paddingBottom: insets.bottom, opacity: chromeOpacity },
-                ]}
-                pointerEvents={chromePointerEvents}
-              >
-                <MediaSelector
-                  editable={editable}
-                  photos={photos}
-                  sounds={sounds}
-                  scrollToIndex={scrollToIndex}
-                  onReorderPhotos={handleReorderPhotos}
-                  isLargeScreen={isLargeScreen}
-                  selectedMediaIndex={selectedMediaIndex}
-                />
-              </Animated.View>
-            )}
-          </>
+          </Animated.View>
         )}
+      </View>
+      {uriToCrop && (
+        <View
+          className="bg-black"
+          style={[
+            StyleSheet.absoluteFill,
+            { paddingTop: insets.top, paddingBottom: insets.bottom },
+          ]}
+        >
+          {renderedHeader}
+          <PhotoCropper
+            uri={uriToCrop}
+            saving={savingCrop}
+            onCancel={closeCropper}
+            onCrop={cropPhoto}
+          />
+        </View>
+      )}
       {( mediaToDelete || deleting ) && (
         <WarningSheet
           onPressClose={( ) => setMediaToDelete( null )}
