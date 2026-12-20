@@ -712,6 +712,7 @@ const SuggestionsContainer = ( ) => {
         hideSkip={params?.hideSkip}
         improveWithLocationButtonOnPress={improveWithLocationButtonOnPress}
         isLoading={isLoading}
+        observationUuid={state.observationUuid}
         shouldUseEvidenceLocation={shouldUseEvidenceLocation}
         onCropSelectedPhoto={canCropSelectedPhoto
           ? ( ) => setLocalFilePathToCrop( selectedLocalFilePath )

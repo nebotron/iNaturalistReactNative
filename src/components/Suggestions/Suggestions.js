@@ -7,7 +7,9 @@ import {
 import { ScreenShell } from "components/SharedComponents/ViewWrapper";
 import { View } from "components/styledComponents";
 import type { Node } from "react";
-import React, { useCallback, useMemo } from "react";
+import React, {
+  useCallback, useEffect, useMemo, useRef,
+} from "react";
 import { SectionList } from "react-native";
 import { useTranslation } from "sharedHooks";
 
@@ -26,6 +28,8 @@ type Props = {
   hideSkip?: boolean,
   improveWithLocationButtonOnPress: () => void,
   isLoading: boolean,
+  // Identifies the observation shown; a change scrolls the list back to the top
+  observationUuid?: string,
   shouldUseEvidenceLocation: boolean,
   onCropPhoto?: Function,
   // Crops the selected photo when there are no suggestions
@@ -55,6 +59,7 @@ const Suggestions = ( {
   hideSkip,
   improveWithLocationButtonOnPress,
   isLoading,
+  observationUuid,
   shouldUseEvidenceLocation,
   onCropPhoto,
   onCropSelectedPhoto,
@@ -74,6 +79,16 @@ const Suggestions = ( {
   useOfflineModel,
 }: Props ): Node => {
   const { t } = useTranslation( );
+  const listRef = useRef( null );
+  // The bulk ID flow keeps this screen mounted and swaps in the next
+  // observation, so the list would otherwise stay wherever the user had
+  // scrolled for the previous one
+  const scrolledObservationUuidRef = useRef( observationUuid );
+  useEffect( ( ) => {
+    if ( scrolledObservationUuidRef.current === observationUuid ) return;
+    scrolledObservationUuidRef.current = observationUuid;
+    listRef.current?.getScrollResponder?.( )?.scrollTo( { y: 0, animated: false } );
+  }, [observationUuid] );
   const {
     otherSuggestions,
     topSuggestion,
@@ -223,6 +238,7 @@ const Suggestions = ( {
   return (
     <ScreenShell testID="suggestions">
       <SectionList
+        ref={listRef}
         ListEmptyComponent={renderEmptyList}
         ListFooterComponent={renderFooter}
         ListHeaderComponent={renderHeader}
