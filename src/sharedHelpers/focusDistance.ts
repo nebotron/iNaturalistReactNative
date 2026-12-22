@@ -1,4 +1,4 @@
-import { read, stat } from "@dr.pogodin/react-native-fs";
+import { stat } from "@dr.pogodin/react-native-fs";
 import * as Exify from "@lodev09/react-native-exify";
 import { NativeModules, Platform } from "react-native";
 import type { Box, IfdEntry, SliceReader } from "sharedHelpers/cr3Metadata";
@@ -6,6 +6,7 @@ import {
   boxes,
   Bytes,
   canonFocusDistance,
+  fileSliceReader,
   isCanonRawUri,
   parseTiff,
   readCr3FocusDistanceFromFile,
@@ -264,10 +265,7 @@ export async function readAppleFocusInfoFromFile(
 ): Promise<AppleFocusInfo | null> {
   const path = stripFilePrefix( pathOrUri );
   const { size } = await stat( path );
-  return readAppleFocusInfo(
-    ( length, position ) => read( path, length, position, "ascii" ),
-    Number( size ),
-  );
+  return readAppleFocusInfo( fileSliceReader( path ), Number( size ) );
 }
 
 export async function readFocusDistanceFromFile(
@@ -281,11 +279,7 @@ export async function readFocusDistanceFromFile(
   }
   const path = stripFilePrefix( pathOrUri );
   const { size } = await stat( path );
-  return readJpegFocusDistance(
-    ( length, position ) => read( path, length, position, "ascii" ),
-    Number( size ),
-    onMiss,
-  );
+  return readJpegFocusDistance( fileSliceReader( path ), Number( size ), onMiss );
 }
 
 // The local copy of a photo is re-encoded through ImageIO, which keeps the

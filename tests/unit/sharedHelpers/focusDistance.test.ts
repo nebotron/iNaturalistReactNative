@@ -1,3 +1,5 @@
+import { read } from "@dr.pogodin/react-native-fs";
+import { fileSliceReader } from "sharedHelpers/cr3Metadata";
 import { readAppleFocusInfo, readJpegFocusDistance } from "sharedHelpers/focusDistance";
 
 /* eslint-disable no-bitwise -- building binary fixture bytes */
@@ -199,5 +201,15 @@ describe( "readAppleFocusInfo", ( ) => {
   it( "returns null for a photo without an Apple maker note", async ( ) => {
     const data = canonJpeg( 664, 742 );
     expect( await readAppleFocusInfo( reader( data ), data.length ) ).toBeNull( );
+  } );
+} );
+
+describe( "fileSliceReader", ( ) => {
+  it( "gives one character per byte, high bytes included", async ( ) => {
+    const bytes = [0xff, 0xd8, 0x00, 0x7f, 0x80, 0xe9];
+    ( read as jest.Mock ).mockResolvedValueOnce( Buffer.from( bytes ).toString( "base64" ) );
+    const data = await fileSliceReader( "/photo.jpg" )( 6, 0 );
+    expect( read ).toHaveBeenCalledWith( "/photo.jpg", 6, 0, "base64" );
+    expect( data.split( "" ).map( char => char.charCodeAt( 0 ) ) ).toEqual( bytes );
   } );
 } );

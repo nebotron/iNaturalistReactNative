@@ -11,6 +11,14 @@ import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 // Reads `length` bytes at `position`, as one character per byte.
 export type SliceReader = ( length: number, position: number ) => Promise<string>;
 
+// A SliceReader for a file. react-native-fs's "ascii" encoding decodes base64
+// in JavaScript, one byte at a time: at 128KB or more per photo, that was 48%
+// of the JS samples in a cpu_profile taken while an import saved (Dec 22).
+// atob is native.
+export const fileSliceReader = ( path: string ): SliceReader => (
+  async ( length, position ) => global.atob( await read( path, length, position, "base64" ) )
+);
+
 const CANON_UUID = "85c0b687820f11e08111f4ce462b6a48";
 
 // The header is read in one go; 1MB covers moov on every sample seen (the
@@ -205,8 +213,5 @@ export function isCanonRawUri( pathOrUri?: string | null ): boolean {
 export async function readCr3FocusDistanceFromFile( pathOrUri: string ): Promise<number | null> {
   const path = stripFilePrefix( pathOrUri );
   const { size } = await stat( path );
-  return readCr3FocusDistance(
-    ( length, position ) => read( path, length, position, "ascii" ),
-    Number( size ),
-  );
+  return readCr3FocusDistance( fileSliceReader( path ), Number( size ) );
 }
