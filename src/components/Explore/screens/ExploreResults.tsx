@@ -456,7 +456,6 @@ const ExploreResults = ( ) => {
     previousTabRef.current = state.activeTab;
     let timer: ReturnType<typeof setTimeout> | undefined;
     if ( state.activeTab === OBSERVATIONS_TAB && fromTab !== OBSERVATIONS_TAB ) {
-      logger.info( "explore_tab_switch", JSON.stringify( { fromTab, ...diagnosticsRef.current } ) );
       timer = setTimeout( ( ) => {
         const latest = diagnosticsRef.current;
         if ( latest.activeTab === OBSERVATIONS_TAB && latest.observationCount === 0 ) {
