@@ -47,7 +47,10 @@ interface UriSetState {
   observationUriCounts: Map<string, number>;
 }
 
-const OBSERVATION_URI_KEY_PATHS = ["observationPhotos.originalDevicePhotoUri"];
+// Which changes to an observation can change its device photo URIs. Without key
+// paths Realm follows every link of every observation after each write, and the
+// next write waits for it.
+export const OBSERVATION_URI_KEY_PATHS = ["observationPhotos.originalDevicePhotoUri"];
 // Its name in perf_myobs_walk: full walks, and why a cached set was dropped
 const URI_SET_WALK = "uploadedUriSet";
 let uriSetCache: {
@@ -126,16 +129,17 @@ const cacheFor = ( realm: Realm ) => {
     recordMyObsUpdate( URI_SET_WALK );
     if ( changes.deletions.length > 0 ) {
       // Deleted observations can't be read back, but the ones holding URIs
-      // are tracked, and those report themselves invalid
-      const tracked = [...state.byObservation.values( )];
-      if ( tracked.some( ( { observation } ) => typeof observation.isValid !== "function" ) ) {
+      // are tracked, and those report themselves invalid. Reading anything
+      // else off one, even its uuid, throws.
+      const tracked = [...state.byObservation];
+      if ( tracked.some( ( [, { observation }] ) => typeof observation.isValid !== "function" ) ) {
         dropUriSetCache( realm, "untrackableDeletion" );
         return;
       }
-      tracked.forEach( ( { observation, uris } ) => {
+      tracked.forEach( ( [uuid, { observation, uris }] ) => {
         if ( observation.isValid?.( ) ) return;
         countUris( state.observationUriCounts, uris, -1 );
-        state.byObservation.delete( observation.uuid );
+        state.byObservation.delete( uuid );
       } );
     }
     [...changes.insertions, ...changes.newModifications].forEach( index => {

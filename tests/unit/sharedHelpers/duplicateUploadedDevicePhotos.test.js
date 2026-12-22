@@ -188,10 +188,16 @@ describe( "duplicateUploadedDevicePhotos", ( ) => {
         } ),
       } );
       const indexed = results( "UploadedDevicePhotoUri", [] );
-      // Like a Realm object, it reports itself invalid once deleted
+      // Like a Realm object, once deleted it reports itself invalid and throws
+      // when anything else is read
       const addObservation = ( uuid, uris ) => {
         const observation = {
-          uuid,
+          get uuid( ) {
+            if ( observation.deleted ) {
+              throw new Error( "Accessing object which has been invalidated or deleted" );
+            }
+            return uuid;
+          },
           deleted: false,
           observationPhotos: uris.map( uri => ( { originalDevicePhotoUri: uri } ) ),
           isValid: ( ) => !observation.deleted,
