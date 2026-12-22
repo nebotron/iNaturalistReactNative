@@ -118,7 +118,7 @@ describe( "cloudBackup", ( ) => {
       "default/currentLocale": "fr",
       "install-data/onboardingShown": "true",
       "tunable-params/hotspotRadius": "3",
-      "usb-import/importedNames": "[\"DCIM/1.JPG\"]",
+      "usb-import/importedNames": "packed:[\"0DCIM/1.JPG\"]",
       "default/lastDeletedSyncTime": "not backed up",
     };
     await start( load( ) );
@@ -166,8 +166,26 @@ describe( "cloudBackup", ( ) => {
     expect( icloud ).toEqual( {
       "default/persisted-zustand.layout": "{}",
       "install-data/onboardingShown": "true",
-      "usb-import/importedNames": "[\"DCIM/1.JPG\"]",
+      "usb-import/importedNames": "packed:[\"0DCIM/1.JPG\"]",
     } );
+  } );
+
+  it( "packs a list of paths and gives back the same list", ( ) => {
+    const { packPaths, unpackPaths } = load( );
+    const json = JSON.stringify( [
+      "DCIM/101EOSR7/IMG_0001.JPG",
+      "DCIM/101EOSR7/IMG_0002.JPG",
+      "DCIM/101EOSR7/IMG_0002.JPG",
+      "DCIM/a very long folder name that goes on and on/IMG_0001.JPG",
+      "DCIM/a very long folder name that goes on and on/IMG_0002.JPG",
+      "",
+      "É/\"1\".JPG",
+    ] );
+    expect( packPaths( json ) ).toContain( "\"l2.JPG\"" );
+    expect( unpackPaths( packPaths( json ) ) ).toBe( json );
+    expect( unpackPaths( packPaths( "[]" ) ) ).toBe( "[]" );
+    // One backed up before lists were packed
+    expect( unpackPaths( json ) ).toBe( json );
   } );
 
   it( "clears from iCloud what sign-out clears locally", async ( ) => {

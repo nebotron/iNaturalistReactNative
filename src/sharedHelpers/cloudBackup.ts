@@ -28,6 +28,8 @@ interface BackedUp {
   kind: Kind;
   // undefined backs up every key in the instance
   keys?: string[];
+  // The values are lists of file paths, packed to take less of iCloud's space
+  packed?: boolean;
 }
 
 const BACKED_UP: BackedUp[] = [
@@ -61,7 +63,10 @@ const BACKED_UP: BackedUp[] = [
   { id: "tunable-params", kind: "number" },
   // Without it, the next offload imports the whole drive again; the second is
   // what's imported but not yet deleted from it
-  { id: "usb-import", kind: "string", keys: ["importedNames", "pendingDeletePaths"] },
+  {
+    id: "usb-import", kind: "string", keys: ["importedNames"], packed: true,
+  },
+  { id: "usb-import", kind: "string", keys: ["recentlyImportedNames", "pendingDeletePaths"] },
   { id: "restored-device-photos", kind: "string", keys: ["restoredUris"] },
 ];
 
@@ -110,6 +115,45 @@ const write = ( store: MMKV, key: string, kind: Kind, value: string ) => {
   }
 };
 
+// A list of file paths, each as how much of the one before it starts with (one
+// base-36 digit) and the rest: DCIM/101EOSR7/IMG_0002.JPG after IMG_0001.JPG is
+// "l2.JPG". Whole, the names imported over USB outgrew the backup (419,401
+// chars, Dec 22) and were left out of it.
+const PACKED_PREFIX = "packed:";
+const MAX_SHARED = 35;
+
+export const packPaths = ( json: string ): string => {
+  let previous = "";
+  return PACKED_PREFIX + JSON.stringify( ( JSON.parse( json ) as string[] ).map( path => {
+    let shared = 0;
+    while (
+      shared < MAX_SHARED && shared < path.length && path[shared] === previous[shared]
+    ) shared += 1;
+    previous = path;
+    return shared.toString( 36 ) + path.slice( shared );
+  } ) );
+};
+
+// Also takes a list backed up before they were packed
+export const unpackPaths = ( value: string ): string => {
+  if ( !value.startsWith( PACKED_PREFIX ) ) return value;
+  let previous = "";
+  return JSON.stringify(
+    ( JSON.parse( value.slice( PACKED_PREFIX.length ) ) as string[] ).map( packed => {
+      previous = previous.slice( 0, parseInt( packed[0], 36 ) ) + packed.slice( 1 );
+      return previous;
+    } ),
+  );
+};
+
+// The last value packed: the app goes to the background far more often than the
+// list changes
+let lastPacked: { json: string; packed: string } | null = null;
+const packOnce = ( json: string ): string => {
+  if ( lastPacked?.json !== json ) lastPacked = { json, packed: packPaths( json ) };
+  return lastPacked.packed;
+};
+
 const keysOf = ( { id, keys }: BackedUp ) => keys ?? instance( id ).getAllKeys( );
 
 // Every backed-up value present locally, by cloud key
@@ -119,7 +163,10 @@ export const snapshot = ( ): Record<string, string> => {
     const store = instance( backedUp.id );
     keysOf( backedUp ).forEach( key => {
       const value = read( store, key, backedUp.kind );
-      if ( value !== undefined ) values[cloudKey( backedUp.id, key )] = value;
+      if ( value === undefined ) return;
+      values[cloudKey( backedUp.id, key )] = backedUp.packed
+        ? packOnce( value )
+        : value;
     } );
   } );
   return values;
@@ -143,7 +190,9 @@ export const restore = ( values: Record<string, string> ) => {
       if ( !key.startsWith( prefix ) ) return;
       const localKey = key.slice( prefix.length );
       if ( backedUp.keys && !backedUp.keys.includes( localKey ) ) return;
-      write( instance( backedUp.id ), localKey, backedUp.kind, value );
+      write( instance( backedUp.id ), localKey, backedUp.kind, backedUp.packed
+        ? unpackPaths( value )
+        : value );
       mirrored[key] = hash( value );
     } );
   } );

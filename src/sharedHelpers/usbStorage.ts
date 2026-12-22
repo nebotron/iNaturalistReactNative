@@ -96,6 +96,12 @@ const usbStorage = Platform.OS === "ios"
 
 const IMPORTED_NAMES_KEY = "importedNames";
 
+// The latest imported names, folded into importedNames once there are
+// MAX_RECENT_NAMES. An import marks each file as it saves, and rewriting the
+// whole list (17,000 names, 420KB) each time was most of its JS work.
+const RECENT_NAMES_KEY = "recentlyImportedNames";
+const MAX_RECENT_NAMES = 200;
+
 // Files copied off the card that have not yet been deleted from it.
 //
 // Deletion happens once per run, after the whole batch is safely saved, but
@@ -115,9 +121,12 @@ const MAX_PENDING_DELETES = 2000;
 
 const store = new MMKV( { id: "usb-import" } );
 
-const getImportedNames = ( ): string[] => JSON.parse(
-  store.getString( IMPORTED_NAMES_KEY ) ?? "[]",
-);
+const readNames = ( key: string ): string[] => JSON.parse( store.getString( key ) ?? "[]" );
+
+const getImportedNames = ( ): string[] => [
+  ...readNames( IMPORTED_NAMES_KEY ),
+  ...readNames( RECENT_NAMES_KEY ),
+];
 
 export const isUsbImportSupported = ( ) => !!usbStorage;
 
@@ -159,6 +168,7 @@ export const getUsbFolderDiagnostics = ( ): Promise<UsbFolderDiagnostics> => (
 export const forgetUsbFolder = async ( ) => {
   await usbStorage?.forgetFolder( );
   store.delete( IMPORTED_NAMES_KEY );
+  store.delete( RECENT_NAMES_KEY );
   store.delete( PENDING_DELETE_KEY );
 };
 
@@ -186,10 +196,16 @@ export const deleteUsbSourceImages = ( relativePaths: string[] ): Promise<UsbDel
 // deletion) doesn't cause them to be copied a second time.
 export const markUsbImagesImported = ( relativePaths: string[] ) => {
   if ( relativePaths.length === 0 ) return;
+  const recent = [...readNames( RECENT_NAMES_KEY ), ...relativePaths];
+  if ( recent.length < MAX_RECENT_NAMES ) {
+    store.set( RECENT_NAMES_KEY, JSON.stringify( recent ) );
+    return;
+  }
   store.set( IMPORTED_NAMES_KEY, JSON.stringify( [
-    ...getImportedNames( ),
-    ...relativePaths,
+    ...readNames( IMPORTED_NAMES_KEY ),
+    ...recent,
   ] ) );
+  store.delete( RECENT_NAMES_KEY );
 };
 
 // How long a pending path stays deletable. Files are tracked by their path on
