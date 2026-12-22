@@ -145,4 +145,25 @@ describe( "useLocalObservationIds", ( ) => {
     expect( result.current[1] ).toBe( before[0] );
     expect( result.current[2] ).toBe( before[1] );
   } );
+
+  it( "starts from the same list when shown again, with changes made in between", async ( ) => {
+    createObservations( [1, 2] );
+    const view = renderHook( ( ) => useLocalObservationIds( ) );
+    // Added while shown, so the listener is known to be in place
+    createObservations( [3] );
+    await waitFor( ( ) => expect( view.result.current ).toHaveLength( 3 ) );
+    const before = view.result.current;
+    view.unmount( );
+
+    const { result: shownAgain, unmount } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( shownAgain.current ).toBe( before );
+    unmount( );
+
+    // Whether or not Realm has reported it yet
+    createObservations( [4] );
+    const { result } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( result.current ).toEqual( expectedIds( ) );
+    createObservations( [5] );
+    await waitFor( ( ) => expect( result.current ).toEqual( expectedIds( ) ) );
+  } );
 } );

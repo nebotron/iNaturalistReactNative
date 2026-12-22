@@ -66,8 +66,15 @@ const sameEnds = ( ids: ObservationIds, results: ObservationResults ) => (
 // was 17 of the 56 samples in the heaviest JS stacks leaving Group Photos
 // (perf_transition_js, Dec 2-5): an import saves its observations one after
 // another with My Observations on screen.
-const createIdsStore = ( results: ObservationResults, keyPaths: string[] ) => {
+const createIdsStore = (
+  realm: Realm,
+  results: ObservationResults,
+  keyPaths: string[],
+) => {
   let ids = readIds( results );
+  let listening = false;
+  // Whether to go on listening with no subscribers
+  let kept = true;
   const subscribers = new Set<( ) => void>( );
   const publish = ( next: ObservationIds ) => {
     if ( next === ids ) return;
@@ -88,37 +95,78 @@ const createIdsStore = ( results: ObservationResults, keyPaths: string[] ) => {
       ? next
       : readIds( collection ) );
   };
+  const stopIfUnused = ( ) => {
+    if ( kept || !listening || subscribers.size > 0 ) return;
+    listening = false;
+    if ( !realm.isClosed ) results.removeListener( listener );
+  };
   return {
+    // Whether a new subscriber can start from the list as it is
+    isCurrent: ( ) => listening && !realm.isClosed && sameEnds( ids, results ),
+    release: ( ) => {
+      kept = false;
+      stopIfUnused( );
+    },
     getSnapshot: ( ) => ids,
     subscribe: ( notify: ( ) => void ) => {
       subscribers.add( notify );
-      if ( subscribers.size === 1 ) results.addListener( listener, keyPaths );
+      if ( !listening ) {
+        listening = true;
+        results.addListener( listener, keyPaths );
+      }
       return ( ) => {
         subscribers.delete( notify );
-        if ( subscribers.size === 0 ) results.removeListener( listener );
+        stopIfUnused( );
       };
     },
   };
 };
 
+// The last list shown goes on listening after its screen is gone. The tabs are
+// mounted anew on every return from the camera, an import or Notifications, and
+// reading all ~8,900 observations again each time took up to 1.2 s and 11.5 s
+// over two days (perf_myobs_walk, Dec 20-22).
+let lastStore: {
+  realm: Realm;
+  sortBy?: MyObservationsSort;
+  taxonId?: number;
+  store: ReturnType<typeof createIdsStore>;
+} | null = null;
+
+const idsStoreFor = ( realm: Realm, sortBy?: MyObservationsSort, taxonId?: number ) => {
+  if (
+    lastStore?.realm === realm
+    && lastStore.sortBy === sortBy
+    && lastStore.taxonId === taxonId
+    && lastStore.store.isCurrent( )
+  ) return lastStore.store;
+  lastStore?.store.release( );
+  const observations = realm.objects<RealmObservation>( "Observation" );
+  const results = ( taxonId
+    ? observations.filtered( TAXON_AND_DESCENDANTS_QUERY, taxonId )
+    : observations )
+    .filtered( "_deleted_at == nil OR _pending_deletion == false OR _pending_deletion == nil" )
+    .sorted( sortBy
+      ? [observationSortToRealmSort( sortBy )]
+      : [["_created_at", true]] );
+  // widening this beyond uuid means more frequent re-renders for every consumer,
+  // so we only do it when we need a local sort applied to the results
+  const store = createIdsStore( realm, results, sortBy
+    ? ["uuid", "_created_at", "observed_on_string"]
+    : ["uuid"] );
+  lastStore = {
+    realm, sortBy, taxonId, store,
+  };
+  return store;
+};
+
 // taxonId limits the results to that taxon and its descendants, like the API's taxon_id
 const useLocalObservationIds = ( sortBy?: MyObservationsSort, taxonId?: number ) => {
   const realm = useRealm( );
-  const store = useMemo( ( ) => {
-    const observations = realm.objects<RealmObservation>( "Observation" );
-    const results = ( taxonId
-      ? observations.filtered( TAXON_AND_DESCENDANTS_QUERY, taxonId )
-      : observations )
-      .filtered( "_deleted_at == nil OR _pending_deletion == false OR _pending_deletion == nil" )
-      .sorted( sortBy
-        ? [observationSortToRealmSort( sortBy )]
-        : [["_created_at", true]] );
-    // widening this beyond uuid means more frequent re-renders for every consumer,
-    // so we only do it when we need a local sort applied to the results
-    return createIdsStore( results, sortBy
-      ? ["uuid", "_created_at", "observed_on_string"]
-      : ["uuid"] );
-  }, [realm, sortBy, taxonId] );
+  const store = useMemo(
+    ( ) => idsStoreFor( realm, sortBy, taxonId ),
+    [realm, sortBy, taxonId],
+  );
   const realmOrderedIds = useSyncExternalStore( store.subscribe, store.getSnapshot );
 
   const bySubjectDistance = sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
