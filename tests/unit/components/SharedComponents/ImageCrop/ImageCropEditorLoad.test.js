@@ -1,8 +1,9 @@
 import { useRoute } from "@react-navigation/native";
-import { act, screen } from "@testing-library/react-native";
+import { act, screen, waitFor } from "@testing-library/react-native";
 import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEditor";
 import React from "react";
-import { preloadCache } from "sharedHelpers/imageCropPreload";
+import fileExists from "sharedHelpers/fileExists";
+import { enqueuePreload, preloadCache } from "sharedHelpers/imageCropPreload";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
@@ -36,6 +37,11 @@ jest.mock( "sharedHelpers/imageCropPreload", ( ) => {
     } ),
   };
 } );
+
+jest.mock( "sharedHelpers/fileExists", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ( ) => Promise.resolve( true ) ),
+} ) );
 
 jest.mock( "components/SharedComponents/ImageCrop/ImageCropView", ( ) => {
   const { Text: MockText } = jest.requireActual( "react-native" );
@@ -79,6 +85,61 @@ describe( "ImageCropEditor loading the image to crop", ( ) => {
     } );
 
     expect( await screen.findByTestId( "ImageCropView" ) ).toBeTruthy( );
+  } );
+
+  describe( "for an uploaded photo that was cropped before", ( ) => {
+    const crop = {
+      x: 0.1, y: 0.2, w: 0.3, h: 0.3,
+    };
+    const openEditor = ( ) => {
+      useStore.setState( {
+        currentObservation: {
+          uuid: "obs",
+          observationPhotos: [{
+            uuid: "obs-photo",
+            photo: {
+              url: "https://example.com/photos/1/square.jpg",
+              localFilePath: "file:///old/photoUploads/cropped.jpg",
+              cropOriginalLocalFilePath: "photoUploads/a-crop-original.jpg",
+              cropX: crop.x,
+              cropY: crop.y,
+              cropW: crop.w,
+              cropH: crop.h,
+            },
+          }],
+        },
+      } );
+      useRoute.mockReturnValue( {
+        params: {
+          imageUri: "file:///cropped.jpg",
+          context: "observationEdit",
+          observationPhotoUuid: "obs-photo",
+        },
+      } );
+      enqueuePreload.mockClear( );
+      renderComponent( <ImageCropEditor /> );
+    };
+
+    it( "opens the original with the saved crop while it's on disk", async ( ) => {
+      openEditor( );
+      await waitFor( ( ) => expect( enqueuePreload ).toHaveBeenCalledWith(
+        "file:///cropped.jpg",
+        expect.stringContaining( "a-crop-original.jpg" ),
+        crop,
+      ) );
+    } );
+
+    // Startup deletes a synced photo's local files
+    it( "opens the uploaded photo, uncropped, once its files are deleted", async ( ) => {
+      fileExists.mockResolvedValue( false );
+      openEditor( );
+      await waitFor( ( ) => expect( enqueuePreload ).toHaveBeenCalledWith(
+        "file:///cropped.jpg",
+        "https://example.com/photos/1/original.jpg",
+        null,
+      ) );
+      fileExists.mockResolvedValue( true );
+    } );
   } );
 
   it( "says so when the photo can't be opened at all", async ( ) => {

@@ -31,11 +31,13 @@ import {
 } from "react-native";
 import ObservationPhoto from "realmModels/ObservationPhoto";
 import Photo from "realmModels/Photo";
+import type { RealmPhoto } from "realmModels/types";
 import { getAnimalCrop, saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import cropImageFile from "sharedHelpers/cropImageFile";
 import {
   resolveDevicePhotoUriFromGroupedPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
+import findCropSource from "sharedHelpers/findCropSource";
 import type { PreloadResult } from "sharedHelpers/imageCropPreload";
 import {
   enqueuePreload,
@@ -164,6 +166,9 @@ const ImageCropEditor = ( ) => {
   const resolveCropContext = useCallback( ( ): {
     cropSourceUri: string;
     existingSavedCrop: NormalizedCrop | null;
+    // Set when the source is an observation photo's files, which may have been
+    // swept since it was uploaded
+    photo?: RealmPhoto;
   } => {
     if ( !imageUri ) {
       return { cropSourceUri: "", existingSavedCrop: null };
@@ -180,6 +185,7 @@ const ImageCropEditor = ( ) => {
         return {
           cropSourceUri: Photo.displayCropEditorSourcePhoto( photo ) || imageUri,
           existingSavedCrop: Photo.savedNormalizedCrop( photo ),
+          photo,
         };
       }
     } else if ( context === "groupPhotos" ) {
@@ -531,9 +537,7 @@ const ImageCropEditor = ( ) => {
     setLocalImageUri( result.localUri );
     setDisplayImageUri( result.displayUri );
     setImageSize( result.size );
-    if ( existingSavedCrop ) {
-      setSavedInitialCrop( existingSavedCrop );
-    }
+    setSavedInitialCrop( existingSavedCrop );
     setDetectedCrop( existingSavedCrop ?? result.crop );
     setLoadingSource( false );
   }, [] );
@@ -543,7 +547,7 @@ const ImageCropEditor = ( ) => {
       return ( ) => {};
     }
 
-    const { cropSourceUri, existingSavedCrop } = resolveCropContext( );
+    const cropContext = resolveCropContext( );
 
     // Always go through enqueuePreload, even for a URI the cache already holds
     // (it resolves from the cache without reloading anything). Bailing out on
@@ -556,6 +560,19 @@ const ImageCropEditor = ( ) => {
 
     ( async ( ) => {
       try {
+        let { cropSourceUri, existingSavedCrop } = cropContext;
+        if ( cropContext.photo ) {
+          const source = await findCropSource( cropContext.photo );
+          if ( cancelled ) {
+            return;
+          }
+          if ( source ) {
+            cropSourceUri = source.uri;
+            // The saved crop is relative to the original. Without it, the
+            // photo left is the already cropped one.
+            existingSavedCrop = source.crop ?? null;
+          }
+        }
         // Reuse an in-flight or queued preload for this URI (kicked off before
         // navigation) instead of starting a second, contending load of it.
         const result = await enqueuePreload( imageUri, cropSourceUri, existingSavedCrop );

@@ -1,15 +1,12 @@
 import { NativeModules, Platform } from "react-native";
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
-import Photo from "realmModels/Photo";
 import type {
   RealmObservation, RealmObservationPhoto, RealmPhoto,
 } from "realmModels/types";
-import { cropOriginalUriFromPath, savedNormalizedCrop } from "sharedHelpers/cropPhotoMetadata";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
-import fileExists from "sharedHelpers/fileExists";
+import findCropSource from "sharedHelpers/findCropSource";
 import { log } from "sharedHelpers/logger";
-import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { enqueuePhotoLibraryWrite } from "sharedHelpers/promptDeleteOriginalDevicePhotos";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { saveLocalPhotoToLibrary } from "sharedHelpers/usbStaging";
@@ -62,35 +59,6 @@ const findObsPhoto = (
     ?.find( op => uris.includes( op.originalDevicePhotoUri ?? "" ) );
 };
 
-// What to save for a missing photo, and the crop to apply over it. Synced
-// observations have their photoUploads files swept (clearSyncedMediaForUpload)
-// while Realm keeps the paths, so a local file is only used if it's still
-// there: handing the cropper a deleted crop original failed every save of a
-// cropped, uploaded photo ("Could not render cropped image", 2,071 times in a
-// day) and was retried on every Realm write.
-const restoreSource = async (
-  photo: RealmPhoto,
-): Promise<{ uri: string; crop?: NormalizedCrop; brightness?: number } | null> => {
-  // The uncropped, unadjusted original with the crop and brightness over it,
-  // as the device had it plus the edit.
-  const original = cropOriginalUriFromPath( photo.cropOriginalLocalFilePath );
-  if ( await fileExists( original ) ) {
-    return {
-      uri: original as string,
-      crop: savedNormalizedCrop( photo ) ?? undefined,
-      brightness: photo.cropBrightness ?? 1,
-    };
-  }
-  // Else the observation's photo as it is: already cropped and brightened,
-  // locally or as uploaded.
-  const local = Photo.getLocalPhotoUri( photo.localFilePath );
-  if ( await fileExists( local ) ) return { uri: local as string };
-  const remote = Photo.displayOriginalPhoto( photo.url );
-  return remote
-    ? { uri: remote }
-    : null;
-};
-
 type PhotoFinder = ( deviceUri: string ) => RealmPhoto | null | undefined;
 
 const restoreOne = async (
@@ -99,7 +67,7 @@ const restoreOne = async (
 ): Promise<string | null | undefined> => {
   const photo = photoFor( deviceUri );
   // Nothing to save for a photo no longer on any observation.
-  const source = photo && await restoreSource( photo );
+  const source = photo && await findCropSource( photo );
   if ( !source ) return null;
   const local = await ensureLocalImageForCrop( source.uri, "original" );
   return enqueuePhotoLibraryWrite(
