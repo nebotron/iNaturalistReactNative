@@ -46,6 +46,7 @@ import { formatDateStringFromTimestamp } from "sharedHelpers/dateAndTime";
 import {
   getDevicePhotoUrisFromObservation,
   getPreviouslyUploadedDevicePhotoUrisSet,
+  OBSERVATION_URI_KEY_PATHS,
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
@@ -286,7 +287,7 @@ const PhotoGallery = ( {
       ) );
     };
     uploadedRecords.addListener( uploadedListener );
-    observations.addListener( observationListener );
+    observations.addListener( observationListener, OBSERVATION_URI_KEY_PATHS );
     return ( ) => {
       if ( flushTimer ) clearTimeout( flushTimer );
       uploadedRecords.removeListener( uploadedListener );

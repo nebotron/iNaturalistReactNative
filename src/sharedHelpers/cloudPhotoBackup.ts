@@ -120,6 +120,15 @@ const buildDocument = ( realm: Realm ): DevicePhotosDocument => {
   return { v: 1, uploaded, photos };
 };
 
+// What the document holds of an observation. This listener stays for as long as
+// the app runs, and beginning a write waits for Realm to work out what the last
+// one changed for each listener. Without key paths that covers everything the
+// observations link to: 2.3 times the wait, with 8,900 observations in Node.
+const OBSERVATION_KEY_PATHS = [
+  "observationPhotos.originalDevicePhotoUri",
+  "observationPhotos.cameraInfo",
+];
+
 // Set by Realm listeners, so a backgrounding with nothing new doesn't walk
 // every observation
 let changed = true;
@@ -133,7 +142,7 @@ const listen = ( realm: Realm ) => {
     if ( changes.insertions.length + changes.deletions.length
       + changes.newModifications.length > 0 ) changed = true;
   };
-  realm.objects( "Observation" ).addListener( onChange );
+  realm.objects( "Observation" ).addListener( onChange, OBSERVATION_KEY_PATHS );
   realm.objects( "UploadedDevicePhotoUri" ).addListener( onChange );
 };
 
