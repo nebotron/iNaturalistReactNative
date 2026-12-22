@@ -1,5 +1,5 @@
 import { RealmContext } from "providers/contexts";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
 import { recordMyObsUpdate, recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
@@ -90,6 +90,7 @@ const createIdsStore = ( results: ObservationResults, keyPaths: string[] ) => {
   };
   return {
     getSnapshot: ( ) => ids,
+    isCurrent: ( ) => sameEnds( ids, results ),
     subscribe: ( notify: ( ) => void ) => {
       subscribers.add( notify );
       if ( subscribers.size === 1 ) results.addListener( listener, keyPaths );
@@ -101,10 +102,55 @@ const createIdsStore = ( results: ObservationResults, keyPaths: string[] ) => {
   };
 };
 
+type IdsStore = ReturnType<typeof createIdsStore>;
+
+// The last list shown, kept listening after its screen unmounts. Leaving the
+// Me tab tears its screens down, so each return to it read every observation
+// again: 78 walks of ~8,900 observations in three days on build 1220, 155ms on
+// average and up to 1.2s, and most of the JS samples in the transitions back
+// to My Observations.
+let retained: {
+  realm: Realm;
+  sortBy?: MyObservationsSort;
+  taxonId?: number;
+  store: IdsStore;
+  release: ( ) => void;
+} | null = null;
+
+const retainStore = (
+  realm: Realm,
+  sortBy: MyObservationsSort | undefined,
+  taxonId: number | undefined,
+  store: IdsStore,
+) => {
+  if ( retained?.store === store ) return;
+  // Listeners go with a closed Realm
+  if ( retained && !retained.realm.isClosed ) retained.release( );
+  retained = {
+    realm, sortBy, taxonId, store, release: store.subscribe( ( ) => undefined ),
+  };
+};
+
+// A write not yet notified leaves the kept list behind; reading it afresh then
+// shows the write in the first render, as it would without the kept list
+const retainedStoreFor = (
+  realm: Realm,
+  sortBy: MyObservationsSort | undefined,
+  taxonId: number | undefined,
+) => ( retained?.realm === realm
+  && !realm.isClosed
+  && retained.sortBy === sortBy
+  && retained.taxonId === taxonId
+  && retained.store.isCurrent( )
+  ? retained.store
+  : null );
+
 // taxonId limits the results to that taxon and its descendants, like the API's taxon_id
 const useLocalObservationIds = ( sortBy?: MyObservationsSort, taxonId?: number ) => {
   const realm = useRealm( );
   const store = useMemo( ( ) => {
+    const kept = retainedStoreFor( realm, sortBy, taxonId );
+    if ( kept ) return kept;
     const observations = realm.objects<RealmObservation>( "Observation" );
     const results = ( taxonId
       ? observations.filtered( TAXON_AND_DESCENDANTS_QUERY, taxonId )
@@ -119,6 +165,10 @@ const useLocalObservationIds = ( sortBy?: MyObservationsSort, taxonId?: number )
       ? ["uuid", "_created_at", "observed_on_string"]
       : ["uuid"] );
   }, [realm, sortBy, taxonId] );
+  useEffect(
+    ( ) => retainStore( realm, sortBy, taxonId, store ),
+    [realm, sortBy, taxonId, store],
+  );
   const realmOrderedIds = useSyncExternalStore( store.subscribe, store.getSnapshot );
 
   const bySubjectDistance = sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;

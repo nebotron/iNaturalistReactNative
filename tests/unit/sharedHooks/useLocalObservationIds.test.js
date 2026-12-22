@@ -129,6 +129,66 @@ describe( "useLocalObservationIds", ( ) => {
     expect( result.current[0] ).toBe( obs40 );
   } );
 
+  // Leaving the Me tab unmounts its screens
+  it( "keeps its list, up to date, while unmounted", async ( ) => {
+    createObservations( [10, 20, 30] );
+    const { result, unmount } = renderHook( ( ) => useLocalObservationIds( ) );
+    await waitFor( ( ) => expect( result.current ).toEqual( expectedIds( ) ) );
+    const obs20 = result.current.find( ( { uuid } ) => uuid === "obs-20" );
+    unmount( );
+
+    createObservations( [15, 40] );
+    write( r => {
+      r.delete( r.objectForPrimaryKey( "Observation", "obs-10" ) );
+      // Moves to the front, as when a sync corrects its creation time
+      r.objectForPrimaryKey( "Observation", "obs-30" )._created_at = createdAt( 50 );
+    }, "change observations while useLocalObservationIds is unmounted" );
+    // Let Realm notify the kept list
+    await new Promise( resolve => { setTimeout( resolve, 100 ); } );
+
+    const { result: remounted } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( remounted.current.map( ( { uuid } ) => uuid ) )
+      .toEqual( ["obs-30", "obs-40", "obs-20", "obs-15"] );
+    // Not read again
+    expect( remounted.current[2] ).toBe( obs20 );
+  } );
+
+  it( "follows a move in the middle and a pending deletion while unmounted", async ( ) => {
+    createObservations( [10, 20, 30, 40, 50] );
+    const { result, unmount } = renderHook( ( ) => useLocalObservationIds( ) );
+    await waitFor( ( ) => expect( result.current ).toEqual( expectedIds( ) ) );
+    unmount( );
+
+    write( r => {
+      r.objectForPrimaryKey( "Observation", "obs-20" )._created_at = createdAt( 35 );
+    }, "move an observation while useLocalObservationIds is unmounted" );
+    await new Promise( resolve => { setTimeout( resolve, 100 ); } );
+    const view = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( view.result.current.map( ( { uuid } ) => uuid ) )
+      .toEqual( ["obs-50", "obs-40", "obs-20", "obs-30", "obs-10"] );
+    view.unmount( );
+
+    write( r => {
+      const observation = r.objectForPrimaryKey( "Observation", "obs-30" );
+      observation._deleted_at = new Date( );
+      observation._pending_deletion = true;
+    }, "mark an observation deleted while useLocalObservationIds is unmounted" );
+    await new Promise( resolve => { setTimeout( resolve, 100 ); } );
+    const { result: remounted } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( remounted.current.map( ( { uuid } ) => uuid ) )
+      .toEqual( ["obs-50", "obs-40", "obs-20", "obs-10"] );
+  } );
+
+  it( "shows a write made just before mounting again", async ( ) => {
+    createObservations( [10] );
+    const { result, unmount } = renderHook( ( ) => useLocalObservationIds( ) );
+    await waitFor( ( ) => expect( result.current ).toEqual( expectedIds( ) ) );
+    unmount( );
+    createObservations( [20] );
+    const { result: remounted } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( remounted.current.map( ( { uuid } ) => uuid ) ).toEqual( ["obs-20", "obs-10"] );
+  } );
+
   it( "keeps the same list when an unrelated field changes", async ( ) => {
     createObservations( [1, 2] );
     const { result } = renderHook( ( ) => useLocalObservationIds( ) );
