@@ -456,12 +456,22 @@ const ExploreResults = ( ) => {
     previousTabRef.current = state.activeTab;
     let timer: ReturnType<typeof setTimeout> | undefined;
     if ( state.activeTab === OBSERVATIONS_TAB && fromTab !== OBSERVATIONS_TAB ) {
-      logger.info( "explore_tab_switch", JSON.stringify( { fromTab, ...diagnosticsRef.current } ) );
+      const atSwitch = diagnosticsRef.current;
       timer = setTimeout( ( ) => {
         const latest = diagnosticsRef.current;
         if ( latest.activeTab === OBSERVATIONS_TAB && latest.observationCount === 0 ) {
-          const details = JSON.stringify( { fromTab, ...latest } );
-          logger.error( "explore_empty_after_tab_switch", details );
+          const details = JSON.stringify( {
+            fromTab,
+            ...latest,
+            statusAtSwitch: atSwitch.status,
+            fetchStatusAtSwitch: atSwitch.fetchStatus,
+          } );
+          // Still loading is a slow request, not results gone missing
+          if ( latest.isLoading ) {
+            logger.warn( "explore_slow_after_tab_switch", details );
+          } else {
+            logger.error( "explore_empty_after_tab_switch", details );
+          }
         }
       }, EMPTY_AFTER_SWITCH_MS );
     }
