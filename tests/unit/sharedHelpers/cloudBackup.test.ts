@@ -170,6 +170,18 @@ describe( "cloudBackup", ( ) => {
     } );
   } );
 
+  it( "leaves out the biggest value rather than a small one after it", async ( ) => {
+    local( ).set( "removedGroupPhotoUris", "x".repeat( 390_000 ) );
+    local( "usb-import" ).set( "importedNames", "y".repeat( 409_900 ) );
+    local( "restored-device-photos" ).set( "restoredUris", "z".repeat( 1000 ) );
+    await start( load( ) );
+
+    expect( Object.keys( icloud ).sort( ) ).toEqual( [
+      "default/removedGroupPhotoUris",
+      "restored-device-photos/restoredUris",
+    ] );
+  } );
+
   it( "clears from iCloud what sign-out clears locally", async ( ) => {
     local( ).set( "persisted-zustand.layout", "{}" );
     local( ).set( "persisted-zustand.exploreSavedSearches", "{\"searches\":[]}" );

@@ -157,6 +157,9 @@ export const restore = ( values: Record<string, string> ) => {
 
 let mirroring: Promise<void> | null = null;
 let backupRealm: Realm | null = null;
+// Every trip to the background mirrors, so what's left out is only logged when
+// it changes
+let loggedLeftOut = "";
 
 // Sends iCloud whatever changed since the last mirror
 export const mirror = ( ): Promise<void> => {
@@ -167,8 +170,13 @@ export const mirror = ( ): Promise<void> => {
     const changed: Record<string, string> = {};
     let total = 0;
     const leftOut: Record<string, number> = {};
-    Object.entries( snapshot( ) ).forEach( ( [key, value] ) => {
-      const size = key.length + value.length;
+    const sized = Object.entries( snapshot( ) )
+      .map( ( [key, value] ) => ( { key, value, size: key.length + value.length } ) )
+      // Smallest first, so running out of room costs the biggest value rather
+      // than whichever small one came last (4.7K chars of restoredUris were
+      // left out for 420K of importedNames, Dec 22)
+      .sort( ( a, b ) => a.size - b.size );
+    sized.forEach( ( { key, value, size } ) => {
       // A value that doesn't fit is left out on its own. Counting it anyway
       // left out every key after it too, however small (a 1.1 MB
       // removedGroupPhotoUris pushed the total to 1.6M chars, Nov 25-27, so
@@ -183,7 +191,9 @@ export const mirror = ( ): Promise<void> => {
       next[key] = hash( value );
       if ( mirrored[key] !== next[key] ) changed[key] = value;
     } );
-    if ( Object.keys( leftOut ).length > 0 ) {
+    const leftOutKeys = Object.keys( leftOut ).join( );
+    if ( leftOutKeys && leftOutKeys !== loggedLeftOut ) {
+      loggedLeftOut = leftOutKeys;
       logger.warn(
         `Backup is past ${MAX_TOTAL_CHARS} chars; left out ${JSON.stringify( leftOut )}`,
       );
