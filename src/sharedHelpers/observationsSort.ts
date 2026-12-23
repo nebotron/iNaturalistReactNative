@@ -119,3 +119,13 @@ export function useObservationsSortLabels( ): Record<OBSERVATIONS_SORT, Observat
     },
   };
 }
+
+type ObservationSortOption = ObservationSortLabels & { value: OBSERVATIONS_SORT };
+
+// The sorts offered in Explore, as RadioButtonSheet's radioValues
+export function useExploreObservationsSortOptions( ): Record<string, ObservationSortOption> {
+  const labels = useObservationsSortLabels( );
+  return Object.fromEntries( EXPLORE_OBSERVATIONS_SORT_OPTIONS.map(
+    sortBy => [sortBy, { ...labels[sortBy], value: sortBy }],
+  ) );
+}

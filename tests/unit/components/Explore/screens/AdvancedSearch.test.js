@@ -174,6 +174,7 @@ describe( "AdvancedSearch screen", ( ) => {
     [
       "TAXON",
       "LOCATION",
+      "SORT-OBSERVATIONS",
       "QUALITY-GRADE",
       "USER",
       "PROJECT",
@@ -407,6 +408,18 @@ describe( "AdvancedSearch screen", ( ) => {
   } );
 
   describe( "committing the search", ( ) => {
+    it( "shows the current sort and commits a new one", async ( ) => {
+      setExploreState( { sortBy: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST } );
+      renderComponent( <AdvancedSearch /> );
+      expect( screen.getByText( t( "Date-Observed-Oldest" ) ) ).toBeVisible( );
+
+      await actor.press( screen.getByLabelText( t( "Change-observations-sort-order" ) ) );
+      await actor.press( await screen.findByText( t( "Most-faved" ) ) );
+      await pressSearch( );
+
+      expect( committedSearch( ).sortBy ).toBe( OBSERVATIONS_SORT.MOST_FAVED );
+    } );
+
     it( "commits the unchanged search and returns to the results", async ( ) => {
       setExploreState( {
         subject: { type: "taxon", taxon: TAXON },

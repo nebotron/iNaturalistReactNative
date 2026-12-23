@@ -65,9 +65,8 @@ import React, {
 import { log } from "sharedHelpers/logger";
 import { setMemoryContext } from "sharedHelpers/memoryWatermark";
 import {
-  EXPLORE_OBSERVATIONS_SORT_OPTIONS,
   OBSERVATIONS_SORT,
-  useObservationsSortLabels,
+  useExploreObservationsSortOptions,
 } from "sharedHelpers/observationsSort";
 import type { SpeciesCountsSort } from "sharedHelpers/speciesSort";
 import {
@@ -163,7 +162,7 @@ const ExploreResults = ( ) => {
   );
   const [identificationsCount, setIdentificationsCount] = useState<number | null>( null );
   const [observersCount, setObserversCount] = useState<number | null>( null );
-  const observationsSortLabels = useObservationsSortLabels( );
+  const sortOptions = useExploreObservationsSortOptions( );
   const speciesSortLabels = useSpeciesSortLabels( );
   const { layout, writeLayoutToStorage } = useStoredLayout( useExploreLayoutKey( ) );
   const observersSortBy = useStore( s => s.layout.exploreObserversSortBy );
@@ -207,19 +206,6 @@ const ExploreResults = ( ) => {
   };
 
   const showMap = layout === "map";
-
-  const sortOptions = EXPLORE_OBSERVATIONS_SORT_OPTIONS.reduce(
-    ( acc, sortBy ) => {
-      const { label, text } = observationsSortLabels[sortBy];
-      acc[sortBy] = {
-        label,
-        text,
-        value: sortBy,
-      };
-      return acc;
-    },
-    {} as Record<OBSERVATIONS_SORT, SortOption<OBSERVATIONS_SORT>>,
-  );
 
   const speciesSortOptions = EXPLORE_SPECIES_SORT_OPTIONS.reduce(
     ( acc, sortBy ) => {
@@ -755,8 +741,10 @@ const ExploreResults = ( ) => {
           <IdentifyView
             key={listKey}
             canFetch={canFetch}
-            queryParams={baseSearchParams}
+            queryParams={queryParams}
             handleUpdateCount={noop}
+            sortBy={state.sortBy}
+            subjectDistances={subjectDistances}
           />
         );
       case LIFELIST_TAB:
@@ -922,7 +910,7 @@ const ExploreResults = ( ) => {
           confirm={sortBy => {
             dispatch( {
               type: EXPLORE_ACTION.SET_SORT,
-              sortBy: sortBy as OBSERVATIONS_SORT,
+              sortBy,
             } );
             setShowSortSheet( false );
           }}
