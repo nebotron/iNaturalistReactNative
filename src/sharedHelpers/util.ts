@@ -1,6 +1,6 @@
 import { exists, unlink as rNFSUnlink } from "@dr.pogodin/react-native-fs";
 import { t } from "i18next";
-import { Alert, Linking } from "react-native";
+import { Alert, Linking, Platform } from "react-native";
 
 export const sleep = ( ms: number ) => new Promise( resolve => {
   setTimeout( resolve, ms );
@@ -25,6 +25,16 @@ export const unlink = async ( path: string | null ) => {
 };
 
 export async function openExternalWebBrowser( url: string ) {
+  // iOS hands inaturalist.org links to the official iNaturalist app when it's
+  // installed. This scheme always opens Safari, but needs iOS 17.
+  if ( Platform.OS === "ios" && url.startsWith( "https://www.inaturalist.org/" ) ) {
+    try {
+      await Linking.openURL( `x-safari-${url}` );
+      return;
+    } catch {
+      // Older iOS; open it the usual way
+    }
+  }
   const supported = await Linking.canOpenURL( url );
   if ( supported ) {
     await Linking.openURL( url );
