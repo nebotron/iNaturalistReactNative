@@ -184,7 +184,7 @@ const MediaViewer = ( {
   const insets = useSafeAreaInsets();
   const realm = useRealm( );
   const uris = useMemo( ( ) => ( [
-    ...photos.map( photo => photo.url || Photo.getLocalPhotoUri( photo.localFilePath ) ),
+    ...photos.map( photo => Photo.displayLocalOrRemoteSquarePhoto( photo ) ),
     ...sounds.map( sound => sound.file_url ),
   ] ), [photos, sounds] );
 

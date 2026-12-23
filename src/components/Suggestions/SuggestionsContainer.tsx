@@ -6,6 +6,7 @@ import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import PhotoCropperModal from "components/MediaViewer/PhotoCropperModal";
 import findIndex from "lodash/findIndex";
 import sortBy from "lodash/sortBy";
+import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
 import { RealmContext } from "providers/contexts";
 import React, {
   useCallback,
@@ -177,7 +178,10 @@ const SuggestionsContainer = ( ) => {
   const realm = useRealm( );
   const { t } = useTranslation( );
   const navigation = useNavigation( );
-  const { params } = useRoute( );
+  const { params } = useRoute<
+    NoBottomTabStackScreenProps<"Suggestions">["route"]
+    & TabStackScreenProps<"Suggestions">["route"]
+  >( );
   const { isConnected } = useNetInfo( );
   const currentObservation = useStore( state => state.currentObservation );
   const currentUser = useCurrentUser( );
@@ -424,6 +428,54 @@ const SuggestionsContainer = ( ) => {
     shouldUseEvidenceLocation,
   ] );
 
+  // Editing the selected photo, here or in ObsEdit, gives it a new file and so
+  // a new uri. Follow it, so the photo stays selected and its suggestions are
+  // for the photo as it looks now.
+  const selectedPhotoUuidRef = useRef<string | undefined>( undefined );
+  useEffect( ( ) => {
+    if ( state.observationUuid !== currentObservation?.uuid ) return;
+    const selectedIdx = photoUris.indexOf( selectedPhotoUri );
+    if ( selectedIdx > -1 ) {
+      selectedPhotoUuidRef.current = observationPhotos[selectedIdx]?.uuid;
+      return;
+    }
+    // Edits made in the media viewer wait until it closes
+    if ( mediaViewerVisible || !selectedPhotoUuidRef.current ) return;
+    const newUri = photoUris[observationPhotos.findIndex(
+      obsPhoto => obsPhoto.uuid === selectedPhotoUuidRef.current,
+    )];
+    if ( !newUri ) return;
+    dispatch( {
+      type: "SELECT_PHOTO",
+      observationUuid: state.observationUuid,
+      selectedPhotoUri: newUri,
+      scoreImageParams: null,
+    } );
+    if ( preferOfflineModel ) {
+      dispatch( {
+        type: "SET_ONLINE_FETCH_STATUS",
+        onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED,
+      } );
+    }
+    createUploadParams( newUri, shouldUseEvidenceLocation ).then( newImageParams => {
+      dispatch( {
+        type: "SET_UPLOAD_PARAMS",
+        forPhotoUri: newUri,
+        scoreImageParams: newImageParams,
+      } );
+    } );
+  }, [
+    createUploadParams,
+    currentObservation?.uuid,
+    mediaViewerVisible,
+    observationPhotos,
+    photoUris,
+    preferOfflineModel,
+    selectedPhotoUri,
+    shouldUseEvidenceLocation,
+    state.observationUuid,
+  ] );
+
   // offline suggestions load first, so loading only depends on them unless
   // offline is unavailable (e.g. a remote photo with no connection)
   const isLoading = usingOfflineSuggestions && ( tryOfflineSuggestions
@@ -644,8 +696,15 @@ const SuggestionsContainer = ( ) => {
     trackImageDeleted,
   ] );
 
+  // Adding an ID from ObsDetails doesn't save the observation, so there's
+  // nothing to edit
+  const isEditingObservation = belongsToCurrentUser
+    && params?.entryScreen !== "ObsDetails"
+    && params?.lastScreen !== "ObsDetails";
+
   // Cropping here only reframes what computer vision scores (re-scored by the
-  // crop log effect above); the observation photo stays as it is.
+  // crop log effect above); the observation photo keeps its own crop. Its
+  // brightness does change, if the user is editing the observation.
   const onCropPhotoUri = useCallback( ( uri: string ) => {
     const photoIdx = photoUris.indexOf( uri );
     if ( photoIdx === -1 ) { return; }
@@ -655,11 +714,19 @@ const SuggestionsContainer = ( ) => {
       context: "observationEdit",
       observationPhotoUuid: observationPhotos[photoIdx]?.uuid,
       cvOnly: true,
-      onCropSaved: ( ) => {
-        if ( uri !== selectedPhotoUri ) { void onPressPhoto( uri ); }
+      applyBrightness: isEditingObservation,
+      onCropSaved: ( newPhotoUri?: string ) => {
+        if ( uri !== selectedPhotoUri ) { void onPressPhoto( newPhotoUri ?? uri ); }
       },
     } );
-  }, [navigation, observationPhotos, onPressPhoto, photoUris, selectedPhotoUri] );
+  }, [
+    isEditingObservation,
+    navigation,
+    observationPhotos,
+    onPressPhoto,
+    photoUris,
+    selectedPhotoUri,
+  ] );
 
   const onCropPhoto = useCallback( ( photo: RealmPhoto ) => {
     const photoIdx = innerPhotos.findIndex( candidate => (

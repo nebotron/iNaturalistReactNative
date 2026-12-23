@@ -1,11 +1,51 @@
 import { screen, userEvent } from "@testing-library/react-native";
+import { createIdentification, fetchSimilarSpecies } from "api/identifications";
+import { markAsReviewed } from "api/observations";
+import { searchTaxa } from "api/taxa";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
+import useCurrentUser from "sharedHooks/useCurrentUser";
 import { renderComponent } from "tests/helpers/render";
+
+const mockInfoWithExtra = jest.fn( );
+jest.mock( "sharedHelpers/logger", ( ) => {
+  const actual = jest.requireActual( "sharedHelpers/logger" );
+  return {
+    ...actual,
+    log: {
+      ...actual.log,
+      extend: name => ( {
+        ...actual.log.extend( name ),
+        ...( name === "IdentifyView" && {
+          infoWithExtra: ( ...args ) => mockInfoWithExtra( ...args ),
+        } ),
+      } ),
+    },
+  };
+} );
+
+jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ( ) => null ),
+} ) );
+jest.mock( "api/identifications", ( ) => ( {
+  createIdentification: jest.fn( ( ) => Promise.resolve( [] ) ),
+  fetchSimilarSpecies: jest.fn( ),
+} ) );
+jest.mock( "api/taxa", ( ) => ( {
+  ...jest.requireActual( "api/taxa" ),
+  searchTaxa: jest.fn( ),
+} ) );
+jest.mock( "api/observations", ( ) => ( {
+  ...jest.requireActual( "api/observations" ),
+  markAsReviewed: jest.fn( ( ) => Promise.resolve( ) ),
+} ) );
 
 const mockObservations = [];
 const mockFetchNextPage = jest.fn( );
 const mockQueryState = {};
+const mockUseInfiniteExploreScroll = jest.fn( );
 const defaultQueryState = {
   status: "success",
   hasNextPage: false,
@@ -14,7 +54,7 @@ const defaultQueryState = {
 
 jest.mock( "components/Explore/hooks/useInfiniteExploreScroll", ( ) => ( {
   __esModule: true,
-  default: ( ) => ( {
+  default: args => mockUseInfiniteExploreScroll( args ) || ( {
     observations: mockObservations,
     totalResults: mockObservations.length,
     fetchNextPage: mockFetchNextPage,
@@ -39,13 +79,22 @@ jest.mock(
   } ),
 );
 
-const renderIdentifyView = ( { canFetch = true } = {} ) => renderComponent(
+const QUERY_PARAMS = {};
+
+const identifyView = ( {
+  canFetch = true,
+  sortBy = OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST,
+  subjectDistances = new Map( ),
+} = {} ) => (
   <IdentifyView
     canFetch={canFetch}
-    queryParams={{}}
+    queryParams={QUERY_PARAMS}
     handleUpdateCount={jest.fn( )}
-  />,
+    sortBy={sortBy}
+    subjectDistances={subjectDistances}
+  />
 );
+const renderIdentifyView = options => renderComponent( identifyView( options ) );
 
 describe( "IdentifyView", ( ) => {
   beforeEach( ( ) => {
@@ -133,5 +182,188 @@ describe( "IdentifyView", ( ) => {
     renderIdentifyView( );
 
     expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  describe( "choosing the species", ( ) => {
+    // colors.warningRed, as NativeWind writes it
+    const warningRed = "rgba(155, 16, 16, 1)";
+    const species = ( id, name, ancestorIds = [] ) => ( {
+      id,
+      name,
+      preferred_common_name: name,
+      rank: "species",
+      rank_level: 10,
+      ancestor_ids: [...ancestorIds, id],
+    } );
+    const cardinal = species( 9083, "Northern Cardinal", [9080] );
+    const similar = [
+      // Not a lookalike: it is a cardinal
+      { count: 900, taxon: { ...species( 1, "Eastern Cardinal", [9080, 9083] ), rank_level: 5 } },
+      { count: 361, taxon: species( 9081, "Pyrrhuloxia" ) },
+      { count: 214, taxon: species( 9915, "Summer Tanager" ) },
+      { count: 197, taxon: species( 199840, "House Finch" ) },
+    ];
+    // No photos, so nothing waits for one to load
+    const observation = {
+      id: 123, uuid: "cardinal", observation_photos: [], taxon: cardinal, user: { id: 2 },
+    };
+
+    beforeEach( ( ) => {
+      jest.clearAllMocks( );
+      useCurrentUser.mockReturnValue( { id: 1, login: "me" } );
+      fetchSimilarSpecies.mockResolvedValue( { results: similar } );
+      mockObservations.push( observation, { uuid: "after", observation_photos: [] } );
+    } );
+
+    afterEach( ( ) => {
+      useCurrentUser.mockReturnValue( null );
+    } );
+
+    it( "offers the current species and its two most common lookalikes", async ( ) => {
+      renderIdentifyView( );
+
+      expect( await screen.findByText( "Northern Cardinal" ) ).toBeVisible( );
+      expect( screen.getByText( "Pyrrhuloxia" ) ).toBeVisible( );
+      expect( screen.getByText( "Summer Tanager" ) ).toBeVisible( );
+      expect( screen.getAllByTestId( /^IdentifyView\.option\.\d+$/ ) ).toHaveLength( 3 );
+      expect( screen.queryByText( "Agree" ) ).toBeNull( );
+      expect( searchTaxa ).not.toHaveBeenCalled( );
+    } );
+
+    it( "tops up too few lookalikes from the genus, then the family", async ( ) => {
+      fetchSimilarSpecies.mockResolvedValue( { results: [] } );
+      const inGroup = {
+        9080: [cardinal, species( 9082, "Vermilion Cardinal" )],
+        71305: [cardinal, species( 9921, "Scarlet Tanager" )],
+      };
+      searchTaxa.mockImplementation( async ( { taxon_id: taxonId } ) => inGroup[taxonId] || [
+        { id: 71305, rank: "family" },
+        { id: 9080, rank: "genus" },
+      ] );
+      renderIdentifyView( );
+
+      expect( await screen.findByText( "Vermilion Cardinal" ) ).toBeVisible( );
+      expect( screen.getByText( "Scarlet Tanager" ) ).toBeVisible( );
+      expect( screen.getAllByTestId( /^IdentifyView\.option\.\d+$/ ) ).toHaveLength( 3 );
+    } );
+
+    it( "agrees and moves on when the current species is chosen", async ( ) => {
+      renderIdentifyView( );
+      await userEvent.setup( ).press( await screen.findByText( "Northern Cardinal" ) );
+
+      expect( createIdentification ).toHaveBeenCalledWith(
+        { identification: { observation_id: "cardinal", taxon_id: 9083 } },
+        expect.anything( ),
+      );
+      expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
+    } );
+
+    it( "turns a wrong species red and stays without agreeing", async ( ) => {
+      renderIdentifyView( );
+      await userEvent.setup( ).press( await screen.findByText( "Pyrrhuloxia" ) );
+
+      expect( screen.getByTestId( "IdentifyView.option.9081" ) )
+        .toHaveStyle( { backgroundColor: warningRed } );
+      expect( screen.getByTestId( "IdentifyView.option.9083" ) )
+        .not.toHaveStyle( { backgroundColor: warningRed } );
+      expect( createIdentification ).not.toHaveBeenCalled( );
+    } );
+
+    it( "logs each button pressed with the options presented", async ( ) => {
+      const user = userEvent.setup( );
+      renderIdentifyView( );
+      await user.press( await screen.findByText( "Pyrrhuloxia" ) );
+      await user.press( screen.getByTestId( "IdentifyView.review" ) );
+
+      expect( markAsReviewed ).toHaveBeenCalled( );
+      const logged = mockInfoWithExtra.mock.calls;
+      expect( logged.map( ( [message] ) => message ) )
+        .toEqual( ["identify_action", "identify_action"] );
+      expect( logged[0][1] ).toMatchObject( {
+        observationId: 123,
+        observationUuid: "cardinal",
+        expectedTaxonId: 9083,
+        button: "taxon",
+        pressedTaxonId: 9081,
+        isCorrect: false,
+      } );
+      expect( logged[0][1].options.map( ( { id } ) => id ).sort( ) )
+        .toEqual( [9081, 9083, 9915] );
+      expect( logged[1][1] ).toMatchObject( { observationId: 123, button: "reviewed" } );
+    } );
+
+    it( "never offers the current species alone while lookalikes load", async ( ) => {
+      fetchSimilarSpecies.mockReturnValue( new Promise( ( ) => {} ) );
+      renderIdentifyView( );
+
+      expect( await screen.findByTestId( "IdentifyView.optionsLoading" ) ).toBeVisible( );
+      expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
+      expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
+    } );
+
+    it( "doesn't name a taxon broader than species", ( ) => {
+      mockObservations[0] = {
+        ...observation,
+        taxon: {
+          id: 9080, name: "Cardinalis", preferred_common_name: "Typical Cardinals", rank: "genus",
+        },
+      };
+      renderIdentifyView( );
+
+      expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
+      expect( screen.queryByText( "Typical Cardinals" ) ).toBeNull( );
+      expect( screen.queryByTestId( /IdentifyView\.option/ ) ).toBeNull( );
+    } );
+
+    it( "just names the species of the user's own observation", ( ) => {
+      useCurrentUser.mockReturnValue( { id: 2, login: "observer" } );
+      renderIdentifyView( );
+
+      expect( screen.getByText( "Northern Cardinal" ) ).toBeVisible( );
+      expect( screen.queryByTestId( /IdentifyView\.option/ ) ).toBeNull( );
+    } );
+  } );
+
+  describe( "sorted on device", ( ) => {
+    const obs = ( uuid, taxon ) => ( { uuid, taxon, observation_photos: [] } );
+    const FOX = {
+      id: 42, name: "Vulpes vulpes", rank: "species", ancestor_ids: [1, 42],
+    };
+    const BEAR = {
+      id: 41, name: "Ursus arctos", rank: "species", ancestor_ids: [1, 41],
+    };
+    const options = { sortBy: OBSERVATIONS_SORT.TAXONOMY };
+
+    it( "loads the results to sort before showing any", ( ) => {
+      mockObservations.push( obs( "fox", FOX ) );
+      Object.assign( mockQueryState, { hasNextPage: true } );
+      renderIdentifyView( options );
+
+      expect( screen.getByTestId( "IdentifyView.loading" ) ).toBeVisible( );
+      expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+      expect( mockUseInfiniteExploreScroll.mock.calls.at( -1 )[0].params.per_page ).toBe( 200 );
+    } );
+
+    it( "shows them in taxonomic order", async ( ) => {
+      mockObservations.push( obs( "fox", FOX ), obs( "bear", BEAR ) );
+      renderIdentifyView( options );
+
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+      await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
+      expect( screen.getByText( /Vulpes vulpes/ ) ).toBeVisible( );
+    } );
+
+    it( "keeps the observation on screen when distances turn up later", ( ) => {
+      mockObservations.push( obs( "fox", FOX ), obs( "bear", BEAR ) );
+      const sortBy = OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
+      renderIdentifyView( { sortBy, subjectDistances: new Map( [["bear", 2]] ) } );
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+
+      renderComponent( identifyView( {
+        sortBy,
+        subjectDistances: new Map( [["bear", 2], ["fox", 1]] ),
+      } ), screen.rerender );
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+    } );
   } );
 } );

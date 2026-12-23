@@ -9,6 +9,8 @@ interface Options {
   // screens, an upload-scoped key in the crop editor. Brightness loads and
   // saves against this, so it also decides when the exposure slider resets.
   brightnessKey?: string;
+  // Where the exposure slider starts instead of the brightness log's value.
+  initialBrightness?: number | null;
   // Rescales the image. The identify screens hand this to IdentifyPhoto; the
   // crop editor rescales around the crop box instead, which is why this is a
   // callback rather than a ref to one particular component.
@@ -30,6 +32,7 @@ interface Options {
 // brightness rounds through useIdentifyPhotoBrightness.
 const useIdentifyPhotoControls = ( {
   brightnessKey,
+  initialBrightness,
   applyZoom,
   onScaleChange,
   skipZoomReset = false,
@@ -39,7 +42,7 @@ const useIdentifyPhotoControls = ( {
 
   const {
     brightness, brightnessStops, liveStops, liveBrightness, handleBrightnessComplete,
-  } = useIdentifyPhotoBrightness( brightnessKey );
+  } = useIdentifyPhotoBrightness( brightnessKey, initialBrightness );
 
   // Held in refs so callers can pass inline closures without the returned
   // handlers changing identity on every render.

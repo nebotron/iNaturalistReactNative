@@ -82,6 +82,28 @@ describe( "Observation", ( ) => {
         .toEqual( "ph://ABC/L0/001" );
     } );
 
+    it( "should keep the stored crop and brightness the API doesn't return", ( ) => {
+      const remoteObservationPhoto = factory( "RemoteObservationPhoto" );
+      const edit = {
+        cropX: 0.1,
+        cropY: 0.2,
+        cropW: 0.5,
+        cropH: 0.6,
+        cropBrightness: 1.5,
+        cropOriginalLocalFilePath: "photoUploads/original.jpg",
+      };
+      const realm = {
+        objectForPrimaryKey: ( ) => ( {
+          observationPhotos: [{ uuid: remoteObservationPhoto.uuid, photo: edit }],
+        } ),
+      };
+      const mappedObservation = Observation.mapApiToRealm( {
+        uuid: "obs-uuid",
+        observation_photos: [remoteObservationPhoto],
+      }, realm );
+      expect( mappedObservation.observationPhotos[0].photo ).toMatchObject( edit );
+    } );
+
     it( "should map ofvs to observationFieldValues with created_at metadata", ( ) => {
       const mockRemoteObservation = factory( "RemoteObservation", {
         ofvs: [factory( "RemoteObservationFieldValue" )],

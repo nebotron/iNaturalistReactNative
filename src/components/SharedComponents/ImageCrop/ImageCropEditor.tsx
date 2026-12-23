@@ -36,6 +36,9 @@ import cropImageFile from "sharedHelpers/cropImageFile";
 import {
   resolveDevicePhotoUriFromGroupedPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
+import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
+import exportLibraryOriginalForCrop from "sharedHelpers/exportLibraryOriginalForCrop";
+import { copyFocusDistance } from "sharedHelpers/focusDistance";
 import type { PreloadResult } from "sharedHelpers/imageCropPreload";
 import {
   enqueuePreload,
@@ -45,6 +48,7 @@ import {
   releaseCropSource,
   takeCropRequestedAt,
 } from "sharedHelpers/imageCropPreload";
+import imageFileSize from "sharedHelpers/imageFileSize";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { trackGroupPhotoCrop } from "sharedHelpers/pendingGroupPhotoCrops";
@@ -72,6 +76,10 @@ const RESUME_CROP_SAVE_DELAY_MS = 1000;
 // the marker was the largest group in the log without distinguishing anything.
 const SLOW_PHOTO_MS = 1500;
 
+const WHOLE_FRAME: NormalizedCrop = {
+  x: 0, y: 0, w: 1, h: 1,
+};
+
 const { useRealm } = RealmContext;
 
 const ImageCropEditor = ( ) => {
@@ -95,6 +103,7 @@ const ImageCropEditor = ( ) => {
   const onCropSaved = params?.onCropSaved;
   const cropImport = params?.cropImport ?? false;
   const cvOnly = params?.cvOnly ?? false;
+  const applyBrightness = params?.applyBrightness ?? false;
 
   // The photo currently being cropped and the rest of the bulk crop queue.
   // Held in state rather than read from route params on every render because a
@@ -164,6 +173,7 @@ const ImageCropEditor = ( ) => {
   const resolveCropContext = useCallback( ( ): {
     cropSourceUri: string;
     existingSavedCrop: NormalizedCrop | null;
+    originalDevicePhotoUri?: string;
   } => {
     if ( !imageUri ) {
       return { cropSourceUri: "", existingSavedCrop: null };
@@ -180,6 +190,7 @@ const ImageCropEditor = ( ) => {
         return {
           cropSourceUri: Photo.displayCropEditorSourcePhoto( photo ) || imageUri,
           existingSavedCrop: Photo.savedNormalizedCrop( photo ),
+          originalDevicePhotoUri: obsPhoto.originalDevicePhotoUri,
         };
       }
     } else if ( context === "groupPhotos" ) {
@@ -193,6 +204,13 @@ const ImageCropEditor = ( ) => {
     }
     return { cropSourceUri: imageUri, existingSavedCrop: null };
   }, [context, currentObservation, cvOnly, groupedPhotos, imageUri, observationPhotoUuid] );
+
+  // An observation's photo is loaded afresh each time it's opened: a load kept
+  // from before may be of the upload-sized copy, from cropping it only for
+  // computer vision or from when its library original couldn't be had.
+  useState( ( ) => {
+    if ( context === "observationEdit" && imageUri ) preloadCache.delete( imageUri );
+  } );
 
   const [localImageUri, setLocalImageUri] = useState<string | null>( null );
   // What the cropper draws: the display-sized file the preload decoded out of
@@ -543,7 +561,7 @@ const ImageCropEditor = ( ) => {
       return ( ) => {};
     }
 
-    const { cropSourceUri, existingSavedCrop } = resolveCropContext( );
+    const { cropSourceUri, existingSavedCrop, originalDevicePhotoUri } = resolveCropContext( );
 
     // Always go through enqueuePreload, even for a URI the cache already holds
     // (it resolves from the cache without reloading anything). Bailing out on
@@ -558,7 +576,16 @@ const ImageCropEditor = ( ) => {
       try {
         // Reuse an in-flight or queued preload for this URI (kicked off before
         // navigation) instead of starting a second, contending load of it.
-        const result = await enqueuePreload( imageUri, cropSourceUri, existingSavedCrop );
+        const result = await enqueuePreload( imageUri, cropSourceUri, existingSavedCrop, {
+          // The full-resolution original while the photo library still has it,
+          // rather than the observation's own upload-sized copy.
+          exportSource: originalDevicePhotoUri
+            ? async ( ) => await exportLibraryOriginalForCrop(
+              originalDevicePhotoUri,
+              existingSavedCrop && cropSourceUri,
+            ) ?? ensureLocalImageForCrop( cropSourceUri, "original" )
+            : undefined,
+        } );
         if ( cancelled ) {
           return;
         }
@@ -660,7 +687,7 @@ const ImageCropEditor = ( ) => {
   // in a bulk crop. Swapping the uri keeps the mounted cropper (ImageCropView
   // resets itself when sourceUri changes), so a preloaded next image appears on
   // the next frame.
-  const finishOrAdvance = useCallback( ( ) => {
+  const finishOrAdvance = useCallback( ( savedPhotoUri?: string ) => {
     noteDwell( );
     if ( pendingImageUris.length ) {
       setImageUri( pendingImageUris[0] );
@@ -678,7 +705,7 @@ const ImageCropEditor = ( ) => {
     }
     doneRef.current = true;
     setGroupCropResume( null );
-    onCropSaved?.( );
+    onCropSaved?.( savedPhotoUri );
     navigation.goBack( );
   }, [
     cropImport,
@@ -805,13 +832,119 @@ const ImageCropEditor = ( ) => {
     t,
   ] );
 
+  // Writes the edited file and points the observation photo at it. The new file
+  // has a new uri, which is what makes every view of the photo redraw.
+  // onWritten gets that uri before any view does.
+  const replaceObservationPhoto = useCallback( async (
+    source: { uri: string; size: { w: number; h: number }; existingOriginal: boolean },
+    crop: NormalizedCrop,
+    brightness: number,
+    onWritten?: ( newUri: string ) => void,
+  ): Promise<string | null> => {
+    const croppedUri = await cropImageFile(
+      source.uri,
+      crop,
+      source.size.w,
+      source.size.h,
+      undefined,
+      brightness,
+    );
+    const obs = cloneDeep( currentObservation );
+    const idx = obs?.observationPhotos?.findIndex(
+      op => op.uuid === observationPhotoUuid,
+    ) ?? -1;
+    if ( idx < 0 || !obs?.observationPhotos ) return null;
+    const existingPhoto = obs.observationPhotos[idx].photo;
+    const cropOriginalLocalFilePath = await Photo.preserveCropOriginal(
+      source.uri,
+      source.existingOriginal
+        ? existingPhoto
+        : undefined,
+    );
+    const resizedPath = await Photo.resizeImageForUpload( croppedUri );
+    // The crop loses Canon's MakerNote, which only the original has
+    await copyFocusDistance( source.uri, resizedPath );
+    const newUri = Photo.getLocalPhotoUri( resizedPath ) ?? resizedPath;
+    onWritten?.( newUri );
+    obs.observationPhotos = [...obs.observationPhotos];
+    obs.observationPhotos[idx] = {
+      ...obs.observationPhotos[idx],
+      _updated_at: new Date( ),
+      photo: {
+        ...existingPhoto,
+        localFilePath: resizedPath,
+        cropOriginalLocalFilePath,
+        ...Photo.cropMetadataFromNormalizedCrop( crop ),
+        // Baked into the cropped file, not the crop original, so a save
+        // to Photos can apply it as an edit over the original
+        cropBrightness: brightness,
+        _updated_at: new Date( ),
+      },
+    };
+    updateObservationKeys( { observationPhotos: obs.observationPhotos } );
+    return newUri;
+  }, [currentObservation, observationPhotoUuid, updateObservationKeys] );
+
+  // Brightens the photo without changing its crop, for a cvOnly crop, whose
+  // framing is only for computer vision.
+  const brightenObservationPhoto = useCallback( async (
+    displayed: { uri: string; size: { w: number; h: number } },
+    framing: NormalizedCrop,
+    brightness: number,
+  ) => {
+    const photo = currentObservation?.observationPhotos?.find(
+      op => op.uuid === observationPhotoUuid,
+    )?.photo;
+    const existingCrop = Photo.savedNormalizedCrop( photo );
+    const originalUri = photo?.cropOriginalLocalFilePath && existingCrop
+      ? Photo.displayCropEditorSourcePhoto( photo )
+      : null;
+    const originalSize = originalUri
+      ? await imageFileSize( originalUri ).catch( ( ) => null )
+      : null;
+    // The new file shows what the old one did, so the framing still fits it.
+    // Saved first, so the photo is already framed when it's drawn.
+    const saveFraming = ( newUri: string ) => {
+      if ( imageUri ) saveAnimalCrop( imageUri, framing );
+      saveAnimalCrop( newUri, framing );
+    };
+    // From the untouched original where there is one, so edits don't stack up
+    // encodes. The slider started from the photo as it was already brightened.
+    return originalUri && originalSize && existingCrop
+      ? replaceObservationPhoto(
+        { uri: originalUri, size: originalSize, existingOriginal: true },
+        existingCrop,
+        ( photo?.cropBrightness ?? 1 ) * brightness,
+        saveFraming,
+      )
+      : replaceObservationPhoto(
+        { ...displayed, existingOriginal: false },
+        WHOLE_FRAME,
+        brightness,
+        saveFraming,
+      );
+  }, [currentObservation, imageUri, observationPhotoUuid, replaceObservationPhoto] );
+
   const handleConfirm = useCallback( ( crop: NormalizedCrop, brightness: number ) => {
     if ( !localImageUri || !imageUri || !imageSize ) {
       return Promise.resolve( );
     }
 
-    // Only reframes what computer vision scores; the photo itself is untouched.
     const sourceUris = [localImageUri, displayImageUri];
+    if ( cvOnly && applyBrightness && brightness !== 1 ) {
+      return brightenObservationPhoto(
+        { uri: localImageUri, size: imageSize },
+        crop,
+        brightness,
+      ).then( newUri => {
+        releaseCropSource( imageUri, sourceUris );
+        finishOrAdvance( newUri ?? undefined );
+      } ).catch( error => {
+        logger.error( "Failed to brighten photo", error );
+        Alert.alert( t( "Something-went-wrong" ) );
+      } );
+    }
+    // Only reframes what computer vision scores; the photo itself is untouched.
     if ( cvOnly ) {
       saveAnimalCrop( imageUri, crop );
       releaseCropSource( imageUri, sourceUris );
@@ -853,49 +986,19 @@ const ImageCropEditor = ( ) => {
     }
 
     return ( async ( ) => {
-      const croppedUri = await cropImageFile(
-        localImageUri,
+      const existingPhoto = currentObservation?.observationPhotos?.find(
+        op => op.uuid === observationPhotoUuid,
+      )?.photo;
+      const newUri = await replaceObservationPhoto(
+        { uri: localImageUri, size: imageSize, existingOriginal: true },
         crop,
-        imageSize.w,
-        imageSize.h,
-        undefined,
         brightness,
       );
-
-      if ( context === "observationEdit" && observationPhotoUuid ) {
-        const obs = cloneDeep( currentObservation );
-        const idx = obs?.observationPhotos?.findIndex(
-          op => op.uuid === observationPhotoUuid,
-        ) ?? -1;
-        if ( idx >= 0 && obs?.observationPhotos ) {
-          const existingPhoto = obs.observationPhotos[idx].photo;
-          const cropOriginalLocalFilePath = await Photo.preserveCropOriginal(
-            localImageUri,
-            existingPhoto,
-          );
-          const resizedPath = await Photo.resizeImageForUpload( croppedUri );
-          obs.observationPhotos = [...obs.observationPhotos];
-          obs.observationPhotos[idx] = {
-            ...obs.observationPhotos[idx],
-            _updated_at: new Date( ),
-            photo: {
-              ...existingPhoto,
-              localFilePath: resizedPath,
-              cropOriginalLocalFilePath,
-              ...Photo.cropMetadataFromNormalizedCrop( crop ),
-              // Baked into the cropped file, not the crop original, so a save
-              // to Photos can apply it as an edit over the original
-              cropBrightness: brightness,
-              _updated_at: new Date( ),
-            },
-          };
-          updateObservationKeys( { observationPhotos: obs.observationPhotos } );
-
-          const photoUrl = Photo.displayLocalOrRemoteOriginalPhoto( existingPhoto );
-          if ( photoUrl ) {
-            saveAnimalCrop( photoUrl, crop );
-          }
-        }
+      const photoUrl = newUri && existingPhoto
+        ? Photo.displayLocalOrRemoteOriginalPhoto( existingPhoto )
+        : null;
+      if ( photoUrl ) {
+        saveAnimalCrop( photoUrl, crop );
       }
 
       releaseCropSource( imageUri, sourceUris );
@@ -904,6 +1007,8 @@ const ImageCropEditor = ( ) => {
       Alert.alert( t( "Something-went-wrong" ) );
     } );
   }, [
+    applyBrightness,
+    brightenObservationPhoto,
     context,
     currentObservation,
     cvOnly,
@@ -914,14 +1019,16 @@ const ImageCropEditor = ( ) => {
     localImageUri,
     markVisited,
     observationPhotoUuid,
+    replaceObservationPhoto,
     t,
-    updateObservationKeys,
   ] );
 
   // Key the exposure slider's brightness label to the same identifier the
   // animal-crop log uses for this photo, so the two logs correlate.
+  // A cvOnly crop keeps the uri it opened on, so replacing the photo's file
+  // doesn't reset the slider while the editor closes.
   const brightnessLogKey = useMemo( ( ) => {
-    if ( context === "observationEdit" && observationPhotoUuid && currentObservation ) {
+    if ( !cvOnly && context === "observationEdit" && observationPhotoUuid && currentObservation ) {
       const obsPhoto = currentObservation.observationPhotos?.find(
         op => op.uuid === observationPhotoUuid,
       );
@@ -930,7 +1037,23 @@ const ImageCropEditor = ( ) => {
       }
     }
     return imageUri || null;
-  }, [context, currentObservation, imageUri, observationPhotoUuid] );
+  }, [context, currentObservation, cvOnly, imageUri, observationPhotoUuid] );
+
+  // The brightness already in what the editor opened on, which the slider
+  // starts from: the crop original it re-crops is unbrightened, while a cvOnly
+  // crop opens on the photo with its brightness baked in. Null leaves it to
+  // the brightness log.
+  const initialBrightness = useMemo( ( ) => {
+    if ( cvOnly ) {
+      return applyBrightness
+        ? 1
+        : null;
+    }
+    if ( context !== "observationEdit" ) return null;
+    return currentObservation?.observationPhotos?.find(
+      op => op.uuid === observationPhotoUuid,
+    )?.photo?.cropBrightness ?? null;
+  }, [applyBrightness, context, currentObservation, cvOnly, observationPhotoUuid] );
 
   // Between photos of an import: the same black screen the cropper loads
   // behind, rather than a dead end offering a way back, while the next photo
@@ -1002,6 +1125,7 @@ const ImageCropEditor = ( ) => {
       initialCrop={activeInitialCrop}
       labels={labels}
       brightnessLogKey={brightnessLogKey}
+      initialBrightness={initialBrightness}
       warmUris={warmUris}
       onDecoded={handleDecoded}
       onConfirm={handleConfirm}

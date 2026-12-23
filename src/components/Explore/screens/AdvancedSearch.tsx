@@ -73,6 +73,7 @@ import {
 import React, { useMemo, useReducer, useState } from "react";
 import { formatObsFieldDate, getMonthsAroundDate } from "sharedHelpers/dateAndTime";
 import { DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM } from "sharedHelpers/nearbyRadius";
+import { useExploreObservationsSortOptions } from "sharedHelpers/observationsSort";
 import { useCurrentUser, useTranslation } from "sharedHooks";
 import useIconicTaxa from "sharedHooks/useIconicTaxa";
 import useStoredLayout from "sharedHooks/useStoredLayout";
@@ -80,7 +81,7 @@ import type { SavedSearch } from "stores/createExploreSearchesSlice";
 import { findSavedSearchByName } from "stores/createExploreSearchesSlice";
 import useStore from "stores/useStore";
 
-type SheetName = "hrank" | "lrank" | "photoLicense" | "excludeSavedSearch";
+type SheetName = "sort" | "hrank" | "lrank" | "photoLicense" | "excludeSavedSearch";
 
 type PickerKind = "taxon" | "user" | "project" | "location";
 
@@ -272,6 +273,7 @@ const AdvancedSearch = ( ) => {
 
   const displayProject = project;
 
+  const sortOptions = useExploreObservationsSortOptions( );
   const taxonomicRankValues = getTaxonomicRankValues( t );
   const dateObservedValues = getDateObservedValues( t );
   const dateUploadedValues = getDateUploadedValues( t );
@@ -452,6 +454,18 @@ const AdvancedSearch = ( ) => {
                 />
               </View>
             </View>
+          </View>
+
+          {/* Sort section */}
+          <View className="mb-7">
+            <Heading4 className="mb-5">{t( "SORT-OBSERVATIONS" )}</Heading4>
+            <Button
+              text={sortOptions[sortBy]?.label}
+              className="shrink"
+              dropdown
+              onPress={() => setOpenSheet( "sort" )}
+              accessibilityLabel={t( "Change-observations-sort-order" )}
+            />
           </View>
 
           {/* Quality Grade Section */}
@@ -756,6 +770,19 @@ const AdvancedSearch = ( ) => {
       </ButtonBar>
 
       {/* BottomSheets */}
+      {openSheet === "sort" && (
+        <RadioButtonSheet
+          headerText={t( "SORT-OBSERVATIONS" )}
+          immediate
+          confirm={newSortBy => {
+            dispatch( { type: "SET_SORT", sortBy: newSortBy } );
+            closeSheet();
+          }}
+          onPressClose={closeSheet}
+          radioValues={sortOptions}
+          selectedValue={sortBy}
+        />
+      )}
       {openSheet === "hrank" && (
         <PickerSheet
           headerText={t( "HIGHEST-RANK" )}

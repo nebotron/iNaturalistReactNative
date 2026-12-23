@@ -60,8 +60,9 @@ const CustomFlashList = <T, >( props: Props<T> ) => {
       ? { offset, until: Date.now( ) + RESTORE_WINDOW_MS }
       : null;
     return ( ) => {
-      // Never restored, so keep what was saved rather than the top of the list
-      if ( !pendingRestore.current ) {
+      // Left before it could be restored, so keep what was saved rather than the
+      // top of the list. Past the window, the top is where the user really was.
+      if ( !pendingRestore.current || Date.now( ) > pendingRestore.current.until ) {
         setListScrollOffset( scrollRestoreKey, lastContentOffset.current );
       }
     };

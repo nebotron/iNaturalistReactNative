@@ -2,8 +2,11 @@ import { refresh, useNetInfo } from "@react-native-community/netinfo";
 import { useNavigation } from "@react-navigation/native";
 import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
-import type { ApiObservation, ApiObservationsSearchParams } from "api/types";
+import type { ApiObservation, ApiObservationsSearchParams, ApiTaxon } from "api/types";
 import classnames from "classnames";
+import TaxonomicOrderNotice from "components/Explore/components/TaxonomicOrderNotice";
+import useIdentifyOptions from "components/Explore/hooks/useIdentifyOptions";
+import useIdentifyOrder from "components/Explore/hooks/useIdentifyOrder";
 import useInfiniteExploreScroll from "components/Explore/hooks/useInfiniteExploreScroll";
 import type { IdentifyPhotoHandle } from "components/MediaViewer/IdentifyPhoto";
 import {
@@ -38,7 +41,11 @@ import React, {
 import { Dimensions, StyleSheet } from "react-native";
 import Photo from "realmModels/Photo";
 import Taxon from "realmModels/Taxon";
+import { log } from "sharedHelpers/logger";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
+import { generateTaxonPieces } from "sharedHelpers/taxon";
+import { EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT } from "sharedHelpers/taxonomicSort";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
@@ -53,8 +60,13 @@ import {
 import useIdentifyPhotoControls from "sharedHooks/useIdentifyPhotoControls";
 import colors from "styles/tailwindColors";
 
+const logger = log.extend( "IdentifyView" );
+
 // Fetch the next page once we're within this many observations of the end.
 const PAGINATION_THRESHOLD = 5;
+
+// The most observations the API returns in a page
+const MAX_PER_PAGE = 200;
 
 // How many observations ahead to start downloading photos for. Photos are
 // shown at full original resolution, so we start these downloads well before
@@ -66,7 +78,9 @@ const PHOTO_PREFETCH_LOOKAHEAD = getTunable( "identifyPhotoPrefetchAhead" );
 const TAXON_DELAY_MS = 100;
 
 const styles = StyleSheet.create( {
-  buttonRow: { height: 60 },
+  // Fits a name on three lines
+  taxonRow: { height: 72 },
+  buttonRow: { height: 44 },
 } );
 
 // A sound we can actually play: the API type has file_url optional.
@@ -87,16 +101,26 @@ const soundsForObs = ( obs?: ApiObservation ): PlayableSound[] => (
     .filter( ( sound ): sound is PlayableSound => !!sound?.file_url )
 );
 
+// An ID broader than species adds nothing the observation doesn't already have.
+const isSpeciesOrFiner = ( taxon?: ApiTaxon ) => {
+  const rankLevel = rankLevelForTaxon( taxon );
+  return rankLevel != null && rankLevel <= Taxon.SPECIES_LEVEL;
+};
+
 interface Props {
   canFetch?: boolean;
   queryParams: ApiObservationsSearchParams;
   handleUpdateCount: ( view: string, count: number | null ) => void;
+  sortBy: OBSERVATIONS_SORT;
+  subjectDistances: Map<string, number>;
 }
 
 const IdentifyView = ( {
   canFetch,
   queryParams,
   handleUpdateCount,
+  sortBy,
+  subjectDistances,
 }: Props ) => {
   const { t } = useTranslation( );
   const navigation = useNavigation( );
@@ -105,19 +129,44 @@ const IdentifyView = ( {
   const photoRef = useRef<IdentifyPhotoHandle | null>( null );
   const { isConnected } = useNetInfo( );
 
+  const sortsOnDevice = sortBy === OBSERVATIONS_SORT.TAXONOMY
+    || sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
+  // Bigger pages for the sorts done on device, which load many results up front, and for most
+  // faved, which is paged by number: observations reviewed here can drop out of the search, and
+  // each page asked for after that skips as many
+  const usesBigPages = sortsOnDevice || sortBy === OBSERVATIONS_SORT.MOST_FAVED;
+  const params = useMemo( ( ) => ( usesBigPages
+    ? { ...queryParams, per_page: MAX_PER_PAGE }
+    : queryParams ), [usesBigPages, queryParams] );
+
   const {
-    observations,
+    observations: loadedObservations,
     totalResults,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     status,
   } = useInfiniteExploreScroll( {
-    params: queryParams,
+    params,
     enabled: !!canFetch,
     // Observations to identify go stale quickly, as other people identify
     // them, so cached ones are never shown
     noCache: true,
+  } );
+
+  // Wait for as many results as the grid sorts, so both have the same order. Not for faves,
+  // which are found by scanning others' observations and could take far too long to add up.
+  const holding = sortsOnDevice
+    && hasNextPage
+    && queryParams.faved_by == null
+    && loadedObservations.length < EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT;
+  const queryKey = JSON.stringify( queryParams );
+  const observations = useIdentifyOrder( {
+    holding,
+    loaded: loadedObservations,
+    searchKey: queryKey,
+    sortBy,
+    subjectDistances,
   } );
 
   const [currentIndex, setCurrentIndex] = useState( 0 );
@@ -130,7 +179,6 @@ const IdentifyView = ( {
   // Reset to the first observation whenever the filter (and thus the query)
   // changes. queryParams is a fresh object each parent render, so key the reset
   // on its serialized content rather than its identity.
-  const queryKey = JSON.stringify( queryParams );
   useEffect( ( ) => {
     setCurrentIndex( 0 );
   }, [queryKey] );
@@ -225,9 +273,10 @@ const IdentifyView = ( {
   const nearEnd = observations.length > 0
     && currentIndex >= observations.length - PAGINATION_THRESHOLD;
   useEffect( ( ) => {
-    if ( !nearEnd || !hasNextPage || isFetchingNextPage || status !== "success" ) return;
+    if ( !nearEnd && !holding ) return;
+    if ( !hasNextPage || isFetchingNextPage || status !== "success" ) return;
     fetchNextPage( );
-  }, [nearEnd, hasNextPage, isFetchingNextPage, status, fetchNextPage] );
+  }, [nearEnd, holding, hasNextPage, isFetchingNextPage, status, fetchNextPage] );
 
   const goToMedia = useCallback( ( delta: number ) => {
     setSelectedMediaIndex( prev => Math.min(
@@ -250,7 +299,28 @@ const IdentifyView = ( {
   // taxon. Score the currently displayed photo through the same pipeline as
   // the Suggest ID screen so the suggestion matches it.
   const topSpeciesSuggestion = useTopSpeciesSuggestion( observation, currentPhotoUrl );
-  const taxon = topSpeciesSuggestion || observation?.taxon;
+  const taxon: ApiTaxon | undefined = topSpeciesSuggestion || observation?.taxon;
+
+  // Where agreeing is possible, the taxon is offered among its lookalikes
+  // instead of being named, so agreeing takes recognizing it
+  const isOwnObs = observation?.user?.id != null && observation.user.id === currentUser?.id;
+  const canAgree = !!currentUser && !!taxon?.id && !isOwnObs && isSpeciesOrFiner( taxon );
+  const nextTaxon = observations[currentIndex + 1]?.taxon;
+  const { options, isError: optionsFailed } = useIdentifyOptions(
+    observationUuid,
+    canAgree
+      ? taxon
+      : undefined,
+    currentUser && isSpeciesOrFiner( nextTaxon )
+      ? nextTaxon
+      : undefined,
+  );
+
+  // Paging photos can change a CV-suggested taxon, and with it which are wrong
+  const [wrongTaxonIds, setWrongTaxonIds] = useState<number[]>( [] );
+  useEffect( ( ) => {
+    setWrongTaxonIds( [] );
+  }, [observationUuid, taxon?.id] );
 
   // Hide the taxon while a new photo is loading, and for a beat after it
   // renders. Nothing to wait for when there's no photo (sound-only or no
@@ -313,29 +383,103 @@ const IdentifyView = ( {
     return (
       <View className="flex-1 items-center justify-center">
         <ActivityIndicator size={40} testID="IdentifyView.loading" />
+        {holding && (
+          <TaxonomicOrderNotice
+            kind="observations"
+            loaded={loadedObservations.length}
+            limit={EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT}
+            total={totalResults}
+          />
+        )}
       </View>
     );
   }
 
-  const isOwnObs = observation.user?.id != null && observation.user.id === currentUser?.id;
-  // Agreeing is only worth doing at species or finer: an ID broader than that
-  // adds nothing the observation doesn't already have.
-  const taxonRankLevel = rankLevelForTaxon( taxon );
-  const isSpeciesOrFiner = taxonRankLevel != null && taxonRankLevel <= Taxon.SPECIES_LEVEL;
-  const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !isSpeciesOrFiner;
-  const reviewDisabled = !currentUser;
+  const logAction = ( button: string, pressedTaxon?: ApiTaxon ) => {
+    logger.infoWithExtra( "identify_action", {
+      observationId: observation.id,
+      observationUuid,
+      // Only what was on screen when the button was pressed
+      options: ( taxonShown && options
+        ? options
+        : [] ).map( ( { id, name } ) => ( { id, name } ) ),
+      expectedTaxonId: taxon?.id,
+      isCVSuggestion: !!topSpeciesSuggestion,
+      button,
+      ...( pressedTaxon && {
+        pressedTaxonId: pressedTaxon.id,
+        isCorrect: pressedTaxon.id === taxon?.id,
+      } ),
+    } );
+  };
 
-  const handleAgree = ( ) => {
-    if ( !observationUuid || !taxon?.id ) return;
+  const handleOption = ( option: ApiTaxon ) => {
+    if ( !observationUuid || !option.id ) return;
+    logAction( "taxon", option );
+    if ( option.id !== taxon?.id ) {
+      setWrongTaxonIds( [...wrongTaxonIds, option.id] );
+      return;
+    }
     agreeMutate( {
-      identification: { observation_id: observationUuid, taxon_id: taxon.id },
+      identification: { observation_id: observationUuid, taxon_id: option.id },
     } );
     goToNext( );
   };
   const handleReview = ( ) => {
     if ( !observationUuid ) return;
+    logAction( "reviewed" );
     reviewMutate( { uuid: observationUuid } );
     goToNext( );
+  };
+  const handleNext = ( ) => {
+    logAction( "next" );
+    goToNext( );
+  };
+
+  const renderOption = ( option: ApiTaxon ) => {
+    const { commonName, scientificName } = generateTaxonPieces( option );
+    const isWrong = !!option.id && wrongTaxonIds.includes( option.id );
+    return (
+      <View className="flex-1" key={option.id}>
+        <Button
+          className="w-full h-full px-1 py-0"
+          text={commonName || scientificName || t( "Unknown--taxon" )}
+          level={isWrong
+            ? "warning"
+            : "neutral"}
+          accessibilityHint={isWrong
+            ? t( "Doesnt-match-the-current-identification" )
+            : undefined}
+          adjustsFontSizeToFit
+          // Larger text wouldn't fit three lines in the row
+          maxFontSizeMultiplier={1.2}
+          onPress={( ) => handleOption( option )}
+          testID={`IdentifyView.option.${option.id}`}
+        />
+      </View>
+    );
+  };
+
+  // The taxon among its lookalikes, or just its name where agreeing isn't
+  // possible: signed out or the user's own observation. Nothing without a
+  // species, from an ID or the CV.
+  const renderTaxon = ( ) => {
+    if ( !taxon || !isSpeciesOrFiner( taxon ) ) return null;
+    if ( canAgree ) {
+      if ( options ) return options.map( renderOption );
+      return optionsFailed
+        ? <Body2>{t( "Something-went-wrong" )}</Body2>
+        : <ActivityIndicator size={30} testID="IdentifyView.optionsLoading" />;
+    }
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t( "View-taxon" )}
+        onPress={openTaxonDetails}
+      >
+        <DisplayTaxonName taxon={taxon} showOneNameOnly />
+      </Pressable>
+    );
   };
 
   // What fills the square media pane: the photo if there is one, otherwise the
@@ -448,69 +592,45 @@ const IdentifyView = ( {
         brightnessAccessibilityLabel={t( "Adjust-brightness" )}
       />
 
-      {/* Agree / Mark reviewed / Next — three equal buttons */}
-      <View className="flex-row px-4 gap-2" style={styles.buttonRow}>
+      {/* Hidden with opacity rather than unmounted until the photo has been on
+          screen for a moment, so the layout doesn't shift as it appears. */}
+      <View
+        className={classnames(
+          "flex-row items-center justify-center px-4 gap-2",
+          { "opacity-0": !taxonShown },
+        )}
+        style={styles.taxonRow}
+        pointerEvents={taxonShown
+          ? "auto"
+          : "none"}
+        accessibilityElementsHidden={!taxonShown}
+      >
+        {/* Flag taxa sourced from the CV detector rather than the community,
+            using the same sparkly icon used elsewhere. */}
+        {topSpeciesSuggestion && (
+          <INatIcon name="sparkly-label" size={18} />
+        )}
+        {renderTaxon( )}
+      </View>
+
+      <View className="flex-row px-4 mt-2 gap-2" style={styles.buttonRow}>
         <View className="flex-1">
           <Button
-            className="w-full h-full"
-            text={t( "Agree" )}
-            level="focus"
-            disabled={agreeDisabled}
-            onPress={handleAgree}
-            testID="IdentifyView.agree"
-          />
-        </View>
-        <View className="flex-1">
-          <Button
-            className="w-full h-full"
+            className="w-full h-full py-0"
             text={t( "Reviewed" )}
-            disabled={reviewDisabled}
+            disabled={!currentUser}
             onPress={handleReview}
             testID="IdentifyView.review"
           />
         </View>
         <View className="flex-1">
           <Button
-            className="w-full h-full"
+            className="w-full h-full py-0"
             text={t( "Next" )}
-            onPress={goToNext}
+            onPress={handleNext}
             testID="IdentifyView.next"
           />
         </View>
-      </View>
-
-      {/* Current id'ed taxon — common name only, tap for species details.
-          Hidden with opacity rather than unmounted until the photo has been on
-          screen for a moment, so the layout doesn't shift as it appears. */}
-      <View
-        className={classnames(
-          "px-4 py-2 items-center justify-center",
-          { "opacity-0": !taxonShown },
-        )}
-        pointerEvents={taxonShown
-          ? "auto"
-          : "none"}
-        accessibilityElementsHidden={!taxonShown}
-      >
-        {taxon
-          ? (
-            <Pressable
-              className="flex-row items-center gap-x-2"
-              accessibilityRole="button"
-              accessibilityLabel={t( "View-taxon" )}
-              onPress={openTaxonDetails}
-            >
-              {/* Flag taxa sourced from the CV detector rather than the
-                  community, using the same sparkly icon used elsewhere. */}
-              {topSpeciesSuggestion && (
-                <INatIcon name="sparkly-label" size={18} />
-              )}
-              <DisplayTaxonName taxon={taxon} showOneNameOnly />
-            </Pressable>
-          )
-          : (
-            <Body2>{t( "Unknown--taxon" )}</Body2>
-          )}
       </View>
     </View>
   );

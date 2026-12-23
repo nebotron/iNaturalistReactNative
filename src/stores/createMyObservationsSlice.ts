@@ -5,6 +5,8 @@ import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { SPECIES_SORT } from "sharedHelpers/speciesSort";
 import type { StateCreator } from "zustand";
 
+import type { ExploreSessionSlice } from "./createExploreSessionSlice";
+
 // Everything My Observations needs to remember for the length of a session:
 // sort, search, view state, and scroll position. It lives here rather than
 // in React because the MyObs component tree gets destroyed constantly: Mortal
@@ -73,14 +75,8 @@ export interface MyObservationsSlice {
   taxonomicFetchCheckedFilterKey: string | null;
   setTaxonomicFetchCheckedFilterKey: ( _filterKey: string | null ) => void;
 
-  // Scroll position so we can put the user back where they were when they
-  // return from the NoBottomTabStackNavigator. The live offset changes on every
-  // scroll event and nothing renders it, so it isn't state: a set( ) per event
-  // ran every store subscriber's selector and persist's partialize (~4% of all
-  // sampled JS CPU in js_cpu_summary/cpu_profile, Nov 25-27).
-  setMyObsOffset: ( _newOffset: number ) => void;
-  myObsOffsetToRestore: number;
-  setMyObsOffsetToRestore: ( ) => void;
+  // CustomFlashList remembers where each view's list was scrolled to, under
+  // myObsScrollKey. This forgets it, so My Observations next opens at the top.
   resetMyObsOffsetToRestore: ( ) => void;
 
   // Nothing reads or writes these yet. The live values are read straight from
@@ -97,19 +93,41 @@ export interface MyObservationsSlice {
   setNumOfUserSpecies: ( _newNum: number ) => void;
 }
 
-let liveMyObsOffset = 0;
+const SCROLL_KEY_PREFIX = "myObservations:";
 
-const createMyObservationsSlice: StateCreator<MyObservationsSlice> = set => ( {
+// Keyed by view because rows differ in height between them
+export const myObsScrollKey = ( layout: string ) => `${SCROLL_KEY_PREFIX}${layout}`;
+
+type ScrollOffsets = Pick<ExploreSessionSlice, "listScrollOffsets">;
+
+const withoutMyObsOffsets = ( { listScrollOffsets }: ScrollOffsets ): ScrollOffsets => ( {
+  listScrollOffsets: Object.fromEntries(
+    Object.entries( listScrollOffsets ).filter( ( [key] ) => !key.startsWith( SCROLL_KEY_PREFIX ) ),
+  ),
+} );
+
+const createMyObservationsSlice: StateCreator<
+  MyObservationsSlice & ScrollOffsets,
+  [],
+  [],
+  MyObservationsSlice
+> = set => ( {
   myObservations: initialMyObservationsState,
   updateMyObservations: updater => set( state => {
     const myObservations = updater( state.myObservations );
-    if ( myObservations.searchedTaxon?.id === state.myObservations.searchedTaxon?.id ) {
-      return { myObservations };
+    const sameSearch = myObservations.searchedTaxon?.id === state.myObservations.searchedTaxon?.id;
+    // A different search or order is a different list, so it starts at the top
+    const scrollOffsets = sameSearch
+      && myObservations.observationsSort === state.myObservations.observationsSort
+      ? {}
+      : withoutMyObsOffsets( state );
+    if ( sameSearch ) {
+      return { myObservations, ...scrollOffsets };
     }
     // The collapsed set of iconic taxa categories will survive a search. headers are hidden while
     // a search is active, and  clearing the search should put the user back in the view they left.
     // Same for sort: we'll re-order only the currently expanded sections.
-    return { myObservations, myObservationsMapRegion: null };
+    return { myObservations, myObservationsMapRegion: null, ...scrollOffsets };
   } ),
 
   myObservationsMapRegion: null,
@@ -130,10 +148,7 @@ const createMyObservationsSlice: StateCreator<MyObservationsSlice> = set => ( {
     taxonomicFetchCheckedFilterKey: filterKey,
   } ),
 
-  setMyObsOffset: newOffset => { liveMyObsOffset = newOffset; },
-  myObsOffsetToRestore: 0,
-  setMyObsOffsetToRestore: ( ) => set( { myObsOffsetToRestore: liveMyObsOffset } ),
-  resetMyObsOffsetToRestore: ( ) => set( { myObsOffsetToRestore: 0 } ),
+  resetMyObsOffsetToRestore: ( ) => set( withoutMyObsOffsets ),
 
   combineSelection: null,
   setCombineSelection: uuids => set( { combineSelection: uuids } ),
