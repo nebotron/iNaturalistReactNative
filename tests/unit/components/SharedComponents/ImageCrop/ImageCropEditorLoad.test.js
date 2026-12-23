@@ -1,8 +1,9 @@
 import { useRoute } from "@react-navigation/native";
-import { act, screen } from "@testing-library/react-native";
+import { act, screen, waitFor } from "@testing-library/react-native";
 import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEditor";
 import React from "react";
-import { preloadCache } from "sharedHelpers/imageCropPreload";
+import fileExists from "sharedHelpers/fileExists";
+import { enqueuePreload, preloadCache } from "sharedHelpers/imageCropPreload";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
@@ -45,6 +46,11 @@ jest.mock( "components/SharedComponents/ImageCrop/ImageCropView", ( ) => {
     default: ( ) => MockReact.createElement( MockText, { testID: "ImageCropView" }, "cropper" ),
   };
 } );
+
+jest.mock( "sharedHelpers/fileExists", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ( ) => Promise.resolve( true ) ),
+} ) );
 
 const initialStoreState = useStore.getState( );
 
@@ -94,5 +100,68 @@ describe( "ImageCropEditor loading the image to crop", ( ) => {
       await screen.findByText( "This photo could not be opened, so there is nothing to crop." ),
     ).toBeVisible( );
     expect( screen.getByText( "Go back" ) ).toBeVisible( );
+  } );
+
+  // The startup sweep deletes a synced observation's files from photoUploads,
+  // but the photo in Realm still has their paths
+  describe( "an observation photo", ( ) => {
+    const imageUri = "file:///document/directory/path/photoUploads/cropped.jpg";
+    const savedCrop = {
+      x: 0.1, y: 0.2, w: 0.3, h: 0.3,
+    };
+
+    beforeEach( ( ) => {
+      enqueuePreload.mockClear( );
+      useRoute.mockReturnValue( {
+        params: { imageUri, context: "observationEdit", observationPhotoUuid: "op-1" },
+      } );
+      useStore.setState( {
+        currentObservation: {
+          observationPhotos: [{
+            uuid: "op-1",
+            photo: {
+              url: "https://example.com/photos/1/square.jpg",
+              localFilePath: "photoUploads/cropped.jpg",
+              cropOriginalLocalFilePath: "photoUploads/1-crop-original.jpg",
+              cropX: savedCrop.x,
+              cropY: savedCrop.y,
+              cropW: savedCrop.w,
+              cropH: savedCrop.h,
+            },
+          }],
+        },
+      } );
+    } );
+
+    afterEach( ( ) => fileExists.mockImplementation( ( ) => Promise.resolve( true ) ) );
+
+    it( "opens the uncropped original at its saved crop", async ( ) => {
+      renderComponent( <ImageCropEditor /> );
+      await waitFor( ( ) => expect( enqueuePreload ).toHaveBeenCalledWith(
+        imageUri,
+        expect.stringContaining( "1-crop-original.jpg" ),
+        savedCrop,
+      ) );
+    } );
+
+    it( "opens the cropped copy, without the old crop, if the original is gone", async ( ) => {
+      fileExists.mockImplementation( uri => Promise.resolve( !uri.includes( "crop-original" ) ) );
+      renderComponent( <ImageCropEditor /> );
+      await waitFor( ( ) => expect( enqueuePreload ).toHaveBeenCalledWith(
+        imageUri,
+        expect.stringContaining( "photoUploads/cropped.jpg" ),
+        null,
+      ) );
+    } );
+
+    it( "opens the uploaded photo if every local file is gone", async ( ) => {
+      fileExists.mockImplementation( ( ) => Promise.resolve( false ) );
+      renderComponent( <ImageCropEditor /> );
+      await waitFor( ( ) => expect( enqueuePreload ).toHaveBeenCalledWith(
+        imageUri,
+        "https://example.com/photos/1/original.jpg",
+        null,
+      ) );
+    } );
   } );
 } );
