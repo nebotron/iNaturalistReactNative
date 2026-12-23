@@ -279,8 +279,8 @@ class Observation extends Realm.Object {
       if ( existingObsPhoto?.cameraInfo ) {
         mappedObsPhoto.cameraInfo = existingObsPhoto.cameraInfo;
       }
-      // The import crop is local-only as well; faved USB imports are saved to
-      // Photos with it as a reversible edit.
+      // The crop and its brightness are local-only as well; faved USB imports
+      // are saved to Photos with them as a reversible edit.
       const existingPhoto = existingObsPhoto?.photo;
       if ( existingPhoto?.cropW != null ) {
         Object.assign( mappedObsPhoto.photo, {
@@ -288,6 +288,7 @@ class Observation extends Realm.Object {
           cropY: existingPhoto.cropY,
           cropW: existingPhoto.cropW,
           cropH: existingPhoto.cropH,
+          cropBrightness: existingPhoto.cropBrightness,
           cropOriginalLocalFilePath: existingPhoto.cropOriginalLocalFilePath,
         } );
       }
