@@ -1,11 +1,13 @@
 import { screen, userEvent } from "@testing-library/react-native";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { renderComponent } from "tests/helpers/render";
 
 const mockObservations = [];
 const mockFetchNextPage = jest.fn( );
 const mockQueryState = {};
+const mockUseInfiniteExploreScroll = jest.fn( );
 const defaultQueryState = {
   status: "success",
   hasNextPage: false,
@@ -14,7 +16,7 @@ const defaultQueryState = {
 
 jest.mock( "components/Explore/hooks/useInfiniteExploreScroll", ( ) => ( {
   __esModule: true,
-  default: ( ) => ( {
+  default: args => mockUseInfiniteExploreScroll( args ) || ( {
     observations: mockObservations,
     totalResults: mockObservations.length,
     fetchNextPage: mockFetchNextPage,
@@ -39,13 +41,22 @@ jest.mock(
   } ),
 );
 
-const renderIdentifyView = ( { canFetch = true } = {} ) => renderComponent(
+const QUERY_PARAMS = {};
+
+const identifyView = ( {
+  canFetch = true,
+  sortBy = OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST,
+  subjectDistances = new Map( ),
+} = {} ) => (
   <IdentifyView
     canFetch={canFetch}
-    queryParams={{}}
+    queryParams={QUERY_PARAMS}
     handleUpdateCount={jest.fn( )}
-  />,
+    sortBy={sortBy}
+    subjectDistances={subjectDistances}
+  />
 );
+const renderIdentifyView = options => renderComponent( identifyView( options ) );
 
 describe( "IdentifyView", ( ) => {
   beforeEach( ( ) => {
@@ -133,5 +144,44 @@ describe( "IdentifyView", ( ) => {
     renderIdentifyView( );
 
     expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  describe( "sorted on device", ( ) => {
+    const obs = ( uuid, taxon ) => ( { uuid, taxon, observation_photos: [] } );
+    const FOX = { id: 42, name: "Vulpes vulpes", ancestor_ids: [1, 42] };
+    const BEAR = { id: 41, name: "Ursus arctos", ancestor_ids: [1, 41] };
+    const options = { sortBy: OBSERVATIONS_SORT.TAXONOMY };
+
+    it( "loads the results to sort before showing any", ( ) => {
+      mockObservations.push( obs( "fox", FOX ) );
+      Object.assign( mockQueryState, { hasNextPage: true } );
+      renderIdentifyView( options );
+
+      expect( screen.getByTestId( "IdentifyView.loading" ) ).toBeVisible( );
+      expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+      expect( mockUseInfiniteExploreScroll.mock.calls.at( -1 )[0].params.per_page ).toBe( 200 );
+    } );
+
+    it( "shows them in taxonomic order", async ( ) => {
+      mockObservations.push( obs( "fox", FOX ), obs( "bear", BEAR ) );
+      renderIdentifyView( options );
+
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+      await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
+      expect( screen.getByText( /Vulpes vulpes/ ) ).toBeVisible( );
+    } );
+
+    it( "keeps the observation on screen when distances turn up later", ( ) => {
+      mockObservations.push( obs( "fox", FOX ), obs( "bear", BEAR ) );
+      const sortBy = OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
+      renderIdentifyView( { sortBy, subjectDistances: new Map( [["bear", 2]] ) } );
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+
+      renderComponent( identifyView( {
+        sortBy,
+        subjectDistances: new Map( [["bear", 2], ["fox", 1]] ),
+      } ), screen.rerender );
+      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
+    } );
   } );
 } );

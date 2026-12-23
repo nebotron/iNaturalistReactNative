@@ -4,6 +4,8 @@ import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
 import type { ApiObservation, ApiObservationsSearchParams } from "api/types";
 import classnames from "classnames";
+import TaxonomicOrderNotice from "components/Explore/components/TaxonomicOrderNotice";
+import useIdentifyOrder from "components/Explore/hooks/useIdentifyOrder";
 import useInfiniteExploreScroll from "components/Explore/hooks/useInfiniteExploreScroll";
 import type { IdentifyPhotoHandle } from "components/MediaViewer/IdentifyPhoto";
 import {
@@ -38,7 +40,9 @@ import React, {
 import { Dimensions, StyleSheet } from "react-native";
 import Photo from "realmModels/Photo";
 import Taxon from "realmModels/Taxon";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
+import { EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT } from "sharedHelpers/taxonomicSort";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
@@ -55,6 +59,9 @@ import colors from "styles/tailwindColors";
 
 // Fetch the next page once we're within this many observations of the end.
 const PAGINATION_THRESHOLD = 5;
+
+// The most observations the API returns in a page
+const MAX_PER_PAGE = 200;
 
 // How many observations ahead to start downloading photos for. Photos are
 // shown at full original resolution, so we start these downloads well before
@@ -91,12 +98,16 @@ interface Props {
   canFetch?: boolean;
   queryParams: ApiObservationsSearchParams;
   handleUpdateCount: ( view: string, count: number | null ) => void;
+  sortBy: OBSERVATIONS_SORT;
+  subjectDistances: Map<string, number>;
 }
 
 const IdentifyView = ( {
   canFetch,
   queryParams,
   handleUpdateCount,
+  sortBy,
+  subjectDistances,
 }: Props ) => {
   const { t } = useTranslation( );
   const navigation = useNavigation( );
@@ -105,19 +116,44 @@ const IdentifyView = ( {
   const photoRef = useRef<IdentifyPhotoHandle | null>( null );
   const { isConnected } = useNetInfo( );
 
+  const sortsOnDevice = sortBy === OBSERVATIONS_SORT.TAXONOMY
+    || sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
+  // Bigger pages for the sorts done on device, which load many results up front, and for most
+  // faved, which is paged by number: observations reviewed here can drop out of the search, and
+  // each page asked for after that skips as many
+  const usesBigPages = sortsOnDevice || sortBy === OBSERVATIONS_SORT.MOST_FAVED;
+  const params = useMemo( ( ) => ( usesBigPages
+    ? { ...queryParams, per_page: MAX_PER_PAGE }
+    : queryParams ), [usesBigPages, queryParams] );
+
   const {
-    observations,
+    observations: loadedObservations,
     totalResults,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     status,
   } = useInfiniteExploreScroll( {
-    params: queryParams,
+    params,
     enabled: !!canFetch,
     // Observations to identify go stale quickly, as other people identify
     // them, so cached ones are never shown
     noCache: true,
+  } );
+
+  // Wait for as many results as the grid sorts, so both have the same order. Not for faves,
+  // which are found by scanning others' observations and could take far too long to add up.
+  const holding = sortsOnDevice
+    && hasNextPage
+    && queryParams.faved_by == null
+    && loadedObservations.length < EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT;
+  const queryKey = JSON.stringify( queryParams );
+  const observations = useIdentifyOrder( {
+    holding,
+    loaded: loadedObservations,
+    searchKey: queryKey,
+    sortBy,
+    subjectDistances,
   } );
 
   const [currentIndex, setCurrentIndex] = useState( 0 );
@@ -130,7 +166,6 @@ const IdentifyView = ( {
   // Reset to the first observation whenever the filter (and thus the query)
   // changes. queryParams is a fresh object each parent render, so key the reset
   // on its serialized content rather than its identity.
-  const queryKey = JSON.stringify( queryParams );
   useEffect( ( ) => {
     setCurrentIndex( 0 );
   }, [queryKey] );
@@ -225,9 +260,10 @@ const IdentifyView = ( {
   const nearEnd = observations.length > 0
     && currentIndex >= observations.length - PAGINATION_THRESHOLD;
   useEffect( ( ) => {
-    if ( !nearEnd || !hasNextPage || isFetchingNextPage || status !== "success" ) return;
+    if ( !nearEnd && !holding ) return;
+    if ( !hasNextPage || isFetchingNextPage || status !== "success" ) return;
     fetchNextPage( );
-  }, [nearEnd, hasNextPage, isFetchingNextPage, status, fetchNextPage] );
+  }, [nearEnd, holding, hasNextPage, isFetchingNextPage, status, fetchNextPage] );
 
   const goToMedia = useCallback( ( delta: number ) => {
     setSelectedMediaIndex( prev => Math.min(
@@ -313,6 +349,14 @@ const IdentifyView = ( {
     return (
       <View className="flex-1 items-center justify-center">
         <ActivityIndicator size={40} testID="IdentifyView.loading" />
+        {holding && (
+          <TaxonomicOrderNotice
+            kind="observations"
+            loaded={loadedObservations.length}
+            limit={EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT}
+            total={totalResults}
+          />
+        )}
       </View>
     );
   }
