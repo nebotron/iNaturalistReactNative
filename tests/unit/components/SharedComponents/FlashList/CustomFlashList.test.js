@@ -102,4 +102,25 @@ describe( "CustomFlashList scroll restoration", ( ) => {
 
     expect( useStore.getState( ).listScrollOffsets ).toEqual( {} );
   } );
+
+  it( "restores an offset saved elsewhere on the first mount only", ( ) => {
+    useStore.getState( ).setMyObsOffset( 1200 );
+    useStore.getState( ).setMyObsOffsetToRestore( );
+    const props = {
+      scrollRestoreKey: undefined,
+      takeScrollOffsetToRestore: useStore.getState( ).takeMyObsOffsetToRestore,
+    };
+
+    const { unmount } = renderList( props );
+    act( ( ) => list( ).onContentSizeChange( 400, 3000 ) );
+    act( ( ) => list( ).onContentSizeChange( 400, 4000 ) );
+    expect( mockScrollToOffset ).toHaveBeenCalledTimes( 1 );
+    expect( mockScrollToOffset ).toHaveBeenCalledWith( { offset: 1200, animated: false } );
+    unmount( );
+
+    mockScrollToOffset.mockClear( );
+    renderList( props );
+    act( ( ) => list( ).onContentSizeChange( 400, 3000 ) );
+    expect( mockScrollToOffset ).not.toHaveBeenCalled( );
+  } );
 } );

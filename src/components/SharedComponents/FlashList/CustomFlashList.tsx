@@ -24,6 +24,9 @@ type Props<T> = FlashListProps<T> & {
   // Remembers where the list was scrolled to under this key and scrolls back
   // there when the list mounts again with it, e.g. after leaving a tab
   scrollRestoreKey?: string;
+  // Called when the list mounts, for lists whose offset is saved elsewhere.
+  // Returns the offset to scroll to, or 0 to stay at the top. Must be stable.
+  takeScrollOffsetToRestore?: ( ) => number;
 };
 
 const CustomFlashList = <T, >( props: Props<T> ) => {
@@ -46,6 +49,7 @@ const CustomFlashList = <T, >( props: Props<T> ) => {
     onViewableItemsChanged,
     onEndReached,
     scrollRestoreKey,
+    takeScrollOffsetToRestore,
     ...otherProps
   } = props;
 
@@ -66,6 +70,13 @@ const CustomFlashList = <T, >( props: Props<T> ) => {
       }
     };
   }, [scrollRestoreKey, setListScrollOffset] );
+
+  useEffect( ( ) => {
+    const offset = takeScrollOffsetToRestore?.( );
+    if ( offset ) {
+      pendingRestore.current = { offset, until: Date.now( ) + RESTORE_WINDOW_MS };
+    }
+  }, [takeScrollOffsetToRestore] );
 
   const handleContentSizeChange = useCallback( ( width: number, height: number ) => {
     const pending = pendingRestore.current;

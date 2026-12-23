@@ -82,6 +82,10 @@ export interface MyObservationsSlice {
   myObsOffsetToRestore: number;
   setMyObsOffsetToRestore: ( ) => void;
   resetMyObsOffsetToRestore: ( ) => void;
+  // For a list that just mounted: the offset it should start at, handed out only
+  // once so later mounts start at the top. The live offset starts over with it,
+  // because a list that mounts at the top doesn't send a scroll event to say so.
+  takeMyObsOffsetToRestore: ( ) => number;
 
   // Nothing reads or writes these yet. The live values are read straight from
   // MMKV in MyObservationsResults, AddObsButton, and SimpleUploadBannerContainer.
@@ -99,7 +103,7 @@ export interface MyObservationsSlice {
 
 let liveMyObsOffset = 0;
 
-const createMyObservationsSlice: StateCreator<MyObservationsSlice> = set => ( {
+const createMyObservationsSlice: StateCreator<MyObservationsSlice> = ( set, get ) => ( {
   myObservations: initialMyObservationsState,
   updateMyObservations: updater => set( state => {
     const myObservations = updater( state.myObservations );
@@ -134,6 +138,12 @@ const createMyObservationsSlice: StateCreator<MyObservationsSlice> = set => ( {
   myObsOffsetToRestore: 0,
   setMyObsOffsetToRestore: ( ) => set( { myObsOffsetToRestore: liveMyObsOffset } ),
   resetMyObsOffsetToRestore: ( ) => set( { myObsOffsetToRestore: 0 } ),
+  takeMyObsOffsetToRestore: ( ) => {
+    const offset = get( ).myObsOffsetToRestore;
+    liveMyObsOffset = offset;
+    if ( offset ) set( { myObsOffsetToRestore: 0 } );
+    return offset;
+  },
 
   combineSelection: null,
   setCombineSelection: uuids => set( { combineSelection: uuids } ),

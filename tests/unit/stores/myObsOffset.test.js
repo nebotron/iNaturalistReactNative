@@ -23,4 +23,18 @@ describe( "My Observations scroll offset", ( ) => {
     useStore.getState( ).resetMyObsOffsetToRestore( );
     expect( useStore.getState( ).myObsOffsetToRestore ).toBe( 0 );
   } );
+
+  it( "hands out the offset to restore only once", ( ) => {
+    useStore.getState( ).setMyObsOffset( 480 );
+    useStore.getState( ).setMyObsOffsetToRestore( );
+    expect( useStore.getState( ).takeMyObsOffsetToRestore( ) ).toBe( 480 );
+    expect( useStore.getState( ).takeMyObsOffsetToRestore( ) ).toBe( 0 );
+  } );
+
+  it( "forgets the last list's offset when a new list starts at the top", ( ) => {
+    useStore.getState( ).setMyObsOffset( 480 );
+    useStore.getState( ).takeMyObsOffsetToRestore( );
+    useStore.getState( ).setMyObsOffsetToRestore( );
+    expect( useStore.getState( ).myObsOffsetToRestore ).toBe( 0 );
+  } );
 } );

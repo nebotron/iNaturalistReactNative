@@ -103,7 +103,6 @@ interface Props {
   observationIds: { uuid: string }[];
   observationsSortOptionId: MyObservationsSort;
   onEndReached: ( ) => void;
-  onListLayout?: ( ) => void;
   onScroll?: ( ) => void;
   openSheet: ACTIVE_SHEET;
   setActiveTab: ( newTab: string ) => void;
@@ -115,6 +114,7 @@ interface Props {
   showSearchOfflineNotice: boolean;
   showSpeciesSearchEmptyState: boolean;
   speciesSortOptionId: SPECIES_SORT;
+  takeScrollOffsetToRestore?: ( ) => number;
   taxa?: SpeciesCount[];
   updateObservationsView: ( value: string ) => void;
   fetchMoreTaxa: ( ) => void;
@@ -176,7 +176,6 @@ const MyObservationsSimple = ( {
   observationIds,
   observationsSortOptionId,
   onEndReached,
-  onListLayout,
   onScroll,
   openSheet,
   setActiveTab,
@@ -188,6 +187,7 @@ const MyObservationsSimple = ( {
   showSearchOfflineNotice,
   showSpeciesSearchEmptyState,
   speciesSortOptionId,
+  takeScrollOffsetToRestore,
   taxa,
   updateObservationsView,
   fetchMoreTaxa,
@@ -541,10 +541,10 @@ const MyObservationsSimple = ( {
         obsListKey="MyObservations"
         layout={layout}
         onEndReached={onEndReached}
-        onLayout={onListLayout}
         onScroll={onScroll}
         ref={listRef}
         selectable
+        takeScrollOffsetToRestore={takeScrollOffsetToRestore}
         showNoResults={showNoResults}
         testID="MyObservationsAnimatedList"
         listHeaderContent={observationsHeader}
