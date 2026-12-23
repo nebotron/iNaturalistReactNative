@@ -143,8 +143,6 @@ interface Props {
   listHeaderContent?: React.ReactElement | null;
   // See CustomFlashList
   scrollRestoreKey?: string;
-  // See CustomFlashList
-  takeScrollOffsetToRestore?: ( ) => number;
   showNoResults?: boolean;
   fullWidthGrid?: boolean;
   selectable?: boolean;
@@ -177,7 +175,6 @@ const ObservationsFlashList = ( {
   showNoResults,
   fullWidthGrid = false,
   selectable = false,
-  takeScrollOffsetToRestore,
   testID,
 }: Props ) => {
   const {
@@ -506,7 +503,6 @@ const ObservationsFlashList = ( {
       renderItem={renderItem}
       refreshControl={refreshControl}
       scrollRestoreKey={scrollRestoreKey}
-      takeScrollOffsetToRestore={takeScrollOffsetToRestore}
       testID={testID}
     />
   );

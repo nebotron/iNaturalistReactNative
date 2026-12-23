@@ -61,6 +61,7 @@ import {
 } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
 import { FeatureFlag, selectFeatureFlagsSettled } from "stores/createFeatureFlagSlice";
+import { myObsScrollKey } from "stores/createMyObservationsSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
@@ -103,7 +104,6 @@ interface Props {
   observationIds: { uuid: string }[];
   observationsSortOptionId: MyObservationsSort;
   onEndReached: ( ) => void;
-  onScroll?: ( ) => void;
   openSheet: ACTIVE_SHEET;
   setActiveTab: ( newTab: string ) => void;
   setObservationsSortOptionId: ( value: MyObservationsSort ) => void;
@@ -114,7 +114,6 @@ interface Props {
   showSearchOfflineNotice: boolean;
   showSpeciesSearchEmptyState: boolean;
   speciesSortOptionId: SPECIES_SORT;
-  takeScrollOffsetToRestore?: ( ) => number;
   taxa?: SpeciesCount[];
   updateObservationsView: ( value: string ) => void;
   fetchMoreTaxa: ( ) => void;
@@ -176,7 +175,6 @@ const MyObservationsSimple = ( {
   observationIds,
   observationsSortOptionId,
   onEndReached,
-  onScroll,
   openSheet,
   setActiveTab,
   setObservationsSortOptionId,
@@ -187,7 +185,6 @@ const MyObservationsSimple = ( {
   showSearchOfflineNotice,
   showSpeciesSearchEmptyState,
   speciesSortOptionId,
-  takeScrollOffsetToRestore,
   taxa,
   updateObservationsView,
   fetchMoreTaxa,
@@ -541,10 +538,9 @@ const MyObservationsSimple = ( {
         obsListKey="MyObservations"
         layout={layout}
         onEndReached={onEndReached}
-        onScroll={onScroll}
         ref={listRef}
+        scrollRestoreKey={myObsScrollKey( layout )}
         selectable
-        takeScrollOffsetToRestore={takeScrollOffsetToRestore}
         showNoResults={showNoResults}
         testID="MyObservationsAnimatedList"
         listHeaderContent={observationsHeader}

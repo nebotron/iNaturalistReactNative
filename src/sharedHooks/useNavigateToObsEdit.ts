@@ -15,7 +15,6 @@ function useNavigateToObsEdit() {
   "ObsList" | "ObsDetails" | "RootExplore" | "Explore" | "Match"
   >["navigation"]>( );
   const prepareObsEdit = useStore( state => state.prepareObsEdit );
-  const setMyObsOffsetToRestore = useStore( state => state.setMyObsOffsetToRestore );
   const updateObservationKeys = useStore( state => state.updateObservationKeys );
   const setRollbackSnapshot = useStore( state => state.setRollbackSnapshot );
   const setBackupMappings = useStore( state => state.setBackupMappings );
@@ -43,7 +42,6 @@ function useNavigateToObsEdit() {
         ? { lastScreen }
         : undefined,
     );
-    setMyObsOffsetToRestore();
   }
 
   return navigateToObsEdit;

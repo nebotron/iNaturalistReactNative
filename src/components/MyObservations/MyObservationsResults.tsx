@@ -96,9 +96,6 @@ const MyObservationsResults = ( ) => {
   const addTotalToolbarIncrements = useStore( state => state.addTotalToolbarIncrements );
   const startManualSync = useStore( state => state.startManualSync );
   const startAutomaticSync = useStore( state => state.startAutomaticSync );
-  const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
-  const takeMyObsOffsetToRestore = useStore( state => state.takeMyObsOffsetToRestore );
-  const setMyObsOffset = useStore( state => state.setMyObsOffset );
   const clearMyObservationsViewState = useStore( state => state.clearMyObservationsViewState );
   const setMyObservationsClosedIconicTaxaCategories = useStore(
     state => state.setMyObservationsClosedIconicTaxaCategories,
@@ -174,11 +171,7 @@ const MyObservationsResults = ( ) => {
   const scrollToTopForNewRemoteObs = useCallback( ( ) => {
     if ( isServerAuthoritative ) { return; }
     listRef.current?.scrollToOffset( { offset: 0, animated: true } );
-    setMyObsOffset( 0 );
-  }, [
-    setMyObsOffset,
-    isServerAuthoritative,
-  ] );
+  }, [isServerAuthoritative] );
 
   const { startUploadObservations } = useUploadObservations( canUpload );
   const { syncManually } = useSyncObservations(
@@ -248,9 +241,6 @@ const MyObservationsResults = ( ) => {
     // user back where they left the map.
     if ( value !== layout ) {
       setMyObservationsClosedIconicTaxaCategories( new Set( ) );
-      // Rows differ in height between views, so an offset means nothing in another
-      resetMyObsOffsetToRestore( );
-      setMyObsOffset( 0 );
     }
     writeLayoutToStorage( value );
   };
@@ -338,15 +328,6 @@ const MyObservationsResults = ( ) => {
     }
   }, [syncManually, refetchObservationsUpdates, isServerAuthoritative, refetchFromQuery] );
 
-  // A list still mounted when we come back never lost its place, so an offset
-  // saved on the way out must not wait for some later list. When this screen
-  // itself is mounting, the list has already taken it or isn't there yet.
-  useFocusEffect(
-    useCallback( ( ) => {
-      if ( listRef.current ) resetMyObsOffsetToRestore( );
-    }, [resetMyObsOffsetToRestore] ),
-  );
-
   // Scroll to the top whenever the active taxon search changes
   useEffect( ( ) => {
     if ( listRef.current ) {
@@ -369,23 +350,9 @@ const MyObservationsResults = ( ) => {
     || status !== "pending"
   );
 
-  // Keep track of the scroll offset so we can restore it when we mount
-  // this component again after returning from ObsEdit
-  const onScroll = ( scrollEvent: {
-    nativeEvent: {
-      contentOffset: {
-        y: number;
-      };
-    };
-  } ) => setMyObsOffset( scrollEvent.nativeEvent.contentOffset.y );
-
   const numOfUserObservations = zustandStorage.getItem( "numOfUserObservations" );
   const numOfUserSpecies = zustandStorage.getItem( "numOfUserSpecies" );
   const [activeTab, setActiveTab] = useState( OBSERVATIONS_TAB );
-  // The species tab unmounts the observations list, which starts over at the top
-  useEffect( ( ) => {
-    if ( activeTab === TAXA_TAB ) setMyObsOffset( 0 );
-  }, [activeTab, setMyObsOffset] );
 
   const { leafTaxonIds, numTotalTaxaLocal } = useMemo<{
     leafTaxonIds: number[];
@@ -694,7 +661,6 @@ const MyObservationsResults = ( ) => {
       observationIds={observationIds}
       observationsSortOptionId={myObsState.observationsSort}
       onEndReached={handleEndReached}
-      onScroll={onScroll}
       openSheet={openSheet}
       refetchTaxa={refetchTaxa}
       setActiveTab={setActiveTab}
@@ -706,7 +672,6 @@ const MyObservationsResults = ( ) => {
       showSearchOfflineNotice={showSearchOfflineNotice}
       showSpeciesSearchEmptyState={showSpeciesSearchEmptyState}
       speciesSortOptionId={myObsState.speciesSort}
-      takeScrollOffsetToRestore={takeMyObsOffsetToRestore}
       taxa={taxa}
       updateObservationsView={updateObservationsView}
     />
