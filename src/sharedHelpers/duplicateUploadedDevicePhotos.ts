@@ -127,15 +127,16 @@ const cacheFor = ( realm: Realm ) => {
     if ( changes.deletions.length > 0 ) {
       // Deleted observations can't be read back, but the ones holding URIs
       // are tracked, and those report themselves invalid
-      const tracked = [...state.byObservation.values( )];
-      if ( tracked.some( ( { observation } ) => typeof observation.isValid !== "function" ) ) {
+      const tracked = [...state.byObservation];
+      if ( tracked.some( ( [, { observation }] ) => typeof observation.isValid !== "function" ) ) {
         dropUriSetCache( realm, "untrackableDeletion" );
         return;
       }
-      tracked.forEach( ( { observation, uris } ) => {
+      tracked.forEach( ( [uuid, { observation, uris }] ) => {
         if ( observation.isValid?.( ) ) return;
         countUris( state.observationUriCounts, uris, -1 );
-        state.byObservation.delete( observation.uuid );
+        // Not observation.uuid: reading anything off a deleted object throws
+        state.byObservation.delete( uuid );
       } );
     }
     [...changes.insertions, ...changes.newModifications].forEach( index => {
