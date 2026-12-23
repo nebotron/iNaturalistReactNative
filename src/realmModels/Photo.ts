@@ -8,7 +8,6 @@ import { isCanonRawUri } from "sharedHelpers/cr3Metadata";
 import type { GroupedPhotoCropMetadata } from "sharedHelpers/cropPhotoMetadata";
 import {
   cropOriginalPathFromUri,
-  cropOriginalUriFromPath,
   normalizedCropToStorage,
   preserveCropOriginalPath,
   savedNormalizedCrop,
@@ -326,13 +325,6 @@ class Photo extends Realm.Object {
     return (
       Photo.getLocalPhotoUri( photo?.localFilePath )
       || Photo.displayOriginalPhoto( photo?.url )
-    );
-  }
-
-  static displayCropEditorSourcePhoto( photo: RealmPhoto ) {
-    return (
-      cropOriginalUriFromPath( photo?.cropOriginalLocalFilePath )
-      || Photo.displayCropSourcePhoto( photo )
     );
   }
 

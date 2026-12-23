@@ -50,6 +50,7 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { trackGroupPhotoCrop } from "sharedHelpers/pendingGroupPhotoCrops";
 import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
 import { addRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
+import resolveCropEditorSource from "sharedHelpers/resolveCropEditorSource";
 import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
 import useTranslation from "sharedHooks/useTranslation";
 import useStore from "stores/useStore";
@@ -160,7 +161,9 @@ const ImageCropEditor = ( ) => {
 
   // Resolve the crop source URI and any previously-saved crop for the current
   // image. Pure read of props/store, shared by the synchronous cache seed and
-  // the async load effect below.
+  // the async load effect below, which looks up an observation photo's files
+  // itself (resolveCropEditorSource). A cached preload of one already
+  // holds the crop it was opened with.
   const resolveCropContext = useCallback( ( ): {
     cropSourceUri: string;
     existingSavedCrop: NormalizedCrop | null;
@@ -171,18 +174,7 @@ const ImageCropEditor = ( ) => {
     if ( cvOnly ) {
       return { cropSourceUri: imageUri, existingSavedCrop: getAnimalCrop( imageUri ) };
     }
-    if ( context === "observationEdit" && observationPhotoUuid && currentObservation ) {
-      const obsPhoto = currentObservation.observationPhotos?.find(
-        op => op.uuid === observationPhotoUuid,
-      );
-      const photo = obsPhoto?.photo;
-      if ( photo ) {
-        return {
-          cropSourceUri: Photo.displayCropEditorSourcePhoto( photo ) || imageUri,
-          existingSavedCrop: Photo.savedNormalizedCrop( photo ),
-        };
-      }
-    } else if ( context === "groupPhotos" ) {
+    if ( context === "groupPhotos" ) {
       const groupedPhoto = findGroupedPhotoByDisplayUri( groupedPhotos, imageUri );
       if ( groupedPhoto ) {
         return {
@@ -192,7 +184,7 @@ const ImageCropEditor = ( ) => {
       }
     }
     return { cropSourceUri: imageUri, existingSavedCrop: null };
-  }, [context, currentObservation, cvOnly, groupedPhotos, imageUri, observationPhotoUuid] );
+  }, [context, cvOnly, groupedPhotos, imageUri] );
 
   const [localImageUri, setLocalImageUri] = useState<string | null>( null );
   // What the cropper draws: the display-sized file the preload decoded out of
@@ -543,8 +535,6 @@ const ImageCropEditor = ( ) => {
       return ( ) => {};
     }
 
-    const { cropSourceUri, existingSavedCrop } = resolveCropContext( );
-
     // Always go through enqueuePreload, even for a URI the cache already holds
     // (it resolves from the cache without reloading anything). Bailing out on
     // a cache hit assumed the render-time seed had applied it, but this effect
@@ -555,7 +545,19 @@ const ImageCropEditor = ( ) => {
     let cancelled = false;
 
     ( async ( ) => {
+      let { cropSourceUri, existingSavedCrop } = resolveCropContext( );
       try {
+        const obsPhoto = context === "observationEdit" && !cvOnly
+          ? currentObservation?.observationPhotos?.find( op => op.uuid === observationPhotoUuid )
+          : null;
+        const source = obsPhoto?.photo && await resolveCropEditorSource( obsPhoto.photo );
+        if ( cancelled ) {
+          return;
+        }
+        if ( source ) {
+          cropSourceUri = source.uri;
+          existingSavedCrop = source.crop;
+        }
         // Reuse an in-flight or queued preload for this URI (kicked off before
         // navigation) instead of starting a second, contending load of it.
         const result = await enqueuePreload( imageUri, cropSourceUri, existingSavedCrop );
@@ -589,7 +591,15 @@ const ImageCropEditor = ( ) => {
     return ( ) => {
       cancelled = true;
     };
-  }, [applyPreloadResult, imageUri, resolveCropContext] );
+  }, [
+    applyPreloadResult,
+    context,
+    currentObservation,
+    cvOnly,
+    imageUri,
+    observationPhotoUuid,
+    resolveCropContext,
+  ] );
 
   // Preload only the next couple of pending images (local file export +
   // subject detection, via enqueuePreload) as soon as this

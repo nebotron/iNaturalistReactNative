@@ -10,10 +10,13 @@ import { Alert } from "react-native";
 import combineObservations from "sharedHelpers/combineObservations";
 import deleteObservations from "sharedHelpers/deleteObservations";
 import ensureLocalObservations from "sharedHelpers/ensureLocalObservations";
+import { log } from "sharedHelpers/logger";
 import { useTranslation } from "sharedHooks";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
+
+const logger = log.extend( "CombineObservationsBar" );
 
 const { useRealm } = RealmContext;
 
@@ -39,6 +42,7 @@ const CombineObservationsBar = ( ) => {
       await combineObservations( realm, selection );
       setCombineSelection( null );
     } catch ( error ) {
+      logger.error( "Could not combine observations", error );
       Alert.alert( t( "Couldnt-combine-observations" ), ( error as Error ).message );
     } finally {
       setCombining( false );

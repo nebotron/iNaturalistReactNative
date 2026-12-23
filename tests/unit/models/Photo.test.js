@@ -50,18 +50,6 @@ describe( "Photo", ( ) => {
     } );
   } );
 
-  describe( "displayCropEditorSourcePhoto", ( ) => {
-    it( "prefers the preserved original over the cropped display file", ( ) => {
-      const uri = Photo.displayCropEditorSourcePhoto( {
-        localFilePath: "file:///tmp/photoUploads/cropped.jpg",
-        cropOriginalLocalFilePath: "photoUploads/original.jpg",
-      } );
-
-      expect( uri ).toContain( "original.jpg" );
-      expect( uri ).not.toContain( "cropped.jpg" );
-    } );
-  } );
-
   describe( "savedNormalizedCrop", ( ) => {
     it( "returns the stored crop metadata", ( ) => {
       expect( Photo.savedNormalizedCrop( {
