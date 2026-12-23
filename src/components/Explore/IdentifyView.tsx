@@ -276,7 +276,7 @@ const IdentifyView = ( {
       ? taxon
       : undefined,
     currentUser && isSpeciesOrFiner( nextTaxon )
-      ? nextTaxon?.id
+      ? nextTaxon
       : undefined,
   );
 
@@ -417,9 +417,10 @@ const IdentifyView = ( {
   };
 
   // The taxon among its lookalikes, or just its name where agreeing isn't
-  // possible: signed out, the user's own observation, or broader than species.
+  // possible: signed out or the user's own observation. Nothing without a
+  // species, from an ID or the CV.
   const renderTaxon = ( ) => {
-    if ( !taxon ) return <Body2>{t( "Unknown--taxon" )}</Body2>;
+    if ( !taxon || !isSpeciesOrFiner( taxon ) ) return null;
     if ( canAgree ) {
       if ( options ) return options.map( renderOption );
       return optionsFailed

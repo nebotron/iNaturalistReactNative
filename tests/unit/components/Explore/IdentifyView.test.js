@@ -1,6 +1,7 @@
 import { screen, userEvent } from "@testing-library/react-native";
 import { createIdentification, fetchSimilarSpecies } from "api/identifications";
 import { markAsReviewed } from "api/observations";
+import { searchTaxa } from "api/taxa";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
 import useCurrentUser from "sharedHooks/useCurrentUser";
@@ -30,6 +31,10 @@ jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
 jest.mock( "api/identifications", ( ) => ( {
   createIdentification: jest.fn( ( ) => Promise.resolve( [] ) ),
   fetchSimilarSpecies: jest.fn( ),
+} ) );
+jest.mock( "api/taxa", ( ) => ( {
+  ...jest.requireActual( "api/taxa" ),
+  searchTaxa: jest.fn( ),
 } ) );
 jest.mock( "api/observations", ( ) => ( {
   ...jest.requireActual( "api/observations" ),
@@ -211,6 +216,24 @@ describe( "IdentifyView", ( ) => {
       expect( screen.getByText( "Summer Tanager" ) ).toBeVisible( );
       expect( screen.getAllByTestId( /^IdentifyView\.option\.\d+$/ ) ).toHaveLength( 3 );
       expect( screen.queryByText( "Agree" ) ).toBeNull( );
+      expect( searchTaxa ).not.toHaveBeenCalled( );
+    } );
+
+    it( "tops up too few lookalikes from the genus, then the family", async ( ) => {
+      fetchSimilarSpecies.mockResolvedValue( { results: [] } );
+      const inGroup = {
+        9080: [cardinal, species( 9082, "Vermilion Cardinal" )],
+        71305: [cardinal, species( 9921, "Scarlet Tanager" )],
+      };
+      searchTaxa.mockImplementation( async ( { taxon_id: taxonId } ) => inGroup[taxonId] || [
+        { id: 71305, rank: "family" },
+        { id: 9080, rank: "genus" },
+      ] );
+      renderIdentifyView( );
+
+      expect( await screen.findByText( "Vermilion Cardinal" ) ).toBeVisible( );
+      expect( screen.getByText( "Scarlet Tanager" ) ).toBeVisible( );
+      expect( screen.getAllByTestId( /^IdentifyView\.option\.\d+$/ ) ).toHaveLength( 3 );
     } );
 
     it( "agrees and moves on when the current species is chosen", async ( ) => {
@@ -265,6 +288,20 @@ describe( "IdentifyView", ( ) => {
       expect( await screen.findByTestId( "IdentifyView.optionsLoading" ) ).toBeVisible( );
       expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
       expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
+    } );
+
+    it( "doesn't name a taxon broader than species", ( ) => {
+      mockObservations[0] = {
+        ...observation,
+        taxon: {
+          id: 9080, name: "Cardinalis", preferred_common_name: "Typical Cardinals", rank: "genus",
+        },
+      };
+      renderIdentifyView( );
+
+      expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
+      expect( screen.queryByText( "Typical Cardinals" ) ).toBeNull( );
+      expect( screen.queryByTestId( /IdentifyView\.option/ ) ).toBeNull( );
     } );
 
     it( "just names the species of the user's own observation", ( ) => {
