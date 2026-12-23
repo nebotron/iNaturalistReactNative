@@ -77,3 +77,32 @@ describe( "SuggestionsContainer advancing to the next observation", ( ) => {
       .toEqual( ObservationPhoto.mapObsPhotoUris( third )[0] );
   } );
 } );
+
+describe( "SuggestionsContainer when the selected photo is edited", ( ) => {
+  it( "keeps the edited photo selected under its new file", async ( ) => {
+    const makePhoto = ( uuid, file ) => ( {
+      uuid,
+      photo: { localFilePath: `photoUploads/${file}.jpg`, _updated_at: new Date( ) },
+    } );
+    const observation = factory( "LocalObservation", {
+      uuid: "obs-edited",
+      observationPhotos: [makePhoto( "a", "a" ), makePhoto( "b", "b" )],
+    } );
+    useStore.setState( {
+      observations: [observation],
+      currentObservation: observation,
+      currentObservationIndex: 0,
+    } );
+    renderComponent( <SuggestionsScreen /> );
+
+    await act( async ( ) => {
+      useStore.getState( ).updateObservationKeys( {
+        observationPhotos: [makePhoto( "a", "a-brighter" ), makePhoto( "b", "b" )],
+      } );
+    } );
+
+    const { photoUris, selectedPhotoUri } = mockRenders[mockRenders.length - 1];
+    expect( selectedPhotoUri ).toMatch( /a-brighter\.jpg$/ );
+    expect( photoUris[0] ).toEqual( selectedPhotoUri );
+  } );
+} );

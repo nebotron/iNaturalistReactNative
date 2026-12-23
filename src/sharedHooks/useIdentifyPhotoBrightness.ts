@@ -29,7 +29,12 @@ export type BrightnessGain = number | DerivedValue<number>;
 // the photo's brightness filter follows liveBrightness there too, so the
 // screen doesn't re-render per frame; the value lands in React state on
 // release.
-const useIdentifyPhotoBrightness = ( currentPhotoUrl?: string ) => {
+const useIdentifyPhotoBrightness = (
+  currentPhotoUrl?: string,
+  // Starts the slider here rather than at the photo's previously-saved
+  // brightness
+  initialBrightness?: number | null,
+) => {
   const [manualStops, setManualStops] = useState<number | null>( null );
 
   const brightnessStops = manualStops ?? EXPOSURE_STOPS_DEFAULT;
@@ -44,13 +49,13 @@ const useIdentifyPhotoBrightness = ( currentPhotoUrl?: string ) => {
   // Load any previously-saved brightness whenever the visible photo changes,
   // so saved adjustments round-trip; otherwise reset to the default.
   useEffect( ( ) => {
-    const saved = currentPhotoUrl
+    const saved = initialBrightness ?? ( currentPhotoUrl
       ? getBrightness( currentPhotoUrl )
-      : null;
+      : null );
     setManualStops( saved !== null
       ? gainToStops( saved )
       : null );
-  }, [currentPhotoUrl] );
+  }, [currentPhotoUrl, initialBrightness] );
 
   const handleBrightnessComplete = useCallback( ( value: number ) => {
     setManualStops( value );

@@ -224,10 +224,13 @@ export type SharedStackParamList = {
     imageUri?: string;
     context: "groupPhotos" | "observationEdit";
     observationPhotoUuid?: string;
-    onCropSaved?: () => void;
+    // newPhotoUri is the photo's new file, when a cvOnly crop brightened it
+    onCropSaved?: ( newPhotoUri?: string ) => void;
     // Save the crop only as the framing computer vision scores, leaving the
-    // photo itself unchanged
+    // photo's own crop unchanged
     cvOnly?: boolean;
+    // With cvOnly, still apply the brightness to the observation photo
+    applyBrightness?: boolean;
     pendingImageUris?: string[];
     // Crop every photo of a photo library import, taking them from the
     // grouped photos in the store as the import lands them
