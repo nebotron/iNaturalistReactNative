@@ -69,6 +69,27 @@ describe( "saveObservationsAndApplyTrackedLocation", ( ) => {
     } ) );
   } );
 
+  // The fix is the only one, so only a time read in the photo's own zone falls
+  // within the match window: its clock is 14 hours off the fix's UTC time.
+  it( "matches the track in the photo's time zone", async ( ) => {
+    const clock = new Date( observedAt.getTime( ) + 14 * 60 * 60 * 1000 )
+      .toISOString( ).slice( 0, 19 );
+    const obs = {
+      uuid: "other-zone",
+      observed_on_string: clock,
+      observationPhotos: [{
+        cameraInfo: JSON.stringify( {
+          metadata: [
+            ["DateTimeOriginal", clock.replace( "T", " " ).replace( /-/g, ":" )],
+            ["OffsetTimeOriginal", "+14:00"],
+          ],
+        } ),
+      }],
+    };
+    await saveObservationsAndApplyTrackedLocation( [obs], realm );
+    expect( realm.saved["other-zone"].firstSave.latitude ).toBe( 37.5 );
+  } );
+
   it( "leaves an observation's own location alone", async ( ) => {
     const result = await saveObservationsAndApplyTrackedLocation( [{
       uuid: "has-gps",

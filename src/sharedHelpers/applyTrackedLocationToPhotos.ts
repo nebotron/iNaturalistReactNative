@@ -1,3 +1,4 @@
+import { exists } from "@dr.pogodin/react-native-fs";
 import * as Exify from "@lodev09/react-native-exify";
 import { NativeModules, Platform } from "react-native";
 import type Realm from "realm";
@@ -16,8 +17,10 @@ import {
 } from "sharedHelpers/interpolateTrackedLocation";
 import { drainTrackedLocationFixes } from "sharedHelpers/locationHistoryTracker";
 import { log } from "sharedHelpers/logger";
+import observedAtMs from "sharedHelpers/observedAtMs";
 import { enqueuePhotoLibraryWrite } from "sharedHelpers/promptDeleteOriginalDevicePhotos";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import withTimeout from "sharedHelpers/withTimeout";
 import useStore from "stores/useStore";
 
@@ -30,11 +33,26 @@ interface TrackedLocationMatch {
   placeGuess?: string | null;
 }
 
+// A wrong location the app itself filled in earlier. The Photos library only
+// has its blank locations filled in, except where it still holds this one.
+interface ReplacedLocation {
+  latitude: number;
+  longitude: number;
+}
+
+interface AssetLocationUpdate {
+  phUri: string;
+  latitude: number;
+  longitude: number;
+  replacesLatitude?: number;
+  replacesLongitude?: number;
+}
+
 const { ImageCropper } = NativeModules as {
   ImageCropper?: {
     updateAssetLocation: ( phUri: string, latitude: number, longitude: number ) => Promise<boolean>;
     updateAssetLocations?: (
-      updates: { phUri: string; latitude: number; longitude: number }[]
+      updates: AssetLocationUpdate[]
     ) => Promise<{ updated: number; requested: number }>;
   };
 };
@@ -104,10 +122,7 @@ const isQueuedForDeletion = ( phUri: string ): boolean => {
 // arrives within a tick or two; collecting it and applying every change
 // request inside a single PHPhotoLibrary.performChanges turns N transactions
 // (and N chances for iOS to fail to present its confirmation) into one.
-interface PendingLocationWrite {
-  phUri: string;
-  latitude: number;
-  longitude: number;
+interface PendingLocationWrite extends AssetLocationUpdate {
   resolve: ( ) => void;
 }
 const COALESCE_WINDOW_MS = 250;
@@ -143,9 +158,7 @@ const flushLocationWrites = async ( ) => {
   pendingLocationWrites = [];
   coalesceTimer = null;
   if ( batch.length === 0 ) return;
-  const updates = batch.map( ( { phUri, latitude, longitude } ) => (
-    { phUri, latitude, longitude }
-  ) );
+  const updates = batch.map( ( { resolve: _resolve, ...update } ) => update );
   const startedAt = Date.now( );
   try {
     // Serialized with deletions (and other location updates) so only one
@@ -220,6 +233,7 @@ export const endLocationWriteBatch = async ( ) => {
 export const applyLocationToDevicePhotoLibrary = async (
   originalDevicePhotoUri: string | null | undefined,
   match: TrackedLocationMatch,
+  replaces?: ReplacedLocation,
 ): Promise<void> => {
   const phUri = normalizeDevicePhotoUri( originalDevicePhotoUri );
   if ( Platform.OS !== "ios" || !phUri?.startsWith( "ph://" ) || !ImageCropper ) {
@@ -229,25 +243,24 @@ export const applyLocationToDevicePhotoLibrary = async (
     reportSuppressed( "skipped", "photo is queued for deletion after import" );
     return;
   }
+  const update: AssetLocationUpdate = {
+    phUri,
+    latitude: match.latitude,
+    longitude: match.longitude,
+    ...( replaces && {
+      replacesLatitude: replaces.latitude,
+      replacesLongitude: replaces.longitude,
+    } ),
+  };
   if ( locationWriteBatchDepth > 0 ) {
     // Held until the bracketing caller closes the batch, so a hundred photos
     // arriving over several seconds still make one transaction. Nothing waits
     // on it here — endLocationWriteBatch is what the caller awaits.
-    pendingLocationWrites.push( {
-      phUri,
-      latitude: match.latitude,
-      longitude: match.longitude,
-      resolve: ( ) => {},
-    } );
+    pendingLocationWrites.push( { ...update, resolve: ( ) => {} } );
     return;
   }
   await new Promise<void>( resolve => {
-    pendingLocationWrites.push( {
-      phUri,
-      latitude: match.latitude,
-      longitude: match.longitude,
-      resolve,
-    } );
+    pendingLocationWrites.push( { ...update, resolve } );
     if ( !coalesceTimer ) {
       coalesceTimer = setTimeout( ( ) => { void flushLocationWrites( ); }, COALESCE_WINDOW_MS );
     }
@@ -277,6 +290,7 @@ const applyTrackedLocationToObservation = async (
   realm: Realm,
   observation: RealmObservation,
   match: TrackedLocationMatch,
+  replaces?: ReplacedLocation,
 ): Promise<boolean> => {
   const observationPhotos = observation.observationPhotos ?? [];
   const localUris = observationPhotos
@@ -287,7 +301,10 @@ const applyTrackedLocationToObservation = async (
   if ( localUris.length > 0 ) {
     const tags = toGpsExifTags( match );
     try {
-      await Promise.all( localUris.map( uri => Exify.write( exifUri( uri ), tags ) ) );
+      await Promise.all( localUris.map( async uri => {
+        // Deleted once the photo is uploaded
+        if ( await exists( stripFilePrefix( uri ) ) ) await Exify.write( exifUri( uri ), tags );
+      } ) );
     } catch ( error ) {
       logger.error( "Failed to write EXIF GPS data", error );
     }
@@ -297,7 +314,7 @@ const applyTrackedLocationToObservation = async (
       const localUri = Photo.getLocalPhotoUri( op.photo?.localFilePath );
       const devicePhotoUri = normalizeDevicePhotoUri( op.originalDevicePhotoUri )
         ?? lookupImportedPhotoDeviceUri( importedPhotoDeviceUriByLocalUri, localUri );
-      return applyLocationToDevicePhotoLibrary( devicePhotoUri, match );
+      return applyLocationToDevicePhotoLibrary( devicePhotoUri, match, replaces );
     } ) );
   }
 
@@ -309,6 +326,11 @@ const applyTrackedLocationToObservation = async (
   safeRealmWrite( realm, ( ) => {
     mutableObservation.latitude = match.latitude;
     mutableObservation.longitude = match.longitude;
+    // What an obscured observation's own location is read from once it's synced
+    if ( mutableObservation.privateLatitude != null ) {
+      mutableObservation.privateLatitude = match.latitude;
+      mutableObservation.privateLongitude = match.longitude;
+    }
     if ( match.accuracy != null ) {
       mutableObservation.positional_accuracy = match.accuracy;
     }
@@ -326,7 +348,10 @@ const applyTrackedLocationToObservation = async (
 // timestamp, tracking recorded no fixes, or no fix falls within the match
 // window.
 const findTrackedLocationMatch = (
-  observation: Pick<RealmObservationPojo, "uuid" | "observed_on_string" | "observed_on">,
+  observation: Pick<
+    RealmObservationPojo,
+    "uuid" | "observed_on_string" | "observed_on" | "observationPhotos"
+  >,
   realm: Realm,
 ): TrackedLocationMatch | null => {
   const observedOn = observation.observed_on_string ?? observation.observed_on;
@@ -334,7 +359,7 @@ const findTrackedLocationMatch = (
     logger.info( `No timestamp on observation ${observation.uuid}; skipping tracked location` );
     return null;
   }
-  const targetMs = new Date( observedOn ).getTime();
+  const targetMs = observedAtMs( observation );
   // Empty only when no usable fix was recorded at all. An unparseable time
   // matches nothing, and isn't a date Realm can query with.
   const usablePoints = Number.isNaN( targetMs )

@@ -9,6 +9,7 @@ import {
 } from "components/SharedComponents";
 import { ScreenShell } from "components/SharedComponents/ViewWrapper";
 import { View } from "components/styledComponents";
+import type { TabStackScreenProps } from "navigation/types";
 import { RealmContext } from "providers/contexts";
 import React, {
   useCallback, useEffect, useMemo, useState,
@@ -30,17 +31,10 @@ import {
   stopLocationHistoryTracking,
   useLocationHistoryTrackingEnabled,
 } from "sharedHelpers/locationHistoryTracker";
+import observedAtMs from "sharedHelpers/observedAtMs";
 import { useTranslation } from "sharedHooks";
 
 const { useQuery, useRealm } = RealmContext;
-
-// observed_on is only populated once an observation has round-tripped
-// through the server; newly-created, not-yet-synced observations only have
-// observed_on_string set, so it must be used as a fallback everywhere we
-// need an observation's date.
-const getObservedOnMs = ( obs: RealmObservation ) => new Date(
-  obs.observed_on_string ?? obs.observed_on ?? 0,
-).getTime();
 
 const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
   uuid: string;
@@ -108,7 +102,7 @@ const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
 const LocationHistory = ( ) => {
   const { t } = useTranslation();
   const realm = useRealm();
-  const navigation = useNavigation();
+  const navigation = useNavigation<TabStackScreenProps<"LocationHistory">["navigation"]>();
   const [trackingEnabled] = useLocationHistoryTrackingEnabled();
   const [isApplyingLocation, setIsApplyingLocation] = useState( false );
   // Show the fixes still waiting for the tracker's drain timer
@@ -157,7 +151,7 @@ const LocationHistory = ( ) => {
   );
 
   const applicableObservations = useMemo( ( ) => observationsMissingLocation.filter( obs => {
-    const targetMs = getObservedOnMs( obs );
+    const targetMs = observedAtMs( obs );
     return !!interpolateFromUsablePoints( usableHistoryPoints, targetMs );
   } ), [observationsMissingLocation, usableHistoryPoints] );
 
@@ -166,7 +160,7 @@ const LocationHistory = ( ) => {
       ...observations,
       ...observationsMissingLocation,
     ].map( obs => {
-      const targetMs = getObservedOnMs( obs );
+      const targetMs = observedAtMs( obs );
       const trackedLocation = interpolateFromUsablePoints( usableHistoryPoints, targetMs );
       const hasPhotoLocation = obs.latitude != null && obs.longitude != null;
       const hasTrackedLocation = !!trackedLocation;
@@ -215,7 +209,7 @@ const LocationHistory = ( ) => {
     setIsApplyingLocation( true );
     let appliedCount = 0;
     for ( const obs of applicableObservations ) {
-      const targetMs = getObservedOnMs( obs );
+      const targetMs = observedAtMs( obs );
       const trackedLocation = interpolateFromUsablePoints( usableHistoryPoints, targetMs );
       if ( trackedLocation ) {
         // eslint-disable-next-line no-await-in-loop
@@ -287,6 +281,14 @@ const LocationHistory = ( ) => {
                 text={t( "View-all-location-points" )}
                 onPress={( ) => navigation.navigate( "LocationHistoryPointsMap" )}
                 testID="LocationHistory.ViewPointsButton"
+              />
+            )}
+            {historyPoints.length > 0 && (
+              <Button
+                className="mb-3"
+                text={t( "Check-for-time-zone-errors" )}
+                onPress={( ) => navigation.navigate( "LocationHistoryTimeZoneErrors" )}
+                testID="LocationHistory.TimeZoneErrorsButton"
               />
             )}
             {applicableObservations.length > 0 && (
