@@ -1,10 +1,15 @@
+import { TAXON_PERSISTABLE_FIELDS } from "api/fields";
 import inatjs from "inaturalistjs";
 import Identification from "realmModels/Identification";
 import rison from "rison-node";
 
 import type { ErrorWithResponse } from "./error";
 import handleError from "./error";
-import type { ApiOpts, ApiUntypedParams } from "./types";
+import type { ApiOpts, ApiTaxon, ApiUntypedParams } from "./types";
+
+export interface SimilarSpeciesResponse {
+  results?: { count: number; taxon: ApiTaxon }[];
+}
 
 class FetchResponseError extends Error {
   response?: Response;
@@ -84,8 +89,29 @@ const searchIdentifications = async (
   }
 };
 
+// Taxa that observations of taxonId are most often misidentified as, or the
+// other way around, most often first. taxonId has to be genus or finer.
+const fetchSimilarSpecies = async (
+  taxonId: number,
+  opts: ApiOpts = {},
+): Promise<SimilarSpeciesResponse> => {
+  try {
+    return await inatjs.identifications.similar_species( {
+      taxon_id: taxonId,
+      fields: { count: true, taxon: TAXON_PERSISTABLE_FIELDS },
+    }, opts );
+  } catch ( e ) {
+    // handleError throws its own error unless told not to
+    throw await handleError(
+      e as ErrorWithResponse,
+      { context: { functionName: "fetchSimilarSpecies", taxonId, opts } },
+    );
+  }
+};
+
 export {
   createIdentification,
+  fetchSimilarSpecies,
   searchIdentifications,
   updateIdentification,
 };

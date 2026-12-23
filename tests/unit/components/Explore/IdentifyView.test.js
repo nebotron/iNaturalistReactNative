@@ -1,7 +1,40 @@
 import { screen, userEvent } from "@testing-library/react-native";
+import { createIdentification, fetchSimilarSpecies } from "api/identifications";
+import { markAsReviewed } from "api/observations";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
+import useCurrentUser from "sharedHooks/useCurrentUser";
 import { renderComponent } from "tests/helpers/render";
+
+const mockInfoWithExtra = jest.fn( );
+jest.mock( "sharedHelpers/logger", ( ) => {
+  const actual = jest.requireActual( "sharedHelpers/logger" );
+  return {
+    ...actual,
+    log: {
+      ...actual.log,
+      extend: name => ( {
+        ...actual.log.extend( name ),
+        ...( name === "IdentifyView" && {
+          infoWithExtra: ( ...args ) => mockInfoWithExtra( ...args ),
+        } ),
+      } ),
+    },
+  };
+} );
+
+jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ( ) => null ),
+} ) );
+jest.mock( "api/identifications", ( ) => ( {
+  createIdentification: jest.fn( ( ) => Promise.resolve( [] ) ),
+  fetchSimilarSpecies: jest.fn( ),
+} ) );
+jest.mock( "api/observations", ( ) => ( {
+  ...jest.requireActual( "api/observations" ),
+  markAsReviewed: jest.fn( ( ) => Promise.resolve( ) ),
+} ) );
 
 const mockObservations = [];
 const mockFetchNextPage = jest.fn( );
@@ -133,5 +166,113 @@ describe( "IdentifyView", ( ) => {
     renderIdentifyView( );
 
     expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  describe( "choosing the species", ( ) => {
+    // colors.warningRed, as NativeWind writes it
+    const warningRed = "rgba(155, 16, 16, 1)";
+    const species = ( id, name, ancestorIds = [] ) => ( {
+      id,
+      name,
+      preferred_common_name: name,
+      rank: "species",
+      rank_level: 10,
+      ancestor_ids: [...ancestorIds, id],
+    } );
+    const cardinal = species( 9083, "Northern Cardinal", [9080] );
+    const similar = [
+      // Not a lookalike: it is a cardinal
+      { count: 900, taxon: { ...species( 1, "Eastern Cardinal", [9080, 9083] ), rank_level: 5 } },
+      { count: 361, taxon: species( 9081, "Pyrrhuloxia" ) },
+      { count: 214, taxon: species( 9915, "Summer Tanager" ) },
+      { count: 197, taxon: species( 199840, "House Finch" ) },
+    ];
+    // No photos, so nothing waits for one to load
+    const observation = {
+      id: 123, uuid: "cardinal", observation_photos: [], taxon: cardinal, user: { id: 2 },
+    };
+
+    beforeEach( ( ) => {
+      jest.clearAllMocks( );
+      useCurrentUser.mockReturnValue( { id: 1, login: "me" } );
+      fetchSimilarSpecies.mockResolvedValue( { results: similar } );
+      mockObservations.push( observation, { uuid: "after", observation_photos: [] } );
+    } );
+
+    afterEach( ( ) => {
+      useCurrentUser.mockReturnValue( null );
+    } );
+
+    it( "offers the current species and its two most common lookalikes", async ( ) => {
+      renderIdentifyView( );
+
+      expect( await screen.findByText( "Northern Cardinal" ) ).toBeVisible( );
+      expect( screen.getByText( "Pyrrhuloxia" ) ).toBeVisible( );
+      expect( screen.getByText( "Summer Tanager" ) ).toBeVisible( );
+      expect( screen.getAllByTestId( /^IdentifyView\.option\.\d+$/ ) ).toHaveLength( 3 );
+      expect( screen.queryByText( "Agree" ) ).toBeNull( );
+    } );
+
+    it( "agrees and moves on when the current species is chosen", async ( ) => {
+      renderIdentifyView( );
+      await userEvent.setup( ).press( await screen.findByText( "Northern Cardinal" ) );
+
+      expect( createIdentification ).toHaveBeenCalledWith(
+        { identification: { observation_id: "cardinal", taxon_id: 9083 } },
+        expect.anything( ),
+      );
+      expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
+    } );
+
+    it( "turns a wrong species red and stays without agreeing", async ( ) => {
+      renderIdentifyView( );
+      await userEvent.setup( ).press( await screen.findByText( "Pyrrhuloxia" ) );
+
+      expect( screen.getByTestId( "IdentifyView.option.9081" ) )
+        .toHaveStyle( { backgroundColor: warningRed } );
+      expect( screen.getByTestId( "IdentifyView.option.9083" ) )
+        .not.toHaveStyle( { backgroundColor: warningRed } );
+      expect( createIdentification ).not.toHaveBeenCalled( );
+    } );
+
+    it( "logs each button pressed with the options presented", async ( ) => {
+      const user = userEvent.setup( );
+      renderIdentifyView( );
+      await user.press( await screen.findByText( "Pyrrhuloxia" ) );
+      await user.press( screen.getByTestId( "IdentifyView.review" ) );
+
+      expect( markAsReviewed ).toHaveBeenCalled( );
+      const logged = mockInfoWithExtra.mock.calls;
+      expect( logged.map( ( [message] ) => message ) )
+        .toEqual( ["identify_action", "identify_action"] );
+      expect( logged[0][1] ).toMatchObject( {
+        observationId: 123,
+        observationUuid: "cardinal",
+        expectedTaxonId: 9083,
+        button: "taxon",
+        pressedTaxonId: 9081,
+        isCorrect: false,
+      } );
+      expect( logged[0][1].options.map( ( { id } ) => id ).sort( ) )
+        .toEqual( [9081, 9083, 9915] );
+      expect( logged[1][1] ).toMatchObject( { observationId: 123, button: "reviewed" } );
+    } );
+
+    it( "never offers the current species alone while lookalikes load", async ( ) => {
+      fetchSimilarSpecies.mockReturnValue( new Promise( ( ) => {} ) );
+      renderIdentifyView( );
+
+      expect( await screen.findByTestId( "IdentifyView.optionsLoading" ) ).toBeVisible( );
+      expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
+      expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
+    } );
+
+    it( "just names the species of the user's own observation", ( ) => {
+      useCurrentUser.mockReturnValue( { id: 2, login: "observer" } );
+      renderIdentifyView( );
+
+      expect( screen.getByText( "Northern Cardinal" ) ).toBeVisible( );
+      expect( screen.queryByTestId( /IdentifyView\.option/ ) ).toBeNull( );
+    } );
   } );
 } );

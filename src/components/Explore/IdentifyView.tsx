@@ -2,8 +2,9 @@ import { refresh, useNetInfo } from "@react-native-community/netinfo";
 import { useNavigation } from "@react-navigation/native";
 import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
-import type { ApiObservation, ApiObservationsSearchParams } from "api/types";
+import type { ApiObservation, ApiObservationsSearchParams, ApiTaxon } from "api/types";
 import classnames from "classnames";
+import useIdentifyOptions from "components/Explore/hooks/useIdentifyOptions";
 import useInfiniteExploreScroll from "components/Explore/hooks/useInfiniteExploreScroll";
 import type { IdentifyPhotoHandle } from "components/MediaViewer/IdentifyPhoto";
 import {
@@ -38,7 +39,9 @@ import React, {
 import { Dimensions, StyleSheet } from "react-native";
 import Photo from "realmModels/Photo";
 import Taxon from "realmModels/Taxon";
+import { log } from "sharedHelpers/logger";
 import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
+import { generateTaxonPieces } from "sharedHelpers/taxon";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
@@ -53,6 +56,8 @@ import {
 import useIdentifyPhotoControls from "sharedHooks/useIdentifyPhotoControls";
 import colors from "styles/tailwindColors";
 
+const logger = log.extend( "IdentifyView" );
+
 // Fetch the next page once we're within this many observations of the end.
 const PAGINATION_THRESHOLD = 5;
 
@@ -66,7 +71,9 @@ const PHOTO_PREFETCH_LOOKAHEAD = getTunable( "identifyPhotoPrefetchAhead" );
 const TAXON_DELAY_MS = 100;
 
 const styles = StyleSheet.create( {
-  buttonRow: { height: 60 },
+  // Fits a name on three lines
+  taxonRow: { height: 72 },
+  buttonRow: { height: 44 },
 } );
 
 // A sound we can actually play: the API type has file_url optional.
@@ -86,6 +93,12 @@ const soundsForObs = ( obs?: ApiObservation ): PlayableSound[] => (
     .map( os => os?.sound )
     .filter( ( sound ): sound is PlayableSound => !!sound?.file_url )
 );
+
+// An ID broader than species adds nothing the observation doesn't already have.
+const isSpeciesOrFiner = ( taxon?: ApiTaxon ) => {
+  const rankLevel = rankLevelForTaxon( taxon );
+  return rankLevel != null && rankLevel <= Taxon.SPECIES_LEVEL;
+};
 
 interface Props {
   canFetch?: boolean;
@@ -250,7 +263,28 @@ const IdentifyView = ( {
   // taxon. Score the currently displayed photo through the same pipeline as
   // the Suggest ID screen so the suggestion matches it.
   const topSpeciesSuggestion = useTopSpeciesSuggestion( observation, currentPhotoUrl );
-  const taxon = topSpeciesSuggestion || observation?.taxon;
+  const taxon: ApiTaxon | undefined = topSpeciesSuggestion || observation?.taxon;
+
+  // Where agreeing is possible, the taxon is offered among its lookalikes
+  // instead of being named, so agreeing takes recognizing it
+  const isOwnObs = observation?.user?.id != null && observation.user.id === currentUser?.id;
+  const canAgree = !!currentUser && !!taxon?.id && !isOwnObs && isSpeciesOrFiner( taxon );
+  const nextTaxon = observations[currentIndex + 1]?.taxon;
+  const { options, isError: optionsFailed } = useIdentifyOptions(
+    observationUuid,
+    canAgree
+      ? taxon
+      : undefined,
+    currentUser && isSpeciesOrFiner( nextTaxon )
+      ? nextTaxon?.id
+      : undefined,
+  );
+
+  // Paging photos can change a CV-suggested taxon, and with it which are wrong
+  const [wrongTaxonIds, setWrongTaxonIds] = useState<number[]>( [] );
+  useEffect( ( ) => {
+    setWrongTaxonIds( [] );
+  }, [observationUuid, taxon?.id] );
 
   // Hide the taxon while a new photo is loading, and for a beat after it
   // renders. Nothing to wait for when there's no photo (sound-only or no
@@ -317,25 +351,90 @@ const IdentifyView = ( {
     );
   }
 
-  const isOwnObs = observation.user?.id != null && observation.user.id === currentUser?.id;
-  // Agreeing is only worth doing at species or finer: an ID broader than that
-  // adds nothing the observation doesn't already have.
-  const taxonRankLevel = rankLevelForTaxon( taxon );
-  const isSpeciesOrFiner = taxonRankLevel != null && taxonRankLevel <= Taxon.SPECIES_LEVEL;
-  const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !isSpeciesOrFiner;
-  const reviewDisabled = !currentUser;
+  const logAction = ( button: string, pressedTaxon?: ApiTaxon ) => {
+    logger.infoWithExtra( "identify_action", {
+      observationId: observation.id,
+      observationUuid,
+      // Only what was on screen when the button was pressed
+      options: ( taxonShown && options
+        ? options
+        : [] ).map( ( { id, name } ) => ( { id, name } ) ),
+      expectedTaxonId: taxon?.id,
+      isCVSuggestion: !!topSpeciesSuggestion,
+      button,
+      ...( pressedTaxon && {
+        pressedTaxonId: pressedTaxon.id,
+        isCorrect: pressedTaxon.id === taxon?.id,
+      } ),
+    } );
+  };
 
-  const handleAgree = ( ) => {
-    if ( !observationUuid || !taxon?.id ) return;
+  const handleOption = ( option: ApiTaxon ) => {
+    if ( !observationUuid || !option.id ) return;
+    logAction( "taxon", option );
+    if ( option.id !== taxon?.id ) {
+      setWrongTaxonIds( [...wrongTaxonIds, option.id] );
+      return;
+    }
     agreeMutate( {
-      identification: { observation_id: observationUuid, taxon_id: taxon.id },
+      identification: { observation_id: observationUuid, taxon_id: option.id },
     } );
     goToNext( );
   };
   const handleReview = ( ) => {
     if ( !observationUuid ) return;
+    logAction( "reviewed" );
     reviewMutate( { uuid: observationUuid } );
     goToNext( );
+  };
+  const handleNext = ( ) => {
+    logAction( "next" );
+    goToNext( );
+  };
+
+  const renderOption = ( option: ApiTaxon ) => {
+    const { commonName, scientificName } = generateTaxonPieces( option );
+    const isWrong = !!option.id && wrongTaxonIds.includes( option.id );
+    return (
+      <View className="flex-1" key={option.id}>
+        <Button
+          className="w-full h-full px-1 py-0"
+          text={commonName || scientificName || t( "Unknown--taxon" )}
+          level={isWrong
+            ? "warning"
+            : "neutral"}
+          accessibilityHint={isWrong
+            ? t( "Doesnt-match-the-current-identification" )
+            : undefined}
+          adjustsFontSizeToFit
+          // Larger text wouldn't fit three lines in the row
+          maxFontSizeMultiplier={1.2}
+          onPress={( ) => handleOption( option )}
+          testID={`IdentifyView.option.${option.id}`}
+        />
+      </View>
+    );
+  };
+
+  // The taxon among its lookalikes, or just its name where agreeing isn't
+  // possible: signed out, the user's own observation, or broader than species.
+  const renderTaxon = ( ) => {
+    if ( !taxon ) return <Body2>{t( "Unknown--taxon" )}</Body2>;
+    if ( canAgree ) {
+      if ( options ) return options.map( renderOption );
+      return optionsFailed
+        ? <Body2>{t( "Something-went-wrong" )}</Body2>
+        : <ActivityIndicator size={30} testID="IdentifyView.optionsLoading" />;
+    }
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t( "View-taxon" )}
+        onPress={openTaxonDetails}
+      >
+        <DisplayTaxonName taxon={taxon} showOneNameOnly />
+      </Pressable>
+    );
   };
 
   // What fills the square media pane: the photo if there is one, otherwise the
@@ -448,69 +547,45 @@ const IdentifyView = ( {
         brightnessAccessibilityLabel={t( "Adjust-brightness" )}
       />
 
-      {/* Agree / Mark reviewed / Next — three equal buttons */}
-      <View className="flex-row px-4 gap-2" style={styles.buttonRow}>
+      {/* Hidden with opacity rather than unmounted until the photo has been on
+          screen for a moment, so the layout doesn't shift as it appears. */}
+      <View
+        className={classnames(
+          "flex-row items-center justify-center px-4 gap-2",
+          { "opacity-0": !taxonShown },
+        )}
+        style={styles.taxonRow}
+        pointerEvents={taxonShown
+          ? "auto"
+          : "none"}
+        accessibilityElementsHidden={!taxonShown}
+      >
+        {/* Flag taxa sourced from the CV detector rather than the community,
+            using the same sparkly icon used elsewhere. */}
+        {topSpeciesSuggestion && (
+          <INatIcon name="sparkly-label" size={18} />
+        )}
+        {renderTaxon( )}
+      </View>
+
+      <View className="flex-row px-4 mt-2 gap-2" style={styles.buttonRow}>
         <View className="flex-1">
           <Button
-            className="w-full h-full"
-            text={t( "Agree" )}
-            level="focus"
-            disabled={agreeDisabled}
-            onPress={handleAgree}
-            testID="IdentifyView.agree"
-          />
-        </View>
-        <View className="flex-1">
-          <Button
-            className="w-full h-full"
+            className="w-full h-full py-0"
             text={t( "Reviewed" )}
-            disabled={reviewDisabled}
+            disabled={!currentUser}
             onPress={handleReview}
             testID="IdentifyView.review"
           />
         </View>
         <View className="flex-1">
           <Button
-            className="w-full h-full"
+            className="w-full h-full py-0"
             text={t( "Next" )}
-            onPress={goToNext}
+            onPress={handleNext}
             testID="IdentifyView.next"
           />
         </View>
-      </View>
-
-      {/* Current id'ed taxon — common name only, tap for species details.
-          Hidden with opacity rather than unmounted until the photo has been on
-          screen for a moment, so the layout doesn't shift as it appears. */}
-      <View
-        className={classnames(
-          "px-4 py-2 items-center justify-center",
-          { "opacity-0": !taxonShown },
-        )}
-        pointerEvents={taxonShown
-          ? "auto"
-          : "none"}
-        accessibilityElementsHidden={!taxonShown}
-      >
-        {taxon
-          ? (
-            <Pressable
-              className="flex-row items-center gap-x-2"
-              accessibilityRole="button"
-              accessibilityLabel={t( "View-taxon" )}
-              onPress={openTaxonDetails}
-            >
-              {/* Flag taxa sourced from the CV detector rather than the
-                  community, using the same sparkly icon used elsewhere. */}
-              {topSpeciesSuggestion && (
-                <INatIcon name="sparkly-label" size={18} />
-              )}
-              <DisplayTaxonName taxon={taxon} showOneNameOnly />
-            </Pressable>
-          )
-          : (
-            <Body2>{t( "Unknown--taxon" )}</Body2>
-          )}
       </View>
     </View>
   );
