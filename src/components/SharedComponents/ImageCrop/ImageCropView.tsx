@@ -124,6 +124,8 @@ interface Props {
   // Key under which the exposure slider reads/writes the brightness log, so a
   // re-crop starts from the brightness last applied to this photo.
   brightnessLogKey?: string | null;
+  // Where the exposure slider starts instead of the brightness log's value.
+  initialBrightness?: number | null;
   // Local file URIs of the photos coming up next in a bulk crop. They are
   // mounted invisibly the same way the real image is, so they are decoded into
   // the image cache while the user is still cropping the current photo. Having
@@ -149,6 +151,7 @@ const ImageCropView = ( {
   initialCrop,
   labels,
   brightnessLogKey,
+  initialBrightness,
   warmUris,
   onDecoded,
   onConfirm,
@@ -337,6 +340,7 @@ const ImageCropView = ( {
     zoomScale,
   } = useIdentifyPhotoControls( {
     brightnessKey: brightnessLogKey ?? undefined,
+    initialBrightness,
     applyZoom,
     onScaleChange: updateDownsizeWarning,
     skipZoomReset: true,

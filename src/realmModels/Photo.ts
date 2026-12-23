@@ -44,6 +44,12 @@ const reportRawDecode = ( outcome: string ) => {
 // full-resolution original left behind by an older code path and will 413.
 const UPLOAD_MAX_BYTES = getTunable( "uploadMaxMb" ) * 1024 * 1024;
 
+// All it takes to choose which copy of a photo to show
+type DisplayablePhoto = Pick<
+  RealmPhoto,
+  "_synced_at" | "_updated_at" | "localFilePath" | "url"
+>;
+
 class Photo extends Realm.Object {
   static mapApiToRealm( photo: ApiPhoto, _realm = null ) {
     const localPhoto = {
@@ -222,7 +228,7 @@ class Photo extends Realm.Object {
     return `file://${photoUploadPath}/${pieces[1]}`;
   }
 
-  static hasLocalEdits( photo?: RealmPhoto ) {
+  static hasLocalEdits( photo?: DisplayablePhoto ) {
     if ( !photo?.localFilePath || !photo._updated_at ) {
       return false;
     }
@@ -230,7 +236,7 @@ class Photo extends Realm.Object {
     return !photo._synced_at || photo._synced_at <= photo._updated_at;
   }
 
-  static preferredLocalPhotoUri( photo?: RealmPhoto ) {
+  static preferredLocalPhotoUri( photo?: DisplayablePhoto ) {
     const localUri = Photo.getLocalPhotoUri( photo?.localFilePath );
     if ( Photo.hasLocalEdits( photo ) && localUri ) {
       return localUri;
@@ -314,7 +320,7 @@ class Photo extends Realm.Object {
     );
   }
 
-  static displayLocalOrRemoteSquarePhoto( photo: RealmPhoto ) {
+  static displayLocalOrRemoteSquarePhoto( photo?: DisplayablePhoto ) {
     return (
       Photo.preferredLocalPhotoUri( photo )
       || photo?.url

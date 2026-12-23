@@ -27,7 +27,6 @@ const useMultiObsSaveAndAdvance = ( {
   const addToUploadQueue = useStore( state => state.addToUploadQueue );
   const addTotalToolbarIncrements = useStore( state => state.addTotalToolbarIncrements );
   const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
-  const setMyObsOffset = useStore( state => state.setMyObsOffset );
   const setSavedOrUploadedMultiObsFlow = useStore( state => state.setSavedOrUploadedMultiObsFlow );
   const incrementTotalSavedObservations = useStore(
     state => state.incrementTotalSavedObservations,
@@ -68,7 +67,6 @@ const useMultiObsSaveAndAdvance = ( {
     }
     if ( observationIsNew ) {
       resetMyObsOffsetToRestore( );
-      setMyObsOffset( 0 );
     }
     if ( type === UPLOAD || ( wasSynced && canUpload ) ) {
       const { uuid } = savedObservation;
@@ -99,7 +97,6 @@ const useMultiObsSaveAndAdvance = ( {
     realm,
     removeObservationFromMultiObsFlowAtIndex,
     resetMyObsOffsetToRestore,
-    setMyObsOffset,
     setSavedOrUploadedMultiObsFlow,
     startUploadsFromMultiObsEdit,
     transitionAnimation,

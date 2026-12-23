@@ -34,11 +34,9 @@ describe( "HeaderEditIcon", () => {
 
   it( "renders edit button and calls relevant functions on press", () => {
     const prepareObsEdit = jest.fn();
-    const setMyObsOffsetToRestore = jest.fn();
 
     useStore.setState( {
       prepareObsEdit,
-      setMyObsOffsetToRestore,
     } );
 
     renderComponent( <HeaderEditIcon observation={mockObservation} /> );
@@ -55,6 +53,5 @@ describe( "HeaderEditIcon", () => {
 
     expect( prepareObsEdit ).toHaveBeenCalledWith( mockObservation );
     expect( mockNavigate ).toHaveBeenCalledWith( "ObsEdit", undefined );
-    expect( setMyObsOffsetToRestore ).toHaveBeenCalled();
   } );
 } );

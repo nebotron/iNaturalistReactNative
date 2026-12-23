@@ -1,26 +1,42 @@
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
+import { initialMyObservationsState, myObsScrollKey } from "stores/createMyObservationsSlice";
 import useStore from "stores/useStore";
 
-describe( "My Observations scroll offset", ( ) => {
+const EXPLORE_KEY = "explore:species:{}";
+const update = changes => useStore.getState( ).updateMyObservations(
+  previous => ( { ...previous, ...changes } ),
+);
+const offsets = ( ) => useStore.getState( ).listScrollOffsets;
+
+describe( "My Observations scroll offsets", ( ) => {
   beforeEach( ( ) => {
-    useStore.getState( ).setMyObsOffset( 0 );
-    useStore.getState( ).resetMyObsOffsetToRestore( );
+    useStore.setState( {
+      myObservations: initialMyObservationsState,
+      listScrollOffsets: {
+        [myObsScrollKey( "grid" )]: 480,
+        [myObsScrollKey( "list" )]: 120,
+        [EXPLORE_KEY]: 300,
+      },
+    } );
   } );
 
-  it( "doesn't notify store subscribers on every scroll event", ( ) => {
-    const listener = jest.fn( );
-    const unsubscribe = useStore.subscribe( listener );
-    useStore.getState( ).setMyObsOffset( 120 );
-    useStore.getState( ).setMyObsOffset( 480 );
-    unsubscribe( );
-    expect( listener ).not.toHaveBeenCalled( );
+  it( "forgets every view's offset on reset, but not Explore's", ( ) => {
+    useStore.getState( ).resetMyObsOffsetToRestore( );
+    expect( offsets( ) ).toEqual( { [EXPLORE_KEY]: 300 } );
   } );
 
-  it( "saves the latest offset to restore", ( ) => {
-    useStore.getState( ).setMyObsOffset( 120 );
-    useStore.getState( ).setMyObsOffset( 480 );
-    useStore.getState( ).setMyObsOffsetToRestore( );
-    expect( useStore.getState( ).myObsOffsetToRestore ).toBe( 480 );
-    useStore.getState( ).resetMyObsOffsetToRestore( );
-    expect( useStore.getState( ).myObsOffsetToRestore ).toBe( 0 );
+  it( "starts a different search at the top", ( ) => {
+    update( { searchedTaxon: { id: 1, name: "Aves" } } );
+    expect( offsets( ) ).toEqual( { [EXPLORE_KEY]: 300 } );
+  } );
+
+  it( "starts a different order at the top", ( ) => {
+    update( { observationsSort: OBSERVATIONS_SORT.TAXONOMY } );
+    expect( offsets( ) ).toEqual( { [EXPLORE_KEY]: 300 } );
+  } );
+
+  it( "keeps the offsets when only the species order changes", ( ) => {
+    update( { speciesSort: "other" } );
+    expect( offsets( )[myObsScrollKey( "grid" )] ).toBe( 480 );
   } );
 } );

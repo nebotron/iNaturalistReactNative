@@ -110,7 +110,6 @@ const GroupPhotosContainer = ( ) => {
   const popGroupPhotosUndo = useStore( state => state.popGroupPhotosUndo );
   const canUndo = useStore( state => state.groupPhotosUndoStack.length > 0 );
   const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
-  const setMyObsOffset = useStore( state => state.setMyObsOffset );
 
   // Cells still standing in for photos being copied out of the device library
   // (see PhotoLibrary): the grid opens on them and fills each one in as its
@@ -577,7 +576,6 @@ const GroupPhotosContainer = ( ) => {
     // creation, saving, CV prefetch, and the optional delete-originals prompt
     // all continue in the background below.
     resetMyObsOffsetToRestore( );
-    setMyObsOffset( 0 );
     exitObservationFlow( );
 
     // Process in batches to avoid spawning hundreds of concurrent native image
