@@ -61,6 +61,7 @@ import {
 } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
 import { FeatureFlag, selectFeatureFlagsSettled } from "stores/createFeatureFlagSlice";
+import { myObsScrollKey } from "stores/createMyObservationsSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
@@ -103,8 +104,6 @@ interface Props {
   observationIds: { uuid: string }[];
   observationsSortOptionId: MyObservationsSort;
   onEndReached: ( ) => void;
-  onListLayout?: ( ) => void;
-  onScroll?: ( ) => void;
   openSheet: ACTIVE_SHEET;
   setActiveTab: ( newTab: string ) => void;
   setObservationsSortOptionId: ( value: MyObservationsSort ) => void;
@@ -176,8 +175,6 @@ const MyObservationsSimple = ( {
   observationIds,
   observationsSortOptionId,
   onEndReached,
-  onListLayout,
-  onScroll,
   openSheet,
   setActiveTab,
   setObservationsSortOptionId,
@@ -541,9 +538,8 @@ const MyObservationsSimple = ( {
         obsListKey="MyObservations"
         layout={layout}
         onEndReached={onEndReached}
-        onLayout={onListLayout}
-        onScroll={onScroll}
         ref={listRef}
+        scrollRestoreKey={myObsScrollKey( layout )}
         selectable
         showNoResults={showNoResults}
         testID="MyObservationsAnimatedList"

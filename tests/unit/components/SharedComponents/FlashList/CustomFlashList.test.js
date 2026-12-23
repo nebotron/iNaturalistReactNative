@@ -102,4 +102,31 @@ describe( "CustomFlashList scroll restoration", ( ) => {
 
     expect( useStore.getState( ).listScrollOffsets ).toEqual( {} );
   } );
+
+  it( "comes back at the top if that's where the user left it", ( ) => {
+    useStore.setState( { listScrollOffsets: { [KEY]: 1200 } } );
+    const { unmount } = renderList( );
+    act( ( ) => list( ).onContentSizeChange( 400, 3000 ) );
+    scrollTo( 0 );
+    unmount( );
+    mockScrollToOffset.mockClear( );
+
+    renderList( );
+    act( ( ) => list( ).onContentSizeChange( 400, 3000 ) );
+
+    expect( mockScrollToOffset ).not.toHaveBeenCalled( );
+  } );
+
+  it( "forgets an offset the content never got tall enough for", ( ) => {
+    useStore.setState( { listScrollOffsets: { [KEY]: 1200 } } );
+    const now = jest.spyOn( Date, "now" );
+    const start = Date.now( );
+    const { unmount } = renderList( );
+    now.mockReturnValue( start + 60_000 );
+
+    unmount( );
+    now.mockRestore( );
+
+    expect( useStore.getState( ).listScrollOffsets[KEY] ).toBeUndefined( );
+  } );
 } );

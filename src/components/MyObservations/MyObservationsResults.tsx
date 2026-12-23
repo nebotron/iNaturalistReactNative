@@ -96,8 +96,6 @@ const MyObservationsResults = ( ) => {
   const addTotalToolbarIncrements = useStore( state => state.addTotalToolbarIncrements );
   const startManualSync = useStore( state => state.startManualSync );
   const startAutomaticSync = useStore( state => state.startAutomaticSync );
-  const myObsOffsetToRestore = useStore( state => state.myObsOffsetToRestore );
-  const setMyObsOffset = useStore( state => state.setMyObsOffset );
   const clearMyObservationsViewState = useStore( state => state.clearMyObservationsViewState );
   const setMyObservationsClosedIconicTaxaCategories = useStore(
     state => state.setMyObservationsClosedIconicTaxaCategories,
@@ -173,11 +171,7 @@ const MyObservationsResults = ( ) => {
   const scrollToTopForNewRemoteObs = useCallback( ( ) => {
     if ( isServerAuthoritative ) { return; }
     listRef.current?.scrollToOffset( { offset: 0, animated: true } );
-    setMyObsOffset( 0 );
-  }, [
-    setMyObsOffset,
-    isServerAuthoritative,
-  ] );
+  }, [isServerAuthoritative] );
 
   const { startUploadObservations } = useUploadObservations( canUpload );
   const { syncManually } = useSyncObservations(
@@ -334,18 +328,6 @@ const MyObservationsResults = ( ) => {
     }
   }, [syncManually, refetchObservationsUpdates, isServerAuthoritative, refetchFromQuery] );
 
-  // Scroll the list to the offset we need to restore, e.g. when you are
-  // scrolled way down, edit an observation, and return. Entering ObsEdit
-  // takes you into a parallel stack navigator, which will destroy MyObs, so
-  // we need to keep track of the scroll offset manually
-  const restoreScrollOffset = useCallback( ( ) => {
-    if ( listRef.current && myObsOffsetToRestore ) {
-      listRef.current.scrollToOffset( { offset: myObsOffsetToRestore } );
-    }
-  }, [
-    myObsOffsetToRestore,
-  ] );
-
   // Scroll to the top whenever the active taxon search changes
   useEffect( ( ) => {
     if ( listRef.current ) {
@@ -367,16 +349,6 @@ const MyObservationsResults = ( ) => {
     //    and has 0 obs
     || status !== "pending"
   );
-
-  // Keep track of the scroll offset so we can restore it when we mount
-  // this component again after returning from ObsEdit
-  const onScroll = ( scrollEvent: {
-    nativeEvent: {
-      contentOffset: {
-        y: number;
-      };
-    };
-  } ) => setMyObsOffset( scrollEvent.nativeEvent.contentOffset.y );
 
   const numOfUserObservations = zustandStorage.getItem( "numOfUserObservations" );
   const numOfUserSpecies = zustandStorage.getItem( "numOfUserSpecies" );
@@ -689,8 +661,6 @@ const MyObservationsResults = ( ) => {
       observationIds={observationIds}
       observationsSortOptionId={myObsState.observationsSort}
       onEndReached={handleEndReached}
-      onListLayout={restoreScrollOffset}
-      onScroll={onScroll}
       openSheet={openSheet}
       refetchTaxa={refetchTaxa}
       setActiveTab={setActiveTab}
