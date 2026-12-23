@@ -1,4 +1,4 @@
-import { stat } from "@dr.pogodin/react-native-fs";
+import { copyFile, stat } from "@dr.pogodin/react-native-fs";
 import { Image, NativeModules } from "react-native";
 
 const resizeForUpload = jest.fn( );
@@ -44,6 +44,21 @@ describe( "resizeImageForUpload on iOS", ( ) => {
 
     // The resizer mock names its output after the file it was given.
     expect( result ).toContain( "IMG_2.jpg" );
+  } );
+} );
+
+describe( "resizeImageForUpload of a GIF", ( ) => {
+  it( "copies the file as it is, keeping every frame", async ( ) => {
+    jest.clearAllMocks( );
+
+    const result = await Photo.resizeImageForUpload( "file:///videoLibrary/clip.gif" );
+
+    expect( resizeForUpload ).not.toHaveBeenCalled( );
+    expect( result ).toMatch( /^file:\/\/.*photoUploads\/.+\.gif$/ );
+    expect( copyFile ).toHaveBeenCalledWith(
+      "/videoLibrary/clip.gif",
+      result.replace( "file://", "" ),
+    );
   } );
 } );
 

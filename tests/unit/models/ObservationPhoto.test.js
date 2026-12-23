@@ -1,4 +1,4 @@
-import inatjs from "inaturalistjs";
+import inatjs, { FileUpload } from "inaturalistjs";
 import ObservationPhoto from "realmModels/ObservationPhoto";
 import Photo from "realmModels/Photo";
 
@@ -7,6 +7,17 @@ jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
 } ) );
 
 describe( "ObservationPhoto", ( ) => {
+  describe( "mapPhotoForUpload", ( ) => {
+    it.each( [
+      ["photoUploads/photo.jpg", "image/jpeg"],
+      ["photoUploads/clip.gif", "image/gif"],
+    ] )( "sends %s as %s", ( localFilePath, type ) => {
+      ObservationPhoto.mapPhotoForUpload( { localFilePath } );
+
+      expect( FileUpload ).toHaveBeenLastCalledWith( expect.objectContaining( { type } ) );
+    } );
+  } );
+
   describe( "deletePhoto", ( ) => {
     const syncedObsPhoto = {
       uuid: "synced-obs-photo",
