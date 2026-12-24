@@ -6,7 +6,6 @@ import {
 import type { ExploreTaxonFilter } from "components/Explore/helpers/taxonFilters";
 import type { ExploreEntryParams } from "navigation/types";
 import * as React from "react";
-import { useContextChangeCount } from "sharedHelpers/contextChangeStats";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import type { SpeciesCountsSort } from "sharedHelpers/speciesSort";
 import { SPECIES_SORT } from "sharedHelpers/speciesSort";
@@ -495,7 +494,6 @@ export const ExploreProvider = ( {
     () => ( { state, dispatch } ),
     [state],
   );
-  useContextChangeCount( "Explore", value );
 
   return (
     <ExploreContext value={value}>

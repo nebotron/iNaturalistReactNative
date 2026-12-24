@@ -7,7 +7,6 @@ import {
   getGalleryAssetDevicePhotoUri,
   normalizeDevicePhotoUri,
 } from "sharedHelpers/getOriginalDevicePhotoUri";
-import { recordMyObsUpdate, recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 
 // getPreviouslyUploadedDevicePhotoUrisSet walks every saved observation's
@@ -48,18 +47,15 @@ interface UriSetState {
 }
 
 const OBSERVATION_URI_KEY_PATHS = ["observationPhotos.originalDevicePhotoUri"];
-// Its name in perf_myobs_walk: full walks, and why a cached set was dropped
-const URI_SET_WALK = "uploadedUriSet";
 let uriSetCache: {
   realm: Realm;
   state: UriSetState | null;
   stopListening: ( ) => void;
 } | null = null;
 
-const dropUriSetCache = ( realm: Realm, reason: string ) => {
+const dropUriSetCache = ( realm: Realm ) => {
   if ( uriSetCache?.realm !== realm || !uriSetCache.state ) return;
   uriSetCache.state = null;
-  recordMyObsUpdate( `${URI_SET_WALK}Dropped.${reason}` );
 };
 
 const cachedStateFor = ( realm: Realm ) => ( uriSetCache?.realm === realm
@@ -123,13 +119,12 @@ const cacheFor = ( realm: Realm ) => {
     const changed = changes.deletions.length + changes.insertions.length
       + changes.newModifications.length;
     if ( changed === 0 ) return;
-    recordMyObsUpdate( URI_SET_WALK );
     if ( changes.deletions.length > 0 ) {
       // Deleted observations can't be read back, but the ones holding URIs
       // are tracked, and those report themselves invalid
       const tracked = [...state.byObservation.values( )];
       if ( tracked.some( ( { observation } ) => typeof observation.isValid !== "function" ) ) {
-        dropUriSetCache( realm, "untrackableDeletion" );
+        dropUriSetCache( realm );
         return;
       }
       tracked.forEach( ( { observation, uris } ) => {
@@ -247,7 +242,6 @@ const collectUriSetState = (
   realm: Realm,
   excludeObservationUuids: string[],
 ): UriSetState => {
-  const startedAt = Date.now( );
   const state: UriSetState = {
     indexed: new Set( ),
     byObservation: new Map( ),
@@ -265,19 +259,7 @@ const collectUriSetState = (
   const savedObservations = realm.objects<RealmObservation>( "Observation" )
     .filtered( "NOT ( uuid IN $0 )", excludeObservationUuids );
 
-  let observationCount = 0;
-  savedObservations.forEach( observation => {
-    observationCount += 1;
-    setObservationUris( state, observation );
-  } );
-
-  recordMyObsWalk(
-    excludeObservationUuids.length === 0
-      ? URI_SET_WALK
-      : `${URI_SET_WALK}Uncached`,
-    Date.now( ) - startedAt,
-    observationCount,
-  );
+  savedObservations.forEach( observation => setObservationUris( state, observation ) );
   return state;
 };
 

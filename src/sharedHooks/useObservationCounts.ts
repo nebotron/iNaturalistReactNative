@@ -1,6 +1,5 @@
 import { RealmContext } from "providers/contexts";
 import Observation, { UNSYNCED_FILTER } from "realmModels/Observation";
-import { recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
 import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 
 const { useQuery } = RealmContext;
@@ -41,7 +40,6 @@ const useObservationCounts = ( ): ObservationCounts => {
   // missingBasics reading its photo list, were 9 of the 56 samples in the
   // heaviest JS stacks leaving Group Photos (perf_transition_js, Dec 2-5).
   return useMemoWhileFocused( ( ) => {
-    const startedAt = Date.now( );
     const counts = {
       numUnuploadedObservations: 0,
       numObsMissingBasics: 0,
@@ -54,11 +52,6 @@ const useObservationCounts = ( ): ObservationCounts => {
       if ( obs.missingLocationOrDate( ) ) counts.numObsMissingLocationOrDate += 1;
       if ( !obs.taxon ) counts.numUnuploadedObsNoTaxon += 1;
     } );
-    recordMyObsWalk(
-      "useObservationCounts",
-      Date.now( ) - startedAt,
-      counts.numUnuploadedObservations,
-    );
     return counts;
   }, [unsyncedObs] );
 };

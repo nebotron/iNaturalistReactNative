@@ -2,7 +2,6 @@ import { RealmContext } from "providers/contexts";
 import { useMemo, useSyncExternalStore } from "react";
 import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
-import { recordMyObsUpdate, recordMyObsWalk } from "sharedHelpers/myObsWalkStats";
 import type { MyObservationsSort } from "sharedHelpers/observationsSort";
 import {
   OBSERVATIONS_SORT,
@@ -17,15 +16,11 @@ const { useRealm } = RealmContext;
 type ObservationIds = { uuid: string }[];
 type ObservationResults = Realm.Results<RealmObservation>;
 
-const STATS_NAME = "useLocalObservationIds";
-
 const readIds = ( results: ObservationResults ): ObservationIds => {
-  const startedAt = Date.now( );
   const ids: ObservationIds = [];
   for ( let i = 0; i < results.length; i += 1 ) {
     ids.push( { uuid: results[i].uuid } );
   }
-  recordMyObsWalk( STATS_NAME, Date.now( ) - startedAt, ids.length );
   return ids;
 };
 
@@ -80,7 +75,6 @@ const createIdsStore = ( results: ObservationResults, keyPaths: string[] ) => {
       if ( !sameEnds( ids, collection ) ) publish( readIds( collection ) );
       return;
     }
-    recordMyObsUpdate( STATS_NAME );
     const next = applyObservationIdChanges( ids, collection, changes );
     // Never trust a list that has drifted from what it mirrors
     publish( next.length === collection.length

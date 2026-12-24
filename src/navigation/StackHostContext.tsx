@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useContextChangeCount } from "sharedHelpers/contextChangeStats";
 
 interface StackHostContextValue {
   hasBottomTabBar: boolean;
@@ -16,12 +15,7 @@ interface StackHostProviderProps extends React.PropsWithChildren {
 export const StackHostProvider = ( {
   children,
   value,
-}: StackHostProviderProps ) => {
-  useContextChangeCount( value.hasBottomTabBar
-    ? "StackHost.tabs"
-    : "StackHost.noTabs", value );
-  return <StackHostContext value={value}>{children}</StackHostContext>;
-};
+}: StackHostProviderProps ) => <StackHostContext value={value}>{children}</StackHostContext>;
 
 export function useStackHost( ): StackHostContextValue {
   const context = React.useContext( StackHostContext );
