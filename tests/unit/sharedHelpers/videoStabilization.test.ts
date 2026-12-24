@@ -238,6 +238,50 @@ describe( "holding the background against the first frame", ( ) => {
     expect( worstError( biased ) ).toBeLessThan( 1 );
   } );
 
+  // Waves fill most of the tiles and move together, 10 px a frame against the
+  // scene; the points follow the ducks standing in them.
+  const waves = ( match: ( k: number ) => number ) => {
+    const analysis = tiledAnalysis( ( k, i, step, reading ) => ( k < 10
+      ? {
+        step: { x: step.x + 10, y: step.y },
+        reading: { x: reading.x + 20 * Math.sin( i + k ), y: reading.y + 15 * Math.cos( i * k ) },
+      }
+      : { step, reading } ) );
+    analysis.frames.forEach( ( frame, i ) => {
+      const o = offset( i );
+      const prev = offset( Math.max( 0, i - 1 ) );
+      frame.tm = Array.from( { length: TILES }, ( _v, k ) => match( k ) );
+      frame.p = i > 0
+        ? [o.x - prev.x, o.y - prev.y]
+        : null;
+    } );
+    return analysis;
+  };
+
+  it( "holds the still scene when waves fill most of the frame", ( ) => {
+    const analysis = waves( k => ( k < 10
+      ? 0.3
+      : 0.95 ) );
+    expect( worstError( analysis ) ).toBeLessThan( 1 );
+    // Without the points the waves carry the path away.
+    analysis.frames.forEach( frame => { frame.p = null; } );
+    expect( worstError( analysis ) ).toBeGreaterThan( 100 );
+  } );
+
+  it( "keeps the tiles' path when the points follow a moving subject", ( ) => {
+    const analysis = tiledAnalysis( );
+    const { frames } = analysis;
+    frames.forEach( ( frame, i ) => {
+      const o = offset( i );
+      const prev = offset( Math.max( 0, i - 1 ) );
+      frame.tm = new Array( TILES ).fill( 0.95 );
+      frame.p = i > 0
+        ? [o.x - prev.x + 4, o.y - prev.y]
+        : null;
+    } );
+    expect( worstError( analysis ) ).toBeLessThan( 0.01 );
+  } );
+
   it( "keeps going through frames with no tile measured", ( ) => {
     const gappy = tiledAnalysis( ( _k, i, step, reading ) => ( i >= 10 && i < 14
       ? { step: null, reading: null }

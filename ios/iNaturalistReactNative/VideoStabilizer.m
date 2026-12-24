@@ -834,6 +834,256 @@ static void refineShift(
   }
 }
 
+// How alike `targeted`, moved by the shift (sx, sy), and `reference` are over
+// the w × h window of `reference` at (x0, y0), weighted by `window`: their
+// correlation, −1 to 1. 0 when
+// under half of the window lies inside the moved frame, or either is flat.
+static double matchOf(
+  const GrayImage *targeted, const GrayImage *reference,
+  int x0, int y0, int w, int h, const float *window,
+  double sx, double sy
+)
+{
+  double n = 0;
+  double sumT = 0;
+  double sumR = 0;
+  double sumTT = 0;
+  double sumRR = 0;
+  double sumTR = 0;
+  int valid = 0;
+  for ( int j = 0; j < h; j++ ) {
+    double qy = y0 + j - sy;
+    for ( int i = 0; i < w; i++ ) {
+      double qx = x0 + i - sx;
+      if ( qx < 0 || qy < 0 || qx >= targeted->width - 1 || qy >= targeted->height - 1 ) continue;
+      valid += 1;
+      double v = window[(size_t)j * w + i];
+      double t = sampleBilinear( targeted, qx, qy );
+      double r = reference->px[(size_t)( y0 + j ) * reference->width + x0 + i];
+      n += v;
+      sumT += v * t;
+      sumR += v * r;
+      sumTT += v * t * t;
+      sumRR += v * r * r;
+      sumTR += v * t * r;
+    }
+  }
+  if ( valid * 2 < w * h || !( n > 0 ) ) return 0;
+  double varT = sumTT - sumT * sumT / n;
+  double varR = sumRR - sumR * sumR / n;
+  if ( !( varT > 1e-6 * n ) || !( varR > 1e-6 * n ) ) return 0;
+  return ( sumTR - sumT * sumR / n ) / sqrt( varT * varR );
+}
+
+// ─── Points ───
+//
+// The tiles alone can't tell a still scene from one that moves as a whole:
+// waves fill most of the tiles and move together from one frame to the next.
+// So small textured points are followed as well (pyramidal Lucas-Kanade, there
+// and back), and the frame's point step is the motion most of them share.
+// Points on water mostly fail to come back to where they started, and those on
+// anything that stands still do. JS decides which path to keep.
+
+// One point per kPointCell square, compared over 2 · kPointHalf + 1 pixels.
+enum { kPointCell = 40, kPointHalf = 7, kPointLevels = 5, kPointIterations = 12, kMaxPoints = 1024 };
+// Mean squared gradient, in its weakest direction, a point must have.
+static const double kPointMinTexture = 4;
+// How near its start a point followed there and back must end, in pixels,
+static const double kPointReturn = 0.5;
+// how near each other two points' motions count as the same,
+static const double kPointSameMotion = 1;
+// and how many must share a motion for it to be believed.
+static const int kMinPoints = 8;
+
+typedef struct {
+  GrayImage level[kPointLevels];
+  int count;
+} Pyramid;
+
+static Pyramid pyramidCreate( int width, int height )
+{
+  Pyramid p;
+  memset( &p, 0, sizeof( p ) );
+  while ( p.count < kPointLevels && MIN( width, height ) >= 4 * kPointHalf ) {
+    p.level[p.count++] = grayImageCreate( width, height );
+    width /= 2;
+    height /= 2;
+  }
+  return p;
+}
+
+static void pyramidFree( Pyramid *p )
+{
+  for ( int l = 0; l < p->count; l++ ) grayImageFree( &p->level[l] );
+  p->count = 0;
+}
+
+// Each level averages 2 × 2 pixels of the one below it.
+static void pyramidFill( Pyramid *p, const GrayImage *image )
+{
+  if ( p->count == 0 ) return;
+  memcpy( p->level[0].px, image->px, (size_t)image->width * image->height * sizeof( float ) );
+  for ( int l = 1; l < p->count; l++ ) {
+    const GrayImage *from = &p->level[l - 1];
+    GrayImage *to = &p->level[l];
+    for ( int y = 0; y < to->height; y++ ) {
+      const float *a = from->px + (size_t)( 2 * y ) * from->width;
+      const float *b = a + from->width;
+      for ( int x = 0; x < to->width; x++ ) {
+        to->px[(size_t)y * to->width + x] = 0.25f * ( a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1] );
+      }
+    }
+  }
+}
+
+// Follows the patch of `from` around (x, y) into `to` (pyramidal
+// Lucas-Kanade), coarse to fine. NO when it leaves the frame or is flat.
+static BOOL followPoint( const Pyramid *from, const Pyramid *to, double x, double y, double *outX, double *outY )
+{
+  enum { side = 2 * kPointHalf + 1 };
+  float patch[side * side];
+  float gradX[side * side];
+  float gradY[side * side];
+  double dx = 0;
+  double dy = 0;
+  for ( int l = from->count - 1; l >= 0; l-- ) {
+    const GrayImage *f = &from->level[l];
+    const GrayImage *t = &to->level[l];
+    double scale = 1.0 / ( 1 << l );
+    // A pixel of level l covers 2^l pixels, centered between them.
+    double px = ( x + 0.5 ) * scale - 0.5;
+    double py = ( y + 0.5 ) * scale - 0.5;
+    dx *= 2;
+    dy *= 2;
+    double a = 0;
+    double b = 0;
+    double c = 0;
+    for ( int j = 0; j < side; j++ ) {
+      for ( int i = 0; i < side; i++ ) {
+        double qx = px + i - kPointHalf;
+        double qy = py + j - kPointHalf;
+        int k = j * side + i;
+        patch[k] = sampleBilinear( f, qx, qy );
+        gradX[k] = 0.5f * ( sampleBilinear( f, qx + 1, qy ) - sampleBilinear( f, qx - 1, qy ) );
+        gradY[k] = 0.5f * ( sampleBilinear( f, qx, qy + 1 ) - sampleBilinear( f, qx, qy - 1 ) );
+        a += gradX[k] * gradX[k];
+        b += gradX[k] * gradY[k];
+        c += gradY[k] * gradY[k];
+      }
+    }
+    double det = a * c - b * b;
+    if ( !( det > 1e-3 ) ) {
+      if ( l == 0 ) return NO;
+      continue;
+    }
+    for ( int step = 0; step < kPointIterations; step++ ) {
+      double ex = 0;
+      double ey = 0;
+      for ( int j = 0; j < side; j++ ) {
+        for ( int i = 0; i < side; i++ ) {
+          int k = j * side + i;
+          double e = patch[k] - sampleBilinear( t, px + dx + i - kPointHalf, py + dy + j - kPointHalf );
+          ex += e * gradX[k];
+          ey += e * gradY[k];
+        }
+      }
+      double mx = ( c * ex - b * ey ) / det;
+      double my = ( a * ey - b * ex ) / det;
+      dx += mx;
+      dy += my;
+      if ( hypot( mx, my ) < 0.01 ) break;
+    }
+  }
+  *outX = x + dx;
+  *outY = y + dy;
+  return *outX >= kPointHalf && *outY >= kPointHalf
+    && *outX < to->level[0].width - kPointHalf && *outY < to->level[0].height - kPointHalf;
+}
+
+// The most textured pixel of each kPointCell square: the largest smaller
+// eigenvalue of the gradients around it, so a corner rather than an edge.
+static int pickPoints( const GrayImage *g, double points[][2] )
+{
+  int count = 0;
+  int margin = kPointHalf + 1;
+  for ( int cy = 0; cy + kPointCell <= g->height; cy += kPointCell ) {
+    for ( int cx = 0; cx + kPointCell <= g->width; cx += kPointCell ) {
+      double best = 0;
+      int bestX = 0;
+      int bestY = 0;
+      for ( int y = MAX( margin, cy ); y < MIN( cy + kPointCell, g->height - margin ); y += 4 ) {
+        for ( int x = MAX( margin, cx ); x < MIN( cx + kPointCell, g->width - margin ); x += 4 ) {
+          double a = 0;
+          double b = 0;
+          double c = 0;
+          for ( int j = -kPointHalf; j <= kPointHalf; j += 2 ) {
+            const float *p = g->px + (size_t)( y + j ) * g->width + x;
+            for ( int i = -kPointHalf; i <= kPointHalf; i += 2 ) {
+              double gx = 0.5 * ( p[i + 1] - p[i - 1] );
+              double gy = 0.5 * ( p[i + g->width] - p[i - g->width] );
+              a += gx * gx;
+              b += gx * gy;
+              c += gy * gy;
+            }
+          }
+          double low = 0.5 * ( a + c - sqrt( ( a - c ) * ( a - c ) + 4 * b * b ) );
+          if ( low > best ) {
+            best = low;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      if ( best / ( ( kPointHalf + 1 ) * ( kPointHalf + 1 ) ) < kPointMinTexture || count >= kMaxPoints ) continue;
+      points[count][0] = bestX;
+      points[count][1] = bestY;
+      count += 1;
+    }
+  }
+  return count;
+}
+
+// The shift from `current` onto `previous` that most points share. NO when too
+// few do.
+static BOOL pointShift( const Pyramid *previous, const Pyramid *current, double *sx, double *sy )
+{
+  if ( previous->count == 0 ) return NO;
+  double points[kMaxPoints][2];
+  double moves[kMaxPoints][2];
+  int picked = pickPoints( &previous->level[0], points );
+  int n = 0;
+  for ( int k = 0; k < picked; k++ ) {
+    double x;
+    double y;
+    double backX;
+    double backY;
+    if ( !followPoint( previous, current, points[k][0], points[k][1], &x, &y ) ) continue;
+    if ( !followPoint( current, previous, x, y, &backX, &backY ) ) continue;
+    if ( !( hypot( backX - points[k][0], backY - points[k][1] ) <= kPointReturn ) ) continue;
+    moves[n][0] = points[k][0] - x;
+    moves[n][1] = points[k][1] - y;
+    n += 1;
+  }
+  int most = 0;
+  for ( int k = 0; k < n; k++ ) {
+    int same = 0;
+    double sumX = 0;
+    double sumY = 0;
+    for ( int j = 0; j < n; j++ ) {
+      if ( hypot( moves[j][0] - moves[k][0], moves[j][1] - moves[k][1] ) >= kPointSameMotion ) continue;
+      same += 1;
+      sumX += moves[j][0];
+      sumY += moves[j][1];
+    }
+    if ( same > most ) {
+      most = same;
+      *sx = sumX / same;
+      *sy = sumY / same;
+    }
+  }
+  return most >= kMinPoints;
+}
+
 typedef struct {
   int tileWidth;
   int tileHeight;
@@ -868,15 +1118,17 @@ static void registrationFree( Registration *r )
 
 // Every tile's shift from `targeted` onto `reference`, with `targeted` moved
 // by the whole-pixel `move` first so that the tiles nearly line up. shifts
-// gets (dx, dy) per tile, row by row from the top left, and found[k] says
-// whether tile k counted. Returns how many did.
+// gets (dx, dy) per tile, row by row from the top left, found[k] says whether
+// tile k counted, and match[k], unless `match` is NULL, how alike the tile and
+// what it was matched to are (matchOf). Returns how many counted.
 static int tileShifts(
   const Registration *r,
   const GrayImage *targeted,
   const GrayImage *reference,
   int moveX, int moveY,
   double shifts[][2],
-  BOOL *found
+  BOOL *found,
+  double *match
 )
 {
   int count = 0;
@@ -917,6 +1169,10 @@ static int tileShifts(
       shifts[k][0] = dx;
       shifts[k][1] = dy;
       found[k] = YES;
+      if ( match ) {
+        match[k] = matchOf( targeted, reference, x0 + ox, y0 + oy, r->tiles->width, r->tiles->height,
+          r->tiles->window, dx, dy );
+      }
       count += 1;
     }
   }
@@ -958,6 +1214,11 @@ typedef struct {
   BOOL stepFound[kTileCount];
   double readingShifts[kTileCount][2];
   BOOL readingFound[kTileCount];
+  // How alike each tile and the first frame are at the tile's reading.
+  double readingMatch[kTileCount];
+  // The step most points share.
+  double pointX, pointY;
+  BOOL pointOK;
   double stepX, stepY;
   BOOL stepOK;
   // The step came from the whole-frame fallback, not the tiles.
@@ -969,6 +1230,8 @@ typedef struct {
   Registration registration;
   GrayImage first;
   GrayImage previous;
+  Pyramid previousPoints;
+  Pyramid currentPoints;
   BOOL started;
   double chainX, chainY;
   double lastStepX, lastStepY;
@@ -981,6 +1244,8 @@ static Tracker trackerCreate( int width, int height )
   t.registration = registrationCreate( width, height );
   t.first = grayImageCreate( width, height );
   t.previous = grayImageCreate( width, height );
+  t.previousPoints = pyramidCreate( width, height );
+  t.currentPoints = pyramidCreate( width, height );
   return t;
 }
 
@@ -989,6 +1254,8 @@ static void trackerFree( Tracker *t )
   registrationFree( &t->registration );
   grayImageFree( &t->first );
   grayImageFree( &t->previous );
+  pyramidFree( &t->previousPoints );
+  pyramidFree( &t->currentPoints );
 }
 
 // Measures `current` (then remembers it as the previous frame). The first
@@ -1000,8 +1267,12 @@ static void trackerMeasure( Tracker *t, const GrayImage *current, FrameMeasure *
   if ( !t->started ) {
     memcpy( t->first.px, current->px, bytes );
     memcpy( t->previous.px, current->px, bytes );
+    pyramidFill( &t->previousPoints, current );
     t->started = YES;
-    for ( int k = 0; k < kTileCount; k++ ) m->readingFound[k] = YES;
+    for ( int k = 0; k < kTileCount; k++ ) {
+      m->readingFound[k] = YES;
+      m->readingMatch[k] = 1;
+    }
     m->stepOK = YES;
     m->readingOK = YES;
     return;
@@ -1010,7 +1281,7 @@ static void trackerMeasure( Tracker *t, const GrayImage *current, FrameMeasure *
   // Onto the previous frame, moved by the last step: the camera rarely
   // changes speed much in a frame.
   tileShifts( r, current, &t->previous, (int)lround( t->lastStepX ), (int)lround( t->lastStepY ),
-    m->stepShifts, m->stepFound );
+    m->stepShifts, m->stepFound, NULL );
   m->stepOK = medianShift( m->stepShifts, m->stepFound, &m->stepX, &m->stepY );
   if ( !m->stepOK && r->whole ) {
     double dx;
@@ -1034,7 +1305,7 @@ static void trackerMeasure( Tracker *t, const GrayImage *current, FrameMeasure *
   t->lastStepY = m->stepOK ? m->stepY : 0;
   // Onto the first frame, moved by the chain so far.
   tileShifts( r, current, &t->first, (int)lround( t->chainX ), (int)lround( t->chainY ),
-    m->readingShifts, m->readingFound );
+    m->readingShifts, m->readingFound, m->readingMatch );
   double rx;
   double ry;
   if ( medianShift( m->readingShifts, m->readingFound, &rx, &ry )
@@ -1043,6 +1314,11 @@ static void trackerMeasure( Tracker *t, const GrayImage *current, FrameMeasure *
     t->chainY = ry;
     m->readingOK = YES;
   }
+  pyramidFill( &t->currentPoints, current );
+  m->pointOK = pointShift( &t->previousPoints, &t->currentPoints, &m->pointX, &m->pointY );
+  Pyramid swap = t->previousPoints;
+  t->previousPoints = t->currentPoints;
+  t->currentPoints = swap;
   memcpy( t->previous.px, current->px, bytes );
 }
 
@@ -1057,6 +1333,16 @@ static NSArray *tileArray( double shifts[][2], const BOOL *found, double toFull 
     [out addObject:found[k]
       ? @[@( shifts[k][0] * toFull ), @( shifts[k][1] * toFull )]
       : (id)[NSNull null]];
+  }
+  return out;
+}
+
+// How alike each tile and the first frame are, or null where it didn't count.
+static NSArray *matchArray( const double *match, const BOOL *found )
+{
+  NSMutableArray *out = [NSMutableArray arrayWithCapacity:kTileCount];
+  for ( int k = 0; k < kTileCount; k++ ) {
+    [out addObject:found[k] ? @( match[k] ) : (id)[NSNull null]];
   }
   return out;
 }
@@ -1143,6 +1429,10 @@ RCT_EXPORT_METHOD( analyze
           @"rok": @( measure->readingOK ),
           @"ts": tileArray( measure->stepShifts, measure->stepFound, toFull ),
           @"tr": tileArray( measure->readingShifts, measure->readingFound, toFull ),
+          @"tm": matchArray( measure->readingMatch, measure->readingFound ),
+          @"p": measure->pointOK
+            ? @[@( measure->pointX * toFull ), @( measure->pointY * toFull )]
+            : (id)[NSNull null],
         }];
         [self emitProgress:@"analyze" job:job progress:( t - CMTimeGetSeconds( range.start ) ) / rangeSeconds force:NO];
       }
