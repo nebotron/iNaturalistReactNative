@@ -1,4 +1,6 @@
-import { copyAssetsFileIOS, mkdir, stat } from "@dr.pogodin/react-native-fs";
+import {
+  copyAssetsFileIOS, copyFile, mkdir, stat,
+} from "@dr.pogodin/react-native-fs";
 import { Realm } from "@realm/react";
 import type { ApiPhoto } from "api/types";
 import { photoUploadPath } from "appConstants/paths";
@@ -14,6 +16,7 @@ import {
   savedNormalizedCrop,
 } from "sharedHelpers/cropPhotoMetadata";
 import { copyFocusDistance } from "sharedHelpers/focusDistance";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import { isWithinUploadSize, resizeNativelyForUpload } from "sharedHelpers/nativeUploadResize";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -21,6 +24,7 @@ import resizeImage from "sharedHelpers/resizeImage";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { unlink } from "sharedHelpers/util";
+import * as uuid from "uuid";
 
 const logger = log.extend( "Photo" );
 
@@ -116,6 +120,18 @@ class Photo extends Realm.Object {
         : pathOrUri.split( "/" ).slice( -1 ).pop( );
       const outPath = `${photoUploadPath}/${outFilename}`;
       return copyAssetsFileIOS( pathOrUri, outPath, width, width );
+    }
+
+    // The resizers write a JPEG, which keeps one still frame of an animation
+    if ( isAnimatedImageUri( pathOrUri ) ) {
+      const source = stripFilePrefix( pathOrUri );
+      const { size } = await stat( source );
+      // One too large to upload is still resized to a JPEG below
+      if ( Number( size ) <= UPLOAD_MAX_BYTES || await isWithinUploadSize( pathOrUri ) ) {
+        const outPath = `${photoUploadPath}/${uuid.v4( )}.gif`;
+        await copyFile( source, outPath );
+        return `file://${outPath}`;
+      }
     }
 
     // A raw goes through Core Image first: the resizer below would only ever

@@ -15,6 +15,7 @@ import {
   getGalleryAssetDevicePhotoUri,
   normalizeDevicePhotoUri,
 } from "sharedHelpers/getOriginalDevicePhotoUri";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { readCameraInfo } from "sharedHelpers/photoCameraInfo";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import * as uuid from "uuid";
@@ -111,7 +112,9 @@ class ObservationPhoto extends Realm.Object {
       file: new FileUpload( {
         uri,
         name: uri?.split( "/" ).pop( ),
-        type: "image/jpeg",
+        type: isAnimatedImageUri( uri )
+          ? "image/gif"
+          : "image/jpeg",
       } ),
     };
   }

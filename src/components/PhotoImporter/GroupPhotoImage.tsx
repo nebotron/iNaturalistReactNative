@@ -140,7 +140,11 @@ const GroupPhotoCell = ( {
       zoomBrightness={cropOriginalUri
         ? getBrightness( uri ) ?? 1
         : 1}
-      onZoomCropChange={handleZoomCropChange}
+      // A GIF isn't pinchable: the crop would write one still frame over the
+      // animation, and only a plain cell plays it.
+      onZoomCropChange={photo.croppable === false
+        ? undefined
+        : handleZoomCropChange}
       testID={`GroupPhotos.${uri}`}
     >
       {photo.isDuplicateUpload && (

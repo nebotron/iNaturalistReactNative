@@ -7,7 +7,7 @@ module.exports = {
   TemporaryDirectoryPath: "temporary/directory/path",
   exists: jest.fn( async name => !name.includes( "sentinelFiles" ) ),
   moveFile: async ( ) => "testdata",
-  copyFile: async ( ) => "testdata",
+  copyFile: jest.fn( async ( ) => "testdata" ),
   copyAssetsFileIOS: async ( ) => "testdata",
   stat: jest.fn( ( ) => ( {
     mtime: new Date(),

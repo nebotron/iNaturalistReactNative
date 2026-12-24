@@ -110,6 +110,25 @@ equations are tridiagonal, so each pass is O(n). A frame with no tile
 measured falls back to its own step. Pans and walks show black edges by
 design.
 
+**When most of the frame moves.** Waves can fill most of the tiles and move
+together (about 10 px a frame on the test clip of two ducks standing in
+rippling water), so the tile fit follows them and the still scene slides out
+of the picture. Two more measurements guard against that. The native pass also
+follows one small textured point per 40-px square from the previous frame
+(pyramidal Lucas-Kanade, forward and back; a point that doesn't return to
+within 0.5 px is dropped) and reports the step most of them share (`p`), and it
+reports how alike each tile and the first frame are at the tile's reading
+(`tm`, a correlation). JS fits a second path to the point steps and the
+same readings, and scores both paths by how many readings with a good `tm` lie
+on them: water never looks like the first frame again, so only a
+path that follows something still scores. The points' path is used only when it
+scores 1.5 times the tiles' (`POINTS_ADVANTAGE`). On the duck clip it scored
+3.7 times as high; on the squirrel, blackbird and finch clips 0.97–1.01 times,
+so those keep the tiles' path. On the duck clip this took the hold error from
+352 to 5 px and the frame-to-frame shake from 6.1 to 0.9 px (1920-px frames,
+against the motion most points share, as tracked separately with OpenCV). What
+is held still there is the ducks and the stream bed; the water still moves.
+
 **Metadata.** The render copies QuickTime metadata and user data as is and
 maps other formats' common keys (creation date, ISO 6709 location, make,
 model, software) to QuickTime keys. Saving goes through the native
@@ -180,6 +199,7 @@ removed: the background now locks to the first frame.
   added up 14–17° of roll that the test clips didn't have.)
 - A subject that covers most of the frame against a featureless background
   leaves few background tiles, and the fit can follow the subject.
+- Water with nothing standing still in it has nothing to lock to.
 - HDR (HLG/Dolby Vision) clips are read as 8-bit BGRA and written SDR.
 - Frame rate is capped at 60 fps, so slow-motion clips lose frames.
 - The export is capped at 1920 px on the long side. A deep crop is upscaled,
