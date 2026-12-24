@@ -1100,6 +1100,8 @@ Fix-X-Locations =
         [one] Fix { $count } Location
        *[other] Fix { $count } Locations
     }
+# Progress on the button that corrects observations' locations, while it works
+Fixed-X-of-Y = Fixed { $count } of { $total }
 # Status when an item has been flagged
 Flagged = Flagged
 # Accessibility label for the camera flash toggle button

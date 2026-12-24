@@ -60,6 +60,22 @@ describe( "LocationHistoryTimeZoneErrors", ( ) => {
     expect( useStore.getState( ).uploadQueue ).toEqual( [synced.uuid] );
   } );
 
+  it( "shows progress while fixing", async ( ) => {
+    findTimeZoneLocationErrors.mockResolvedValue( {
+      errors: [errorFor( synced ), errorFor( neverUploaded )], unresolvedUuids: [],
+    } );
+    let finish;
+    fixTimeZoneLocationErrors.mockImplementation( ( realm, errors, onProgress ) => {
+      onProgress( 1 );
+      return new Promise( resolve => { finish = ( ) => resolve( [] ); } );
+    } );
+    renderComponent( <LocationHistoryTimeZoneErrors navigation={navigation} /> );
+    fireEvent.press( await screen.findByText( "Fix 2 Locations" ) );
+    expect( await screen.findByText( "Fixed 1 of 2" ) ).toBeVisible( );
+    finish( );
+    await waitFor( ( ) => expect( navigation.goBack ).toHaveBeenCalled( ) );
+  } );
+
   it( "leaves out unchecked observations", async ( ) => {
     findTimeZoneLocationErrors.mockResolvedValue( {
       errors: [errorFor( synced ), errorFor( neverUploaded )], unresolvedUuids: [],
@@ -70,6 +86,7 @@ describe( "LocationHistoryTimeZoneErrors", ( ) => {
     await waitFor( ( ) => expect( fixTimeZoneLocationErrors ).toHaveBeenCalledWith(
       expect.anything( ),
       [errorFor( neverUploaded )],
+      expect.any( Function ),
     ) );
   } );
 

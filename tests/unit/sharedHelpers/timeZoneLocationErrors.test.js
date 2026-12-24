@@ -148,6 +148,17 @@ describe( "timeZoneLocationErrors", ( ) => {
     expect( observation.place_guess ).toBe( "" );
   } );
 
+  it( "looks up the name of a place shared by several observations once", async ( ) => {
+    const observations = [makeObservation( WRONG ), makeObservation( WRONG )];
+    const { errors } = await findTimeZoneLocationErrors( observations, TRACK );
+    const onProgress = jest.fn( );
+    await fixTimeZoneLocationErrors( global.realm, errors, onProgress );
+    expect( fetchPlaceName ).toHaveBeenCalledTimes( 1 );
+    expect( observations.map( ( { place_guess: name } ) => name ) )
+      .toEqual( ["Right place", "Right place"] );
+    expect( onProgress.mock.calls ).toEqual( [[0], [1]] );
+  } );
+
   it( "leaves an observation moved since it was found", async ( ) => {
     const observation = makeObservation( WRONG );
     const { errors } = await find( observation );

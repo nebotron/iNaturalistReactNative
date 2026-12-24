@@ -12,7 +12,7 @@ import { View } from "components/styledComponents";
 import type { TabStackScreenProps } from "navigation/types";
 import { RealmContext } from "providers/contexts";
 import React, {
-  useCallback, useEffect, useMemo, useState,
+  memo, useCallback, useEffect, useMemo, useState,
 } from "react";
 import { Alert, FlatList, Pressable } from "react-native";
 import LocationHistoryPoint from "realmModels/LocationHistoryPoint";
@@ -33,17 +33,32 @@ import {
 } from "sharedHelpers/locationHistoryTracker";
 import observedAtMs from "sharedHelpers/observedAtMs";
 import { useTranslation } from "sharedHooks";
+import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 
 const { useQuery, useRealm } = RealmContext;
 
-const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
+interface PhotoComparison {
   uuid: string;
   observed_on: string | null;
   photoUri: string | null;
   distanceMeters: number | null;
+  targetMs: number;
   hasPhotoLocation: boolean;
   hasTrackedLocation: boolean;
-}; onPress?: () => void; onPhotoPress?: () => void; } ) => {
+  observationLat?: number | null;
+  observationLng?: number | null;
+  trackedLat?: number;
+  trackedLng?: number;
+}
+
+interface PhotoLocationRowProps {
+  item: PhotoComparison;
+  onPress: ( item: PhotoComparison ) => void;
+  onPhotoPress: ( item: PhotoComparison ) => void;
+}
+
+// Memoized, as every write to an observation re-renders the screen
+const PhotoLocationRow = memo( ( { item, onPress, onPhotoPress }: PhotoLocationRowProps ) => {
   const { t } = useTranslation();
 
   let statusText: string;
@@ -58,13 +73,16 @@ const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
   }
 
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={!onPress}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={( ) => onPress( item )}
+      disabled={!item.hasPhotoLocation}
+    >
       <View className="flex-row items-center p-3 border-b border-lightGray">
         {item.photoUri && (
           <Pressable
             accessibilityRole="button"
-            onPress={onPhotoPress}
-            disabled={!onPhotoPress}
+            onPress={( ) => onPhotoPress( item )}
           >
             <CachedImage
               source={{ uri: item.photoUri }}
@@ -97,7 +115,7 @@ const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
       </View>
     </Pressable>
   );
-};
+} );
 
 const LocationHistory = ( ) => {
   const { t } = useTranslation();
@@ -150,12 +168,18 @@ const LocationHistory = ( ) => {
     [historyPoints],
   );
 
-  const applicableObservations = useMemo( ( ) => observationsMissingLocation.filter( obs => {
-    const targetMs = observedAtMs( obs );
-    return !!interpolateFromUsablePoints( usableHistoryPoints, targetMs );
-  } ), [observationsMissingLocation, usableHistoryPoints] );
+  // These read every observation, which takes over a second for thousands of
+  // them. This screen stays mounted under the time zone fixer, where each of its
+  // writes ran them again and froze the app for minutes (Dec 24).
+  const applicableObservations = useMemoWhileFocused(
+    ( ) => observationsMissingLocation.filter( obs => {
+      const targetMs = observedAtMs( obs );
+      return !!interpolateFromUsablePoints( usableHistoryPoints, targetMs );
+    } ),
+    [observationsMissingLocation, usableHistoryPoints],
+  );
 
-  const photoComparisons = useMemo(
+  const photoComparisons = useMemoWhileFocused<PhotoComparison[]>(
     ( ) => [
       ...observations,
       ...observationsMissingLocation,
@@ -228,7 +252,7 @@ const LocationHistory = ( ) => {
     );
   }, [applicableObservations, usableHistoryPoints, realm, t] );
 
-  const handlePhotoLocationPress = useCallback( item => {
+  const handlePhotoLocationPress = useCallback( ( item: PhotoComparison ) => {
     if ( item.observationLat != null && item.observationLng != null ) {
       navigation.navigate( "LocationHistoryDetailMap", {
         uuid: item.uuid,
@@ -242,7 +266,7 @@ const LocationHistory = ( ) => {
     }
   }, [navigation] );
 
-  const handlePhotoPress = useCallback( item => {
+  const handlePhotoPress = useCallback( ( item: PhotoComparison ) => {
     navigation.navigate( "ObsDetails", { uuid: item.uuid } );
   }, [navigation] );
 
@@ -254,10 +278,8 @@ const LocationHistory = ( ) => {
         renderItem={( { item } ) => (
           <PhotoLocationRow
             item={item}
-            onPress={item.hasPhotoLocation
-              ? () => handlePhotoLocationPress( item )
-              : undefined}
-            onPhotoPress={() => handlePhotoPress( item )}
+            onPress={handlePhotoLocationPress}
+            onPhotoPress={handlePhotoPress}
           />
         )}
         ListHeaderComponent={(

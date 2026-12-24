@@ -33,6 +33,8 @@ const SAME_ACCURACY_M = 1;
 // How many of the last fixes before a save might have been the newest one
 // when its location was filled in
 const LAST_FIXES = 3;
+// Decimal places of a coordinate that places sharing a name agree on, ~100 m
+const PLACE_NAME_DECIMALS = 3;
 // Observations checked between chances for the UI to run
 const CHUNK_SIZE = 10;
 
@@ -161,18 +163,28 @@ const findTimeZoneLocationErrors = async (
 export const fixTimeZoneLocationErrors = async (
   realm: Realm,
   errors: TimeZoneLocationError[],
+  onProgress?: ( done: number ) => void,
 ): Promise<RealmObservation[]> => {
   const fixed: RealmObservation[] = [];
+  // Photos come in runs at one spot, and once iOS starts limiting how often it
+  // answers, each lookup takes seconds
+  const placeNames = new Map<string, string>( );
   // One iOS confirmation for all the photos
   beginLocationWriteBatch( );
   try {
-    for ( const { uuid, from, to } of errors ) {
+    for ( const [index, { uuid, from, to }] of errors.entries( ) ) {
+      onProgress?.( index );
       try {
+        const spot = [to.latitude, to.longitude]
+          .map( degrees => degrees.toFixed( PLACE_NAME_DECIMALS ) )
+          .join( );
         // Blank when there's no name to be had: the old one names the wrong
         // place. One at a time, as iOS limits how often it answers.
-        // eslint-disable-next-line no-await-in-loop
-        const placeGuess = await fetchPlaceName( to.latitude, to.longitude )
-          .catch( ( ) => null ) ?? "";
+        const placeGuess = placeNames.get( spot )
+          // eslint-disable-next-line no-await-in-loop
+          ?? await fetchPlaceName( to.latitude, to.longitude ).catch( ( ) => null )
+          ?? "";
+        if ( placeGuess ) placeNames.set( spot, placeGuess );
         const observation = realm.objectForPrimaryKey<RealmObservation>( "Observation", uuid );
         const current = observation && placedLocation( observation );
         if ( observation && current && isSamePlace( current, from ) ) {

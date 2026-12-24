@@ -50,7 +50,9 @@ const LocationHistoryTimeZoneErrors = (
   const realm = useRealm( );
   const [found, setFound] = useState<TimeZoneLocationErrors | null>( null );
   const [uncheckedUuids, setUncheckedUuids] = useState<string[]>( [] );
-  const [isFixing, setIsFixing] = useState( false );
+  // How many are done, while fixing
+  const [numFixed, setNumFixed] = useState<number | null>( null );
+  const isFixing = numFixed !== null;
 
   useEffect( ( ) => {
     let isCurrent = true;
@@ -87,8 +89,8 @@ const LocationHistoryTimeZoneErrors = (
   const selected = found?.errors.filter( ( { uuid } ) => !uncheckedUuids.includes( uuid ) ) ?? [];
 
   const handleFix = async ( ) => {
-    setIsFixing( true );
-    const fixed = await fixTimeZoneLocationErrors( realm, selected );
+    setNumFixed( 0 );
+    const fixed = await fixTimeZoneLocationErrors( realm, selected, setNumFixed );
     // Observations never uploaded wait for the user to upload them, as before
     const toUpload = fixed.filter( observation => observation._synced_at );
     if ( toUpload.length > 0 ) {
@@ -190,7 +192,9 @@ const LocationHistoryTimeZoneErrors = (
                 <>
                   <Body2 className="mb-3">{t( "Time-zone-errors-explanation" )}</Body2>
                   <Button
-                    text={t( "Fix-X-Locations", { count: selected.length } )}
+                    text={isFixing
+                      ? t( "Fixed-X-of-Y", { count: numFixed, total: selected.length } )
+                      : t( "Fix-X-Locations", { count: selected.length } )}
                     onPress={handleFix}
                     loading={isFixing}
                     disabled={isFixing || selected.length === 0}

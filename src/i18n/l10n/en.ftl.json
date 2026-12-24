@@ -462,6 +462,7 @@
   "Fish": "Fish",
   "Fishes": "Fishes",
   "Fix-X-Locations": "{ $count ->\n  [one] Fix { $count } Location\n *[other] Fix { $count } Locations\n}",
+  "Fixed-X-of-Y": "Fixed { $count } of { $total }",
   "Flagged": "Flagged",
   "Flash": "Flash",
   "Flip-camera": "Flip camera",
