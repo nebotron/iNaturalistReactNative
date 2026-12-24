@@ -1,4 +1,5 @@
-import { screen, userEvent } from "@testing-library/react-native";
+import { screen, userEvent, waitFor } from "@testing-library/react-native";
+import scoreImage from "api/computerVision";
 import { createIdentification, fetchSimilarSpecies } from "api/identifications";
 import { markAsReviewed } from "api/observations";
 import { searchTaxa } from "api/taxa";
@@ -70,14 +71,14 @@ jest.mock( "sharedHelpers/useSubjectDetectionForUri", ( ) => ( {
   default: ( ) => null,
   preloadSubjectDetectionForUri: jest.fn( ),
 } ) );
-jest.mock(
-  "components/ObservationsFlashList/hooks/useTopSpeciesSuggestion",
-  ( ) => ( {
-    ...jest.requireActual( "components/ObservationsFlashList/hooks/useTopSpeciesSuggestion" ),
-    __esModule: true,
-    default: ( ) => undefined,
-  } ),
-);
+jest.mock( "components/Suggestions/helpers/flattenUploadParams", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( uri => Promise.resolve( { image: { uri } } ) ),
+} ) );
+jest.mock( "api/computerVision", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ),
+} ) );
 
 const QUERY_PARAMS = {};
 
@@ -313,6 +314,46 @@ describe( "IdentifyView", ( ) => {
       expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
       expect( screen.queryByText( "Typical Cardinals" ) ).toBeNull( );
       expect( screen.queryByTestId( /IdentifyView\.option/ ) ).toBeNull( );
+    } );
+
+    it( "scores the next observation ahead when it has no species", async ( ) => {
+      scoreImage.mockResolvedValue( {
+        results: [{ combined_score: 95, taxon: species( 9921, "Scarlet Tanager", [9900] ) }],
+      } );
+      mockObservations[1] = {
+        uuid: "tanager",
+        observation_photos: [{ photo: { url: "https://inaturalist.org/photos/7/square.jpg" } }],
+        taxon: { id: 9900, name: "Piranga", rank: "genus" },
+        user: { id: 2 },
+      };
+      renderIdentifyView( );
+
+      // The suggestion's lookalikes load ahead too
+      await waitFor( ( ) => expect( fetchSimilarSpecies )
+        .toHaveBeenCalledWith( 9921, expect.anything( ) ) );
+      expect( scoreImage ).toHaveBeenCalledTimes( 1 );
+      expect( scoreImage.mock.calls[0][0].image.uri ).toContain( "/photos/7/" );
+
+      await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
+
+      // Hidden until the photo loads, but already there
+      expect( screen.getByText( "Scarlet Tanager", { includeHiddenElements: true } ) )
+        .toBeOnTheScreen( );
+      expect( scoreImage ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "doesn't score the next observation when it has a species", async ( ) => {
+      mockObservations[1] = {
+        uuid: "tanager",
+        observation_photos: [{ photo: { url: "https://inaturalist.org/photos/8/square.jpg" } }],
+        taxon: species( 9921, "Scarlet Tanager" ),
+        user: { id: 2 },
+      };
+      renderIdentifyView( );
+
+      await waitFor( ( ) => expect( fetchSimilarSpecies )
+        .toHaveBeenCalledWith( 9921, expect.anything( ) ) );
+      expect( scoreImage ).not.toHaveBeenCalled( );
     } );
 
     it( "just names the species of the user's own observation", ( ) => {

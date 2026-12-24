@@ -302,11 +302,19 @@ const IdentifyView = ( {
   const topSpeciesSuggestion = useTopSpeciesSuggestion( observation, currentPhotoUrl );
   const taxon: ApiTaxon | undefined = topSpeciesSuggestion || observation?.taxon;
 
+  // Score the next observation's first photo ahead of time, if it needs a CV
+  // suggestion, so the suggestion is ready when the user gets there
+  const nextObservation = observations[currentIndex + 1];
+  const nextTopSpeciesSuggestion = useTopSpeciesSuggestion(
+    nextObservation,
+    photosForObs( nextObservation )[0],
+  );
+  const nextTaxon: ApiTaxon | undefined = nextTopSpeciesSuggestion || nextObservation?.taxon;
+
   // Where agreeing is possible, the taxon is offered among its lookalikes
   // instead of being named, so agreeing takes recognizing it
   const isOwnObs = observation?.user?.id != null && observation.user.id === currentUser?.id;
   const canAgree = !!currentUser && !!taxon?.id && !isOwnObs && isSpeciesOrFiner( taxon );
-  const nextTaxon = observations[currentIndex + 1]?.taxon;
   const { options, isError: optionsFailed } = useIdentifyOptions(
     observationUuid,
     canAgree
