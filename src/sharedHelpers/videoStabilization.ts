@@ -56,6 +56,12 @@ export interface AnalysisFrame {
   // the frame).
   ts?: ( number[] | null )[];
   tr?: ( number[] | null )[];
+  // Per tile, how alike it and the first frame are at its `tr` (their
+  // correlation, −1 to 1), or null where `tr` is.
+  tm?: ( number | null )[];
+  // The shift [dx, dy] onto the previous frame that most of the frame's small
+  // textured points share, or null when too few agree.
+  p?: number[] | null;
 }
 
 export interface VideoAnalysis {
@@ -197,6 +203,16 @@ const FIT_PERSISTENCE = 4;
 // keep a small weight.
 const FIT_FALLBACK_WEIGHT = 1e-3;
 const FIT_FALLBACK_MIN_WIDTH = 6;
+// How alike a tile and the first frame must be (their correlation) for its
+// reading to start to count as a match, and to count in full.
+const MATCH_MIN = 0.5;
+const MATCH_FULL = 0.9;
+// A matching reading this near the path (Tukey width) backs it up.
+const BACKING_WIDTH = 6;
+// The path from the points replaces the one from the tiles only when the
+// first frame backs it up this many times as well. On ordinary scenes the two
+// score within a few percent of each other.
+const POINTS_ADVANTAGE = 1.5;
 
 const tukey = ( residual: number, width: number ) => (
   residual < width
@@ -258,38 +274,22 @@ const persistentResiduals = ( squared: ( number | null )[][], sigma: number ) =>
   } ) );
 };
 
-// The camera path, as the shift from each frame onto the first, fitted to
-// every tile's measurements at once: each tile's step says how far the
-// path moved since the previous frame, and each tile's reading against the
-// first frame says where it is, with the readings weighted less so the steps
-// carry the frame-to-frame detail and the readings stop the drift. Iteratively
-// reweighted least squares with Tukey weights drops the tiles that disagree
-// with the path over the frames around them: on the subject, at another depth,
-// or simply mismeasured.
-export const fittedTilePath = ( analysis: VideoAnalysis ): Point[] => {
-  const { frames } = analysis;
-  const n = frames.length;
-  if ( n === 0 ) return [];
-  const scale = Math.max( analysis.width, analysis.height ) / FIT_REFERENCE_SIZE;
-  const center = { x: analysis.width / 2, y: analysis.height / 2 };
-  const count = frames.reduce(
-    ( most, frame ) => Math.max( most, frame.ts?.length ?? 0, frame.tr?.length ?? 0 ),
-    0,
-  );
-  // One column per tile, and a last one for a frame with no tile measured,
-  // which falls back to the frame's own step.
-  const steps = frames.map( ( frame, i ) => {
-    if ( i === 0 ) return new Array<Point | null>( count + 1 ).fill( null );
-    const tiles = tileGrid( frame.ts, count );
-    let fallback: Point | null = null;
-    if ( present( tiles ).length === 0 && usableStep( frame, i ) ) {
-      const s = shiftOf( frame.m as number[], center );
-      fallback = { x: s.e, y: s.f };
-    }
-    return [...tiles, fallback];
-  } );
-  const readings = frames.map( frame => tileGrid( frame.tr, count ) );
+type TileShifts = ( Point | null )[];
 
+// The camera path, as the shift from each frame onto the first, fitted to
+// every measurement at once: each step says how far the path moved since the
+// previous frame, and each tile's reading against the first frame says where it
+// is, with the readings weighted less so the steps carry the frame-to-frame
+// detail and the readings stop the drift. Iteratively reweighted least squares
+// with Tukey weights drops the measurements that disagree with the path over
+// the frames around them: on the subject, at another depth, or simply
+// mismeasured.
+const fitPath = (
+  steps: TileShifts[],
+  readings: TileShifts[],
+  scale: number,
+): Point[] => {
+  const n = steps.length;
   // Start from the median steps, chained.
   let path: Point[] = [];
   steps.forEach( ( tiles, i ) => {
@@ -377,6 +377,67 @@ export const fittedTilePath = ( analysis: VideoAnalysis ): Point[] => {
     path = next;
   }
   return path;
+};
+
+// How well the first frame backs a path up: the matching readings that lie on
+// it, each counted by how alike its tile and the first frame are.
+const backingOf = (
+  path: Point[],
+  readings: TileShifts[],
+  matches: ( number | null )[][],
+  scale: number,
+) => readings.reduce( ( total, tiles, i ) => total + tiles.reduce( ( sum, p, k ) => sum + ( p
+  ? ( matches[i][k] ?? 0 )
+    * tukey( Math.hypot( p.x - path[i].x, p.y - path[i].y ), BACKING_WIDTH * scale )
+  : 0 ), 0 ), 0 );
+
+// The camera path fitted to the tiles' steps, or to the points' when that one
+// is clearly the still scene. Waves can fill most of the tiles and move
+// together, which carries the tiles' path away with them; but water never
+// looks like the first frame again, so the first frame's tiles back up only a
+// path that follows something standing still.
+export const fittedTilePath = ( analysis: VideoAnalysis ): Point[] => {
+  const { frames } = analysis;
+  if ( frames.length === 0 ) return [];
+  const scale = Math.max( analysis.width, analysis.height ) / FIT_REFERENCE_SIZE;
+  const center = { x: analysis.width / 2, y: analysis.height / 2 };
+  const count = frames.reduce(
+    ( most, frame ) => Math.max( most, frame.ts?.length ?? 0, frame.tr?.length ?? 0 ),
+    0,
+  );
+  const ownStep = ( frame: AnalysisFrame, i: number ): Point | null => {
+    if ( !usableStep( frame, i ) ) return null;
+    const s = shiftOf( frame.m as number[], center );
+    return { x: s.e, y: s.f };
+  };
+  // One column per tile, and a last one for a frame with no tile measured,
+  // which falls back to the frame's own step.
+  const steps = frames.map( ( frame, i ) => {
+    if ( i === 0 ) return new Array<Point | null>( count + 1 ).fill( null );
+    const tiles = tileGrid( frame.ts, count );
+    return [...tiles, present( tiles ).length === 0
+      ? ownStep( frame, i )
+      : null];
+  } );
+  const readings = frames.map( frame => tileGrid( frame.tr, count ) );
+  const tilePath = fitPath( steps, readings, scale );
+  if ( !frames.some( frame => frame.p ) ) return tilePath;
+
+  const matches = frames.map( frame => Array.from( { length: count }, ( _v, k ) => {
+    const match = frame.tm?.[k];
+    return typeof match === "number"
+      ? Math.min( 1, Math.max( 0, ( match - MATCH_MIN ) / ( MATCH_FULL - MATCH_MIN ) ) )
+      : null;
+  } ) );
+  const pointSteps = frames.map( ( frame, i ) => {
+    if ( i === 0 ) return [null];
+    return [tileGrid( [frame.p ?? null], 1 )[0] ?? ownStep( frame, i )];
+  } );
+  const pointPath = fitPath( pointSteps, readings, scale );
+  return backingOf( pointPath, readings, matches, scale )
+    > POINTS_ADVANTAGE * backingOf( tilePath, readings, matches, scale )
+    ? pointPath
+    : tilePath;
 };
 
 // L for every frame: the shift from the frame onto the first frame.
