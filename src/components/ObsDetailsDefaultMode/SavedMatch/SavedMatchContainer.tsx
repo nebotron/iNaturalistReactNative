@@ -3,6 +3,7 @@ import SavedMatch from "components/ObsDetailsDefaultMode/SavedMatch/SavedMatch";
 import type { TabStackScreenProps } from "navigation/types";
 import React from "react";
 import type { RealmObservation } from "realmModels/types";
+import useListItemObservation from "sharedHooks/useListItemObservation";
 
 interface Props {
   observation: RealmObservation;
@@ -16,9 +17,12 @@ const SavedMatchContainer = ( { observation }: Props ) => {
     navigation.push( "TaxonDetails", navParams );
   };
 
+  // Redrawn when the stored observation changes, e.g. when its photo is edited
+  const storedObservation = useListItemObservation( observation.uuid );
+
   return (
     <SavedMatch
-      observation={observation}
+      observation={storedObservation ?? observation}
       navToTaxonDetails={navToTaxonDetails}
     />
   );

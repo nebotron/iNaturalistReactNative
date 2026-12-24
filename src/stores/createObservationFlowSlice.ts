@@ -258,7 +258,10 @@ interface ObservationFlowActions {
   setBulkUploadMode: ( enabled: boolean ) => void;
   appendBulkIdObservations: ( newObservations: RealmObservationPojo[] ) => void;
   updateObservations: ( updatedObservations: RealmObservationPojo[] ) => void;
-  updateObservationKeys: ( keysAndValues: Partial<RealmObservationPojo> ) => void;
+  updateObservationKeys: (
+    keysAndValues: Partial<RealmObservationPojo>,
+    setUnsavedChanges?: boolean,
+  ) => void;
   getCurrentObservation: ( ) => RealmObservationPojo | null;
   prepareObsEdit: ( observation: RealmObservationPojo ) => void;
   prepareCamera: ( ) => void;
