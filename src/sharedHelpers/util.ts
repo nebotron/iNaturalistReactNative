@@ -25,12 +25,13 @@ export const unlink = async ( path: string | null ) => {
 };
 
 export async function openExternalWebBrowser( externalUrl: string ) {
-  // The official iNaturalist app, when installed, claims observation links on
-  // www.inaturalist.org. It doesn't claim the bare domain, so that opens in the
-  // default browser, where the site redirects to the same page.
+  // The official iNaturalist app, when installed, claims
+  // www.inaturalist.org/observations/{digit}..., including when the browser gets
+  // there by a redirect (as from the bare domain). The site ignores the extra
+  // slash, but it keeps the link from matching, so the default browser opens it.
   const url = externalUrl.replace(
     "https://www.inaturalist.org/observations/",
-    "https://inaturalist.org/observations/",
+    "https://www.inaturalist.org/observations//",
   );
   const supported = await Linking.canOpenURL( url );
   if ( supported ) {
