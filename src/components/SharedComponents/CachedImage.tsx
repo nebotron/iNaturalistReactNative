@@ -8,6 +8,7 @@ import type {
   ViewStyle,
 } from "react-native";
 import { NativeModules, StyleSheet } from "react-native";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { getTunable } from "sharedHelpers/tunableParams";
 
@@ -181,7 +182,15 @@ const CachedImage = ( {
     && sourceUri.startsWith( "file://" )
     ? sourceUri
     : null;
-  const fasterUri = remoteUri ?? fullResolutionUri;
+  // FasterImageView only draws a GIF's first frame, while <Image> plays it. A
+  // remote GIF drawn at a bounded size (a grid tile) stays a still, since
+  // <Image> would download and decode the whole animation.
+  const playsAnimation = isAnimatedImageUri( sourceUri )
+    && !cropRect
+    && !( remoteUri && maxPixelSize );
+  const fasterUri = playsAnimation
+    ? null
+    : remoteUri ?? fullResolutionUri;
   // A smaller copy of the whole photo can't stand in for a region of it
   const placeholderUri = useCachedPlaceholder( cropRect
     ? null
@@ -203,9 +212,10 @@ const CachedImage = ( {
   const handleImageLoad = useCallback( ( event: {
     nativeEvent: { source: { width: number; height: number } };
   } ) => {
+    setLoadedUri( remoteUri );
     const { width, height } = event.nativeEvent.source;
     onLoad?.( { width, height } );
-  }, [onLoad] );
+  }, [onLoad, remoteUri] );
 
   return (
     <View
@@ -270,7 +280,7 @@ const CachedImage = ( {
             resizeMode={resizeMode === "fill"
               ? "stretch"
               : resizeMode}
-            onLoad={onLoad
+            onLoad={onLoad || placeholderUri
               ? handleImageLoad
               : undefined}
             onError={onError
