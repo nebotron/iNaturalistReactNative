@@ -1,11 +1,12 @@
 ---
 name: optimize
-description: Find data-backed ways to cut the app's CPU, memory, battery, latency, disk and network use, proposing diagnostics where the data is missing. Proposes changes as a numbered list; makes none of them.
+description: Find ways to make the app lighter and this fork's diff from upstream smaller - data-backed cuts to CPU, memory, battery, latency, disk and network use, plus unnecessary, dead, duplicated or rarely used fork code to remove. Proposes changes as one numbered list; makes none of them.
 ---
 
 Find where the shipped app spends the most resources for the least benefit,
-and propose changes that would make it lighter. **This skill only proposes:
-it doesn't edit code, commit or push.** Areas:
+and where this fork carries more code than it needs over upstream, and propose
+changes that would make both lighter. **This skill only proposes: it doesn't
+edit code, commit or push.** Areas:
 
 - **CPU** and **battery** (overlaps `/battery`; use its notes, don't redo it)
 - **Memory** (peak footprint, memory kills, leaks across screens)
@@ -13,12 +14,16 @@ it doesn't edit code, commit or push.** Areas:
 - **Disk** (bytes written, files left behind, cache/database growth)
 - **Network** (bytes and requests, refetches, oversized images)
 - **App size** (bundle, assets, native libraries, models)
+- **Simplification** (a smaller diff from upstream, with the app still
+  working as intended)
 
 **Every suggestion must rest on data.** A measurement from the field (app
 log, MetricKit, TestFlight), or one taken here (bundle size, a benchmark, a
 test that counts calls). "X looks expensive" from reading code is a
 hypothesis, not a finding. When the data for a likely cost doesn't exist,
-the proposal is a **new diagnostic** that would produce it.
+the proposal is a **new diagnostic** that would produce it. For a
+simplification, the evidence is the search that shows code is unused or
+duplicated, the upstream code it could go back to, or how often it runs.
 
 Never trade away image quality, AI model accuracy, observation location
 accuracy, or user data to save resources.
@@ -58,7 +63,16 @@ Measurements you can take in this container:
 - **Call counts in tests**: a jest test that renders a screen and counts
   API calls, Realm writes, or renders shows repeat work deterministically.
 
-## 2. Find candidates
+For simplification, compare the current state to the merge base with upstream:
+
+```bash
+git remote get-url upstream 2>/dev/null ||
+  git remote add upstream https://github.com/inaturalist/iNaturalistReactNative.git
+git fetch upstream main
+git diff --stat "$(git merge-base origin/main upstream/main)"
+```
+
+## 2. Find resource candidates
 
 Rank by total cost (rate × how often/how long), and look for work done for
 nothing, done twice, or done bigger than needed:
@@ -91,7 +105,47 @@ nothing, done twice, or done bigger than needed:
 Trace each candidate to `file:line` and read the subsystem's `agent-docs/`
 first.
 
-## 3. Propose diagnostics where data is missing
+## 3. Find simplification candidates
+
+Identify ways the diff from the merge base can be simplified, to keep this
+repo closer to upstream. Look for:
+
+- Unused or dead code
+- Duplicated code
+- Unnecessary changes to upstream code
+- Overly complicated implementations which can be simplified
+- Features which are rarely or never used, and can be removed (see below)
+- Anything else which would make the diff between this branch and upstream
+  smaller, while keeping the app working as intended
+
+### Check how often fork-only paths actually run
+
+Reachable code isn't necessarily used code. Reading the code can't show that a
+fallback, alternate path or setting never runs in practice; only the field
+data can. Example: the Vision saliency fallback in `ImageCropper.m` was
+reachable, documented as deliberate, and ran 0 times in 3,400 detections once
+an earlier change made YOLO almost always return a box.
+
+For each fallback, alternate path or setting that exists only in this fork
+(search the fork-only files for `fallback`, `stands in`, `when nothing`,
+`otherwise`, flags in log lines, tunables):
+
+1. Find the log line that counts it, then see how often it fires in the
+   shipped app's log (`python3 scripts/app_log.py --grep '<event name>'`, or
+   the dump from step 1; never run `--clear`).
+2. Look for an offline evaluation of it in the skill notes
+   (`.claude/skills/*/SKILL.md`) and `agent-docs/`.
+3. Propose removing it when it almost never runs, or when an evaluation
+   calls it a wash against the simpler choice. A wash is a reason to remove
+   it, not to keep it: equal results with less code keeps the fork closer to
+   upstream. Say what callers get instead.
+4. Where no log line counts it, propose one (step 4; a counter on an existing
+   summary line is best) rather than guessing.
+
+Re-check a path when the thing it backs up changes: a fallback that was
+worth keeping before a threshold or model change may never run after it.
+
+## 4. Propose diagnostics where data is missing
 
 For each likely cost with no measurement, propose the smallest logging that
 would measure it on the next build: where it goes (`file:line`), what it logs,
@@ -106,7 +160,7 @@ and what question it answers. Follow existing patterns:
 - Give each new line a stable, greppable prefix (e.g. `perf_startup`,
   `perf_mem`, `perf_net`) so the next run can grep it.
 
-## 4. Shape each proposal
+## 5. Shape each proposal
 
 - Say what the change is concretely enough to implement: the file and
   function, what it would do instead, and why its output stays identical.
@@ -115,17 +169,22 @@ and what question it answers. Follow existing patterns:
 - Don't make the changes. Measurements taken here (bundle builds, scratch
   scripts, a throwaway test run) are fine; leave the working tree clean.
 
-## 5. Report
+## 6. Report
 
-One **numbered list** holding every suggested change, diagnostics included,
-biggest expected savings first (a diagnostic ranks by the size of the cost it
-would attribute). Each item:
+One **numbered list** holding every suggested change, simplifications and
+diagnostics included, biggest expected savings first (a diagnostic ranks by the
+size of the cost it would attribute, a simplification by the diff lines it
+removes). Each item:
 
-1. **Area** (CPU / memory / battery / latency / disk / network / size), and
+1. **Area** (CPU / memory / battery / latency / disk / network / size /
+   simplification), and
    **Diagnostic** for new logging — the measurement (number, source, builds),
    the cause at `file:line`, the proposed change (for a diagnostic: what it
    logs and the question it answers), its risk, and how to confirm it once
-   shipped (which log prefix or MetricKit column should move).
+   shipped (which log prefix or MetricKit column should move). For a
+   simplification, give instead the evidence for the removal (how often it ran
+   and over how many events, the evaluation that showed no difference, or the
+   search that found no use) and roughly how many diff lines it saves.
 
 Mark items that rest on a single data point. Leave out anything that isn't a
 change someone could make now: costs waiting on a diagnostic that already

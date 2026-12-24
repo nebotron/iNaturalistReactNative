@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react-native";
+import { screen, waitFor } from "@testing-library/react-native";
 import ObsMediaDisplayContainer
   from "components/ObsDetailsSharedComponents/Media/ObsMediaDisplayContainer";
 import React from "react";
@@ -50,9 +50,6 @@ const editPhoto = uuid => ObservationPhoto.savePhotoEdit( uuid, {
   photo: { url, localFilePath: "photoUploads/edited.jpg", cropX: 0.2 },
 }, global.realm );
 
-// Realm calls listeners after the write, not during it
-const flush = ( ) => act( ( ) => new Promise( resolve => { setTimeout( resolve, 50 ); } ) );
-
 const editedPath = expect.stringContaining( "photoUploads/edited.jpg" );
 
 describe( "ObsMediaDisplayContainer", ( ) => {
@@ -63,9 +60,9 @@ describe( "ObsMediaDisplayContainer", ( ) => {
     expect( mockPhotos.current[0].localFilePath ).toBeFalsy( );
 
     editPhoto( "media-local" );
-    await flush( );
-
-    expect( mockPhotos.current[0].localFilePath ).toEqual( editedPath );
+    await waitFor( ( ) => {
+      expect( mockPhotos.current[0].localFilePath ).toEqual( editedPath );
+    } );
     expect( Photo.displayLocalOrRemoteOriginalPhoto( mockPhotos.current[0] ) )
       .toEqual( editedPath );
   } );
@@ -81,8 +78,9 @@ describe( "ObsMediaDisplayContainer", ( ) => {
       <ObsMediaDisplayContainer observation={fromServer( new Date( ) )} />,
     );
     editPhoto( "media-remote" );
-    await flush( );
-    expect( mockPhotos.current[0].localFilePath ).toEqual( editedPath );
+    await waitFor( ( ) => {
+      expect( mockPhotos.current[0].localFilePath ).toEqual( editedPath );
+    } );
 
     const uploadedAt = Date.now( ) + 1000;
     global.realm.write( ( ) => {
@@ -90,7 +88,9 @@ describe( "ObsMediaDisplayContainer", ( ) => {
       stored.observationPhotos[0].photo._synced_at = new Date( uploadedAt );
       stored._synced_at = new Date( uploadedAt );
     } );
-    await flush( );
+    await waitFor( ( ) => {
+      expect( mockPhotos.current[0]._synced_at ).toEqual( new Date( uploadedAt ) );
+    } );
     expect( mockPhotos.current[0].localFilePath ).toEqual( editedPath );
 
     rerender(

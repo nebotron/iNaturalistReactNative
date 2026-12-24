@@ -91,25 +91,39 @@ describe( "clearSyncedMediaForUpload", ( ) => {
     expect( unlink ).toHaveBeenCalledWith( `${photoUploadPath}/stale.jpg` );
   } );
 
-  it( "keeps a photo edited since its observation was uploaded", async ( ) => {
-    const save = ( name, updatedAt ) => global.realm.write( ( ) => {
-      global.realm.create( "Observation", {
-        uuid: name,
-        _synced_at: new Date( 2000 ),
-        _updated_at: new Date( updatedAt ),
-        observationPhotos: [{
-          uuid: name,
-          _synced_at: new Date( 2000 ),
-          photo: { _synced_at: new Date( 2000 ), localFilePath: `photoUploads/${name}.jpg` },
-        }],
-      }, "modified" );
+  // Editing a photo leaves its observation photo's _synced_at alone
+  it( "preserves an uploaded photo's edit until it's uploaded too", async ( ) => {
+    const savePhoto = ( name, observationSyncedAt ) => global.realm.create( "Observation", {
+      uuid: name,
+      _synced_at: observationSyncedAt,
+      _updated_at: new Date( 2000 ),
+      observationPhotos: [{
+        uuid: `${name}-photo`,
+        _synced_at: new Date( 1000 ),
+        photo: {
+          id: 1,
+          localFilePath: `photoUploads/${name}.jpg`,
+          cropOriginalLocalFilePath: `photoUploads/${name}-original.jpg`,
+        },
+      }],
     } );
-    save( "edited", 3000 );
-    save( "uploaded", 1000 );
-    readDir.mockResolvedValueOnce( [uploadFile( "edited.jpg" ), uploadFile( "uploaded.jpg" )] );
+    global.realm.write( ( ) => {
+      savePhoto( "edited", new Date( 1000 ) );
+      savePhoto( "uploaded", new Date( 3000 ) );
+    } );
+    readDir.mockResolvedValueOnce( [
+      uploadFile( "edited.jpg" ),
+      uploadFile( "edited-original.jpg" ),
+      uploadFile( "uploaded.jpg" ),
+      uploadFile( "uploaded-original.jpg" ),
+    ] );
 
     await clearSyncedMediaForUpload( global.realm );
+    global.realm.write( ( ) => global.realm.deleteAll( ) );
 
-    expect( unlink.mock.calls ).toEqual( [[`${photoUploadPath}/uploaded.jpg`]] );
+    expect( unlink.mock.calls.flat( ) ).toEqual( [
+      `${photoUploadPath}/uploaded.jpg`,
+      `${photoUploadPath}/uploaded-original.jpg`,
+    ] );
   } );
 } );

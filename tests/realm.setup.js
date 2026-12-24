@@ -20,7 +20,12 @@ jest.mock( "realmModels/index", ( ) => {
       schema: originalModule.default.schema,
       schemaVersion: originalModule.default.schemaVersion,
       inMemory: true,
-      path: mockPath.join( mockOs.tmpdir( ), "testArtifacts.realm" ),
+      // One per worker: processes with the same path share even an in-memory
+      // database, so one test's deleteAll( ) emptied another's
+      path: mockPath.join(
+        mockOs.tmpdir( ),
+        `testArtifacts-${process.env.JEST_WORKER_ID}.realm`,
+      ),
     },
   };
 } );

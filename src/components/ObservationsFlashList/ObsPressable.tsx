@@ -14,6 +14,7 @@ import colors from "styles/tailwindColors";
 import ObsGridItem from "./ObsGridItem";
 import ObsListItem from "./ObsListItem";
 import SmallGridObsItem from "./SmallGridObsItem";
+import withLocalPhotoEdits from "./withLocalPhotoEdits";
 
 // A finger that moved further than this between press-in and release was
 // swiping (through a grid tile's photos, say), not tapping. Matches the
@@ -76,9 +77,12 @@ const ObsPressable = ( {
 }: Props ) => {
   const { t } = useTranslation( );
   const { isDefaultMode } = useLayoutPrefs( );
-  // Only subscribe when nothing else supplies the observation
+  // Only subscribe when nothing else supplies the observation, or when it's an
+  // API copy of the user's own, whose photos may have been edited here since
+  const isOwnApiObservation = !!currentUser?.login
+    && apiObservation?.user?.login === currentUser.login;
   const subscribedRealmObs = useListItemObservation(
-    apiObservation || observationProp !== undefined
+    ( apiObservation && !isOwnApiObservation ) || observationProp !== undefined
       ? null
       : uuid,
   );
@@ -86,13 +90,17 @@ const ObsPressable = ( {
     ? observationProp
     : subscribedRealmObs;
   const mappedRealmObs = useMemo( () => {
-    if ( rawRealmObs === null ) {
+    if ( rawRealmObs === null || apiObservation ) {
       return null;
     }
     return isDefaultMode
       ? RealmObservation.mapObservationForMyObsDefaultMode( rawRealmObs )
       : RealmObservation.mapObservationForMyObsAdvancedMode( rawRealmObs );
-  }, [rawRealmObs, isDefaultMode] );
+  }, [apiObservation, rawRealmObs, isDefaultMode] );
+  const editedApiObservation = useMemo(
+    ( ) => apiObservation && withLocalPhotoEdits( apiObservation, subscribedRealmObs ),
+    [apiObservation, subscribedRealmObs],
+  );
 
   const selecting = useStore( state => selectable && state.combineSelection !== null );
   const selected = useStore( state => !!state.combineSelection?.includes( uuid ) );
@@ -102,7 +110,7 @@ const ObsPressable = ( {
   // A grid tile's photo zooms on a double-tap
   const doubleTapAware = useTapUnlessDoubleTap( layout === "grid" );
 
-  const observation = apiObservation || mappedRealmObs;
+  const observation = editedApiObservation || mappedRealmObs;
   if ( !observation ) return null;
 
   const onPressIn = ( event?: GestureResponderEvent ) => {
