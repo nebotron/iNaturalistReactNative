@@ -39,7 +39,7 @@ interface Props {
   navToSuggestions: () => void;
   observation: RealmObservation & Observation & { id: number };
   openAddCommentSheet: () => void;
-  openAgreeWithIdSheet: () => void;
+  openAgreeWithIdSheet: ( taxon: object ) => void;
   refetchRemoteObservation: () => void;
   refetchSubscriptions: () => void;
   showAddCommentSheet: boolean;

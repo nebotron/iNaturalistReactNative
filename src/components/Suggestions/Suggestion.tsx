@@ -9,12 +9,16 @@ import type { UseSuggestionsSuggestion } from "sharedHooks/useSuggestions/types"
 
 interface Props {
   accessibilityHint: string;
+  fetchRemote?: boolean;
+  onSelectGenus?: ( ) => void;
   onTaxonChosen: ( taxon?: RealmTaxon | ApiTaxon ) => void;
   suggestion: UseSuggestionsSuggestion;
 }
 
 const Suggestion = ( {
   accessibilityHint,
+  fetchRemote = false,
+  onSelectGenus,
   suggestion,
   onTaxonChosen,
 }: Props ) => (
@@ -23,11 +27,12 @@ const Suggestion = ( {
     activeColor="bg-inatGreen"
     confidencePercentage={calculateConfidence( suggestion )}
     confidencePosition="text"
-    fetchRemote={false}
+    fetchRemote={fetchRemote}
     first
     handleTaxonOrEditPress={onTaxonChosen}
     hideNavButtons
     lastScreen="Suggestions"
+    onSelectGenus={onSelectGenus}
     taxon={suggestion?.taxon}
     testID={`SuggestionsList.taxa.${suggestion?.taxon?.id}`}
     vision

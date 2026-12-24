@@ -8,6 +8,7 @@ import { logFirebaseEvent } from "sharedHelpers/tracking";
 // lose them.
 const unreported = {
   count: 0,
+  created: 0,
   includesFirstObs: false,
 };
 
@@ -16,16 +17,18 @@ const unreported = {
 export const recordObservationUploaded = ( realm: Realm, createdObservation: boolean ) => {
   unreported.count += 1;
   if ( !createdObservation ) return;
+  unreported.created += 1;
   // Saved from the account's profile at sign-in, and missing if that fetch
   // failed, which leaves the Realm check to decide
   const profileObservationsCount = User.currentUser( realm )?.observations_count ?? 0;
   // Realm holds the account's recent observations once My Observations has
-  // fetched them, so being the only synced one stands in for being the
-  // account's first. An upload can finish before that fetch does, which is
-  // what the profile's count covers.
+  // fetched them, so there being no synced ones besides those this batch
+  // created (several upload at once) stands in for the account having had
+  // none. An upload can finish before that fetch does, which is what the
+  // profile's count covers.
   const syncedObservationsCount = realm.objects( "Observation" )
     .filtered( "_synced_at != null" ).length;
-  if ( profileObservationsCount === 0 && syncedObservationsCount === 1 ) {
+  if ( profileObservationsCount === 0 && syncedObservationsCount <= unreported.created ) {
     unreported.includesFirstObs = true;
   }
 };
@@ -40,5 +43,6 @@ export const logUploadsFinished = ( ) => {
       : NO,
   } );
   unreported.count = 0;
+  unreported.created = 0;
   unreported.includesFirstObs = false;
 };

@@ -8,6 +8,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 jest.mock( "@react-navigation/native", ( ) => ( {
   ...jest.requireActual( "@react-navigation/native" ),
+  useIsFocused: ( ) => true,
   useNavigation: ( ) => ( { setOptions: jest.fn( ) } ),
   useRoute: ( ) => ( {
     params: { title: "Match V2 Fixtures", component: "MatchV2FixturesDemo" },

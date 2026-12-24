@@ -15,9 +15,7 @@ interface StackHostProviderProps extends React.PropsWithChildren {
 export const StackHostProvider = ( {
   children,
   value,
-}: StackHostProviderProps ) => (
-  <StackHostContext value={value}>{children}</StackHostContext>
-);
+}: StackHostProviderProps ) => <StackHostContext value={value}>{children}</StackHostContext>;
 
 export function useStackHost( ): StackHostContextValue {
   const context = React.useContext( StackHostContext );

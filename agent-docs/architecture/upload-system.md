@@ -29,7 +29,7 @@ Each observation follows this strict sequence:
 
 3. **Media Attachment** (`attachMediaToObservation()`) — Attaches uploaded media to the observation via `inatjs.observation_photos.create()` and `inatjs.observation_sounds.create()`. Handles updates to previously synced media.
 
-4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry.
+4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`).
 
 ## Queue & State Management
 
@@ -54,7 +54,9 @@ The Zustand slice (`createUploadObservationsSlice`) manages:
 7. When queue empty: `completeUploads()` → status = `COMPLETE`
 8. UI resets after 5 seconds (`MS_BEFORE_TOOLBAR_RESET`)
 
-**Timeout**: Each observation upload limited to 5 minutes (300,000ms) via `setTimeout` + `AbortController.abort()`.
+**Timeout**: Each observation upload is limited to 5 minutes (the `uploadTimeoutMinutes` tunable) of time the app is running, counted in short timer steps in `uploaders/utils/uploadAbort.ts`. Time iOS keeps the app suspended doesn't count, so an upload can outlive the limit by the clock.
+
+**Resuming**: A retry doesn't resend a photo or sound that an earlier attempt uploaded in the last day and that hasn't been edited since; it only attaches it (`isAlreadyUploaded` in `mediaUploader.ts`). Connections dropped while the app is in the background don't use up `withRetry` attempts.
 
 ## Unsynced Detection
 
@@ -91,6 +93,13 @@ Event-driven via `EventRegister`:
 ## Keep-Awake
 
 Uses `@sayem314/react-native-keep-awake` to prevent device sleep during uploads. Activated on `setStartUploadObservations()`, deactivated on `completeUploads()` or `stopAllUploads()`.
+
+## Uploading in the Background
+
+- **iOS 26 and later**: `uploaders/utils/continuedUpload.ts` holds a `BGContinuedProcessingTask` (`ios/iNaturalistReactNative/ContinuedTask.h`, shared with the USB import) for as long as uploads are in progress. It keeps the app running after it leaves the screen, with progress in system UI. It can only be requested from the foreground, so it's requested when uploads start, not when the app is backgrounded. iOS ends a task whose progress stalls, so the bytes sent of each file are reported, not just finished files.
+- **If iOS or the user ends the task**, and on older iOS versions, the app gets the usual ~30 seconds from `beginBackgroundUploadTask`, then is suspended. Uploads pick up where they were when it's next opened.
+- **Android**: `beginBackgroundUploadTask` runs a foreground service for as long as uploads are in progress.
+- The log's `continued_upload` line says how many tasks a batch was granted and how many ended early.
 
 ## Common Operations
 

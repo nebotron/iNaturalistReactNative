@@ -1,0 +1,8 @@
+# Built with LosslessJpegCropTest.m by run.sh. Paths are relative to ios/tests;
+# -I lines are include paths, @file adds the sources that file lists (relative
+# to its own folder).
+-I../vendor/InatLosslessJpeg
+-I../vendor/InatLosslessJpeg/libjpeg-turbo/config
+-I../vendor/InatLosslessJpeg/libjpeg-turbo/src
+../vendor/InatLosslessJpeg/InatLosslessJpegCrop.c
+@../vendor/InatLosslessJpeg/sources.txt

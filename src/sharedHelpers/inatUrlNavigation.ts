@@ -3,6 +3,7 @@ import { StackActions } from "@react-navigation/native";
 import { searchObservations } from "api/observations";
 import { searchProjects } from "api/projects";
 import { getJWT } from "components/LoginSignUp/AuthenticationService";
+import { openExternalWebBrowser } from "sharedHelpers/util";
 
 const ALLOWED_HOSTS = [
   "www.inaturalist.org",
@@ -11,7 +12,8 @@ const ALLOWED_HOSTS = [
   "staging.inaturalist.org",
 ];
 
-const RESERVED_PEOPLE_SEGMENTS = new Set( ["new", "leaderboard"] );
+// /people/<segment> pages that aren't a person's profile
+const RESERVED_PEOPLE_SEGMENTS = new Set( ["new", "leaderboard", "search"] );
 
 export type InatUrlTarget =
   | { type: "observation"; id: string }
@@ -19,6 +21,8 @@ export type InatUrlTarget =
   | { type: "project"; id: string }
   | { type: "user"; id: string }
   | { type: "post"; id: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseNumericId( segment: string ): number | null {
   // Matches IDs like "1234" and also slugs that start with a number ID "1234-taxon-name"
@@ -52,18 +56,16 @@ export function parseInatUrl( href: string ): InatUrlTarget | null {
       return { type: "post", id: firstSegment };
     case "projects":
       return { type: "project", id: firstSegment };
-    case "people": {
-      // Only /people/:login_or_id shall pass.
-      // Collection routes (new, leaderboard) or deeper member routes (followers, following,
-      // edit, etc.) fall through to the browser.
-      if ( segments.length !== 2 ) {
-        return null;
-      }
-      if ( RESERVED_PEOPLE_SEGMENTS.has( firstSegment ) ) {
-        return null;
-      }
-      return { type: "user", id: firstSegment };
-    }
+    case "people":
+      // A person's profile, by login or ID: /people/kueda or /people/477
+      return RESERVED_PEOPLE_SEGMENTS.has( firstSegment )
+        ? null
+        : { type: "user", id: firstSegment };
+    case "users":
+      // Only /users/<id> is a profile; /users/edit, /users/sign_in etc. are not
+      return /^\d+$/.test( firstSegment )
+        ? { type: "user", id: firstSegment }
+        : null;
     default:
       return null;
   }
@@ -119,8 +121,24 @@ export async function openInatUrl(
       }
       return false;
     }
+    case "user": {
+      const params = /^\d+$/.test( id )
+        ? { userId: Number( id ) }
+        : { login: decodeURIComponent( id ) };
+      navigation.dispatch( StackActions.push( "UserProfile", params ) );
+      return true;
+    }
     case "observation": {
-      const observationId = parseNumericId( id );
+      if ( UUID.test( id ) ) {
+        navigation.dispatch( StackActions.push( "ObsDetails", { uuid: id.toLowerCase( ) } ) );
+        return true;
+      }
+      // Anything but an ID (/observations/new, /observations/<login>) isn't one
+      // observation; searching for a null id would open an arbitrary one
+      if ( !/^\d+$/.test( id ) ) {
+        return false;
+      }
+      const observationId = Number( id );
       // Currently, ObsDetails can only handle a uuid as nav param. So, we do the same thing we do
       // in useLinking, get a UUID for the ID from the link via the API.
       const searchParams = { id: observationId };
@@ -137,15 +155,25 @@ export async function openInatUrl(
       }
       return false;
     }
-    case "user": {
-      const userId = parseNumericId( id );
-      if ( userId ) {
-        navigation.dispatch( StackActions.push( "UserProfile", { userId } ) );
-        return true;
-      }
-      return false;
-    }
     default:
       return false;
   }
+}
+
+// Opens an iNat link on its screen in the app when there is one, and anything
+// else in the browser
+export async function openUrlInApp(
+  href: string,
+  navigation: NavigationProp<ParamListBase>,
+): Promise<void> {
+  let parsed: InatUrlTarget | null = null;
+  try {
+    parsed = parseInatUrl( href );
+  } catch {
+    // Not a URL new URL( ) can read; let the OS try
+  }
+  if ( parsed && await openInatUrl( parsed, navigation ) ) {
+    return;
+  }
+  await openExternalWebBrowser( href );
 }

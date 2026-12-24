@@ -1,3 +1,4 @@
+import type { SoundObservation } from "components/AudioId/audioIdModel";
 import PhotoContainer from "components/ObsDetailsSharedComponents/Media/PhotoContainer";
 import SoundContainer from "components/ObsDetailsSharedComponents/Media/SoundContainer";
 import { ScrollView, View } from "components/styledComponents";
@@ -15,7 +16,8 @@ interface PhotoItem {
 
 interface SoundItem {
   file_url: string;
-  hidden: boolean;
+  // Absent on API sounds that were never moderated
+  hidden?: boolean;
 }
 
 type MediaItem = PhotoItem | SoundItem;
@@ -23,6 +25,8 @@ type MediaItem = PhotoItem | SoundItem;
 interface Props {
   items: MediaItem[];
   onImagePress: ( index: number ) => void;
+  // The observation the sounds are of, for the graph under each
+  soundObservation?: SoundObservation | null;
 }
 
 interface SizedPhoto extends PhotoItem {
@@ -45,13 +49,15 @@ type EnrichedMediaItem = EnrichedPhoto | EnrichedSound;
 const numColumns = 2;
 const spacing = 6;
 
-const photoUrl = ( photo: PhotoItem ): string => (
-  Photo.displayLocalOrRemoteLargePhoto( photo )
+// The file PhotoContainer draws: the local copy when there is one
+const photoUrl = ( photo: PhotoItem ) => (
+  Photo.getLocalPhotoUri( photo.localFilePath )
+  || Photo.displayLargePhoto( photo.url )
 );
 
 const isSound = ( item: MediaItem ): item is SoundItem => "file_url" in item;
 
-const MasonryLayout = ( { items, onImagePress }: Props ) => {
+const MasonryLayout = ( { items, onImagePress, soundObservation }: Props ) => {
   const [columns, setColumns] = useState<EnrichedMediaItem[][]>(
     Array.from( { length: numColumns }, () => [] ),
   );
@@ -68,8 +74,17 @@ const MasonryLayout = ( { items, onImagePress }: Props ) => {
         if ( isSound( item ) ) {
           return item;
         }
-        const imageDimensions = await Image.getSize( photoUrl( item ) );
-        return { ...item, ...imageDimensions };
+        // getSize fetches over the network, so it fails offline even when
+        // the photo itself is cached. Lay the photo out square then rather
+        // than leaving the whole column empty.
+        try {
+          const url = photoUrl( item );
+          if ( !url ) throw new Error( "Photo has no file or URL" );
+          const imageDimensions = await Image.getSize( url );
+          return { ...item, ...imageDimensions };
+        } catch {
+          return { ...item, width: 1, height: 1 };
+        }
       } );
 
       const itemData = await Promise.all( itemPromises );
@@ -107,6 +122,7 @@ const MasonryLayout = ( { items, onImagePress }: Props ) => {
       key={`MasonryLayout.column${column}.sound_${index}`}
       sizeClass="w-full aspect-square"
       sound={item}
+      observation={soundObservation}
       isVisible
     />
   );

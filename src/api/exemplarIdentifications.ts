@@ -41,4 +41,27 @@ const fetchExemplarIdentifications = async (
   }
 };
 
+interface SearchExemplarIdentificationsParams {
+  direct_taxon_id?: number;
+  order_by?: "id" | "created_at" | "votes" | "word_count";
+  order?: "asc" | "desc";
+  per_page?: number;
+  page?: number;
+  fields?: object;
+}
+
+export const searchExemplarIdentifications = async (
+  params: SearchExemplarIdentificationsParams = {},
+  opts: ApiOpts = {},
+) => {
+  try {
+    return await inatjs.exemplar_identifications.search( params, opts );
+  } catch ( e ) {
+    return handleError(
+      e as ErrorWithResponse,
+      { context: { functionName: "searchExemplarIdentifications", opts } },
+    );
+  }
+};
+
 export default fetchExemplarIdentifications;

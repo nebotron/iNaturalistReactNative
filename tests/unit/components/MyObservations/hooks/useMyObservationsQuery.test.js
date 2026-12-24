@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react-native";
+import { renderHook, waitFor } from "@testing-library/react-native";
 import useMyObservationsQuery from "components/MyObservations/hooks/useMyObservationsQuery";
 import useServerOrderedObservations
   from "components/MyObservations/hooks/useServerOrderedObservations";
@@ -8,6 +8,12 @@ import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import factory from "tests/factory";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
+
+// The local observation list is only worked out while its screen is in sight
+jest.mock( "@react-navigation/native", ( ) => ( {
+  ...jest.requireActual( "@react-navigation/native" ),
+  useIsFocused: ( ) => true,
+} ) );
 
 jest.mock( "components/MyObservations/hooks/useServerOrderedObservations", ( ) => ( {
   __esModule: true,
@@ -122,7 +128,7 @@ describe( "useMyObservationsQuery", ( ) => {
 
   it( "prepends unsynced local observations ahead of server results for non-default sort", ( ) => {
     useMyObservations.mockReturnValue( {
-      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST },
+      state: { observationsSort: OBSERVATIONS_SORT.MOST_FAVED },
     } );
     const serverObs = { uuid: factory( "LocalObservation" ).uuid };
     const serverFetchNextPage = jest.fn( );
@@ -151,9 +157,48 @@ describe( "useMyObservationsQuery", ( ) => {
     );
   } );
 
+  it( "places unsynced observations among server results by observed date", ( ) => {
+    useMyObservations.mockReturnValue( {
+      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST },
+    } );
+    const may = factory( "LocalObservation", {
+      needs_sync: false,
+      time_observed_at: "2026-05-01T12:00:00+00:00",
+    } );
+    const march = factory( "LocalObservation", {
+      needs_sync: false,
+      time_observed_at: "2026-03-01T12:00:00+00:00",
+    } );
+    const unsyncedApril = factory( "LocalObservation", {
+      needs_sync: true,
+      time_observed_at: null,
+      observed_on_string: "2026-04-01T12:00:00",
+    } );
+    const unsyncedJanuary = factory( "LocalObservation", {
+      needs_sync: true,
+      time_observed_at: null,
+      observed_on_string: "2026-01-01T12:00:00",
+    } );
+    [may, march, unsyncedApril, unsyncedJanuary].forEach( createObservation );
+    useServerOrderedObservations.mockReturnValue( {
+      ...defaultServerResult,
+      observationIds: [{ uuid: may.uuid }, { uuid: march.uuid }],
+      hasNextPage: false,
+    } );
+
+    const { result } = renderHook( ( ) => useMyObservationsQuery( ) );
+
+    expect( result.current.observationIds ).toEqual( [
+      { uuid: may.uuid },
+      { uuid: unsyncedApril.uuid },
+      { uuid: march.uuid },
+      { uuid: unsyncedJanuary.uuid },
+    ] );
+  } );
+
   it( "dedupes an observation that is both unsynced locally and present in server results", ( ) => {
     useMyObservations.mockReturnValue( {
-      state: { observationsSort: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST },
+      state: { observationsSort: OBSERVATIONS_SORT.MOST_FAVED },
     } );
     const unsyncedObs = factory( "LocalObservation", { needs_sync: true } );
     const otherServerObs = { uuid: factory( "LocalObservation" ).uuid };
@@ -248,5 +293,32 @@ describe( "useMyObservationsQuery", ( ) => {
     expect( useServerOrderedObservations ).toHaveBeenCalledWith(
       expect.objectContaining( { enabled: false } ),
     );
+  } );
+
+  it( "limits subject distance order to the searched taxon and its descendants", async ( ) => {
+    useMyObservations.mockReturnValue( {
+      state: {
+        observationsSort: OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST,
+        searchedTaxon: { id: 100, name: "Quercus" },
+      },
+    } );
+    const taxonObs = ( id, ancestorIds ) => factory( "LocalObservation", {
+      needs_sync: false,
+      taxon: { ...factory( "LocalTaxon", { id } ), ancestor_ids: ancestorIds },
+    } );
+    const genus = taxonObs( 100, [1] );
+    const species = taxonObs( 101, [1, 100] );
+    const otherGenus = taxonObs( 201, [1, 200] );
+    [genus, species, otherGenus].forEach( createObservation );
+
+    const { result } = renderHook( ( ) => useMyObservationsQuery( ) );
+
+    await waitFor( ( ) => {
+      expect( result.current.observationIds ).toEqual( [
+        { uuid: genus.uuid },
+        { uuid: species.uuid },
+      ] );
+    } );
+    expect( result.current.isServerAuthoritative ).toEqual( false );
   } );
 } );

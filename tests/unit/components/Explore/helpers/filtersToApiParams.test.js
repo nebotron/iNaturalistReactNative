@@ -1,7 +1,10 @@
-import filtersToApiParams from "components/Explore/helpers/filtersToApiParams";
+import filtersToApiParams, {
+  MAX_SUPER_FAVE_IDS,
+} from "components/Explore/helpers/filtersToApiParams";
 import {
   defaultExploreFilters,
   ESTABLISHMENT_MEAN,
+  EVIDENCE_TYPE,
   MEDIA,
   PHOTO_LICENSE,
   REVIEWED,
@@ -204,6 +207,71 @@ describe( "filtersToApiParams", ( ) => {
       } ) );
       expect( params.unobserved_by_user_id ).toBe( 7 );
       expect( params.project_id ).toBe( 9 );
+    } );
+  } );
+
+  describe( "evidence type", ( ) => {
+    it( "ORs live and dead organisms, including the Organism value", ( ) => {
+      const params = filtersToApiParams( makeFilters( {
+        evidenceTypes: [EVIDENCE_TYPE.LIVE_ORGANISM, EVIDENCE_TYPE.DEAD_ORGANISM],
+      } ) );
+      expect( params.term_id ).toEqual( [22, 17] );
+      expect( params.term_value_id ).toEqual( [18, 19, 24] );
+    } );
+
+    it( "maps not annotated to without_term_id", ( ) => {
+      const params = filtersToApiParams( makeFilters( {
+        evidenceTypes: [EVIDENCE_TYPE.UNKNOWN],
+      } ) );
+      expect( params.without_term_id ).toBe( 22 );
+      expect( params.term_id ).toBeUndefined( );
+    } );
+
+    it( "ORs not annotated with other types by excluding unselected values", ( ) => {
+      const params = filtersToApiParams( makeFilters( {
+        evidenceTypes: [EVIDENCE_TYPE.UNKNOWN, EVIDENCE_TYPE.LIVE_ORGANISM, EVIDENCE_TYPE.FEATHER],
+      } ) );
+      expect( params.term_id_or_unknown ).toEqual( [22, 17] );
+      expect( params.without_term_value_id ).toEqual( [19, 25, 26, 27, 28, 29, 30, 31, 32, 35] );
+      expect( params.term_id ).toBeUndefined( );
+    } );
+  } );
+
+  it( "maps favedByMe to popular, faved_by the viewer", ( ) => {
+    expect( filtersToApiParams( makeFilters( { favedByMe: true } ), 42 ) )
+      .toMatchObject( { popular: true, faved_by: 42 } );
+    expect( filtersToApiParams( makeFilters( { favedByMe: true } ) ).popular ).toBeUndefined( );
+    expect( filtersToApiParams( makeFilters( { favedByMe: true } ) ).faved_by ).toBeUndefined( );
+    expect( filtersToApiParams( makeFilters( ), 42 ).faved_by ).toBeUndefined( );
+  } );
+
+  describe( "super-faved by me", ( ) => {
+    it( "searches the super-faved ids among the viewer's faves", ( ) => {
+      expect( filtersToApiParams(
+        makeFilters( { favedByMe: true, superFavedByMe: true } ),
+        5,
+        [3, 4],
+      ) ).toEqual( expect.objectContaining( { popular: true, faved_by: 5, id: [3, 4] } ) );
+    } );
+
+    it( "matches nothing when there are no super-faves", ( ) => {
+      expect( filtersToApiParams(
+        makeFilters( { superFavedByMe: true } ),
+        5,
+        [],
+      ).id ).toEqual( [0] );
+    } );
+
+    it( "asks for only the most recent super-faves past the limit", ( ) => {
+      const ids = Array.from( { length: MAX_SUPER_FAVE_IDS + 2 }, ( _, i ) => i + 1 );
+      const params = filtersToApiParams( makeFilters( { superFavedByMe: true } ), 5, ids );
+      expect( params.id ).toHaveLength( MAX_SUPER_FAVE_IDS );
+      expect( params.id[0] ).toBe( 3 );
+    } );
+
+    it( "does nothing without a signed-in user", ( ) => {
+      expect( filtersToApiParams( makeFilters( { superFavedByMe: true } ), null, [3] ).id )
+        .toBeUndefined( );
     } );
   } );
 } );

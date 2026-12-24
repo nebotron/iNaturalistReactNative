@@ -221,6 +221,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - onnxruntime-c (1.26.0)
   - PromisesObjC (2.4.1)
   - PromisesSwift (2.4.1):
     - PromisesObjC (= 2.4.1)
@@ -1623,6 +1624,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - react-native-background-actions (4.1.0):
+    - React-Core
   - react-native-cameraroll (7.10.2):
     - hermes-engine
     - RCTRequired
@@ -3075,6 +3078,7 @@ DEPENDENCIES:
   - NitroImage (from `../node_modules/react-native-nitro-image`)
   - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - NitroSound (from `../node_modules/react-native-nitro-sound`)
+  - onnxruntime-c
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
   - RCTRequired (from `../node_modules/react-native/Libraries/Required`)
   - RCTSwiftUI (from `../node_modules/react-native/ReactApple/RCTSwiftUI`)
@@ -3113,6 +3117,7 @@ DEPENDENCIES:
   - React-Mapbuffer (from `../node_modules/react-native/ReactCommon`)
   - React-microtasksnativemodule (from `../node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)
   - React-mutationobservernativemodule (from `../node_modules/react-native/ReactCommon/react/nativemodule/mutationobserver`)
+  - react-native-background-actions (from `../node_modules/react-native-background-actions`)
   - "react-native-cameraroll (from `../node_modules/@react-native-camera-roll/camera-roll`)"
   - react-native-config (from `../node_modules/react-native-config`)
   - react-native-geocoder-reborn (from `../node_modules/react-native-geocoder-reborn`)
@@ -3218,6 +3223,7 @@ SPEC REPOS:
     - LicensePlist
     - Mute
     - nanopb
+    - onnxruntime-c
     - PromisesObjC
     - PromisesSwift
 
@@ -3313,6 +3319,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/react/nativemodule/microtasks"
   React-mutationobservernativemodule:
     :path: "../node_modules/react-native/ReactCommon/react/nativemodule/mutationobserver"
+  react-native-background-actions:
+    :path: "../node_modules/react-native-background-actions"
   react-native-cameraroll:
     :path: "../node_modules/@react-native-camera-roll/camera-roll"
   react-native-config:
@@ -3505,6 +3513,7 @@ SPEC CHECKSUMS:
   NitroImage: 03c650b246b841609b53236df5c03549d156e9ad
   NitroModules: 28735dedefca670e019a5a491b1ee67418cd628a
   NitroSound: 216aae9ee06f5540bbf8b8e06edabd68bb3b5529
+  onnxruntime-c: e6e9272f5996fed3ea3ca3c9bc843478b2ecbc73
   PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
   PromisesSwift: 217dea0fd5d2ad65222a109c48698add13cc1c5b
   RCTDeprecation: a4c521821fab57cbb125b36effe84d897d0dfa12
@@ -3544,6 +3553,7 @@ SPEC CHECKSUMS:
   React-Mapbuffer: 33e3bcefb14c2ce5ba867d908ff16cced1f9b487
   React-microtasksnativemodule: 3a42e75434099fd10030e36fe9f3b27e3811afd5
   React-mutationobservernativemodule: a7f3dc483d3e0e0fade0ea00e2cc95e2e462e023
+  react-native-background-actions: 35a1e298faed0957d36469eb21d634f0b6243bcb
   react-native-cameraroll: d7e55dae97acb52c4ce88a32deb02841fa15de12
   react-native-config: 92071878d2f74a8f4b942bef9c48af9fd08df58b
   react-native-geocoder-reborn: a3c3d8460910309e750609c373b6887ec6f67a8f
@@ -3627,4 +3637,4 @@ SPEC CHECKSUMS:
 
 PODFILE CHECKSUM: 830e14f18a9257cd7d94478e0ad9aa0d9ef8214c
 
-COCOAPODS: 1.15.2
+COCOAPODS: 1.16.2

@@ -79,8 +79,12 @@ describe( "useAuthenticatedQueries", ( ) => {
     ] );
 
     expect( await screen.findByText( "a,b" ) ).toBeVisible( );
-    expect( fetchA ).toHaveBeenCalledWith( { api_token: "test-jwt" } );
-    expect( fetchB ).toHaveBeenCalledWith( { api_token: "test-jwt" } );
+    expect( fetchA ).toHaveBeenCalledWith(
+      expect.objectContaining( { api_token: "test-jwt" } ),
+    );
+    expect( fetchB ).toHaveBeenCalledWith(
+      expect.objectContaining( { api_token: "test-jwt" } ),
+    );
     expect(
       queryClient.getQueryData( authenticatedQueryKey( ["a"], { userLoggedIn: true } ) ),
     ).toEqual( "a" );

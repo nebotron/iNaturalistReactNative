@@ -1,0 +1,41 @@
+# Imports the library photo, saves the cropper's framing, and waits on the
+# Group Photos grid it lands on, ready for pinch.py to pinch the photo
+appId: ${APP_ID}
+---
+- runFlow: ../../appstore/flows/start.yaml
+- tapOn: Explore
+- waitForAnimationToEnd
+- longPressOn:
+    id: add-obs-button
+- extendedWaitUntil:
+    visible: Photo importer
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: Photo importer
+    commands:
+      - longPressOn:
+          id: add-obs-button
+      - extendedWaitUntil:
+          visible: Photo importer
+          timeout: 10000
+- tapOn: Photo importer
+- extendedWaitUntil:
+    visible:
+      id: PhotoGallery.done
+    timeout: 90000
+- tapOn:
+    id: "PhotoGallery\\.(?!section|imported|hideImported|delete|markAsSaved|done|fillingIndicator|importingOverlay).+"
+    index: 0
+- tapOn:
+    id: PhotoGallery.done
+- extendedWaitUntil:
+    visible: Adjust brightness
+    timeout: 60000
+- tapOn: SAVE CROP
+- extendedWaitUntil:
+    visible: "IMPORT.*OBSERVATION.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 10000

@@ -7,12 +7,14 @@ module.exports = {
   TemporaryDirectoryPath: "temporary/directory/path",
   exists: jest.fn( async name => !name.includes( "sentinelFiles" ) ),
   moveFile: async ( ) => "testdata",
-  copyFile: async ( ) => "testdata",
+  copyFile: jest.fn( async ( ) => "testdata" ),
   copyAssetsFileIOS: async ( ) => "testdata",
   stat: jest.fn( ( ) => ( {
     mtime: new Date(),
   } ) ),
   readFile: jest.fn( ( ) => "testdata" ),
+  read: jest.fn( async ( ) => "" ),
+  downloadFile: jest.fn( ( ) => ( { promise: Promise.resolve( { statusCode: 200 } ) } ) ),
   readDir: jest.fn( async ( ) => ( [
     {
       ctime: new Date(),

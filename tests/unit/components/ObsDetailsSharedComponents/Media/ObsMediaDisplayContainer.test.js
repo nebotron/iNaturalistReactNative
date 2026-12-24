@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react-native";
+import { screen } from "@testing-library/react-native";
 import ObsMediaDisplayContainer
   from "components/ObsDetailsSharedComponents/Media/ObsMediaDisplayContainer";
 import React from "react";
 import ObservationSound from "realmModels/ObservationSound";
 import factory from "tests/factory";
 import faker from "tests/helpers/faker";
+import { renderComponent } from "tests/helpers/render";
 
 jest.mock( "@react-navigation/native", () => ( {
   ...jest.requireActual( "@react-navigation/native" ),
@@ -26,7 +27,7 @@ const observationPhoto = ( ) => factory( "LocalObservationPhoto", {
 
 describe( "ObsMediaDisplayContainer", ( ) => {
   it( "should show the no-evidence state when the only sound has no file", ( ) => {
-    render(
+    renderComponent(
       <ObsMediaDisplayContainer
         observation={{
           observationPhotos: [],
@@ -41,7 +42,7 @@ describe( "ObsMediaDisplayContainer", ( ) => {
   } );
 
   it( "should not count a sound without a file alongside a photo", async ( ) => {
-    render(
+    renderComponent(
       <ObsMediaDisplayContainer
         observation={{
           observationPhotos: [observationPhoto( )],
@@ -54,7 +55,7 @@ describe( "ObsMediaDisplayContainer", ( ) => {
   } );
 
   it( "should show a sound player for a sound with a file", ( ) => {
-    render(
+    renderComponent(
       <ObsMediaDisplayContainer
         observation={{
           observationPhotos: [],
@@ -66,7 +67,7 @@ describe( "ObsMediaDisplayContainer", ( ) => {
   } );
 
   it( "should show the no-evidence state when the only photo has no url", ( ) => {
-    render(
+    renderComponent(
       <ObsMediaDisplayContainer
         observation={{
           observationPhotos: [factory( "LocalObservationPhoto", {
@@ -83,7 +84,7 @@ describe( "ObsMediaDisplayContainer", ( ) => {
   } );
 
   it( "should keep a hidden photo that has no url", ( ) => {
-    render(
+    renderComponent(
       <ObsMediaDisplayContainer
         observation={{
           observationPhotos: [factory( "LocalObservationPhoto", {

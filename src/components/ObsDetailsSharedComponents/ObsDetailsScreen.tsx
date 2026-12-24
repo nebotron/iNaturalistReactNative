@@ -1,6 +1,8 @@
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useRoute } from "@react-navigation/native";
 import SavedMatchContainer from "components/ObsDetailsDefaultMode/SavedMatch/SavedMatchContainer";
+import useObsDetailsOpenStats
+  from "components/ObsDetailsSharedComponents/hooks/useObsDetailsOpenStats";
 import ObsDetailsContainer
   from "components/ObsDetailsSharedComponents/ObsDetailsContainer";
 import ActivityIndicator from "components/SharedComponents/ActivityIndicator";
@@ -21,6 +23,7 @@ const ObsDetailsScreen = () => {
   const { params } = useRoute<TabStackScreenProps<"ObsDetails">["route"]>( );
   const {
     uuid,
+    preloadedObservation,
   } = params;
   const currentUser = useCurrentUser( );
   const isConnected = !!useNetInfo( ).isConnected;
@@ -47,7 +50,11 @@ const ObsDetailsScreen = () => {
     fetchRemoteObservationError,
   } = useRemoteObservation( uuid, fetchRemoteObservationEnabled );
 
-  const observation = localObservation || Observation.mapApiToRealm( remoteObservation );
+  const observation = localObservation
+    || Observation.mapApiToRealm( remoteObservation )
+    || ( preloadedObservation
+      ? Observation.mapApiToRealm( preloadedObservation )
+      : null );
 
   // In theory the only situation in which an observation would not have a
   // user is when a user is not signed but has made a new observation in the
@@ -57,6 +64,14 @@ const ObsDetailsScreen = () => {
     observation?.user?.id === currentUser?.id
     || ( !observation?.user && !observation?.id )
   );
+
+  useObsDetailsOpenStats( {
+    hasLocalObservation: !!localObservation,
+    hasRemoteObservation: !!remoteObservation,
+    hasPreloadedObservation: !!preloadedObservation,
+    fetchRemoteObservationEnabled,
+    fetchRemoteObservationFailed: !!fetchRemoteObservationError,
+  } );
 
   const showSavedMatch = useMemo( () => (
     // Saved match screen is used when:

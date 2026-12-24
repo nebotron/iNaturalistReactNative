@@ -1,9 +1,12 @@
 import NetInfo, { useNetInfo } from "@react-native-community/netinfo";
 import { useNavigation } from "@react-navigation/native";
-import type { ApiPhoto, ApiSuggestion } from "api/types";
-import { Body3, Heading4 } from "components/SharedComponents";
+import type { ApiPhoto, ApiSuggestion, ApiTaxon } from "api/types";
 import { BottomInsetViewWrapper } from "components/SharedComponents/ViewWrapper";
-import { View } from "components/styledComponents";
+import flattenUploadParams from "components/Suggestions/helpers/flattenUploadParams";
+import {
+  FETCH_STATUSES,
+} from "components/Suggestions/SuggestionsContainer";
+import isEqual from "lodash/isEqual";
 import orderBy from "lodash/orderBy";
 import type {
   NoBottomTabStackScreenProps,
@@ -13,7 +16,7 @@ import type {
 import { RealmContext } from "providers/contexts";
 import React, {
   useCallback,
-  useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
 } from "react";
 import type { ScrollView } from "react-native";
 import Photo from "realmModels/Photo";
@@ -21,17 +24,19 @@ import type { RealmPhoto, RealmTaxon } from "realmModels/types";
 import fetchPlaceName from "sharedHelpers/fetchPlaceName";
 import saveObservation from "sharedHelpers/saveObservation";
 import shouldFetchObservationLocation from "sharedHelpers/shouldFetchObservationLocation";
+import shouldPromptDeleteOriginalPhotos from "sharedHelpers/shouldPromptDeleteOriginalPhotos";
 import {
   useCurrentUser,
   useExitObservationFlow,
-  useLayoutPrefs,
   useLocationPermission,
   useNavigateToObsEdit,
+  useSuggestions,
 } from "sharedHooks";
-import useDebugMode from "sharedHooks/useDebugMode";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
 import useObservationLocation from "sharedHooks/useObservationLocation";
-import useSuggestions from "sharedHooks/useSuggestions/useSuggestions";
+import {
+  internalUseSuggestionsInitialSuggestions,
+} from "sharedHooks/useSuggestions/filterSuggestions";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import { FIREBASE_TRACE_ATTRIBUTES, FIREBASE_TRACES } from "stores/createFirebaseTraceSlice";
 import { UPLOAD_IN_PROGRESS } from "stores/createUploadObservationsSlice";
@@ -50,12 +55,94 @@ import MatchV2Screen from "./V2/MatchV2Screen";
 import type { MatchV2Actions, OpenTaxonDetailsOptions } from "./V2/types";
 import useMatchV2Data from "./V2/useMatchV2Data";
 
+interface ImageParamsType {
+  uri?: string;
+  image: {
+    uri: string;
+    name: string;
+    type: string;
+  };
+  lat?: number;
+  lng?: number;
+}
+
+interface State {
+  onlineFetchStatus: FETCH_STATUSES;
+  offlineFetchStatus: FETCH_STATUSES;
+  scoreImageParams: ImageParamsType | null;
+  queryKey: ( string | { shouldUseEvidenceLocation: boolean } )[];
+  shouldUseEvidenceLocation: boolean;
+}
+
 export type MatchButtonAction = "save" | "discard";
 
+type Action =
+  | { type: "SET_UPLOAD_PARAMS"; scoreImageParams: ImageParamsType }
+  | { type: "SET_ONLINE_FETCH_STATUS"; onlineFetchStatus: FETCH_STATUSES }
+  | { type: "SET_OFFLINE_FETCH_STATUS"; offlineFetchStatus: FETCH_STATUSES }
+  | { type: "SET_LOCATION"; scoreImageParams: ImageParamsType; shouldUseEvidenceLocation: boolean }
+  | { type: "SET_EDITED_PHOTO"; scoreImageParams: ImageParamsType };
+
+const getQueryKey = ( selectedPhotoUri: string, shouldUseEvidenceLocation: boolean ) => [
+  "scoreImage",
+  selectedPhotoUri,
+  { shouldUseEvidenceLocation },
+];
+
+const initialState: State = {
+  onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+  offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+  scoreImageParams: null,
+  queryKey: [],
+  shouldUseEvidenceLocation: false,
+};
+
+const reducer = ( state: State, action: Action ): State => {
+  switch ( action.type ) {
+    case "SET_UPLOAD_PARAMS":
+      return {
+        ...state,
+        scoreImageParams: action.scoreImageParams,
+        queryKey: getQueryKey( action.scoreImageParams.image.uri, state.shouldUseEvidenceLocation ),
+      };
+    case "SET_ONLINE_FETCH_STATUS":
+      return {
+        ...state,
+        onlineFetchStatus: action.onlineFetchStatus,
+      };
+    case "SET_OFFLINE_FETCH_STATUS":
+      return {
+        ...state,
+        offlineFetchStatus: action.offlineFetchStatus,
+      };
+    case "SET_LOCATION":
+      return {
+        ...state,
+        onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+        offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+        scoreImageParams: action.scoreImageParams,
+        shouldUseEvidenceLocation: action.shouldUseEvidenceLocation,
+        queryKey: getQueryKey(
+          action.scoreImageParams.image.uri,
+          action.shouldUseEvidenceLocation,
+        ),
+      };
+    case "SET_EDITED_PHOTO":
+      return {
+        ...state,
+        onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+        offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_LOADING,
+        scoreImageParams: action.scoreImageParams,
+        queryKey: getQueryKey( action.scoreImageParams.image.uri, state.shouldUseEvidenceLocation ),
+      };
+    default:
+      throw new Error( );
+  }
+};
 const { useRealm } = RealmContext;
 
 const MatchContainer = ( ) => {
-  const { isDebug } = useDebugMode( );
+  const hasLoadedRef = useRef( false );
   const scrollRef = useRef<ScrollView>( null );
   const currentObservation = useStore( state => state.currentObservation );
   const getCurrentObservation = useStore( state => state.getCurrentObservation );
@@ -66,12 +153,8 @@ const MatchContainer = ( ) => {
   const addTotalToolbarIncrements = useStore( state => state.addTotalToolbarIncrements );
   const setStartUploadObservations = useStore( state => state.setStartUploadObservations );
   const currentUser = useCurrentUser( );
-  const { isDefaultMode } = useLayoutPrefs( );
   const photoEditingEnabled = useFeatureFlag( FeatureFlag.PhotoEditingEnabled );
   const matchV2Enabled = useFeatureFlag( FeatureFlag.MatchV2Enabled );
-  // isConnected is null until NetInfo's first check, which finishes long
-  // before Match opens
-  const { isConnected } = useNetInfo( );
   const navigateToObsEdit = useNavigateToObsEdit( );
   const navigation = useNavigation<
     NoBottomTabStackScreenProps<"Match">["navigation"] &
@@ -99,42 +182,107 @@ const MatchContainer = ( ) => {
     skipStoreReset: true,
   } );
 
+  const { isConnected } = useNetInfo( );
+
   const evidenceHasLocation = !!currentObservation?.latitude;
 
   const [iconicTaxon, setIconicTaxon] = useState<RealmTaxon>( );
+  const [explicitTaxon, setExplicitTaxon] = useState<ApiTaxon | RealmTaxon | undefined>( );
+  const [identificationFromVision, setIdentificationFromVision] = useState( false );
   const [currentUserLocation, setCurrentUserLocation] = useState<{
     latitude?: number;
     longitude?: number;
   } | null>( null );
 
+  const [state, dispatch] = useReducer( reducer, {
+    ...initialState,
+    shouldUseEvidenceLocation: evidenceHasLocation,
+  } );
+
   const stopFirebaseTrace = useStore( state => state.stopFirebaseTrace );
 
-  // Read once, then replaced by the first GPS fix, so later fixes don't each
-  // ask the AI again
-  const [suggestionLocation, setSuggestionLocation] = useState( ( ) => (
-    evidenceHasLocation
-      ? { latitude: currentObservation?.latitude, longitude: currentObservation?.longitude }
-      : null
-  ) );
+  const {
+    scoreImageParams,
+    onlineFetchStatus,
+    offlineFetchStatus,
+    queryKey,
+    shouldUseEvidenceLocation,
+  } = state;
 
-  // Wait until we know about location permission so we don't ask without
-  // location and then again with it
-  const permissionsKnown = hasPermissions !== undefined;
+  const shouldFetchOnlineSuggestions = ( hasPermissions !== undefined )
+      && onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING;
+
+  const onlineSuggestionsAttempted
+     = onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_ONLINE_FETCHED
+      || onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_ONLINE_ERROR
+      || onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED;
+
+  const onFetchError = useCallback(
+    ( { isOnline }: { isOnline: boolean } ) => {
+      if ( isOnline ) {
+        dispatch( {
+          type: "SET_ONLINE_FETCH_STATUS",
+          onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_ERROR,
+        } );
+      } else {
+        dispatch( {
+          type: "SET_OFFLINE_FETCH_STATUS",
+          offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_OFFLINE_ERROR,
+        } );
+        // If offline is finished, and online still in loading state it means it never started
+        if ( onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING ) {
+          dispatch( {
+            type: "SET_ONLINE_FETCH_STATUS",
+            onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED,
+          } );
+        }
+      }
+    },
+    [onlineFetchStatus],
+  );
+
+  const onFetched = useCallback(
+    ( { isOnline }: { isOnline: boolean } ) => {
+      if ( isOnline ) {
+        dispatch( {
+          type: "SET_ONLINE_FETCH_STATUS",
+          onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_FETCHED,
+        } );
+        // Currently we start offline only when online has an error, so
+        // we can register offline as skipped if online is successful
+        dispatch( {
+          type: "SET_OFFLINE_FETCH_STATUS",
+          offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_OFFLINE_SKIPPED,
+        } );
+      } else {
+        dispatch( {
+          type: "SET_OFFLINE_FETCH_STATUS",
+          offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_OFFLINE_FETCHED,
+        } );
+        // If offline is finished, and online still in loading state it means it never started
+        if ( onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING ) {
+          dispatch( {
+            type: "SET_ONLINE_FETCH_STATUS",
+            onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED,
+          } );
+        }
+      }
+    },
+    [onlineFetchStatus],
+  );
 
   const {
     suggestions,
-    isLoading,
-    onlineStatus,
-    offlineStatus,
-    onlineError,
-    offlineError,
     usingOfflineSuggestions,
-    retry: retrySuggestions,
-  } = useSuggestions( {
-    photoUri: photoToIdentify,
-    location: suggestionLocation,
-    enabled: permissionsKnown,
-    observationUuid: currentObservation?.uuid,
+    tryOfflineSuggestions,
+    refetchSuggestions,
+  } = useSuggestions( photoToIdentify, {
+    shouldFetchOnlineSuggestions,
+    onFetchError,
+    onFetched,
+    scoreImageParams,
+    queryKey,
+    onlineSuggestionsAttempted,
   } );
 
   const [hasRefetchedSuggestions, setHasRefetchedSuggestions] = useState( false );
@@ -220,7 +368,32 @@ const MatchContainer = ( ) => {
     }
   }, [currentUserLocation, updateObservationKeys] );
 
+  const handleRefetchSuggestions = useCallback( ( location: {
+    latitude?: number;
+    longitude?: number;
+  } ) => {
+    const newScoreImageParams = {
+      ...scoreImageParams,
+      lat: location?.latitude,
+      lng: location?.longitude,
+    };
+    dispatch( {
+      type: "SET_LOCATION",
+      shouldUseEvidenceLocation: true,
+      scoreImageParams: newScoreImageParams,
+    } );
+    refetchSuggestions();
+    setHasRefetchedSuggestions( true );
+    // // Scroll to top of the screen
+    scrollToTop( );
+  }, [
+    refetchSuggestions,
+    scoreImageParams,
+    scrollToTop,
+  ] );
+
   useEffect( () => {
+    if ( !scoreImageParams ) return;
     if ( userLocation === currentUserLocation ) return;
     if ( !userLocation?.latitude ) return;
 
@@ -229,21 +402,18 @@ const MatchContainer = ( ) => {
 
     getCurrentUserPlaceName();
 
-    if ( !hasRefetchedSuggestions ) {
-      setSuggestionLocation( {
-        latitude: userLocation.latitude,
-        longitude: userLocation.longitude,
-      } );
-      setHasRefetchedSuggestions( true );
-      scrollToTop( );
+    if ( !hasRefetchedSuggestions && suggestions ) {
+      handleRefetchSuggestions( userLocation );
     }
   }, [
     userLocation,
     currentUserLocation,
+    scoreImageParams,
+    suggestions,
     hasRefetchedSuggestions,
     updateObservationKeys,
     getCurrentUserPlaceName,
-    scrollToTop,
+    handleRefetchSuggestions,
   ] );
 
   const chooseAlternative = useCallback( ( taxonIdChosen: number ) => {
@@ -263,8 +433,71 @@ const MatchContainer = ( ) => {
 
   const onSuggestionChosen = useCallback( ( selection: ApiSuggestion ) => {
     setSelectedSuggestionId( selection.taxon.id );
+    setExplicitTaxon( selection.taxon );
+    setIdentificationFromVision( true );
     scrollToTop( );
   }, [scrollToTop] );
+
+  const onIconicTaxonChosen = useCallback( ( chosenTaxon: RealmTaxon ) => {
+    setIconicTaxon( chosenTaxon );
+    setExplicitTaxon( chosenTaxon );
+    setIdentificationFromVision( false );
+    setSelectedSuggestionId( undefined );
+    scrollToTop( );
+  }, [scrollToTop] );
+
+  const createUploadParams = useCallback( async ( uri: string, showLocation: boolean ) => {
+    const newImageParams = await flattenUploadParams( uri );
+    if ( showLocation && currentObservation?.latitude ) {
+      newImageParams.lat = currentObservation?.latitude;
+      newImageParams.lng = currentObservation?.longitude;
+    }
+    return newImageParams;
+  }, [
+    currentObservation,
+  ] );
+
+  const setImageParams = useCallback( async ( ) => {
+    if ( !observationPhoto ) {
+      // Nothing to identify, e.g. a sound with no photo
+      dispatch( {
+        type: "SET_ONLINE_FETCH_STATUS",
+        onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED,
+      } );
+      dispatch( {
+        type: "SET_OFFLINE_FETCH_STATUS",
+        offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_OFFLINE_SKIPPED,
+      } );
+      return;
+    }
+    if ( isConnected === false ) {
+      // Skip online suggestions; try offline model for local photos
+      dispatch( {
+        type: "SET_ONLINE_FETCH_STATUS",
+        onlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_ONLINE_SKIPPED,
+      } );
+      if ( !observationPhoto.includes( "https://" ) ) {
+        const newImageParams = await createUploadParams(
+          observationPhoto,
+          shouldUseEvidenceLocation,
+        );
+        dispatch( { type: "SET_UPLOAD_PARAMS", scoreImageParams: newImageParams } );
+      } else {
+        dispatch( {
+          type: "SET_OFFLINE_FETCH_STATUS",
+          offlineFetchStatus: FETCH_STATUSES.FETCH_STATUS_OFFLINE_SKIPPED,
+        } );
+      }
+      return;
+    }
+    const newImageParams = await createUploadParams( observationPhoto, shouldUseEvidenceLocation );
+    dispatch( { type: "SET_UPLOAD_PARAMS", scoreImageParams: newImageParams } );
+  }, [
+    createUploadParams,
+    isConnected,
+    observationPhoto,
+    shouldUseEvidenceLocation,
+  ] );
 
   // Edited copies replace the originals in the observation. Only the first
   // photo is identified, so only its edits need new suggestions
@@ -276,12 +509,30 @@ const MatchContainer = ( ) => {
     replacePhotoInObservation( uri, newLocalFilePath );
   }, [obsPhotos, observationPhoto, replacePhotoInObservation] );
 
-  const identifyEditedPhoto = useCallback( ( ) => {
-    if ( !photoBeforeEdits ) return;
+  const identifyEditedPhoto = useCallback( async ( ) => {
+    if ( !photoBeforeEdits || !observationPhoto ) return;
+    const newImageParams = await createUploadParams( observationPhoto, shouldUseEvidenceLocation );
+    dispatch( { type: "SET_EDITED_PHOTO", scoreImageParams: newImageParams } );
     setPhotoBeforeEdits( undefined );
     // The chosen suggestion was for the photo before it was edited
     setSelectedSuggestionId( undefined );
-  }, [photoBeforeEdits] );
+  }, [
+    createUploadParams,
+    observationPhoto,
+    photoBeforeEdits,
+    shouldUseEvidenceLocation,
+  ] );
+
+  useEffect( ( ) => {
+    if ( !hasLoadedRef.current
+      // TODO: part of MOB-1081, see `internalUseSuggestionsInitialSuggestions`
+      // we shouldn't rely on implementation internals to consumer drive state
+      && isEqual( internalUseSuggestionsInitialSuggestions, suggestions )
+    ) {
+      hasLoadedRef.current = true;
+      setImageParams( );
+    }
+  }, [setImageParams, suggestions] );
 
   const taxon = topSuggestion?.taxon;
   const taxonId = taxon?.id;
@@ -295,23 +546,26 @@ const MatchContainer = ( ) => {
     topSuggestion,
   );
 
-  const suggestionsLoading = !permissionsKnown || isLoading;
-  // Settled, whether online, on-device, or neither, including when the device
-  // was offline from the start or the connection dropped mid-request
-  const suggestionsSettled = !suggestionsLoading && onlineStatus !== "idle";
-  const answeredOnline = onlineStatus === "fetched";
+  const suggestionsLoading = tryOfflineSuggestions
+    ? offlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING
+    : onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING;
 
   useEffect( ( ) => {
-    if ( suggestionsSettled ) {
+    if (
+      onlineSuggestionsAttempted
+      && !suggestionsLoading
+    ) {
+      // This should capture a case where online and offline have had a chance to load
       stopFirebaseTrace(
         FIREBASE_TRACES.AI_CAMERA_TO_MATCH,
-        { [FIREBASE_TRACE_ATTRIBUTES.ONLINE]: `${answeredOnline}` },
+        { [FIREBASE_TRACE_ATTRIBUTES.ONLINE]: `${!usingOfflineSuggestions}` },
       );
     }
   }, [
-    suggestionsSettled,
-    answeredOnline,
+    onlineSuggestionsAttempted,
+    suggestionsLoading,
     stopFirebaseTrace,
+    usingOfflineSuggestions,
   ] );
 
   // Remove the top suggestion from the list of other suggestions
@@ -336,21 +590,31 @@ const MatchContainer = ( ) => {
 
   const handleSaveOrDiscardPress = async ( action: MatchButtonAction ) => {
     if ( action === "save" ) {
-      setPickAtSave( { taxon: userSelectedTaxon } );
-      updateObservationKeys( {
-        taxon: userSelectedTaxon || taxon || iconicTaxon,
-        owners_identification_from_vision: !userSelectedTaxon && !!taxon,
-      } );
+      if ( matchV2Enabled ) {
+        // V2 saves the pick, or else the match it shows as an AI ID, or the
+        // group picked when there was neither
+        setPickAtSave( { taxon: userSelectedTaxon } );
+        updateObservationKeys( {
+          taxon: userSelectedTaxon || taxon || iconicTaxon,
+          owners_identification_from_vision: !userSelectedTaxon && !!taxon,
+        } );
+      } else if ( explicitTaxon ) {
+        updateObservationKeys( {
+          taxon: explicitTaxon,
+          owners_identification_from_vision: identificationFromVision,
+        } );
+      }
       const savedObservation = await saveObservation(
         getCurrentObservation( ),
         cameraRollUris,
         realm,
+        { locationInBackground: true },
       );
-      // Same rule as sync: default mode skips observations missing a date or location
+      // Same rule as sync: skip observations missing a date or location
       const shouldUpload = !!currentUser
         && isConnected === true
         && !!savedObservation
-        && !( isDefaultMode && savedObservation.missingBasics( ) );
+        && !savedObservation.missingBasics( );
       if ( shouldUpload ) {
         addTotalToolbarIncrements( savedObservation );
         addToUploadQueue( savedObservation.uuid );
@@ -361,7 +625,9 @@ const MatchContainer = ( ) => {
         }
       }
     }
-    exitObservationFlow( );
+    exitObservationFlow( {
+      promptDeleteOriginalPhotos: action === "save" && shouldPromptDeleteOriginalPhotos( ),
+    } );
   };
 
   const taxonIds = otherSuggestions?.map( suggestion => suggestion.taxon.id );
@@ -402,7 +668,7 @@ const MatchContainer = ( ) => {
     isLoading: suggestionsLoading,
     isOffline: offlineAtLastLoad ?? isConnected === false,
     usingOfflineSuggestions,
-    serverFailed: onlineStatus === "error" || onlineStatus === "timed-out",
+    serverFailed: onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_ONLINE_ERROR,
     isFetchingLocation,
     startedWithMissingData: !!startedWithMissingData,
   } );
@@ -452,7 +718,7 @@ const MatchContainer = ( ) => {
       const offline = connected === false;
       setOfflineAtLastLoad( offline );
       if ( offline ) return;
-      retrySuggestions( );
+      refetchSuggestions( );
       refetchMatchV2Data( );
     },
   };
@@ -490,8 +756,8 @@ const MatchContainer = ( ) => {
               suggestionsLoading={suggestionsLoading}
               scrollRef={scrollRef}
               iconicTaxon={iconicTaxon}
-              setIconicTaxon={setIconicTaxon}
-              taxonToSave={taxon}
+              onIconicTaxonChosen={onIconicTaxonChosen}
+              taxonToSave={explicitTaxon}
               onEditPhoto={photoEditingEnabled
                 ? editPhotoInViewer
                 : undefined}
@@ -512,39 +778,6 @@ const MatchContainer = ( ) => {
             if ( !hasPermissions ) navToLocationPicker( );
           },
         } )}
-        {/* eslint-disable i18next/no-literal-string */}
-        {/* eslint-disable react/jsx-one-expression-per-line */}
-        {/* eslint-disable max-len */}
-        {isDebug && (
-          <View className="bg-deeppink text-white p-3">
-            <Heading4 className="text-white">Diagnostics</Heading4>
-            <Body3 className="text-white">
-              Online status:
-              {JSON.stringify( onlineStatus )}
-            </Body3>
-            <Body3 className="text-white">
-              Offline status:
-              {JSON.stringify( offlineStatus )}
-            </Body3>
-            <Body3 className="text-white">
-              Lat/lng:
-              {JSON.stringify( currentObservation?.latitude )}
-              {JSON.stringify( currentObservation?.longitude )}
-            </Body3>
-            <Body3 className="text-white">
-              Using offline suggestions:
-              {JSON.stringify( usingOfflineSuggestions )}
-            </Body3>
-            <Body3 className="text-white">
-              Online error:
-              {JSON.stringify( onlineError?.message )}
-            </Body3>
-            <Body3 className="text-white">
-              Offline error:
-              {JSON.stringify( offlineError?.message )}
-            </Body3>
-          </View>
-        )}
       </BottomInsetViewWrapper>
       <PreMatchLoadingScreen isLoading={suggestionsLoading} />
     </>

@@ -43,7 +43,7 @@ const CustomTabBar = ( { tabs }: Props ) => {
   return (
     <View
       className={classNames(
-        "flex-row bg-white justify-around p-1 m-0",
+        "flex-row bg-white justify-around py-1 px-4 m-0",
       )}
       style={[DROP_SHADOW, { paddingBottom: insets.bottom }]}
       accessibilityRole="tablist"

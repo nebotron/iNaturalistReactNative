@@ -5,6 +5,7 @@ import makeWebshell, {
   HandleLinkPressFeature,
   useAutoheight,
 } from "@formidable-webview/webshell";
+import { useNavigation } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
 import { dismissAnnouncement, searchAnnouncements } from "api/announcements";
 import type { ApiAnnouncement } from "api/types";
@@ -13,8 +14,8 @@ import { View } from "components/styledComponents";
 import type { ComponentProps } from "react";
 import React from "react";
 import { WebView } from "react-native-webview";
+import { openUrlInApp } from "sharedHelpers/inatUrlNavigation";
 import { log } from "sharedHelpers/logger";
-import { openExternalWebBrowser } from "sharedHelpers/util";
 import {
   useAuthenticatedQuery,
   useCurrentUser,
@@ -101,6 +102,7 @@ const Announcements = ( {
   isConnected,
 }: Props ) => {
   const { t } = useTranslation( );
+  const navigation = useNavigation( );
   const queryClient = useQueryClient( );
   const currentUser = useCurrentUser( );
 
@@ -198,7 +200,7 @@ const Announcements = ( {
       testID="announcements-container"
     >
       <AutoheightWebView
-        onDOMLinkPress={target => openExternalWebBrowser( target.uri )}
+        onDOMLinkPress={target => openUrlInApp( target.uri, navigation )}
         originWhitelist={["*"]}
         source={{ html: announcementHtml }}
         scrollEnabled={false}

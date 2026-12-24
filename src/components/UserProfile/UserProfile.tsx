@@ -3,7 +3,8 @@ import type { ErrorWithResponse, INatApiError } from "api/error";
 import { fetchRelationships } from "api/relationships";
 import type { ApiRelationship, ApiUser } from "api/types";
 import { fetchRemoteUser } from "api/users";
-import { OBSERVATIONS_TAB, SPECIES_TAB } from "appConstants/tabs";
+import { IDENTIFICATIONS_TAB, OBSERVATIONS_TAB, SPECIES_TAB } from "appConstants/tabs";
+import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import LoginSheet from "components/MyObservations/LoginSheet";
 import {
   Body2,
@@ -12,18 +13,20 @@ import {
   Heading4,
   INatIconButton,
   List2,
+  NewCommunityMemberBadge,
   OverviewCounts,
   ScrollViewWrapper,
   Subheading1,
   UserIcon,
   UserText,
 } from "components/SharedComponents";
-import { View } from "components/styledComponents";
+import { Pressable, View } from "components/styledComponents";
 import type { TabStackScreenProps } from "navigation/types";
 import type { ExploreTab } from "providers/ExploreContext";
 import React, { useCallback, useEffect, useState } from "react";
 import User from "realmModels/User";
 import { formatLongDate } from "sharedHelpers/dateAndTime";
+import { isNewCommunityMember } from "sharedHelpers/isNewCommunityMember";
 import {
   useAuthenticatedQuery,
   useCurrentUser,
@@ -42,12 +45,13 @@ const UserProfile = ( ) => {
   const navigation = useNavigation <TabStackScreenProps<"UserProfile">["navigation"]>( );
   const currentUser = useCurrentUser( );
   const { params } = useRoute<TabStackScreenProps<"UserProfile">["route"]>();
-  const { userId, login } = params;
+  const { userId: paramUserId, login } = params;
   const [showLoginSheet, setShowLoginSheet] = useState( false );
   const [showUnfollowSheet, setShowUnfollowSheet] = useState( false );
+  const [mediaViewerVisible, setMediaViewerVisible] = useState( false );
   const { t, i18n } = useTranslation( );
 
-  const fetchId = userId || login;
+  const fetchId = paramUserId || login;
   const {
     data: remoteUser, isError, error, refetch: refetchUser,
   }: {
@@ -64,6 +68,8 @@ const UserProfile = ( ) => {
   );
 
   const user = remoteUser || null;
+  // Profiles opened by login (e.g. @mentions) have no userId param
+  const userId = user?.id ?? paramUserId;
 
   const relationshipsQueryKey = ["fetchRelationships", user?.login];
 
@@ -136,6 +142,8 @@ const UserProfile = ( ) => {
 
   const onSpeciesPressed = ( ) => exploreUser( SPECIES_TAB );
 
+  const onIdentificationsPressed = ( ) => exploreUser( IDENTIFICATIONS_TAB );
+
   const onJournalPostsPressed = ( ) => {
     navigation.navigate( "Journal", {
       userIcon: User.uri( user ),
@@ -150,8 +158,20 @@ const UserProfile = ( ) => {
         className="items-center"
         testID={`UserProfile.${userId}`}
       >
-        <UserIcon uri={User.uri( user )} large />
-        <Heading1 className="mt-3" selectable>{user?.login}</Heading1>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t( "View-photo" )}
+          disabled={!user.icon_url}
+          onPress={( ) => setMediaViewerVisible( true )}
+        >
+          <UserIcon uri={User.uri( user )} large />
+        </Pressable>
+        <View className="flex-row items-center mt-3">
+          <Heading1 selectable>{user?.login}</Heading1>
+          {isNewCommunityMember( user ) && (
+            <NewCommunityMemberBadge testID="UserProfile.NewCommunityMemberBadge" />
+          )}
+        </View>
         <Subheading1 className="mt-1">{user.name}</Subheading1>
         {( user?.roles || [] ).indexOf( "admin" ) >= 0 && (
           <Heading4 className="mt-1">
@@ -165,6 +185,7 @@ const UserProfile = ( ) => {
           : user}
         onObservationPressed={onObservationPressed}
         onSpeciesPressed={onSpeciesPressed}
+        onIdentificationsPressed={onIdentificationsPressed}
         onJournalPostsPressed={onJournalPostsPressed}
       />
       <View className="mx-3">
@@ -236,6 +257,11 @@ const UserProfile = ( ) => {
           </Body2>
         )} */}
       </View>
+      <MediaViewerModal
+        showModal={mediaViewerVisible}
+        onClose={( ) => setMediaViewerVisible( false )}
+        photos={[{ url: User.originalUri( user ) }]}
+      />
       {showLoginSheet && <LoginSheet setShowLoginSheet={setShowLoginSheet} />}
       {showUnfollowSheet && (
         <UnfollowSheet

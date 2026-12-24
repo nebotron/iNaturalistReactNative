@@ -1,12 +1,11 @@
 import classnames from "classnames";
 import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import {
+  CachedImage,
   IconicTaxonIcon,
   PhotoCount,
 } from "components/SharedComponents";
-import {
-  Image, Pressable, View,
-} from "components/styledComponents";
+import { Pressable, View } from "components/styledComponents";
 import React, { useEffect, useState } from "react";
 import { Image as RNImage } from "react-native";
 import Photo from "realmModels/Photo";
@@ -51,6 +50,9 @@ const PhotosLayout = <T extends PhotosLayoutTaxonPhoto>( {
     || Photo.getLocalPhotoUri( observationPhotos[0]?.localFilePath )
     || undefined;
 
+  // Measured up front rather than from the rendered photo's onLoad: the
+  // component renders an empty placeholder until displayPortraitLayout is
+  // known, so nothing that depends on the image having rendered can resolve it.
   useEffect( ( ) => {
     const checkImageOrientation = async ( ) => {
       if ( observationPhotoUri ) {
@@ -124,11 +126,10 @@ const PhotosLayout = <T extends PhotosLayoutTaxonPhoto>( {
         layoutClasses?.observationPhotoClass,
       )}
     >
-      <Image
+      <CachedImage
         testID="MatchScreen.ObsPhoto"
-        source={{ uri: Photo.displayLargePhoto( observationPhotoUri ) }}
+        source={{ uri: Photo.displayOriginalPhoto( observationPhotoUri ) }}
         className="w-full h-full"
-        accessibilityIgnoresInvertColors
       />
       {count > 1 && (
         <View className="absolute bottom-5 left-5">
@@ -155,13 +156,12 @@ const PhotosLayout = <T extends PhotosLayoutTaxonPhoto>( {
             layoutClasses?.taxonPhotoClass,
           )}
         >
-          <Image
+          <CachedImage
             testID={`TaxonDetails.photo.${photo.id}`}
             className="w-full h-full"
             source={{
               uri: Photo.displayMediumPhoto( photo.url ),
             }}
-            accessibilityIgnoresInvertColors
           />
         </Pressable>
       ) )}

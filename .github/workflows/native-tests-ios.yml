@@ -1,0 +1,26 @@
+##
+# Runs the native unit tests in ios/tests (ios/tests/run.sh) on a Mac, on
+# every push and pull request that changes native code. They run again at the
+# start of each TestFlight build (testflight-ios-build.yml), which fails
+# before uploading if they do.
+##
+name: Native tests (iOS)
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/native-tests-ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/native-tests-ios.yml"
+  workflow_dispatch:
+
+jobs:
+  native-tests:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+    - name: Run the native unit tests
+      run: ios/tests/run.sh

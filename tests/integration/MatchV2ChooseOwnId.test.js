@@ -97,7 +97,7 @@ beforeEach( ( ) => {
     return result;
   } );
   inatjs.taxa.fetch.mockResolvedValue( taxaResponse( [TAXA.cupPlant] ) );
-  inatjs.search.mockResolvedValue( makeResponse( [{ taxon: MONARCH }] ) );
+  inatjs.taxa.search.mockResolvedValue( makeResponse( [MONARCH] ) );
 } );
 
 afterEach( ( ) => {
@@ -223,7 +223,7 @@ describe( "choosing your own ID on Match V2", ( ) => {
   it( "replaces the pick from the header's pencil", async ( ) => {
     await showMatch( );
     await chooseMonarch( );
-    inatjs.search.mockResolvedValue( makeResponse( [{ taxon: TAXA.silphium }] ) );
+    inatjs.taxa.search.mockResolvedValue( makeResponse( [TAXA.silphium] ) );
     await actor.press( screen.getByTestId( "MatchV2.editId" ) );
     await pickInSearch( TAXA.silphium );
     expect( await shownTaxon( TAXA.silphium.id ) ).toBeVisible( );
@@ -256,9 +256,9 @@ describe( "choosing your own ID on Match V2", ( ) => {
     } );
     const { currentRoute, uuid } = await showMatch( );
     await world.setNetwork( false );
-    inatjs.search.mockClear( );
+    inatjs.taxa.search.mockClear( );
     await chooseMonarch( );
-    expect( inatjs.search ).not.toHaveBeenCalled( );
+    expect( inatjs.taxa.search ).not.toHaveBeenCalled( );
     await actor.press( screen.getByText( "SAVE" ) );
     await waitFor( ( ) => expect( currentRoute( ).name ).toBe( "TabNavigator" ) );
     expect( savedObservation( uuid ) ).toMatchObject( {

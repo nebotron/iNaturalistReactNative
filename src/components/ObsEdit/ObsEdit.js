@@ -1,10 +1,15 @@
 // @flow
 
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { SharedStackViewWrapper } from "components/SharedComponents/ViewWrapper";
 import { View } from "components/styledComponents";
 import type { Node } from "react";
-import React, { useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Animated } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import shouldFetchObservationLocation from "sharedHelpers/shouldFetchObservationLocation";
@@ -13,11 +18,14 @@ import {
   useLocationPermission,
 } from "sharedHooks";
 import useObservationLocation from "sharedHooks/useObservationLocation";
+import { selectAutomaticUpdatesAreUnsaved } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 
 import BottomButtonsContainer from "./BottomButtonsContainer";
 import EvidenceSectionContainer from "./EvidenceSectionContainer";
+import useMultiObsCreateFlowAutomation from "./hooks/useMultiObsCreateFlowAutomation";
+import useMultiObsSaveAndAdvance from "./hooks/useMultiObsSaveAndAdvance";
 import IdentificationSection from "./IdentificationSection";
 import MultipleObservationsArrows from "./MultipleObservationsArrows";
 import MultipleObservationsUploadStatus from "./MultipleObservationsUploadStatus";
@@ -39,10 +47,12 @@ const ObsEdit = ( ): Node => {
   const savedOrUploadedMultiObsFlow = useStore( state => state.savedOrUploadedMultiObsFlow );
   const [passesEvidenceTest, setPassesEvidenceTest] = useState( false );
   const [resetScreen, setResetScreen] = useState( false );
+  // Whether the location being fetched is one the user asked for by granting
+  // permission here, rather than one the app is filling in by itself
+  const [userRequestedLocation, setUserRequestedLocation] = useState( false );
   const [needLocation, setNeedLocation] = useState(
     shouldFetchObservationLocation( currentObservation ),
   );
-  const isFocused = useIsFocused( );
   const currentUser = useCurrentUser( );
   const {
     hasPermissions: hasLocationPermission,
@@ -50,15 +60,37 @@ const ObsEdit = ( ): Node => {
     requestPermissions: requestLocationPermission,
   } = useLocationPermission( );
 
-  const fadeAnim = React.useRef( new Animated.Value( 1 ) ).current;
+  const fadeAnim = useRef( new Animated.Value( 1 ) ).current;
+  const hadObservationRef = useRef( !!currentObservation );
 
-  const fade = () => {
+  const fade = useCallback( ( ) => {
+    fadeAnim.stopAnimation( );
+    fadeAnim.setValue( 0 );
     Animated.timing( fadeAnim, {
       toValue: 1,
       duration: 250,
       useNativeDriver: true,
-    } ).start( fadeAnim.setValue( 0 ) );
-  };
+    } ).start( );
+  }, [fadeAnim] );
+
+  useEffect( ( ) => {
+    // If currentObservation was briefly null (e.g. index out of bounds after
+    // upload), the form unmounts while opacity is 0 and stays invisible on remount.
+    if ( !hadObservationRef.current && currentObservation ) {
+      fadeAnim.stopAnimation( );
+      fadeAnim.setValue( 1 );
+    }
+    hadObservationRef.current = !!currentObservation;
+  }, [currentObservation, fadeAnim] );
+
+  useEffect( ( ) => {
+    const unsubscribe = navigation.addListener( "focus", ( ) => {
+      // If a multi-observation transition was interrupted by pushing another
+      // screen, opacity can stay at 0; refocusing must show the form again.
+      fadeAnim.setValue( 1 );
+    } );
+    return unsubscribe;
+  }, [navigation, fadeAnim] );
 
   const animatedStyle = {
     flex: 1,
@@ -75,9 +107,12 @@ const ObsEdit = ( ): Node => {
 
   useEffect( ( ) => {
     if ( userLocation?.latitude ) {
-      updateObservationKeys( userLocation );
+      updateObservationKeys(
+        userLocation,
+        userRequestedLocation || selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ),
+      );
     }
-  }, [userLocation, updateObservationKeys] );
+  }, [userLocation, updateObservationKeys, userRequestedLocation] );
 
   useEffect( ( ) => {
     resetUploadObservationsSlice( );
@@ -91,6 +126,18 @@ const ObsEdit = ( ): Node => {
   const latitude = currentObservation?.privateLatitude || currentObservation?.latitude;
   const longitude = currentObservation?.privateLongitude || currentObservation?.longitude;
   const hasLocation = latitude && longitude;
+
+  const {
+    saveAndAdvance,
+  } = useMultiObsSaveAndAdvance( {
+    transitionAnimation: fade,
+  } );
+
+  useMultiObsCreateFlowAutomation( {
+    currentObservation,
+    isFetchingLocation,
+  } );
+
   const onLocationPress = ( ) => {
     if ( !hasLocation && !hasLocationPermission ) {
       requestLocationPermission( );
@@ -98,8 +145,6 @@ const ObsEdit = ( ): Node => {
       navToLocationPicker( );
     }
   };
-
-  if ( !isFocused ) return null;
 
   // This should never, ever happen
   if ( currentObservation?.user && currentUser && currentUser.id !== currentObservation.user.id ) {
@@ -144,6 +189,8 @@ const ObsEdit = ( ): Node => {
                 />
                 <IdentificationSection
                   currentObservation={currentObservation}
+                  hasLocation={hasLocation}
+                  onLocationPress={onLocationPress}
                   resetScreen={resetScreen}
                   setResetScreen={setResetScreen}
                   updateObservationKeys={updateObservationKeys}
@@ -156,23 +203,23 @@ const ObsEdit = ( ): Node => {
             </View>
           )}
         </KeyboardAwareScrollView>
-        {savedOrUploadedMultiObsFlow && <MultipleObservationsUploadStatus />}
-        {currentObservation && (
-          <BottomButtonsContainer
-            currentObservation={currentObservation}
-            currentObservationIndex={currentObservationIndex}
-            observations={observations}
-            passesEvidenceTest={passesEvidenceTest}
-            setCurrentObservationIndex={setCurrentObservationIndex}
-            transitionAnimation={fade}
-          />
-        )}
       </SharedStackViewWrapper>
+      {savedOrUploadedMultiObsFlow && <MultipleObservationsUploadStatus />}
+      {currentObservation && (
+        <BottomButtonsContainer
+          currentObservation={currentObservation}
+          passesEvidenceTest={passesEvidenceTest}
+          saveAndAdvance={saveAndAdvance}
+        />
+      )}
       {renderLocationPermissionGate( {
         // If the user grants location permission while on this screen,
         // we want to start watching the location no matter how the observation
         // was created (camera, sound recorder, etc.)
-        onPermissionGranted: ( ) => setNeedLocation( true ),
+        onPermissionGranted: ( ) => {
+          setUserRequestedLocation( true );
+          setNeedLocation( true );
+        },
         // If the user does not give location permissions in any form,
         // navigate to the location picker (if granted we just continue fetching the location)
         onModalHide: ( ) => {

@@ -106,7 +106,9 @@ const MyObservationsGroupedByIconicTaxaView = ( {
     sortBy: observationsSort,
   } );
 
-  const { unsyncedByCategory, uploadsByCategory } = usePinnedObservationsByIconicTaxon( );
+  const { unsyncedByCategory, uploadsByCategory } = usePinnedObservationsByIconicTaxon(
+    observationsSort,
+  );
 
   // Loaded tiles have hydrated into Realm, so held uploads are placed by reading where each
   // falls in the server's order from there
