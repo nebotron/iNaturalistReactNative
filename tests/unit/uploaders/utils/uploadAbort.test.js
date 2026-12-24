@@ -20,6 +20,21 @@ describe( "createUploadAbortController", ( ) => {
     expect( onTimeout ).toHaveBeenCalledTimes( 1 );
   } );
 
+  it( "does not spend the budget on time the app was suspended", ( ) => {
+    const { signal } = createUploadAbortController( undefined, TIMEOUT_MS, ( ) => {} );
+    jest.advanceTimersByTime( 10_000 );
+
+    // Suspended for an hour: no timer runs, then whatever is overdue fires once
+    jest.setSystemTime( Date.now( ) + 60 * 60 * 1000 );
+    jest.runOnlyPendingTimers( );
+    expect( signal.aborted ).toBe( false );
+
+    jest.advanceTimersByTime( TIMEOUT_MS - 20_000 );
+    expect( signal.aborted ).toBe( false );
+    jest.advanceTimersByTime( 10_000 );
+    expect( signal.aborted ).toBe( true );
+  } );
+
   it( "does not abort a sibling upload when one upload times out", ( ) => {
     const session = new AbortController( );
     // The older upload is 9s from its deadline when the younger one expires,

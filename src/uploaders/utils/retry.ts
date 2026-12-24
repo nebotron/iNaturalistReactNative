@@ -1,4 +1,5 @@
 import { INatApiError } from "api/error";
+import { AppState } from "react-native";
 import { getTunable } from "sharedHelpers/tunableParams";
 
 const RETRY_DELAY_MS = 5000;
@@ -26,13 +27,21 @@ function isRetryableError( error: unknown, options: RetryOptions ): boolean {
 }
 
 async function withRetry<T>( fn: () => Promise<T>, options: RetryOptions = {} ): Promise<T> {
-  for ( let attempt = 0; ; attempt += 1 ) {
+  let attempt = 0;
+  for ( ; ; ) {
     try {
       // eslint-disable-next-line no-await-in-loop
       return await fn();
     } catch ( error ) {
-      if ( attempt >= MAX_RETRIES || !isRetryableError( error, options ) ) {
-        throw error;
+      if ( !isRetryableError( error, options ) ) throw error;
+      // iOS drops connections when it suspends the app, so losing one in the
+      // background says nothing about the request. The caller's abort signal
+      // still ends an upload that keeps failing there.
+      const droppedInBackground = !( error instanceof INatApiError )
+        && AppState.currentState === "background";
+      if ( !droppedInBackground ) {
+        if ( attempt >= MAX_RETRIES ) throw error;
+        attempt += 1;
       }
       const delay = RETRY_DELAY_MS + Math.random() * RETRY_JITTER_MS;
       // eslint-disable-next-line no-await-in-loop

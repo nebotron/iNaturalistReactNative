@@ -473,7 +473,12 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
         Photo.getLocalPhotoUri( observationPhoto.photo?.localFilePath ) === uri
           ? {
             ...observationPhoto,
-            photo: { ...observationPhoto.photo, localFilePath: newLocalFilePath },
+            photo: {
+              ...observationPhoto.photo,
+              localFilePath: newLocalFilePath,
+              // So the uploader sends the edited file even if the old one was sent
+              _updated_at: new Date( ),
+            },
           }
           : observationPhoto
       ) ),

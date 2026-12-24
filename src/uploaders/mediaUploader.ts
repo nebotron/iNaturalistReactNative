@@ -230,6 +230,20 @@ async function processMediaOperations(
   );
 }
 
+// How long after uploading a photo or sound its server copy can still be
+// attached. Older ones are sent again, in case the server has since discarded a
+// file that was never attached to anything.
+const REUSE_UPLOADED_MEDIA_MS = 24 * 60 * 60 * 1000;
+
+// Whether an earlier attempt already got this file to the server, so it only
+// needs attaching. Otherwise an observation interrupted partway starts over on
+// every retry, and one with many photos may never finish on a slow connection.
+const isAlreadyUploaded = ( media?: RealmPhoto | RealmSound | null ): boolean => {
+  if ( media?.id == null || !media._synced_at ) return false;
+  if ( media._updated_at && media._synced_at <= media._updated_at ) return false;
+  return Date.now( ) - media._synced_at.getTime( ) < REUSE_UPLOADED_MEDIA_MS;
+};
+
 const filterMediaForUpload = ( observation: RealmObservation ): {
   unsyncedPhotos: RealmPhoto[];
   unsyncedSounds: RealmSound[];
@@ -237,6 +251,7 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
   modifiedObservationPhotos: RealmObservationPhoto[];
   modifiedPhotosNeedingReupload: RealmPhoto[];
   unsyncedObservationSounds: RealmObservationSound[];
+  alreadyUploadedCount: number;
 } => {
   const hasPhotos = observation?.observationPhotos?.length > 0;
 
@@ -246,7 +261,7 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
     : [];
 
   // extract the actual photo objects
-  const unsyncedPhotos = unsyncedObservationPhotos?.map( op => {
+  const photosToAttach = unsyncedObservationPhotos?.map( op => {
     try {
       return op.photo;
     } catch ( accessError ) {
@@ -255,10 +270,11 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
       }
       return null;
     }
-  } ).filter( photo => {
+  } );
+  const unsyncedPhotos = photosToAttach.filter( photo => {
     // Skip photos with no uploadable local URI — trying to upload them would
     // hang because there is no file to read
-    if ( !photo ) return false;
+    if ( !photo || isAlreadyUploaded( photo ) ) return false;
     return Photo.getLocalPhotoUri( photo.localFilePath ) != null;
   } ).flat() as RealmPhoto[];
 
@@ -279,7 +295,7 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
     : [];
 
   // extract the actual sound objects
-  const unsyncedSounds = unsyncedObservationSounds?.map( os => {
+  const soundsToAttach = unsyncedObservationSounds?.map( os => {
     try {
       return os.sound;
     } catch ( accessError ) {
@@ -288,10 +304,13 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
       }
       return null;
     }
-  } ).filter(
+  } );
+  const unsyncedSounds = soundsToAttach.filter(
     // Sounds already on the server with no local file (e.g. moved over from another
     // observation) only need attaching
-    sound => sound && Sound.getLocalSoundUri( sound.file_url ) != null,
+    sound => sound
+      && !isAlreadyUploaded( sound )
+      && Sound.getLocalSoundUri( sound.file_url ) != null,
   ).flat() as RealmSound[];
 
   return {
@@ -301,6 +320,8 @@ const filterMediaForUpload = ( observation: RealmObservation ): {
     modifiedObservationPhotos,
     modifiedPhotosNeedingReupload,
     unsyncedObservationSounds,
+    alreadyUploadedCount: [...photosToAttach, ...soundsToAttach]
+      .filter( isAlreadyUploaded ).length,
   };
 };
 
@@ -452,6 +473,10 @@ async function uploadObservationMedia(
   await removeUnsyncedPhotosWithMissingFiles( observation, realm );
 
   const mediaItems = filterMediaForUpload( observation );
+
+  // The progress total counts sending these files, which is already done
+  const evidenceProgress = trackEvidenceUpload( observation.uuid );
+  for ( let i = 0; i < mediaItems.alreadyUploadedCount; i += 1 ) evidenceProgress.uploaded( );
 
   // Create operations for just uploads (upload=true)
   const operations = createMediaOperations( mediaItems, null, true );
