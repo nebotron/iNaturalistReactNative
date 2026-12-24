@@ -39,6 +39,10 @@ class User extends Realm.Object {
     return User.uri( user )?.replace( "medium", "thumb" );
   }
 
+  static originalUri( user?: { icon_url?: string | null } ) {
+    return User.uri( user )?.replace( "medium", "original" );
+  }
+
   static currentUser( realm: Realm ): RealmUser | undefined {
     return realm.objects<RealmUser>( "User" ).filtered( "signedIn == true" )[0];
   }
