@@ -90,4 +90,40 @@ describe( "clearSyncedMediaForUpload", ( ) => {
     expect( unlink ).toHaveBeenCalledTimes( 1 );
     expect( unlink ).toHaveBeenCalledWith( `${photoUploadPath}/stale.jpg` );
   } );
+
+  // Editing a photo leaves its observation photo's _synced_at alone
+  it( "preserves an uploaded photo's edit until it's uploaded too", async ( ) => {
+    const savePhoto = ( name, observationSyncedAt ) => global.realm.create( "Observation", {
+      uuid: name,
+      _synced_at: observationSyncedAt,
+      _updated_at: new Date( 2000 ),
+      observationPhotos: [{
+        uuid: `${name}-photo`,
+        _synced_at: new Date( 1000 ),
+        photo: {
+          id: 1,
+          localFilePath: `photoUploads/${name}.jpg`,
+          cropOriginalLocalFilePath: `photoUploads/${name}-original.jpg`,
+        },
+      }],
+    } );
+    global.realm.write( ( ) => {
+      savePhoto( "edited", new Date( 1000 ) );
+      savePhoto( "uploaded", new Date( 3000 ) );
+    } );
+    readDir.mockResolvedValueOnce( [
+      uploadFile( "edited.jpg" ),
+      uploadFile( "edited-original.jpg" ),
+      uploadFile( "uploaded.jpg" ),
+      uploadFile( "uploaded-original.jpg" ),
+    ] );
+
+    await clearSyncedMediaForUpload( global.realm );
+    global.realm.write( ( ) => global.realm.deleteAll( ) );
+
+    expect( unlink.mock.calls.flat( ) ).toEqual( [
+      `${photoUploadPath}/uploaded.jpg`,
+      `${photoUploadPath}/uploaded-original.jpg`,
+    ] );
+  } );
 } );

@@ -14,6 +14,7 @@ import {
   soundUploadPath,
   videoLibraryPath,
 } from "appConstants/paths";
+import { UNSYNCED_FILTER } from "realmModels/Observation";
 import { CROP_SOURCE_TTL_MS } from "sharedHelpers/ensureLocalImageForCrop";
 import { persistedPreloadFileNames } from "sharedHelpers/persistedPreloads";
 import removeAllFilesFromDirectory from "sharedHelpers/removeAllFilesFromDirectory";
@@ -107,9 +108,11 @@ const clearComputerVisionPhotos = async ( ) => {
 
 const clearSyncedMediaForUpload = async realm => {
 // Clean out photos
+  // Every unsynced observation, not just ones with a new photo: an edited photo
+  // that was uploaded before keeps its observation photo's _synced_at
   const unsyncedObservationsWithPhotos: RealmObservation[] = realm
     .objects( "Observation" )
-    .filtered( "observationPhotos._synced_at == nil" );
+    .filtered( UNSYNCED_FILTER );
   const unsyncedPhotoFileNames = unsyncedObservationsWithPhotos
     .map( observation => observation.observationPhotos.map(
       op => [
