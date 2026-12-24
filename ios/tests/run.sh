@@ -15,6 +15,13 @@ flags=( -fobjc-arc -fmodules -I "$src" )
 frameworks=( -framework Foundation -framework AVFoundation )
 status=0
 shopt -s nullglob
+# Its test replaces the BackgroundTasks classes, which macOS lacks, so check it
+# against the real ones here
+echo "== ContinuedTask.h against the iOS SDK"
+if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new -fobjc-arc \
+  -fmodules -target arm64-apple-ios15.1 -include "$src/ContinuedTask.h" -x objective-c /dev/null; then
+  status=1
+fi
 for test in *Test.m *Test.mm; do
   [[ -n "${1:-}" && "$test" != *"$1"* ]] && continue
   name=${test%.*}

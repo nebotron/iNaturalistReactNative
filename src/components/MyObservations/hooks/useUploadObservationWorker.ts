@@ -30,6 +30,7 @@ import {
 } from "stores/createUploadObservationsSlice";
 import useStore from "stores/useStore";
 import uploadObservation from "uploaders/observationUploader";
+import beginContinuedUpload from "uploaders/utils/continuedUpload";
 import handleUploadError, { RECOVERY_BY } from "uploaders/utils/errorHandling";
 import { persistObservationUploadError } from "uploaders/utils/persistUploadError";
 import {
@@ -179,6 +180,15 @@ const useUploadObservationWorker = ( ) => {
       endActiveBackgroundTask( );
     };
   }, [endActiveBackgroundTask, startBackgroundTaskIfNeeded, uploadStatus] );
+
+  // Has to be asked for while the app is still in the foreground, so when
+  // uploads start rather than when the app leaves the screen
+  useEffect(
+    ( ) => ( uploadStatus === UPLOAD_IN_PROGRESS
+      ? beginContinuedUpload( )
+      : undefined ),
+    [uploadStatus],
+  );
 
   const uploadObservationAndCatchError = useCallback( async ( observation: RealmObservation ) => {
     const { uuid } = observation;
