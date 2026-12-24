@@ -24,6 +24,11 @@ type OnMiss = ( reason: string ) => void;
 
 // The Exif segment is at most 64KB and sits right after SOI (and maybe JFIF).
 const JPEG_HEADER_BYTES = 128 * 1024;
+// The Exif and maker note tags come at the start of the segment, ahead of the
+// thumbnail that fills most of it. react-native-fs hands bytes over as base64,
+// decoded in JS, and base64 decoding was 24% of samples in the bursts of high
+// CPU use Dec 22-24 (cpu_profile doesn't name what asked for it).
+const FIRST_READ_BYTES = 16 * 1024;
 
 // The Exif IFD's MakerNote entry of the TIFF block at `base`, and the
 // block's byte order, or why there is none.
@@ -143,40 +148,71 @@ function heifExifLocation(
   return null;
 }
 
-// The Exif TIFF block of a JPEG or HEIF: the bytes holding it and where in
-// them it starts, or null after reporting why to `miss`.
-async function readExifTiff(
+// Parses up to `length` bytes at `position`. Only the first few are read unless
+// parsing them ran past their end.
+async function parseSlice<T>(
+  readSlice: SliceReader,
+  length: number,
+  position: number,
+  parse: ( bytes: Bytes ) => T,
+): Promise<T> {
+  const maxLength = Math.min( length, JPEG_HEADER_BYTES );
+  const start = new Bytes( await readSlice( Math.min( maxLength, FIRST_READ_BYTES ), position ) );
+  const parsed = parse( start );
+  if ( !start.overran || maxLength <= FIRST_READ_BYTES ) return parsed;
+  return parse( new Bytes( await readSlice( maxLength, position ) ) );
+}
+
+// What `parse` makes of a JPEG's or HEIF's Exif, given the bytes holding its
+// TIFF block and where in them that starts, or null after reporting why there
+// is none to `miss`. Both can be called again once more of the file is read;
+// the last call counts.
+async function parseExif<T>(
   readSlice: SliceReader,
   fileSize: number,
   miss: ( reason: string ) => null,
-): Promise<{ bytes: Bytes; base: number } | null> {
-  const bytes = new Bytes( await readSlice( Math.min( JPEG_HEADER_BYTES, fileSize ), 0 ) );
-  if ( bytes.u16be( 0 ) !== 0xffd8 ) {
-    // A HEIF (an iPhone's .HEIC, Canon's .HIF) keeps its Exif as an item
-    // located by the meta box.
-    const top = boxes( bytes, 0, bytes.length );
-    const meta = top[0]?.type === "ftyp" && top.find( box => box.type === "meta" );
-    if ( !meta ) return miss( "not_jpeg_or_heif" );
-    const location = heifExifLocation( bytes, meta );
-    if ( !location ) return miss( "heif_without_exif" );
-    const exif = new Bytes( await readSlice(
-      Math.min( location.length, JPEG_HEADER_BYTES, fileSize - location.offset ),
-      location.offset,
-    ) );
-    // The item starts with the offset of the TIFF header past these 4 bytes.
-    return { bytes: exif, base: 4 + exif.u32be( 0 ) };
-  }
-  let pos = 2;
-  while ( pos + 4 <= bytes.length && bytes.u8( pos ) === 0xff ) {
-    const marker = bytes.u8( pos + 1 );
-    const length = bytes.u16be( pos + 2 );
-    if ( marker === 0xda || length < 2 ) return miss( "no_exif_segment" );
-    if ( marker === 0xe1 && bytes.text( pos + 4, 6 ) === "Exif" ) {
-      return { bytes, base: pos + 10 };
+  parse: ( bytes: Bytes, base: number ) => T,
+): Promise<T | null> {
+  const found = await parseSlice( readSlice, fileSize, 0, bytes => {
+    if ( bytes.u16be( 0 ) !== 0xffd8 ) {
+      // A HEIF (an iPhone's .HEIC, Canon's .HIF) keeps its Exif as an item
+      // located by the meta box.
+      const top = boxes( bytes, 0, bytes.length );
+      if ( top[0]?.type !== "ftyp" ) return miss( "not_jpeg_or_heif" );
+      const meta = top.find( box => box.type === "meta" );
+      if ( !meta ) {
+        // boxes() leaves out one that runs past the end
+        bytes.overran = true;
+        return miss( "not_jpeg_or_heif" );
+      }
+      const exifItem = heifExifLocation( bytes, meta );
+      return exifItem
+        ? { exifItem }
+        : miss( "heif_without_exif" );
     }
-    pos += 2 + length;
-  }
-  return miss( "no_exif_segment" );
+    let pos = 2;
+    while ( pos + 4 <= bytes.length && bytes.u8( pos ) === 0xff ) {
+      const marker = bytes.u8( pos + 1 );
+      const length = bytes.u16be( pos + 2 );
+      if ( marker === 0xda || length < 2 ) return miss( "no_exif_segment" );
+      if ( marker === 0xe1 && bytes.text( pos + 4, 6 ) === "Exif" ) {
+        return { parsed: parse( bytes, pos + 10 ) };
+      }
+      pos += 2 + length;
+    }
+    if ( pos + 4 > bytes.length ) bytes.overran = true;
+    return miss( "no_exif_segment" );
+  } );
+  if ( !found ) return null;
+  if ( "parsed" in found ) return found.parsed;
+  const { offset, length } = found.exifItem;
+  return parseSlice(
+    readSlice,
+    Math.min( length, fileSize - offset ),
+    offset,
+    // The item starts with the offset of the TIFF header past these 4 bytes.
+    bytes => parse( bytes, 4 + bytes.u32be( 0 ) ),
+  );
 }
 
 // Focus distance in metres from a Canon JPEG's or HEIF's MakerNote ShotInfo.
@@ -185,12 +221,19 @@ export async function readJpegFocusDistance(
   fileSize: number,
   onMiss: OnMiss = ( ) => undefined,
 ): Promise<number | null> {
+  let missed = "";
   const miss = ( reason: string ) => {
-    onMiss( reason );
+    missed = reason;
     return null;
   };
-  const exif = await readExifTiff( readSlice, fileSize, miss );
-  return exif && tiffFocusDistance( exif.bytes, exif.base, miss );
+  const distance = await parseExif(
+    readSlice,
+    fileSize,
+    miss,
+    ( bytes, base ) => tiffFocusDistance( bytes, base, miss ),
+  );
+  if ( distance === null ) onMiss( missed );
+  return distance;
 }
 
 // What an iPhone's maker note says about focus, uncalibrated. Field data and
@@ -255,8 +298,7 @@ export async function readAppleFocusInfo(
   readSlice: SliceReader,
   fileSize: number,
 ): Promise<AppleFocusInfo | null> {
-  const exif = await readExifTiff( readSlice, fileSize, ( ) => null );
-  return exif && appleFocusInfo( exif.bytes, exif.base );
+  return parseExif( readSlice, fileSize, ( ) => null, appleFocusInfo );
 }
 
 export async function readAppleFocusInfoFromFile(
@@ -270,6 +312,12 @@ export async function readAppleFocusInfoFromFile(
   );
 }
 
+// Importing a photo asks for its focus distance for each copy made of it (the
+// upload copy, the original, a crop). Keyed by size and time too, so a file
+// written again is read again.
+const MAX_REMEMBERED_READS = 50;
+const rememberedReads = new Map<string, { distance: number | null; missed?: string }>( );
+
 export async function readFocusDistanceFromFile(
   pathOrUri: string,
   onMiss?: OnMiss,
@@ -280,12 +328,24 @@ export async function readFocusDistanceFromFile(
     return distance;
   }
   const path = stripFilePrefix( pathOrUri );
-  const { size } = await stat( path );
-  return readJpegFocusDistance(
-    ( length, position ) => read( path, length, position, "ascii" ),
-    Number( size ),
-    onMiss,
-  );
+  const { size, mtime } = await stat( path );
+  const key = [path, size, Number( mtime )].join( "|" );
+  let result = rememberedReads.get( key );
+  if ( !result ) {
+    let missed: string | undefined;
+    const distance = await readJpegFocusDistance(
+      ( length, position ) => read( path, length, position, "ascii" ),
+      Number( size ),
+      reason => { missed = reason; },
+    );
+    result = { distance, missed };
+    rememberedReads.set( key, result );
+    if ( rememberedReads.size > MAX_REMEMBERED_READS ) {
+      rememberedReads.delete( rememberedReads.keys( ).next( ).value as string );
+    }
+  }
+  if ( result.missed ) onMiss?.( result.missed );
+  return result.distance;
 }
 
 // The local copy of a photo is re-encoded through ImageIO, which keeps the

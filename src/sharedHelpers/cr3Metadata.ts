@@ -23,12 +23,17 @@ export class Bytes {
 
   readonly length: number;
 
+  // Whether anything past the end was asked for, so what was parsed from these
+  // bytes can't be trusted when they are only the start of a file
+  overran = false;
+
   constructor( data: string ) {
     this.data = data;
     this.length = data.length;
   }
 
   u8( offset: number ): number {
+    if ( offset >= this.length ) this.overran = true;
     return this.data.charCodeAt( offset ) & 0xff;
   }
 
@@ -53,6 +58,7 @@ export class Bytes {
   }
 
   text( offset: number, length: number ): string {
+    if ( offset + length > this.length ) this.overran = true;
     return this.data.slice( offset, offset + length ).split( "\0" )[0].trim( );
   }
 
@@ -133,15 +139,25 @@ export function parseTiff(
   little: boolean | null = tiffIsLittleEndian( bytes, base ),
 ): Map<number, IfdEntry> {
   const entries = new Map<number, IfdEntry>( );
-  if ( base + 8 > bytes.length || little === null ) return entries;
+  if ( base + 8 > bytes.length ) {
+    bytes.overran = true;
+    return entries;
+  }
+  if ( little === null ) return entries;
   const u16 = ( o: number ) => readU16( bytes, o, little );
   const u32 = ( o: number ) => readU32( bytes, o, little );
   const ifd = base + ( ifdOffset ?? u32( base + 4 ) );
-  if ( ifd + 2 > bytes.length ) return entries;
+  if ( ifd + 2 > bytes.length ) {
+    bytes.overran = true;
+    return entries;
+  }
   const count = u16( ifd );
   for ( let i = 0; i < count; i += 1 ) {
     const entry = ifd + 2 + ( 12 * i );
-    if ( entry + 12 > bytes.length ) break;
+    if ( entry + 12 > bytes.length ) {
+      bytes.overran = true;
+      break;
+    }
     const tag = u16( entry );
     const type = u16( entry + 2 );
     const values = u32( entry + 4 );
