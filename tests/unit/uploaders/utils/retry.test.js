@@ -1,4 +1,5 @@
 import { INatApiError } from "api/error";
+import { AppState } from "react-native";
 import withRetry from "uploaders/utils/retry";
 
 const apiError = status => new INatApiError( { status }, status );
@@ -49,6 +50,30 @@ describe( "withRetry", () => {
 
     await expect( settle( withRetry( fn ) ) ).resolves.toBeInstanceOf( INatApiError );
     expect( fn ).toHaveBeenCalledTimes( 4 );
+  } );
+
+  it( "does not count connections dropped in the background as attempts", async () => {
+    const originalState = AppState.currentState;
+    AppState.currentState = "background";
+    const fn = jest.fn();
+    for ( let i = 0; i < 10; i += 1 ) {
+      fn.mockRejectedValueOnce( new Error( "Network request failed" ) );
+    }
+    fn.mockResolvedValueOnce( "ok" );
+
+    await expect( settle( withRetry( fn ) ) ).resolves.toEqual( "ok" );
+    expect( fn ).toHaveBeenCalledTimes( 11 );
+    AppState.currentState = originalState;
+  } );
+
+  it( "still counts server errors in the background", async () => {
+    const originalState = AppState.currentState;
+    AppState.currentState = "background";
+    const fn = jest.fn().mockRejectedValue( apiError( 500 ) );
+
+    await expect( settle( withRetry( fn ) ) ).resolves.toBeInstanceOf( INatApiError );
+    expect( fn ).toHaveBeenCalledTimes( 4 );
+    AppState.currentState = originalState;
   } );
 
   it( "does not retry client errors by default", async () => {

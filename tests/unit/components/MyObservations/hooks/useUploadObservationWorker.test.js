@@ -111,6 +111,38 @@ afterEach( ( ) => {
   }, "clear realm after each useUploadObservationWorker test" );
 } );
 
+describe( "useUploadObservationWorker, for uploads outliving a suspension", ( ) => {
+  it( "doesn't start an observation again while its first attempt is still live", async ( ) => {
+    const observation = birdObservation( { _synced_at: null } );
+    let finishFirstAttempt;
+    uploadObservation.mockImplementation( ( ) => new Promise( resolve => {
+      finishFirstAttempt = resolve;
+    } ) );
+    createObservation( observation );
+    const queryClient = new QueryClient( );
+    const wrapper = ( { children } ) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    renderHook( ( ) => useUploadObservationWorker( ), { wrapper } );
+    const session = {
+      abortController: new AbortController( ),
+      activeUploads: {},
+      uploadQueue: [observation.uuid],
+      uploadStatus: UPLOAD_IN_PROGRESS,
+    };
+    act( ( ) => useStore.setState( session ) );
+    await waitFor( ( ) => expect( uploadObservation ).toHaveBeenCalledTimes( 1 ) );
+
+    const now = jest.spyOn( Date, "now" ).mockReturnValue( Date.now( ) + 60 * 60 * 1000 );
+    act( ( ) => useStore.setState( { ...session, abortController: new AbortController( ) } ) );
+    now.mockRestore( );
+    expect( uploadObservation ).toHaveBeenCalledTimes( 1 );
+
+    await act( async ( ) => finishFirstAttempt( ) );
+    expect( useStore.getState( ).uploadQueue ).toEqual( [] );
+  } );
+} );
+
 describe( "useUploadObservationWorker, for small grid sections", ( ) => {
   it( "records a first-time upload and raises its category's count", async ( ) => {
     const observation = birdObservation( { _synced_at: null } );

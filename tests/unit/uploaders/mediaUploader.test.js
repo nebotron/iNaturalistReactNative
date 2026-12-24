@@ -111,6 +111,47 @@ describe( "mediaUploader", () => {
       expect( uploadedUuids ).toContain( "photo-kept" );
     } );
 
+    it( "only sends what an interrupted attempt hadn't already uploaded", async () => {
+      jest.mocked( exists ).mockResolvedValue( true );
+      const minutesAgo = minutes => new Date( Date.now( ) - minutes * 60_000 );
+      const obsPhoto = ( uuid, photo ) => ( {
+        uuid: `op-${uuid}`,
+        wasSynced: () => false,
+        photo: { uuid, localFilePath: `photoUploads/${uuid}.jpg`, ...photo },
+      } );
+      const observation = {
+        uuid: "obs-uuid-resumed",
+        observationPhotos: [
+          obsPhoto( "never-sent", {} ),
+          obsPhoto( "sent", { id: 1, _synced_at: minutesAgo( 5 ), _updated_at: minutesAgo( 9 ) } ),
+          obsPhoto( "edited-since", {
+            id: 2, _synced_at: minutesAgo( 5 ), _updated_at: minutesAgo( 1 ),
+          } ),
+          obsPhoto( "sent-long-ago", { id: 3, _synced_at: minutesAgo( 60 * 48 ) } ),
+        ],
+        observationSounds: [{
+          uuid: "os-sent",
+          wasSynced: () => false,
+          sound: {
+            uuid: "sound-sent",
+            id: 4,
+            _synced_at: minutesAgo( 5 ),
+            file_url: "file://soundUploads/sent.mp3",
+          },
+        }],
+      };
+
+      const result = await uploadObservationMedia( observation, { api_token: "t" }, {} );
+
+      expect( mockedPrepareMediaForUpload.mock.calls.map( call => call[0].uuid ) )
+        .toEqual( ["never-sent", "edited-since", "sent-long-ago"] );
+      // All of them still get attached
+      expect( result.unsyncedObservationPhotos ).toEqual( observation.observationPhotos );
+      expect( result.unsyncedObservationSounds ).toEqual( observation.observationSounds );
+      expect( mockedTrackEvidenceUpload.mock.results[0].value.uploaded )
+        .toHaveBeenCalledTimes( 5 );
+    } );
+
     it( "should handle empty media arrays", async () => {
       const observation = {
         uuid: "obs-uuid-123",

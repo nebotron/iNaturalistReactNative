@@ -1,3 +1,9 @@
+// The timeout is counted in steps this long. iOS suspends the app soon after it
+// leaves the screen, and a single timer spanning that would come due the moment
+// the app woke, aborting uploads that had only had seconds to run. With short
+// timers, however long a suspension lasts, it uses up at most one step.
+const TIMEOUT_STEP_MS = 5_000;
+
 // An AbortController scoped to a single upload attempt.
 //
 // One upload's timeout aborts only that upload, not every concurrent one. It's
@@ -13,10 +19,19 @@ const createUploadAbortController = (
 ): { signal: AbortSignal; release: ( ) => void } => {
   const controller = new AbortController( );
 
-  const timeoutID = setTimeout( ( ) => {
-    onTimeout( );
-    controller.abort( );
-  }, timeoutMs );
+  let timeoutID: ReturnType<typeof setTimeout>;
+  const countDown = ( remainingMs: number ) => {
+    const stepMs = Math.min( TIMEOUT_STEP_MS, remainingMs );
+    timeoutID = setTimeout( ( ) => {
+      if ( remainingMs > stepMs ) {
+        countDown( remainingMs - stepMs );
+        return;
+      }
+      onTimeout( );
+      controller.abort( );
+    }, stepMs );
+  };
+  countDown( timeoutMs );
 
   let unsubscribe: ( ) => void = ( ) => {};
   if ( sessionSignal?.aborted ) {
