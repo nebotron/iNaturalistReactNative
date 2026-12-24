@@ -11,7 +11,11 @@ import React, {
 import { StyleSheet } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import type { SharedValue } from "react-native-reanimated";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { GestureLock } from "sharedHelpers/gestureLock";
 import {
@@ -26,6 +30,8 @@ const THUMB_SIZE = 20;
 const TRACK_HEIGHT = 4;
 const ROW_HEIGHT = 36;
 const TICK_HEIGHT = 12;
+// How long a followed value has to rest before screen readers are given it
+const SETTLE_MS = 250;
 
 const clamp01 = ( value: number ) => {
   "worklet";
@@ -72,8 +78,10 @@ const styles = StyleSheet.create( {
 } );
 
 interface Props {
-  // Current value, within minimumValue..maximumValue.
-  value: number;
+  // Current value, within minimumValue..maximumValue. A shared value is
+  // followed on the UI thread, so one that changes every frame (the zoom of a
+  // photo being pinched) doesn't re-render the host screen.
+  value: number | SharedValue<number>;
   // Called at most once a frame while dragging. Leave it out when liveValue
   // carries the drag, so the host screen doesn't re-render per frame.
   onChange?: ( value: number ) => void;
@@ -144,8 +152,16 @@ const FineSlider = ( {
     return toPos( toValue( position ) );
   }, [toPos, toValue] );
 
-  const rawPos = useSharedValue( toPos( value ) );
-  const thumbPos = useSharedValue( toPos( value ) );
+  const followed = typeof value === "number"
+    ? undefined
+    : value;
+  // The value as of the last render, or for a followed one, as it last settled
+  const [settledValue, setSettledValue] = useState( minimumValue );
+  const renderedValue = typeof value === "number"
+    ? value
+    : settledValue;
+  const rawPos = useSharedValue( toPos( renderedValue ) );
+  const thumbPos = useSharedValue( toPos( renderedValue ) );
   const lastX = useSharedValue( 0 );
   const isDragging = useSharedValue( false );
   const trackWidthSV = useSharedValue( 0 );
@@ -159,10 +175,30 @@ const FineSlider = ( {
   // drag ends on arrives after isDragging clears, so the thumb then settles
   // on it.
   useEffect( ( ) => {
-    if ( isDragging.get( ) ) return;
+    if ( typeof value !== "number" || isDragging.get( ) ) return;
     rawPos.set( toPos( value ) );
     thumbPos.set( toPos( value ) );
   }, [isDragging, rawPos, thumbPos, toPos, value] );
+
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>( undefined );
+  useEffect( ( ) => ( ) => clearTimeout( settleTimerRef.current ), [] );
+  const handleFollowedChange = useCallback( ( next: number ) => {
+    clearTimeout( settleTimerRef.current );
+    settleTimerRef.current = setTimeout( ( ) => setSettledValue( next ), SETTLE_MS );
+  }, [] );
+
+  // The same for a followed value
+  useAnimatedReaction(
+    ( ) => followed?.get( ),
+    ( next, previous ) => {
+      if ( next === undefined || next === previous ) return;
+      scheduleOnRN( handleFollowedChange, next );
+      if ( isDragging.get( ) ) return;
+      rawPos.set( toPos( next ) );
+      thumbPos.set( toPos( next ) );
+    },
+    [followed, handleFollowedChange, isDragging, rawPos, thumbPos, toPos],
+  );
 
   // Latest callbacks, read when a frame flushes or a drag ends.
   const onChangeRef = useRef( onChange );
@@ -269,7 +305,7 @@ const FineSlider = ( {
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={accessibilityLabel}
-        accessibilityValue={{ min: 0, max: 100, now: Math.round( toPos( value ) * 100 ) }}
+        accessibilityValue={{ min: 0, max: 100, now: Math.round( toPos( renderedValue ) * 100 ) }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={event => {
           const step = event.nativeEvent.actionName === "increment"

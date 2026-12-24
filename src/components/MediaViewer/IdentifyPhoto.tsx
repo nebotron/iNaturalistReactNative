@@ -15,6 +15,7 @@ import React, {
 } from "react";
 import { StyleSheet } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
+import { useDerivedValue } from "react-native-reanimated";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import { clampToCropPanLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { GestureLock } from "sharedHelpers/gestureLock";
@@ -48,13 +49,14 @@ export const clampZoom = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
 export const zoomPosToScale = ( pos: number, minZoom = MIN_ZOOM ) => (
   minZoom * ( maxPhotoZoom( ) / minZoom ) ** pos
 );
-const zoomScaleToPos = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
-  1,
-  Math.max(
-    0,
-    Math.log( clampZoom( scale, minZoom ) / minZoom ) / Math.log( maxPhotoZoom( ) / minZoom ),
-  ),
-);
+const zoomScaleToPos = ( scale: number, minZoom: number, maxZoom: number ) => {
+  "worklet";
+
+  return Math.min(
+    1,
+    Math.max( 0, Math.log( scale / minZoom ) / Math.log( maxZoom / minZoom ) ),
+  );
+};
 
 // Slider positions (0..1) this close to the zoom snap point snap to it.
 const ZOOM_SNAP_THRESHOLD = 0.015;
@@ -304,7 +306,9 @@ const BrightnessSlider = ( {
 );
 
 interface ZoomBrightnessSlidersProps {
-  zoomScale: number;
+  // The photo's zoom scale, which the zoom slider follows without the screen
+  // re-rendering.
+  liveZoomScale: SharedValue<number>;
   brightnessStops: number;
   exposureStopsMin: number;
   exposureStopsMax: number;
@@ -330,7 +334,7 @@ interface ZoomBrightnessSlidersProps {
 
 // The zoom + brightness sliders shown below a photo (not covering it).
 export const ZoomBrightnessSliders = ( {
-  zoomScale,
+  liveZoomScale,
   brightnessStops,
   exposureStopsMin,
   exposureStopsMax,
@@ -345,35 +349,43 @@ export const ZoomBrightnessSliders = ( {
   minZoom = MIN_ZOOM,
   disabled = false,
   gestureLock,
-}: ZoomBrightnessSlidersProps ) => (
-  <View className="px-4 pt-1">
-    <View className="flex-row items-center">
-      <INatIcon name="magnifying-glass" size={18} color={iconColor} />
-      <FineSlider
+}: ZoomBrightnessSlidersProps ) => {
+  const maxZoom = maxPhotoZoom( );
+  const zoomPos = useDerivedValue(
+    ( ) => zoomScaleToPos( liveZoomScale.get( ), minZoom, maxZoom ),
+    [liveZoomScale, maxZoom, minZoom],
+  );
+
+  return (
+    <View className="px-4 pt-1">
+      <View className="flex-row items-center">
+        <INatIcon name="magnifying-glass" size={18} color={iconColor} />
+        <FineSlider
+          disabled={disabled}
+          value={zoomPos}
+          snapValue={zoomSnapScale !== undefined
+            && zoomSnapScale >= minZoom
+            && zoomSnapScale <= maxZoom
+            ? zoomScaleToPos( zoomSnapScale, minZoom, maxZoom )
+            : undefined}
+          snapThreshold={ZOOM_SNAP_THRESHOLD}
+          onChange={onZoomChange}
+          onComplete={onZoomComplete}
+          accessibilityLabel={zoomAccessibilityLabel}
+          gestureLock={gestureLock}
+        />
+      </View>
+      <BrightnessSlider
         disabled={disabled}
-        value={zoomScaleToPos( zoomScale, minZoom )}
-        snapValue={zoomSnapScale !== undefined
-          && zoomSnapScale >= minZoom
-          && zoomSnapScale <= maxPhotoZoom( )
-          ? zoomScaleToPos( zoomSnapScale, minZoom )
-          : undefined}
-        snapThreshold={ZOOM_SNAP_THRESHOLD}
-        onChange={onZoomChange}
-        onComplete={onZoomComplete}
-        accessibilityLabel={zoomAccessibilityLabel}
+        minimumValue={exposureStopsMin}
+        maximumValue={exposureStopsMax}
+        value={brightnessStops}
+        liveValue={brightnessLiveStops}
+        onComplete={onBrightnessComplete}
+        accessibilityLabel={brightnessAccessibilityLabel}
+        iconColor={iconColor}
         gestureLock={gestureLock}
       />
     </View>
-    <BrightnessSlider
-      disabled={disabled}
-      minimumValue={exposureStopsMin}
-      maximumValue={exposureStopsMax}
-      value={brightnessStops}
-      liveValue={brightnessLiveStops}
-      onComplete={onBrightnessComplete}
-      accessibilityLabel={brightnessAccessibilityLabel}
-      iconColor={iconColor}
-      gestureLock={gestureLock}
-    />
-  </View>
-);
+  );
+};

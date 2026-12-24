@@ -213,7 +213,7 @@ const IdentifyView = ( {
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
-    zoomScale,
+    liveZoomScale,
   } = useIdentifyPhotoControls( {
     brightnessKey: currentPhotoUrl,
     applyZoom: scale => photoRef.current?.applyZoom( scale ),
@@ -581,7 +581,7 @@ const IdentifyView = ( {
           buttons below don't jump around between observations. */}
       <ZoomBrightnessSliders
         disabled={!currentPhotoUrl}
-        zoomScale={zoomScale}
+        liveZoomScale={liveZoomScale}
         brightnessStops={brightnessStops}
         exposureStopsMin={EXPOSURE_STOPS_MIN}
         exposureStopsMax={EXPOSURE_STOPS_MAX}

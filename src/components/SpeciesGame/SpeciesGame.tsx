@@ -339,7 +339,7 @@ const SpeciesGame = ( ) => {
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
-    zoomScale,
+    liveZoomScale,
   } = useIdentifyPhotoControls( {
     brightnessKey: currentPhotoUrl ?? undefined,
     applyZoom: scale => photoRef.current?.applyZoom( scale ),
@@ -1315,7 +1315,7 @@ const SpeciesGame = ( ) => {
       {/* Zoom + brightness sliders (below the image, not covering it) */}
       {mediaType === "photo" && (
         <ZoomBrightnessSliders
-          zoomScale={zoomScale}
+          liveZoomScale={liveZoomScale}
           brightnessStops={brightnessStops}
           exposureStopsMin={EXPOSURE_STOPS_MIN}
           exposureStopsMax={EXPOSURE_STOPS_MAX}

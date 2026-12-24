@@ -1,7 +1,7 @@
 import { clampZoom, MIN_ZOOM, zoomPosToScale } from "components/MediaViewer/IdentifyPhoto";
-import {
-  useCallback, useEffect, useRef, useState,
-} from "react";
+import { useCallback, useEffect, useRef } from "react";
+import type { SharedValue } from "react-native-reanimated";
+import { useSharedValue } from "react-native-reanimated";
 import useIdentifyPhotoBrightness from "sharedHooks/useIdentifyPhotoBrightness";
 
 interface Options {
@@ -38,7 +38,10 @@ const useIdentifyPhotoControls = ( {
   skipZoomReset = false,
   minZoom = MIN_ZOOM,
 }: Options = {} ) => {
-  const [zoomScale, setZoomScale] = useState( MIN_ZOOM );
+  // A shared value, which the slider follows on the UI thread, rather than
+  // state: as state, each step of a pinch or drag re-rendered the whole screen
+  // (about 40 renders per photo cropped)
+  const liveZoomScale: SharedValue<number> = useSharedValue( MIN_ZOOM );
 
   const {
     brightness, brightnessStops, liveStops, liveBrightness, handleBrightnessComplete,
@@ -55,21 +58,21 @@ const useIdentifyPhotoControls = ( {
 
   useEffect( ( ) => {
     if ( skipZoomReset ) return;
-    setZoomScale( MIN_ZOOM );
-  }, [brightnessKey, skipZoomReset] );
+    liveZoomScale.set( MIN_ZOOM );
+  }, [brightnessKey, liveZoomScale, skipZoomReset] );
 
   // Keep the zoom slider in sync with pinch/double-tap/subject-framing zoom.
   const handleScaleChange = useCallback( ( scale: number ) => {
-    setZoomScale( clampZoom( scale, minZoomRef.current ) );
+    liveZoomScale.set( clampZoom( scale, minZoomRef.current ) );
     onScaleChangeRef.current?.( scale );
-  }, [] );
+  }, [liveZoomScale] );
 
   // Slider position 0..1 -> scale, driven back into the image.
   const handleZoomChange = useCallback( ( pos: number ) => {
     const scale = zoomPosToScale( pos, minZoomRef.current );
-    setZoomScale( scale );
+    liveZoomScale.set( scale );
     applyZoomRef.current?.( scale );
-  }, [] );
+  }, [liveZoomScale] );
 
   return {
     brightness,
@@ -81,7 +84,7 @@ const useIdentifyPhotoControls = ( {
     handleBrightnessComplete,
     handleScaleChange,
     handleZoomChange,
-    zoomScale,
+    liveZoomScale,
   };
 };
 

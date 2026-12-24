@@ -337,7 +337,7 @@ const ImageCropView = ( {
     handleBrightnessComplete,
     handleScaleChange: syncZoomSlider,
     handleZoomChange,
-    zoomScale,
+    liveZoomScale,
   } = useIdentifyPhotoControls( {
     brightnessKey: brightnessLogKey ?? undefined,
     initialBrightness,
@@ -609,7 +609,7 @@ const ImageCropView = ( {
           buttons can never overlap or hide the (lower) brightness slider. */}
       <View className="bg-[#1c1c1c] pt-1" style={bottomPanelStyle}>
         <ZoomBrightnessSliders
-          zoomScale={zoomScale}
+          liveZoomScale={liveZoomScale}
           brightnessStops={brightnessStops}
           exposureStopsMin={EXPOSURE_STOPS_MIN}
           exposureStopsMax={EXPOSURE_STOPS_MAX}
