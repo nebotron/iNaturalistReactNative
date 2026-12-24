@@ -4,6 +4,7 @@ import {
 import { deviceThumbnailsPath } from "appConstants/paths";
 import { useEffect, useState } from "react";
 import { NativeModules } from "react-native";
+import { MMKV } from "react-native-mmkv";
 import { fileExtension, isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import resizeImage from "sharedHelpers/resizeImage";
@@ -59,7 +60,22 @@ const createThumbnail = ImageCropper?.createThumbnail ?? ( async (
 // days.
 const CACHE_VERSION = 7;
 
-const cacheKey = ( uri: string, maxPixel: number ) => `${uri}:${maxPixel}:v${CACHE_VERSION}`;
+// When this app last edited each Photos asset. An edit changes the photo but
+// not its uri, so the time is part of the cache key, and kept across launches
+// because the thumbnails on disk are.
+const editsStore = new MMKV( { id: "edited-device-photos" } );
+const EDITS_KEY = "editedAt";
+let editedAt = JSON.parse( editsStore.getString( EDITS_KEY ) ?? "{}" ) as Record<string, number>;
+
+// A Photos uri can carry a resource path after the asset's id
+const assetIdOf = ( uri: string ) => uri.match( /^ph:\/\/([^/?]+)/ )?.[1];
+
+const cacheKey = ( uri: string, maxPixel: number, edits = editedAt ) => {
+  const edited = edits[assetIdOf( uri ) ?? ""];
+  return `${uri}:${maxPixel}:v${CACHE_VERSION}${edited
+    ? `:${edited}`
+    : ""}`;
+};
 
 // djb2 → stable hex filename so a photo's thumbnail is reused across scroll
 // recycling and app launches (uris can be long ph:// / file:// paths).
@@ -90,6 +106,15 @@ const invalidationListeners = new Set<( ) => void>( );
 const notifyInvalidation = ( ) => {
   invalidationCount += 1;
   invalidationListeners.forEach( listener => listener( ) );
+};
+
+// Has every thumbnail of a Photos asset regenerated, now that it was edited.
+export const refreshEditedAssetThumbnails = ( uri: string ) => {
+  const assetId = assetIdOf( uri );
+  if ( !assetId ) return;
+  editedAt = { ...editedAt, [assetId]: Date.now( ) };
+  editsStore.set( EDITS_KEY, JSON.stringify( editedAt ) );
+  notifyInvalidation( );
 };
 
 // Cap concurrent native thumbnail generations so a fast scroll through a large
@@ -489,10 +514,13 @@ const useDeviceImageThumbnail = (
   uri: string | undefined,
   maxPixel: number,
 ): string | undefined => {
+  // Read from state, not the module: the compiler keeps the key it computed
+  // until something it can see changes
+  const [edits, setEdits] = useState( editedAt );
   // An animated image is served as itself: a generated thumbnail is a single
   // still frame, so a GIF behind one never plays.
   const key = uri && !isAnimatedImageUri( uri )
-    ? cacheKey( uri, maxPixel )
+    ? cacheKey( uri, maxPixel, edits )
     : null;
   const [resolved, setResolved] = useState<
     { key: string; invalidation: number; uri: string } | null
@@ -504,7 +532,10 @@ const useDeviceImageThumbnail = (
   const [invalidation, setInvalidation] = useState( invalidationCount );
 
   useEffect( ( ) => {
-    const listener = ( ) => setInvalidation( invalidationCount );
+    const listener = ( ) => {
+      setInvalidation( invalidationCount );
+      setEdits( editedAt );
+    };
     invalidationListeners.add( listener );
     return ( ) => {
       invalidationListeners.delete( listener );

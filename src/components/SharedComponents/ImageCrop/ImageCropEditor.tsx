@@ -33,9 +33,11 @@ import ObservationPhoto from "realmModels/ObservationPhoto";
 import Photo from "realmModels/Photo";
 import { getAnimalCrop, saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import cropImageFile from "sharedHelpers/cropImageFile";
+import { cropOriginalUriFromPath } from "sharedHelpers/cropPhotoMetadata";
 import {
   resolveDevicePhotoUriFromGroupedPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
+import editLibraryPhoto from "sharedHelpers/editLibraryPhoto";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import exportLibraryOriginalForCrop from "sharedHelpers/exportLibraryOriginalForCrop";
 import { copyFocusDistance } from "sharedHelpers/focusDistance";
@@ -881,9 +883,22 @@ const ImageCropEditor = ( ) => {
         _updated_at: new Date( ),
       },
     };
-    updateObservationKeys( { observationPhotos: obs.observationPhotos } );
+    const editedObsPhoto = obs.observationPhotos[idx];
+    // Saved right away rather than with the rest of the observation's changes,
+    // so the grid and the observation show the edit however the user leaves
+    const saved = ObservationPhoto.savePhotoEdit( obs.uuid, editedObsPhoto, realm );
+    updateObservationKeys( { observationPhotos: obs.observationPhotos }, !saved );
+    void editLibraryPhoto( {
+      deviceUri: editedObsPhoto.originalDevicePhotoUri,
+      originalUri: cropOriginalUriFromPath( cropOriginalLocalFilePath ),
+      // An already cropped photo that lost its original was brightened as it
+      // is, so the crop doesn't describe the library's original
+      preferLibraryOriginal: source.existingOriginal || !Photo.savedNormalizedCrop( existingPhoto ),
+      crop,
+      brightness,
+    } );
     return newUri;
-  }, [currentObservation, observationPhotoUuid, updateObservationKeys] );
+  }, [currentObservation, observationPhotoUuid, realm, updateObservationKeys] );
 
   // Brightens the photo without changing its crop, for a cvOnly crop, whose
   // framing is only for computer vision.

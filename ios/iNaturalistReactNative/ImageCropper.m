@@ -4152,6 +4152,88 @@ static NSData *losslessCroppedJpegData( NSString *path, NSDictionary **savedCrop
   return [NSData dataWithBytesNoCopy:result.data length:result.length freeWhenDone:YES];
 }
 
+// The photo at input with a crop and an exposure gain (brightness, 1 =
+// unchanged) applied, as a temporary JPEG for Photos to show over the
+// original, with the adjustment data recording the edit. crop is normalized
+// {x, y, w, h} in display orientation. nil, with failure set, when it can't be
+// rendered; losslessSkipped says why a render was re-encoded rather than
+// copied losslessly. The caller deletes the file. Runs on photoSaveQueue.
+static NSURL *renderedPhotoEdit( NSString *input, NSDictionary *crop, NSNumber *brightness,
+                                 PHAdjustmentData **adjustmentData,
+                                 NSString **losslessSkipped, NSString **failure )
+{
+  NSURL *inputURL = [NSURL fileURLWithPath:input];
+  float gain = [brightness floatValue];
+  if ( !isfinite( gain ) || gain <= 0 ) gain = 1.0f;
+  NSDictionary *savedCrop = crop;
+  NSString *skipped = nil;
+  // A lossless copy keeps the original's pixels as they are, so it can't
+  // carry a brightness change: an adjusted crop is always rendered.
+  __block NSData *data = nil;
+  if ( gain == 1.0f ) {
+    data = losslessCroppedJpegData( input, &savedCrop, &skipped );
+  } else {
+    skipped = @"brightness";
+  }
+  int attempts = 0;
+  if ( !data ) {
+    // Decoded whole and re-encoded at full size and quality: the render
+    // Photos shows over the kept original.
+    savedCrop = crop;
+    CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
+    NSDictionary *srcMeta = nil;
+    if ( src ) {
+      srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
+      CFRelease( src );
+    }
+    // USB imports are often camera raws, whose decode needs the same lock and
+    // retries cropImage gives it; a bare decode that came back empty refused
+    // the save, which stopped the sweep at this photo on every run.
+    NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
+    attempts = withRawDecodeRetries( input, attemptMs, attemptFreeMB, ^BOOL {
+      @autoreleasepool {
+        UIImage *image = [UIImage imageWithContentsOfFile:input];
+        if ( !image ) return NO;
+        CGFloat w = image.size.width * image.scale;
+        CGFloat h = image.size.height * image.scale;
+        CGRect rect = CGRectIntegral( CGRectMake(
+          [crop[@"x"] doubleValue] * w, [crop[@"y"] doubleValue] * h,
+          [crop[@"w"] doubleValue] * w, [crop[@"h"] doubleValue] * h ) );
+        data = croppedJpegData( image, CGRectIntersection( rect, CGRectMake( 0, 0, w, h ) ),
+                                srcMeta, gain, 0 );
+        return data != nil;
+      }
+    } );
+  }
+  if ( !data ) {
+    *failure = [NSString stringWithFormat:
+      @"Could not render cropped image (attempts=%d)", attempts];
+    return nil;
+  }
+  NSURL *rendered = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+    stringByAppendingPathComponent:[[NSUUID UUID].UUIDString stringByAppendingString:@".jpg"]]];
+  if ( ![data writeToURL:rendered atomically:YES] ) {
+    *failure = @"Could not write cropped image";
+    return nil;
+  }
+  // The region the render holds, so Photos' editor opens on it, and the
+  // exposure gain baked into it
+  NSData *adjustment = [NSJSONSerialization dataWithJSONObject:@{
+    @"crop": @{
+      @"x": savedCrop[@"x"], @"y": savedCrop[@"y"],
+      @"w": savedCrop[@"w"], @"h": savedCrop[@"h"],
+    },
+    @"brightness": @( gain ),
+  } options:0 error:nil];
+  *adjustmentData = [[PHAdjustmentData alloc]
+    initWithFormatIdentifier:[NSBundle mainBundle].bundleIdentifier
+               formatVersion:@"1.0"
+                        data:adjustment];
+  *losslessSkipped = skipped;
+  return rendered;
+}
+
 // Saves an original image file to Photos with a crop and an exposure gain
 // (brightness, 1 = unchanged) applied as a PhotoKit edit: the asset keeps the
 // full, unadjusted original, shows the cropped and adjusted render, and the
@@ -4169,69 +4251,15 @@ RCT_EXPORT_METHOD( saveCroppedAsset
   dispatch_async( photoSaveQueue( ), ^{
     NSString *input = [fileUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
     NSURL *inputURL = [NSURL fileURLWithPath:input];
-    float gain = [brightness floatValue];
-    if ( !isfinite( gain ) || gain <= 0 ) gain = 1.0f;
-    NSDictionary *savedCrop = crop;
+    PHAdjustmentData *adjustmentData = nil;
     NSString *losslessSkipped = nil;
-    // A lossless copy keeps the original's pixels as they are, so it can't
-    // carry a brightness change: an adjusted crop is always rendered.
-    __block NSData *data = nil;
-    if ( gain == 1.0f ) {
-      data = losslessCroppedJpegData( input, &savedCrop, &losslessSkipped );
-    } else {
-      losslessSkipped = @"brightness";
-    }
-    int attempts = 0;
-    if ( !data ) {
-      // Decoded whole and re-encoded at full size and quality: the render
-      // Photos shows over the kept original.
-      savedCrop = crop;
-      CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
-      NSDictionary *srcMeta = nil;
-      if ( src ) {
-        srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
-        CFRelease( src );
-      }
-      // USB imports are often camera raws, whose decode needs the same lock and
-      // retries cropImage gives it; a bare decode that came back empty refused
-      // the save, which stopped the sweep at this photo on every run.
-      NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
-      NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
-      attempts = withRawDecodeRetries( input, attemptMs, attemptFreeMB, ^BOOL {
-        @autoreleasepool {
-          UIImage *image = [UIImage imageWithContentsOfFile:input];
-          if ( !image ) return NO;
-          CGFloat w = image.size.width * image.scale;
-          CGFloat h = image.size.height * image.scale;
-          CGRect rect = CGRectIntegral( CGRectMake(
-            [crop[@"x"] doubleValue] * w, [crop[@"y"] doubleValue] * h,
-            [crop[@"w"] doubleValue] * w, [crop[@"h"] doubleValue] * h ) );
-          data = croppedJpegData( image, CGRectIntersection( rect, CGRectMake( 0, 0, w, h ) ),
-                                  srcMeta, gain, 0 );
-          return data != nil;
-        }
-      } );
-    }
-    if ( !data ) {
-      reject( @"CROP_FAILED", [NSString stringWithFormat:
-        @"Could not render cropped image (attempts=%d)", attempts], nil );
+    NSString *failure = nil;
+    NSURL *rendered = renderedPhotoEdit( input, crop, brightness, &adjustmentData,
+                                         &losslessSkipped, &failure );
+    if ( !rendered ) {
+      reject( @"CROP_FAILED", failure, nil );
       return;
     }
-    NSURL *rendered = [NSURL fileURLWithPath:[NSTemporaryDirectory()
-      stringByAppendingPathComponent:[[NSUUID UUID].UUIDString stringByAppendingString:@".jpg"]]];
-    if ( ![data writeToURL:rendered atomically:YES] ) {
-      reject( @"CROP_FAILED", @"Could not write cropped image", nil );
-      return;
-    }
-    // The region the render holds, so Photos' editor opens on it, and the
-    // exposure gain baked into it
-    NSData *adjustment = [NSJSONSerialization dataWithJSONObject:@{
-      @"crop": @{
-        @"x": savedCrop[@"x"], @"y": savedCrop[@"y"],
-        @"w": savedCrop[@"w"], @"h": savedCrop[@"h"],
-      },
-      @"brightness": @( gain ),
-    } options:0 error:nil];
 
     dispatch_async( dispatch_get_main_queue(), ^{
       inatWhenClearToWrite( ^( NSString *busy ) {
@@ -4248,10 +4276,7 @@ RCT_EXPORT_METHOD( saveCroppedAsset
           [request addResourceWithType:PHAssetResourceTypePhoto fileURL:inputURL options:nil];
           PHContentEditingOutput *output = [[PHContentEditingOutput alloc]
             initWithPlaceholderForCreatedAsset:request.placeholderForCreatedAsset];
-          output.adjustmentData = [[PHAdjustmentData alloc]
-            initWithFormatIdentifier:[NSBundle mainBundle].bundleIdentifier
-                       formatVersion:@"1.0"
-                                data:adjustment];
+          output.adjustmentData = adjustmentData;
           if ( [[NSFileManager defaultManager] copyItemAtURL:rendered
                                                        toURL:output.renderedContentURL
                                                        error:&copyError] ) {
@@ -4272,6 +4297,152 @@ RCT_EXPORT_METHOD( saveCroppedAsset
           }
         }];
       } );
+    } );
+  } );
+}
+
+// How long to wait for a modal the user has open to close before dismissing
+// it, and for Photos to hand over an asset (an iCloud original is downloaded).
+static const NSTimeInterval kInatEditWaitSeconds = 60;
+
+// Runs work on the main queue once nothing is presented, dismissing whatever
+// still is at the deadline: iOS silently never shows its confirmation over a
+// modal. Waiting first, because this edit runs in the background, and React
+// Native doesn't know when a modal it has open is dismissed under it.
+- ( void )whenNothingIsPresentedBefore:( NSDate * )deadline run:( void ( ^ )( void ) )work
+{
+  UIViewController *root = [self inatKeyWindow].rootViewController;
+  if ( !root.presentedViewController ) {
+    work( );
+  } else if ( [deadline timeIntervalSinceNow] <= 0 ) {
+    [root dismissViewControllerAnimated:NO completion:^{
+      inatAfterDismissalSettles( work );
+    }];
+  } else {
+    dispatch_after(
+      dispatch_time( DISPATCH_TIME_NOW, ( int64_t )( 0.5 * NSEC_PER_SEC ) ),
+      dispatch_get_main_queue( ),
+      ^{ [self whenNothingIsPresentedBefore:deadline run:work]; }
+    );
+  }
+}
+
+// Applies a crop and an exposure gain to an asset already in Photos, as an
+// edit that Revert in Photos undoes, replacing any earlier edit. fileUri is
+// the uncropped, unadjusted photo to render the edit from; crop and brightness
+// are as in saveCroppedAsset. iOS asks the user first for an asset this app
+// didn't create: EDIT_DECLINED if they say no.
+RCT_EXPORT_METHOD( editAsset
+                  : ( NSString * )phUri fileUri
+                  : ( NSString * )fileUri crop
+                  : ( NSDictionary * )crop brightness
+                  : ( nonnull NSNumber * )brightness resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  dispatch_async( photoSaveQueue( ), ^{
+    NSString *localIdentifier = [phUri hasPrefix:@"ph://"]
+      ? [phUri substringFromIndex:5]
+      : phUri;
+    PHAsset *asset =
+      [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier] options:nil].firstObject;
+    if ( !asset ) {
+      reject( @"ASSET_NOT_FOUND", @"PHAsset not found", nil );
+      return;
+    }
+    if ( ![asset canPerformEditOperation:PHAssetEditOperationContent] ) {
+      reject( @"EDIT_FAILED", @"Photos does not allow editing this asset", nil );
+      return;
+    }
+    PHAdjustmentData *adjustmentData = nil;
+    NSString *losslessSkipped = nil;
+    NSString *failure = nil;
+    NSURL *rendered = renderedPhotoEdit(
+      [fileUri stringByReplacingOccurrencesOfString:@"file://" withString:@""],
+      crop, brightness, &adjustmentData, &losslessSkipped, &failure );
+    if ( !rendered ) {
+      reject( @"CROP_FAILED", failure, nil );
+      return;
+    }
+
+    dispatch_async( dispatch_get_main_queue( ), ^{
+      void ( ^fail )( NSString *, NSString *, NSError * ) =
+        ^( NSString *code, NSString *message, NSError *error ) {
+          [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
+          reject( code, message, error );
+        };
+
+      void ( ^commit )( PHContentEditingInput * ) = ^( PHContentEditingInput *editingInput ) {
+        PHContentEditingOutput *output =
+          [[PHContentEditingOutput alloc] initWithContentEditingInput:editingInput];
+        output.adjustmentData = adjustmentData;
+        NSError *copyError = nil;
+        if ( ![[NSFileManager defaultManager] copyItemAtURL:rendered
+                                                      toURL:output.renderedContentURL
+                                                      error:&copyError] ) {
+          fail( @"EDIT_FAILED", copyError.localizedDescription ?: @"Could not write edit", copyError );
+          return;
+        }
+        inatWhenClearToWrite( ^( NSString *busy ) {
+          if ( busy ) {
+            fail( @"PHOTOS_LIBRARY_BUSY", busy, nil );
+            return;
+          }
+          NSUInteger writeToken = inatPhotoWriteBegan( @"editAsset" );
+          [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+            [PHAssetChangeRequest changeRequestForAsset:asset].contentEditingOutput = output;
+          } completionHandler:^( BOOL success, NSError *error ) {
+            inatPhotoWriteEnded( writeToken );
+            if ( success ) {
+              [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
+              resolve( nil );
+              return;
+            }
+            BOOL declined = [error.domain isEqualToString:PHPhotosErrorDomain]
+              && error.code == PHPhotosErrorUserCancelled;
+            fail( declined ? @"EDIT_DECLINED" : @"EDIT_FAILED",
+                  error.localizedDescription ?: @"unknown", error );
+          }];
+        } );
+      };
+
+      PHContentEditingInputRequestOptions *options =
+        [[PHContentEditingInputRequestOptions alloc] init];
+      options.networkAccessAllowed = YES;
+      // Edits replace each other rather than stack: each is rendered from the
+      // whole photo, so the original stays the base, whoever edited it last.
+      options.canHandleAdjustmentData = ^BOOL( PHAdjustmentData *existing ) { return YES; };
+      // Touched only on the main queue. The completion handler isn't promised
+      // to come at all from a stalled download.
+      __block BOOL answered = NO;
+      PHContentEditingInputRequestID request = [asset
+        requestContentEditingInputWithOptions:options
+        completionHandler:^( PHContentEditingInput *editingInput, NSDictionary *info ) {
+          dispatch_async( dispatch_get_main_queue( ), ^{
+            if ( answered ) return;
+            answered = YES;
+            if ( !editingInput ) {
+              NSError *error = info[PHContentEditingInputErrorKey];
+              fail( @"EDIT_FAILED",
+                    error.localizedDescription ?: @"Photos did not provide the asset", error );
+              return;
+            }
+            [self whenNothingIsPresentedBefore:
+                    [NSDate dateWithTimeIntervalSinceNow:kInatEditWaitSeconds]
+                                           run:^{ commit( editingInput ); }];
+          } );
+        }];
+      dispatch_after(
+        dispatch_time( DISPATCH_TIME_NOW,
+                       ( int64_t )( kInatEditWaitSeconds * NSEC_PER_SEC ) ),
+        dispatch_get_main_queue( ),
+        ^{
+          if ( answered ) return;
+          answered = YES;
+          [asset cancelContentEditingInputRequest:request];
+          fail( @"EDIT_FAILED", @"Timed out getting the asset from Photos", nil );
+        }
+      );
     } );
   } );
 }

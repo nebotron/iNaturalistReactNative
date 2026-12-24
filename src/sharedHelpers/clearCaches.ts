@@ -109,7 +109,9 @@ const clearSyncedMediaForUpload = async realm => {
 // Clean out photos
   const unsyncedObservationsWithPhotos: RealmObservation[] = realm
     .objects( "Observation" )
-    .filtered( "observationPhotos._synced_at == nil" );
+    // Including a photo edited since it was uploaded, whose edit exists nowhere
+    // else until it's uploaded again
+    .filtered( "observationPhotos._synced_at == nil || _synced_at <= _updated_at" );
   const unsyncedPhotoFileNames = unsyncedObservationsWithPhotos
     .map( observation => observation.observationPhotos.map(
       op => [

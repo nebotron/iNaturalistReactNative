@@ -4,7 +4,12 @@ import deleteRemoteObservationPhoto from "api/observationPhotos";
 import type { ApiObservationPhoto } from "api/types";
 import { FileUpload } from "inaturalistjs";
 import type { Asset } from "react-native-image-picker";
-import type { RealmObservation, RealmObservationPhoto, RealmPhoto } from "realmModels/types";
+import type {
+  RealmObservation,
+  RealmObservationPhoto,
+  RealmObservationPhotoPojo,
+  RealmPhoto,
+} from "realmModels/types";
 import type { GroupedPhotoCropMetadata } from "sharedHelpers/cropPhotoMetadata";
 import {
   getGalleryAssetDevicePhotoUri,
@@ -53,6 +58,51 @@ class ObservationPhoto extends Realm.Object {
       photo: Photo.mapApiToRealm( observationPhoto.photo, realm ),
     };
     return localObsPhoto;
+  }
+
+  // Saves an edit to a photo's image (its crop or brightness) onto the stored
+  // observation, leaving the rest of the observation as it was, so every screen
+  // that reads Realm shows it and it uploads with the next sync. Returns
+  // whether there was a stored photo to save it to; a new observation has none
+  // until it's saved.
+  static savePhotoEdit(
+    observationUuid: string,
+    edited: RealmObservationPhotoPojo,
+    realm: Realm,
+  ): boolean {
+    const observation = realm.objectForPrimaryKey<RealmObservation>(
+      "Observation",
+      observationUuid,
+    );
+    const stored = observation?.observationPhotos?.find( op => op.uuid === edited.uuid );
+    if ( !observation || !stored?.photo ) return false;
+    const {
+      localFilePath,
+      cropOriginalLocalFilePath,
+      cropX,
+      cropY,
+      cropW,
+      cropH,
+      cropBrightness,
+    } = edited.photo;
+    const now = new Date( );
+    safeRealmWrite( realm, ( ) => {
+      Object.assign( stored.photo, {
+        localFilePath,
+        cropOriginalLocalFilePath,
+        cropX,
+        cropY,
+        cropW,
+        cropH,
+        cropBrightness,
+        _updated_at: now,
+      } );
+      stored._updated_at = now;
+      // Also what tells the grids, which only listen to the observation itself
+      observation._updated_at = now;
+      observation.needs_sync = true;
+    }, "saving a photo edit in ObservationPhoto" );
+    return true;
   }
 
   static mapPhotoForUpload( photo: RealmPhoto ) {

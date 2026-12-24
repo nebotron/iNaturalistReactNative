@@ -46,6 +46,12 @@ jest.mock( "sharedHelpers/imageFileSize", ( ) => ( {
   default: jest.fn( ( ) => Promise.resolve( { w: 400, h: 400 } ) ),
 } ) );
 
+const mockEditLibraryPhoto = jest.fn( );
+jest.mock( "sharedHelpers/editLibraryPhoto", ( ) => ( {
+  __esModule: true,
+  default: ( ...args ) => mockEditLibraryPhoto( ...args ),
+} ) );
+
 const savedCrop = {
   x: 0.1, y: 0.1, w: 0.5, h: 0.5,
 };
@@ -53,14 +59,29 @@ const newCrop = {
   x: 0.2, y: 0.2, w: 0.4, h: 0.4,
 };
 
-const setUp = async ( photo, params ) => {
+const setUp = async ( photo, params, { stored = false } = {} ) => {
   const observation = factory( "LocalObservation", {
-    observationPhotos: [{ uuid: "photo-uuid", photo }],
+    observationPhotos: [{
+      uuid: "photo-uuid",
+      originalDevicePhotoUri: "ph://ASSET",
+      photo,
+    }],
   } );
+  if ( stored ) {
+    global.realm.write( ( ) => {
+      global.realm.create( "Observation", {
+        uuid: observation.uuid,
+        _synced_at: new Date( 1000 ),
+        _updated_at: new Date( 500 ),
+        observationPhotos: observation.observationPhotos,
+      }, "modified" );
+    } );
+  }
   useStore.setState( {
     observations: [observation],
     currentObservation: observation,
     currentObservationIndex: 0,
+    unsavedChanges: false,
   } );
   useRoute.mockReturnValue( {
     params: {
@@ -72,6 +93,7 @@ const setUp = async ( photo, params ) => {
   } );
   renderComponent( <ImageCropEditor /> );
   await screen.findByTestId( "ImageCropView" );
+  return observation;
 };
 
 const editedPhoto = ( ) => useStore.getState( ).currentObservation.observationPhotos[0].photo;
@@ -89,6 +111,7 @@ const croppedPhoto = {
 describe( "ImageCropEditor brightness while editing an observation", ( ) => {
   beforeEach( ( ) => {
     cropImageFile.mockClear( );
+    mockEditLibraryPhoto.mockClear( );
     jest.spyOn( Photo, "resizeImageForUpload" ).mockImplementation( async uri => uri );
     jest.spyOn( Photo, "preserveCropOriginal" ).mockImplementation(
       async ( uri, photo ) => photo?.cropOriginalLocalFilePath ?? uri,
@@ -159,6 +182,43 @@ describe( "ImageCropEditor brightness while editing an observation", ( ) => {
       localFilePath: "file:///photoUploads/new.jpg",
       cropX: newCrop.x,
       cropBrightness: 1.5,
+    } );
+  } );
+
+  it( "saves the edit to a stored observation without waiting for Save", async ( ) => {
+    const { uuid } = await setUp( croppedPhoto, {}, { stored: true } );
+    await act( ( ) => mockViewProps.current.onConfirm( newCrop, 1.5 ) );
+
+    const stored = global.realm.objectForPrimaryKey( "Observation", uuid );
+    const { photo } = stored.observationPhotos[0];
+    expect( photo.localFilePath ).toEqual( "file:///photoUploads/new.jpg" );
+    expect( photo.cropX ).toEqual( newCrop.x );
+    expect( photo.cropBrightness ).toEqual( 1.5 );
+    expect( Photo.hasLocalEdits( photo ) ).toEqual( true );
+    // Waiting to upload
+    expect( stored.needsSync( ) ).toEqual( true );
+    expect( stored._updated_at.getTime( ) ).toBeGreaterThan( stored._synced_at.getTime( ) );
+    expect( stored.needs_sync ).toEqual( true );
+    // Nothing left to discard
+    expect( useStore.getState( ).unsavedChanges ).toEqual( false );
+  } );
+
+  it( "leaves the edit of an observation that isn't stored yet unsaved", async ( ) => {
+    const { uuid } = await setUp( croppedPhoto );
+    await act( ( ) => mockViewProps.current.onConfirm( newCrop, 1.5 ) );
+    expect( global.realm.objectForPrimaryKey( "Observation", uuid ) ).toBeNull( );
+    expect( useStore.getState( ).unsavedChanges ).toEqual( true );
+  } );
+
+  it( "edits the photo library's copy the same way", async ( ) => {
+    await setUp( croppedPhoto );
+    await act( ( ) => mockViewProps.current.onConfirm( newCrop, 1.5 ) );
+    expect( mockEditLibraryPhoto ).toHaveBeenCalledWith( {
+      deviceUri: "ph://ASSET",
+      originalUri: Photo.getLocalPhotoUri( "photoUploads/original.jpg" ),
+      preferLibraryOriginal: true,
+      crop: newCrop,
+      brightness: 1.5,
     } );
   } );
 } );

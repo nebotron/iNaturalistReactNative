@@ -90,4 +90,26 @@ describe( "clearSyncedMediaForUpload", ( ) => {
     expect( unlink ).toHaveBeenCalledTimes( 1 );
     expect( unlink ).toHaveBeenCalledWith( `${photoUploadPath}/stale.jpg` );
   } );
+
+  it( "keeps a photo edited since its observation was uploaded", async ( ) => {
+    const save = ( name, updatedAt ) => global.realm.write( ( ) => {
+      global.realm.create( "Observation", {
+        uuid: name,
+        _synced_at: new Date( 2000 ),
+        _updated_at: new Date( updatedAt ),
+        observationPhotos: [{
+          uuid: name,
+          _synced_at: new Date( 2000 ),
+          photo: { _synced_at: new Date( 2000 ), localFilePath: `photoUploads/${name}.jpg` },
+        }],
+      }, "modified" );
+    } );
+    save( "edited", 3000 );
+    save( "uploaded", 1000 );
+    readDir.mockResolvedValueOnce( [uploadFile( "edited.jpg" ), uploadFile( "uploaded.jpg" )] );
+
+    await clearSyncedMediaForUpload( global.realm );
+
+    expect( unlink.mock.calls ).toEqual( [[`${photoUploadPath}/uploaded.jpg`]] );
+  } );
 } );

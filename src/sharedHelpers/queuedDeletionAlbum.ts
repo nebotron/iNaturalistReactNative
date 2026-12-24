@@ -181,7 +181,9 @@ export const unqueueRemovedGroupPhotoUris = ( uris: string[] ) => {
 
 // The Photos asset holding a device photo: one saved back after a refave, a
 // faved USB import's saved copy, or the photo itself.
-const libraryUriFor = ( uri: string ) => restoredUriFor( uri ) ?? libraryUriForDevicePhoto( uri );
+export const libraryUriFor = ( uri: string ) => (
+  restoredUriFor( uri ) ?? libraryUriForDevicePhoto( uri )
+);
 
 // The observation photo carrying a device photo, found through its record.
 const obsPhotoFor = ( realm: Realm, uri: string ) => {

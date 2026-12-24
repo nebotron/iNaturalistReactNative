@@ -43,6 +43,7 @@ export interface RealmSound extends RealmObject {
 
 export interface RealmObservationPhotoPojo extends RealmObject {
   _synced_at?: Date;
+  _updated_at?: Date;
   uuid: string;
   id?: number;
   originalPhotoUri?: string;
@@ -188,6 +189,7 @@ interface RealmIdentification extends RealmObject {
 export interface RealmObservationPojo {
   _created_at?: Date;
   _synced_at?: Date;
+  _updated_at?: Date;
   captive?: boolean | null;
   captive_flag: boolean | null;
   comments: RealmComment[];
@@ -229,6 +231,7 @@ export interface RealmObservation extends RealmObservationPojo {
   missingLocationOrDate: ( ) => boolean;
   missingBasics: ( ) => boolean;
   needsSync: ( ) => boolean;
+  needs_sync?: boolean;
   observationFieldValues: RealmObservationFieldValue[];
   observationPhotos: RealmObservationPhoto[];
   observationSounds: RealmObservationSound[];

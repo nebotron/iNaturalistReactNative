@@ -25,6 +25,7 @@ const {
   invalidateDeviceImageThumbnail,
   isGeneratedThumbnailUri,
   prefetchDeviceImageThumbnails,
+  refreshEditedAssetThumbnails,
 } = thumbnails;
 
 // Generation goes through several awaits (mkdir, exists, the native call), so
@@ -264,6 +265,22 @@ describe( "useDeviceImageThumbnail", ( ) => {
     await flush( );
 
     expect( createThumbnail ).not.toHaveBeenCalled( );
+  } );
+
+  it( "regenerates the thumbnail of a Photos asset the app edited", async ( ) => {
+    const uri = "ph://H1/L0/001";
+    const { result } = renderHook( ( ) => useDeviceImageThumbnail( uri, 300 ) );
+    await flush( );
+    const [, , before] = createThumbnail.mock.calls[0];
+    await finish( uri, "file:///thumbs/before.jpg" );
+    expect( result.current ).toEqual( "file:///thumbs/before.jpg" );
+
+    act( ( ) => refreshEditedAssetThumbnails( "ph://H1" ) );
+    await flush( );
+    // To another file: the one from before the edit is still on disk
+    expect( createThumbnail.mock.calls[1][2] ).not.toEqual( before );
+    await finish( uri, "file:///thumbs/after.jpg" );
+    expect( result.current ).toEqual( "file:///thumbs/after.jpg" );
   } );
 
   it( "never deletes anything outside the thumbnail cache", async ( ) => {
