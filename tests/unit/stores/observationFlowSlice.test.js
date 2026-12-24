@@ -1,4 +1,5 @@
 import { Realm } from "@realm/react";
+import { selectAutomaticUpdatesAreUnsaved } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
 import factory from "tests/factory";
 
@@ -102,6 +103,73 @@ describe( "observation flow slice", ( ) => {
       } ) );
       expect( state.observations[0] ).toBe( obs0 );
       expect( state.unsavedChanges ).toBe( true );
+    } );
+
+    describe( "unsavedChanges", ( ) => {
+      const prepare = attrs => {
+        const obs = factory( "LocalObservation", { _created_at: new Date( ), ...attrs } );
+        useStore.getState( ).prepareObsEdit( obs );
+      };
+      const update = ( ...args ) => {
+        useStore.getState( ).updateObservationKeys( ...args );
+        return useStore.getState( ).unsavedChanges;
+      };
+
+      it.each( [
+        ["the same notes", { description: "hi" }, { description: "hi" }],
+        ["blank notes", { description: null }, { description: "" }],
+        ["the default wild status", { captive_flag: null }, { captive_flag: false }],
+        ["the default geoprivacy", { geoprivacy: null }, { geoprivacy: "open" }],
+        [
+          "the same taxon from another source",
+          { taxon: { id: 1, name: "a" } },
+          { taxon: { id: 1, name: "a", rank: "species" } },
+        ],
+        [
+          "the private coordinates of an obscured observation",
+          {
+            latitude: 1, longitude: 2, privateLatitude: 1.5, privateLongitude: 2.5,
+          },
+          { latitude: 1.5, longitude: 2.5 },
+        ],
+      ] )( "stays false when confirming %s", ( _name, before, after ) => {
+        prepare( before );
+        expect( update( after ) ).toBe( false );
+      } );
+
+      it.each( [
+        ["notes", { description: "hi" }, { description: "" }],
+        ["wild status", { captive_flag: null }, { captive_flag: true }],
+        ["geoprivacy", { geoprivacy: null }, { geoprivacy: "obscured" }],
+        ["taxon", { taxon: { id: 1 } }, { taxon: undefined }],
+        [
+          "photo order",
+          { observationPhotos: [{ uuid: "a" }, { uuid: "b" }] },
+          { observationPhotos: [{ uuid: "b" }, { uuid: "a" }] },
+        ],
+      ] )( "becomes true when changing %s", ( _name, before, after ) => {
+        prepare( before );
+        expect( update( after ) ).toBe( true );
+      } );
+
+      it( "ignores automatic updates but keeps earlier edits", ( ) => {
+        prepare( { place_guess: null, description: null } );
+        expect( update( { place_guess: "Oakland" }, false ) ).toBe( false );
+        expect( useStore.getState( ).currentObservation.place_guess ).toBe( "Oakland" );
+        expect( update( { description: "edited" } ) ).toBe( true );
+        expect( update( { place_guess: "Berkeley" }, false ) ).toBe( true );
+      } );
+    } );
+
+    it( "counts automatic updates as unsaved only for a never-saved observation", ( ) => {
+      const { prepareObsEdit, setRollbackSnapshot } = useStore.getState( );
+      prepareObsEdit( factory( "LocalObservation", { _created_at: new Date( ) } ) );
+      expect( selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ) ).toBe( false );
+      prepareObsEdit( factory( "LocalObservation", { _created_at: undefined } ) );
+      expect( selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ) ).toBe( true );
+      // Opened from Match, which the user can go back to
+      setRollbackSnapshot( );
+      expect( selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ) ).toBe( false );
     } );
   } );
 

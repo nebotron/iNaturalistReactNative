@@ -15,6 +15,7 @@ import React, {
   useState,
 } from "react";
 import fetchPlaceName from "sharedHelpers/fetchPlaceName";
+import { selectAutomaticUpdatesAreUnsaved } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
 
 import EvidenceSection from "./EvidenceSection";
@@ -136,7 +137,10 @@ const EvidenceSectionContainer = ( {
   useEffect( () => {
     if ( !currentPlaceGuess ) return;
 
-    updateObservationKeys( { place_guess: currentPlaceGuess } );
+    updateObservationKeys(
+      { place_guess: currentPlaceGuess },
+      selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ),
+    );
   }, [currentPlaceGuess, updateObservationKeys] );
 
   // Set the place_guess if not already set and coordinates are available.

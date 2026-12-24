@@ -18,6 +18,7 @@ import {
   useLocationPermission,
 } from "sharedHooks";
 import useObservationLocation from "sharedHooks/useObservationLocation";
+import { selectAutomaticUpdatesAreUnsaved } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 
@@ -46,6 +47,9 @@ const ObsEdit = ( ): Node => {
   const savedOrUploadedMultiObsFlow = useStore( state => state.savedOrUploadedMultiObsFlow );
   const [passesEvidenceTest, setPassesEvidenceTest] = useState( false );
   const [resetScreen, setResetScreen] = useState( false );
+  // Whether the location being fetched is one the user asked for by granting
+  // permission here, rather than one the app is filling in by itself
+  const [userRequestedLocation, setUserRequestedLocation] = useState( false );
   const [needLocation, setNeedLocation] = useState(
     shouldFetchObservationLocation( currentObservation ),
   );
@@ -103,9 +107,12 @@ const ObsEdit = ( ): Node => {
 
   useEffect( ( ) => {
     if ( userLocation?.latitude ) {
-      updateObservationKeys( userLocation );
+      updateObservationKeys(
+        userLocation,
+        userRequestedLocation || selectAutomaticUpdatesAreUnsaved( useStore.getState( ) ),
+      );
     }
-  }, [userLocation, updateObservationKeys] );
+  }, [userLocation, updateObservationKeys, userRequestedLocation] );
 
   useEffect( ( ) => {
     resetUploadObservationsSlice( );
@@ -209,7 +216,10 @@ const ObsEdit = ( ): Node => {
         // If the user grants location permission while on this screen,
         // we want to start watching the location no matter how the observation
         // was created (camera, sound recorder, etc.)
-        onPermissionGranted: ( ) => setNeedLocation( true ),
+        onPermissionGranted: ( ) => {
+          setUserRequestedLocation( true );
+          setNeedLocation( true );
+        },
         // If the user does not give location permissions in any form,
         // navigate to the location picker (if granted we just continue fetching the location)
         onModalHide: ( ) => {

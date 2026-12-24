@@ -10,6 +10,8 @@ import {
   beginBackgroundUsbImportTask,
   endBackgroundUsbImportTask,
 } from "sharedHelpers/backgroundExecution";
+import { beginContinuedTask, endContinuedTask, updateContinuedTask }
+  from "sharedHelpers/continuedTask";
 import { PRELOAD_LOOKAHEAD } from "sharedHelpers/imageCropPreload";
 import { useOnboardingShown } from "sharedHelpers/installData";
 import { log } from "sharedHelpers/logger";
@@ -20,12 +22,10 @@ import { stagedPathFor } from "sharedHelpers/usbStaging";
 import {
   addPendingUsbDeletes,
   availableMemoryMb,
-  beginContinuedUsbImport,
   clearPendingUsbDeletes,
   clearUsbOffloadMarker,
   copyUsbImageToFile,
   deleteUsbSourceImages,
-  endContinuedUsbImport,
   getPendingUsbDeletes,
   getUsbFolderDiagnostics,
   isCameraSubfolder,
@@ -37,7 +37,6 @@ import {
   refreshAvailableMemory,
   refreshUsbCardState,
   takeUnfinishedUsbOffload,
-  updateContinuedUsbImport,
   updateUsbOffloadProgress,
 } from "sharedHelpers/usbStorage";
 import { saveUsbVideoToLibrary, usbVideoTimeoutMs } from "sharedHelpers/usbVideoImport";
@@ -286,7 +285,8 @@ const useUsbImport = ( ) => {
         saved,
         total: images.length,
       } );
-      heldContinuedTask = await beginContinuedUsbImport(
+      heldContinuedTask = await beginContinuedTask(
+        "usbimport",
         i18next.t( "Importing-photos-to-your-library" ),
         progressSubtitle( 0 ),
         images.length,
@@ -476,8 +476,10 @@ const useUsbImport = ( ) => {
         updateUsbOffloadProgress( savedPaths.length, failed );
         if ( heldContinuedTask ) {
           // eslint-disable-next-line no-await-in-loop
-          const ended = await updateContinuedUsbImport(
+          const ended = await updateContinuedTask(
+            "usbimport",
             savedPaths.length + failed,
+            images.length,
             progressSubtitle( savedPaths.length ),
           );
           if ( ended ) {
@@ -604,7 +606,7 @@ const useUsbImport = ( ) => {
       if ( started ) setPowerProfileActivity( "UsbOffload", false );
       if ( heldContinuedTask ) {
         heldContinuedTask = false;
-        endContinuedUsbImport( continuedTaskSucceeded );
+        endContinuedTask( "usbimport", continuedTaskSucceeded );
       }
       if ( heldBackgroundTask ) {
         heldBackgroundTask = false;

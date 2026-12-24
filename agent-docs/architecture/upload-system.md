@@ -94,6 +94,13 @@ Event-driven via `EventRegister`:
 
 Uses `@sayem314/react-native-keep-awake` to prevent device sleep during uploads. Activated on `setStartUploadObservations()`, deactivated on `completeUploads()` or `stopAllUploads()`.
 
+## Uploading in the Background
+
+- **iOS 26 and later**: `uploaders/utils/continuedUpload.ts` holds a `BGContinuedProcessingTask` (`ios/iNaturalistReactNative/ContinuedTask.h`, shared with the USB import) for as long as uploads are in progress. It keeps the app running after it leaves the screen, with progress in system UI. It can only be requested from the foreground, so it's requested when uploads start, not when the app is backgrounded. iOS ends a task whose progress stalls, so the bytes sent of each file are reported, not just finished files.
+- **If iOS or the user ends the task**, and on older iOS versions, the app gets the usual ~30 seconds from `beginBackgroundUploadTask`, then is suspended. Uploads pick up where they were when it's next opened.
+- **Android**: `beginBackgroundUploadTask` runs a foreground service for as long as uploads are in progress.
+- The log's `continued_upload` line says how many tasks a batch was granted and how many ended early.
+
 ## Common Operations
 
 ### Adding error handling to upload flow
