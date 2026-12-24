@@ -4,6 +4,7 @@ import { fetchRelationships } from "api/relationships";
 import type { ApiRelationship, ApiUser } from "api/types";
 import { fetchRemoteUser } from "api/users";
 import { IDENTIFICATIONS_TAB, OBSERVATIONS_TAB, SPECIES_TAB } from "appConstants/tabs";
+import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import LoginSheet from "components/MyObservations/LoginSheet";
 import {
   Body2,
@@ -19,7 +20,7 @@ import {
   UserIcon,
   UserText,
 } from "components/SharedComponents";
-import { View } from "components/styledComponents";
+import { Pressable, View } from "components/styledComponents";
 import type { TabStackScreenProps } from "navigation/types";
 import type { ExploreTab } from "providers/ExploreContext";
 import React, { useCallback, useEffect, useState } from "react";
@@ -47,6 +48,7 @@ const UserProfile = ( ) => {
   const { userId: paramUserId, login } = params;
   const [showLoginSheet, setShowLoginSheet] = useState( false );
   const [showUnfollowSheet, setShowUnfollowSheet] = useState( false );
+  const [mediaViewerVisible, setMediaViewerVisible] = useState( false );
   const { t, i18n } = useTranslation( );
 
   const fetchId = paramUserId || login;
@@ -156,7 +158,14 @@ const UserProfile = ( ) => {
         className="items-center"
         testID={`UserProfile.${userId}`}
       >
-        <UserIcon uri={User.uri( user )} large />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t( "View-photo" )}
+          disabled={!user.icon_url}
+          onPress={( ) => setMediaViewerVisible( true )}
+        >
+          <UserIcon uri={User.uri( user )} large />
+        </Pressable>
         <View className="flex-row items-center mt-3">
           <Heading1 selectable>{user?.login}</Heading1>
           {isNewCommunityMember( user ) && (
@@ -248,6 +257,11 @@ const UserProfile = ( ) => {
           </Body2>
         )} */}
       </View>
+      <MediaViewerModal
+        showModal={mediaViewerVisible}
+        onClose={( ) => setMediaViewerVisible( false )}
+        photos={[{ url: User.originalUri( user ) }]}
+      />
       {showLoginSheet && <LoginSheet setShowLoginSheet={setShowLoginSheet} />}
       {showUnfollowSheet && (
         <UnfollowSheet
