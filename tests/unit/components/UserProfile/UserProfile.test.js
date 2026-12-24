@@ -8,7 +8,10 @@ import factory from "tests/factory";
 import cachedImageUri from "tests/helpers/cachedImageUri";
 import { renderComponent } from "tests/helpers/render";
 
-const mockUser = factory( "RemoteUser", { species_count: 779 } );
+const mockUser = factory( "RemoteUser", {
+  icon_url: "https://static.inaturalist.org/attachments/users/icons/1/medium.jpg?1475527316",
+  species_count: 779,
+} );
 
 jest.mock( "sharedHooks/useAuthenticatedQuery", () => ( {
   __esModule: true,
@@ -56,6 +59,7 @@ jest.mock( "@react-navigation/native", () => {
       },
     } ),
     useNavigation: () => ( {
+      canGoBack: ( ) => true,
       navigate: mockNavigate,
       setOptions: mockSetOptions,
     } ),
@@ -116,6 +120,18 @@ describe( "UserProfile", () => {
     const userIcon = screen.getByTestId( "UserIcon.photo" );
     expect( userIcon ).toBeTruthy( );
     expect( cachedImageUri( userIcon ) ).toStrictEqual( mockUser.icon_url );
+  } );
+
+  test( "opens the original profile photo full screen when the photo is tapped", async ( ) => {
+    renderComponent( <UserProfile /> );
+    expect( screen.queryByTestId( "MediaViewer" ) ).toBeNull( );
+
+    fireEvent.press( screen.getByLabelText( t( "View-photo" ) ) );
+
+    expect( screen.getByTestId( "MediaViewer" ) ).toBeVisible( );
+    expect( await screen.findByTestId(
+      `CustomImageZoom.${mockUser.icon_url.replace( "medium", "original" )}`,
+    ) ).toBeVisible( );
   } );
 
   test( "renders followers and following buttons", async () => {
