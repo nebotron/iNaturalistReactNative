@@ -1,7 +1,7 @@
-// Sorting observations into taxonomic order: the same species together, species grouped by
-// genus, genera by subfamily, family and so on up, with every intermediate rank (complex,
-// section, tribe, ...) taken into account. Equivalent to sorting by each observation's full
-// lineage of scientific names, compared one rank at a time.
+// Sorting taxa into taxonomic order: species grouped by genus, genera by subfamily, family and
+// so on up, with every intermediate rank (complex, section, tribe, ...) taken into account.
+// Equivalent to sorting by each taxon's full lineage of scientific names, compared one rank at a
+// time.
 
 // Realm query for observations of a taxon and all its descendants, like the API's taxon_id
 export const TAXON_AND_DESCENDANTS_QUERY = "taxon.id == $0 OR taxon.ancestor_ids == $0";
@@ -46,8 +46,8 @@ function compareSteps( a: LineageStep, b: LineageStep ): number {
   return a.id - b.id;
 }
 
-// A lineage that is a prefix of another (e.g. an observation identified only to genus, and one
-// of a species in it) comes first, the way a genus heads its species in a checklist
+// A lineage that is a prefix of another (e.g. a genus and a species in it) comes first, the way a
+// genus heads its species in a checklist
 export function compareLineages( a: LineageStep[], b: LineageStep[] ): number {
   const length = Math.min( a.length, b.length );
   for ( let i = 0; i < length; i += 1 ) {
@@ -71,14 +71,6 @@ export const sortByTaxonomyWithKey = <T>(
     } )
     .map( ( { item } ) => item );
 
-// Observations, keyed by uuid
-export const sortByTaxonomy = <T extends { uuid: string }>(
-  items: T[],
-  lineages: Map<string, LineageStep[]>,
-): T[] => sortByTaxonomyWithKey( items, lineages, item => item.uuid );
-
 // Explore can't download a whole search to sort it, so taxonomic order there covers only this
-// many of the most recently added observations, or of the most observed species. Change the
-// Taxonomic-order-covers-... strings along with these
-export const EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT = 1000;
+// many of the most observed species. Change the Taxonomic-order-covers-... string along with it
 export const EXPLORE_TAXONOMIC_SPECIES_LIMIT = 2000;

@@ -332,7 +332,7 @@ describe( "IdentifyView", ( ) => {
     const BEAR = {
       id: 41, name: "Ursus arctos", rank: "species", ancestor_ids: [1, 41],
     };
-    const options = { sortBy: OBSERVATIONS_SORT.TAXONOMY };
+    const options = { sortBy: OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST };
 
     it( "loads the results to sort before showing any", ( ) => {
       mockObservations.push( obs( "fox", FOX ) );
@@ -342,15 +342,6 @@ describe( "IdentifyView", ( ) => {
       expect( screen.getByTestId( "IdentifyView.loading" ) ).toBeVisible( );
       expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
       expect( mockUseInfiniteExploreScroll.mock.calls.at( -1 )[0].params.per_page ).toBe( 200 );
-    } );
-
-    it( "shows them in taxonomic order", async ( ) => {
-      mockObservations.push( obs( "fox", FOX ), obs( "bear", BEAR ) );
-      renderIdentifyView( options );
-
-      expect( screen.getByText( /Ursus arctos/ ) ).toBeVisible( );
-      await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
-      expect( screen.getByText( /Vulpes vulpes/ ) ).toBeVisible( );
     } );
 
     it( "keeps the observation on screen when distances turn up later", ( ) => {

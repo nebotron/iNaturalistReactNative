@@ -101,7 +101,7 @@ const useInfiniteExploreScroll = (
         ...Observation.DEFAULT_MODE_LIST_FIELDS,
         taxon: {
           ...Observation.DEFAULT_MODE_LIST_FIELDS.taxon,
-          // For sorting in taxonomic order
+          // For useIdentifyOptions
           ancestor_ids: true,
         },
         // ObsStatus's identification and comment counts

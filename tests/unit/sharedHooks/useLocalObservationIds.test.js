@@ -10,15 +10,6 @@ jest.mock( "@react-navigation/native", ( ) => ( {
   useIsFocused: ( ) => true,
 } ) );
 
-// Taxonomic order is off here, but its hook still runs
-jest.mock( "sharedHelpers/offlineTaxonomy", ( ) => ( {
-  loadTaxonomyCache: jest.fn( ( ) => Promise.reject( new Error( "no taxonomy file" ) ) ),
-} ) );
-jest.mock( "sharedHooks/useQuery", ( ) => ( {
-  __esModule: true,
-  default: jest.fn( ( ) => ( { data: undefined } ) ),
-} ) );
-
 // UNIQUE REALM SETUP
 const mockRealmIdentifier = __filename;
 const { mockRealmModelsIndex, uniqueRealmBeforeAll, uniqueRealmAfterAll } = setupUniqueRealm(

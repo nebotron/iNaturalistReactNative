@@ -4,7 +4,6 @@ import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
 import type { ApiObservation, ApiObservationsSearchParams, ApiTaxon } from "api/types";
 import classnames from "classnames";
-import TaxonomicOrderNotice from "components/Explore/components/TaxonomicOrderNotice";
 import useIdentifyOptions from "components/Explore/hooks/useIdentifyOptions";
 import useIdentifyOrder from "components/Explore/hooks/useIdentifyOrder";
 import useInfiniteExploreScroll from "components/Explore/hooks/useInfiniteExploreScroll";
@@ -45,7 +44,6 @@ import { log } from "sharedHelpers/logger";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
 import { generateTaxonPieces } from "sharedHelpers/taxon";
-import { EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT } from "sharedHelpers/taxonomicSort";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
@@ -67,6 +65,9 @@ const PAGINATION_THRESHOLD = 5;
 
 // The most observations the API returns in a page
 const MAX_PER_PAGE = 200;
+
+// How many results to load before sorting by subject distance, which is done on device
+const SUBJECT_DISTANCE_SORT_LIMIT = 1000;
 
 // How many observations ahead to start downloading photos for. Photos are
 // shown at full original resolution, so we start these downloads well before
@@ -129,12 +130,11 @@ const IdentifyView = ( {
   const photoRef = useRef<IdentifyPhotoHandle | null>( null );
   const { isConnected } = useNetInfo( );
 
-  const sortsOnDevice = sortBy === OBSERVATIONS_SORT.TAXONOMY
-    || sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
-  // Bigger pages for the sorts done on device, which load many results up front, and for most
-  // faved, which is paged by number: observations reviewed here can drop out of the search, and
-  // each page asked for after that skips as many
-  const usesBigPages = sortsOnDevice || sortBy === OBSERVATIONS_SORT.MOST_FAVED;
+  const bySubjectDistance = sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
+  // Bigger pages for subject distance, which loads many results up front, and for most faved,
+  // which is paged by number: observations reviewed here can drop out of the search, and each
+  // page asked for after that skips as many
+  const usesBigPages = bySubjectDistance || sortBy === OBSERVATIONS_SORT.MOST_FAVED;
   const params = useMemo( ( ) => ( usesBigPages
     ? { ...queryParams, per_page: MAX_PER_PAGE }
     : queryParams ), [usesBigPages, queryParams] );
@@ -154,19 +154,20 @@ const IdentifyView = ( {
     noCache: true,
   } );
 
-  // Wait for as many results as the grid sorts, so both have the same order. Not for faves,
+  // Wait for enough results that the nearest subjects can come first. Not for faves,
   // which are found by scanning others' observations and could take far too long to add up.
-  const holding = sortsOnDevice
+  const holding = bySubjectDistance
     && hasNextPage
     && queryParams.faved_by == null
-    && loadedObservations.length < EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT;
+    && loadedObservations.length < SUBJECT_DISTANCE_SORT_LIMIT;
   const queryKey = JSON.stringify( queryParams );
   const observations = useIdentifyOrder( {
     holding,
     loaded: loadedObservations,
     searchKey: queryKey,
-    sortBy,
-    subjectDistances,
+    subjectDistances: bySubjectDistance
+      ? subjectDistances
+      : null,
   } );
 
   const [currentIndex, setCurrentIndex] = useState( 0 );
@@ -383,13 +384,13 @@ const IdentifyView = ( {
     return (
       <View className="flex-1 items-center justify-center">
         <ActivityIndicator size={40} testID="IdentifyView.loading" />
-        {holding && (
-          <TaxonomicOrderNotice
-            kind="observations"
-            loaded={loadedObservations.length}
-            limit={EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT}
-            total={totalResults}
-          />
+        {holding && typeof totalResults === "number" && (
+          <Body2 className="mt-4">
+            {t( "Loading-observations-to-sort-loaded-of-total", {
+              loaded: loadedObservations.length,
+              total: Math.min( totalResults, SUBJECT_DISTANCE_SORT_LIMIT ),
+            } )}
+          </Body2>
         )}
       </View>
     );

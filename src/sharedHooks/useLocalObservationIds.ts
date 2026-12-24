@@ -8,10 +8,9 @@ import {
   OBSERVATIONS_SORT,
   observationSortToRealmSort,
 } from "sharedHelpers/observationsSort";
-import { sortByTaxonomy, TAXON_AND_DESCENDANTS_QUERY } from "sharedHelpers/taxonomicSort";
+import { TAXON_AND_DESCENDANTS_QUERY } from "sharedHelpers/taxonomicSort";
 import useMemoWhileFocused from "sharedHooks/useMemoWhileFocused";
 import useSubjectDistances, { sortBySubjectDistance } from "sharedHooks/useSubjectDistances";
-import useTaxonomicLineages from "sharedHooks/useTaxonomicLineages";
 
 const { useRealm } = RealmContext;
 
@@ -123,16 +122,13 @@ const useLocalObservationIds = ( sortBy?: MyObservationsSort, taxonId?: number )
 
   const bySubjectDistance = sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
   const subjectDistances = useSubjectDistances( bySubjectDistance );
-  const byTaxonomy = sortBy === OBSERVATIONS_SORT.TAXONOMY;
-  const taxonomicLineages = useTaxonomicLineages( byTaxonomy );
 
-  // The local sorts go through every observation, so not for a screen nobody
+  // The local sort goes through every observation, so not for a screen nobody
   // is looking at
   return useMemoWhileFocused( ( ) => {
     if ( bySubjectDistance ) return sortBySubjectDistance( realmOrderedIds, subjectDistances );
-    if ( byTaxonomy ) return sortByTaxonomy( realmOrderedIds, taxonomicLineages );
     return realmOrderedIds;
-  }, [realmOrderedIds, bySubjectDistance, subjectDistances, byTaxonomy, taxonomicLineages] );
+  }, [realmOrderedIds, bySubjectDistance, subjectDistances] );
 };
 
 export default useLocalObservationIds;

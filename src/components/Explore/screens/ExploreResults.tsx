@@ -22,8 +22,6 @@ import ExploreMapView
   from "components/Explore/components/ExploreMapView";
 import GridOverlaysSheet
   from "components/Explore/components/GridOverlaysSheet";
-import TaxonomicOrderNotice
-  from "components/Explore/components/TaxonomicOrderNotice";
 import type { NearbyCoords }
   from "components/Explore/helpers/buildQueryParams";
 import buildExploreQueryParams
@@ -75,18 +73,12 @@ import {
   speciesSortToSpeciesCountsParams,
   useSpeciesSortLabels,
 } from "sharedHelpers/speciesSort";
-import {
-  EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT,
-  sortByTaxonomy,
-} from "sharedHelpers/taxonomicSort";
 import { useTranslation } from "sharedHooks";
 import useCurrentUser from "sharedHooks/useCurrentUser";
-import useFetchPagesUpTo from "sharedHooks/useFetchPagesUpTo";
 import useLocationPermission from "sharedHooks/useLocationPermission";
 import useSpeciesCount from "sharedHooks/useSpeciesCount";
 import useStoredLayout from "sharedHooks/useStoredLayout";
 import useSubjectDistances, { sortBySubjectDistance } from "sharedHooks/useSubjectDistances";
-import { useLineages } from "sharedHooks/useTaxonomicLineages";
 import type {
   HotspotSettings, LifeListSort, ObserversSort,
 } from "stores/createLayoutSlice";
@@ -103,9 +95,6 @@ import {
 } from "../../../sharedHelpers/locationHistoryTracker";
 
 const SPECIES_COUNT_KEY = "exploreSpeciesCount";
-
-// The most observations the API returns in a page
-const TAXONOMIC_PER_PAGE = 200;
 
 interface SortOption<SortValue> {
   label: string;
@@ -318,17 +307,10 @@ const ExploreResults = ( ) => {
     [state, nearbyCoords, currentUserId, excludedSpeciesIds, superFavedIds],
   );
 
-  // Taxonomic order is sorted on device, so it loads its results in bigger pages up front
-  const byTaxonomy = state.sortBy === OBSERVATIONS_SORT.TAXONOMY;
-  const observationsParams = useMemo( ( ) => ( byTaxonomy
-    ? { ...queryParams, per_page: TAXONOMIC_PER_PAGE }
-    : queryParams ), [byTaxonomy, queryParams] );
-
   const {
     error: observationsError,
     fetchNextPage,
     fetchStatus: observationsFetchStatus,
-    hasNextPage,
     isFetchingNextPage,
     isLoading,
     handlePullToRefresh,
@@ -340,35 +322,12 @@ const ExploreResults = ( ) => {
     dataUpdatedAt,
     refreshFailed,
   } = useInfiniteExploreScroll( {
-    params: observationsParams,
+    params: queryParams,
     // Only the observations view uses this search
     enabled: canFetch && state.activeTab === OBSERVATIONS_TAB,
     // The last results stay up, dimmed, rather than none, while a new search loads
     keepPreviousResults: true,
   } );
-
-  const sortsTaxonomically = byTaxonomy && state.activeTab === OBSERVATIONS_TAB && !showMap;
-  useFetchPagesUpTo( {
-    enabled: sortsTaxonomically && canFetch,
-    loadedCount: observations.length,
-    limit: EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT,
-    hasNextPage,
-    isFetchingNextPage,
-    fetchNextPage,
-  } );
-  const taxonomicLoadDone = !hasNextPage
-    || observations.length >= EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT;
-  const observationTaxa = useMemo( ( ) => {
-    if ( !sortsTaxonomically ) return [];
-    return observations.flatMap( ( { uuid, taxon } ) => ( taxon?.id
-      ? [{ key: uuid, taxon: { ...taxon, id: taxon.id } }]
-      : [] ) );
-  }, [sortsTaxonomically, observations] );
-  const observationLineages = useLineages(
-    observationTaxa,
-    sortsTaxonomically,
-    taxonomicLoadDone,
-  );
 
   // Only the user's own local photos have a subject distance, so loaded results are
   // sorted on device and everyone else's come last
@@ -376,20 +335,8 @@ const ExploreResults = ( ) => {
   const subjectDistances = useSubjectDistances( bySubjectDistance );
   const sortedObservations = useMemo( ( ) => {
     if ( bySubjectDistance ) return sortBySubjectDistance( observations, subjectDistances );
-    if ( sortsTaxonomically ) {
-      return sortByTaxonomy(
-        observations.slice( 0, EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT ),
-        observationLineages,
-      );
-    }
     return observations;
-  }, [
-    bySubjectDistance,
-    observations,
-    subjectDistances,
-    sortsTaxonomically,
-    observationLineages,
-  ] );
+  }, [bySubjectDistance, observations, subjectDistances] );
 
   // What Explore shows, for the memory log: the Nov 25 kill climbed ~1 GB at a
   // time while it was open, and the map and the grid hold very different things
@@ -653,24 +600,10 @@ const ExploreResults = ( ) => {
                     // ID/comments/quality badges that grid results can technically have
                     hideObsUploadStatus={layout !== "list"}
                     obsListKey="ExploreObservations"
-                    // Taxonomic order loads everything it sorts itself, and more would land all
-                    // over the list
-                    onEndReached={byTaxonomy
-                      ? noop
-                      : fetchNextPage}
-                    listHeaderContent={byTaxonomy
-                      ? (
-                        <TaxonomicOrderNotice
-                          kind="observations"
-                          loaded={observations.length}
-                          limit={EXPLORE_TAXONOMIC_OBSERVATIONS_LIMIT}
-                          total={totalResults}
-                        />
-                      )
-                      : null}
+                    onEndReached={fetchNextPage}
                     scrollRestoreKey={scrollRestoreKey(
                       `observations-${layout}`,
-                      observationsParams,
+                      queryParams,
                     )}
                     selectable
                     showNoResults={hasNoResults}

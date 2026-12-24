@@ -31,7 +31,7 @@ describe( "My Observations scroll offsets", ( ) => {
   } );
 
   it( "starts a different order at the top", ( ) => {
-    update( { observationsSort: OBSERVATIONS_SORT.TAXONOMY } );
+    update( { observationsSort: OBSERVATIONS_SORT.MOST_FAVED } );
     expect( offsets( ) ).toEqual( { [EXPLORE_KEY]: 300 } );
   } );
 

@@ -24,7 +24,7 @@ import useCurrentUser from "sharedHooks/useCurrentUser";
 import useFetchPagesUpTo from "sharedHooks/useFetchPagesUpTo";
 import useGridLayout from "sharedHooks/useGridLayout";
 import useInfiniteScroll from "sharedHooks/useInfiniteScroll";
-import { useLineages } from "sharedHooks/useTaxonomicLineages";
+import useTaxonomicLineages from "sharedHooks/useTaxonomicLineages";
 import useTranslation from "sharedHooks/useTranslation";
 
 export type SpeciesCountQueryParams = ExploreBaseQueryParams & SpeciesCountsSortAPIParams;
@@ -120,7 +120,7 @@ const ExploreSpeciesView = ( {
       taxon: { ...item.taxon, id: item.taxon.id as number },
     } ) )
     : [] ), [byTaxonomy, speciesCounts] );
-  const lineages = useLineages( speciesTaxa, byTaxonomy, taxonomicLoadDone );
+  const lineages = useTaxonomicLineages( speciesTaxa, byTaxonomy, taxonomicLoadDone );
   const listData = useMemo( ( ) => ( byTaxonomy
     ? sortByTaxonomyWithKey(
       speciesCounts.slice( 0, EXPLORE_TAXONOMIC_SPECIES_LIMIT ),
@@ -232,7 +232,6 @@ const ExploreSpeciesView = ( {
   return (
     <View className="flex-1">
       <TaxonomicOrderNotice
-        kind="species"
         loaded={speciesCounts.length}
         limit={EXPLORE_TAXONOMIC_SPECIES_LIMIT}
         total={totalResults}

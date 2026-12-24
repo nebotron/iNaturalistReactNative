@@ -1,6 +1,5 @@
 import {
   compareLineages,
-  sortByTaxonomy,
   sortByTaxonomyWithKey,
   taxonLineageIds,
 } from "sharedHelpers/taxonomicSort";
@@ -31,7 +30,8 @@ const LINEAGES = new Map( [
   ["animal", lineage( [1, 8] )],
 ] );
 
-const uuids = items => items.map( item => item.uuid );
+const sortedUuids = items => sortByTaxonomyWithKey( items, LINEAGES, item => item.uuid )
+  .map( item => item.uuid );
 
 describe( "taxonomicSort", ( ) => {
   describe( "taxonLineageIds", ( ) => {
@@ -50,12 +50,12 @@ describe( "taxonomicSort", ( ) => {
     } );
   } );
 
-  describe( "sortByTaxonomy", ( ) => {
+  describe( "sortByTaxonomyWithKey", ( ) => {
     it( "orders by name at every rank, intermediate ones included", ( ) => {
       const items = [
         "red-oak", "white-oak", "red-oak-2", "oak-genus", "chestnut", "animal",
       ].map( uuid => ( { uuid } ) );
-      expect( uuids( sortByTaxonomy( items, LINEAGES ) ) ).toEqual( [
+      expect( sortedUuids( items ) ).toEqual( [
         "animal",
         "chestnut",
         // A genus-level observation heads its genus
@@ -69,12 +69,12 @@ describe( "taxonomicSort", ( ) => {
 
     it( "keeps observations of the same taxon in their incoming order", ( ) => {
       const items = [{ uuid: "red-oak-2" }, { uuid: "red-oak" }];
-      expect( uuids( sortByTaxonomy( items, LINEAGES ) ) ).toEqual( ["red-oak-2", "red-oak"] );
+      expect( sortedUuids( items ) ).toEqual( ["red-oak-2", "red-oak"] );
     } );
 
     it( "puts observations without a taxon last", ( ) => {
       const items = [{ uuid: "unknown" }, { uuid: "chestnut" }, { uuid: "animal" }];
-      expect( uuids( sortByTaxonomy( items, LINEAGES ) ) )
+      expect( sortedUuids( items ) )
         .toEqual( ["animal", "chestnut", "unknown"] );
     } );
   } );
@@ -93,13 +93,5 @@ describe( "taxonomicSort", ( ) => {
         [{ id: 2, name: "Picea" }],
       ) ).toBeLessThan( 0 );
     } );
-  } );
-} );
-
-describe( "sortByTaxonomyWithKey", ( ) => {
-  it( "sorts items by a key other than uuid", ( ) => {
-    const items = [{ taxonId: "red-oak" }, { taxonId: "animal" }, { taxonId: "chestnut" }];
-    expect( sortByTaxonomyWithKey( items, LINEAGES, item => item.taxonId ).map( i => i.taxonId ) )
-      .toEqual( ["animal", "chestnut", "red-oak"] );
   } );
 } );

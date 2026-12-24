@@ -1,13 +1,13 @@
 import { fetchTaxaBasics } from "api/taxa";
 import { RealmContext } from "providers/contexts";
 import { useEffect, useMemo, useState } from "react";
-import type { RealmObservation, RealmTaxon } from "realmModels/types";
+import type { RealmTaxon } from "realmModels/types";
 import { loadTaxonomyCache } from "sharedHelpers/offlineTaxonomy";
 import type { LineageStep } from "sharedHelpers/taxonomicSort";
 import { taxonLineageIds } from "sharedHelpers/taxonomicSort";
 import useNonAuthenticatedQuery from "sharedHooks/useQuery";
 
-const { useQuery, useRealm } = RealmContext;
+const { useRealm } = RealmContext;
 
 // The most ids the API's /taxa/:ids takes in one request
 const TAXA_PER_REQUEST = 30;
@@ -56,7 +56,7 @@ interface KeyedTaxon {
 // the taxa themselves, Realm and the model's taxonomy file first; whatever none has is fetched
 // from the API (only once fetchMissing is true, so a list still loading page by page doesn't
 // refetch them for every page), and sorts by id until it arrives (or for good, offline).
-export const useLineages = (
+const useTaxonomicLineages = (
   taxa: KeyedTaxon[],
   enabled: boolean,
   fetchMissing = true,
@@ -111,28 +111,6 @@ export const useLineages = (
     } );
     return lineages;
   }, [lineageIds, localNames, remoteNames] );
-};
-
-// Index of uuid → the lineage of names of the user's local observations' taxa
-const useTaxonomicLineages = ( enabled: boolean ): Map<string, LineageStep[]> => {
-  const observations = useQuery<RealmObservation>(
-    {
-      type: "Observation",
-      query: obs => obs.filtered( enabled
-        ? "taxon != nil"
-        : "FALSEPREDICATE" ),
-      keyPaths: ["uuid", "taxon.id", "taxon.name", "taxon.ancestor_ids"],
-    },
-    [enabled],
-  );
-  const taxa = useMemo( ( ) => {
-    const keyed: KeyedTaxon[] = [];
-    observations.forEach( ( { uuid, taxon } ) => {
-      if ( taxon ) keyed.push( { key: uuid, taxon } );
-    } );
-    return keyed;
-  }, [observations] );
-  return useLineages( taxa, enabled );
 };
 
 export default useTaxonomicLineages;

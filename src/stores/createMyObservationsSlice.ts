@@ -41,15 +41,6 @@ export const initialMyObservationsState: MyObservationsState = {
   previousTaxonSearch: null,
 };
 
-// Taxonomic order sorts on device, so every observation the current search matches gets
-// downloaded first. filterKey names the search being downloaded; replacing or clearing this stops
-// the download
-interface TaxonomicFetchProgress {
-  filterKey: string;
-  fetched: number;
-  total: number;
-}
-
 export interface MyObservationsSlice {
   // Sort and search
   myObservations: MyObservationsState;
@@ -67,13 +58,6 @@ export interface MyObservationsSlice {
   myObservationsClosedIconicTaxaCategories: Set<ICONIC_TAXA_GROUP>;
   setMyObservationsClosedIconicTaxaCategories: ( _closed: Set<ICONIC_TAXA_GROUP> ) => void;
   clearMyObservationsViewState: ( ) => void;
-
-  taxonomicFetch: TaxonomicFetchProgress | null;
-  setTaxonomicFetch: ( _progress: TaxonomicFetchProgress | null ) => void;
-  // The search we last checked, and downloaded or were told not to, for taxonomic order, so
-  // returning to the screen doesn't ask again
-  taxonomicFetchCheckedFilterKey: string | null;
-  setTaxonomicFetchCheckedFilterKey: ( _filterKey: string | null ) => void;
 
   // CustomFlashList remembers where each view's list was scrolled to, under
   // myObsScrollKey. This forgets it, so My Observations next opens at the top.
@@ -139,13 +123,6 @@ const createMyObservationsSlice: StateCreator<
   clearMyObservationsViewState: ( ) => set( {
     myObservationsMapRegion: null,
     myObservationsClosedIconicTaxaCategories: NONE_CLOSED,
-  } ),
-
-  taxonomicFetch: null,
-  setTaxonomicFetch: progress => set( { taxonomicFetch: progress } ),
-  taxonomicFetchCheckedFilterKey: null,
-  setTaxonomicFetchCheckedFilterKey: filterKey => set( {
-    taxonomicFetchCheckedFilterKey: filterKey,
   } ),
 
   resetMyObsOffsetToRestore: ( ) => set( withoutMyObsOffsets ),

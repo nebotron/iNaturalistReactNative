@@ -359,39 +359,10 @@ describe( "ExploreResults observations sort", ( ) => {
     expect( screen.getByText( "Most faved" ) ).toBeVisible( );
   } );
 
-  it( "offers taxonomic order", async ( ) => {
-    const actor = await openSortSheet( OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST );
+  it( "doesn't offer taxonomic order", async ( ) => {
+    await openSortSheet( OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST );
 
-    await actor.press( screen.getByText( "Taxonomic order" ) );
-
-    expect( mockDispatch ).toHaveBeenCalledWith( {
-      type: EXPLORE_ACTION.SET_SORT,
-      sortBy: OBSERVATIONS_SORT.TAXONOMY,
-    } );
-  } );
-
-  it( "loads taxonomic order in big pages, up to its limit, before sorting", async ( ) => {
-    const fetchNextPage = jest.fn( );
-    mockUseInfiniteExploreScroll.mockReturnValue( {
-      fetchNextPage,
-      hasNextPage: true,
-      isFetchingNextPage: false,
-      handlePullToRefresh: jest.fn( ),
-      observations: [{ uuid: "obs-1", id: 1, taxon: { id: 5, name: "Quercus" } }],
-      totalResults: 5000,
-    } );
-    useExplore.mockReturnValue( {
-      state: {
-        ...mockState( { placeMode: EXPLORE_PLACE_MODE.WORLDWIDE } ),
-        sortBy: OBSERVATIONS_SORT.TAXONOMY,
-      },
-      dispatch: mockDispatch,
-    } );
-    renderComponent( <ExploreResults /> );
-
-    expect( await screen.findByText( /Loading observations to sort/ ) ).toBeVisible( );
-    expect( lastScrollArgs( ).params.per_page ).toBe( 200 );
-    await waitFor( ( ) => expect( fetchNextPage ).toHaveBeenCalledTimes( 1 ) );
+    expect( screen.queryByText( "Taxonomic order" ) ).toBeNull( );
   } );
 } );
 

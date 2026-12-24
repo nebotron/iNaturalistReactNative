@@ -860,9 +860,6 @@ Dont-handle-or-corner-the-animal-A-photo-from-a-safe-distance-is-still-useful-ev
 Dont-have-an-account = <0>Don't have an account? </0><1>Sign up</1>
 # Body of the camera tip "Leave it where you found it" for crustaceans
 Dont-pry-crabs-off-rocks-If-you-lift-a-rock-to-look-underneath-put-it-back-gently = Don't pry crabs off rocks. If you lift a rock to look underneath, put it back gently.
-# Progress shown in My Observations while downloading every observation so they can be sorted
-# in taxonomic order
-Downloading-observations-to-sort-fetched-of-total = Downloading observations to sort: { $fetched } of { $total }
 # Note under the video stabilizer's crop settings explaining how to pick the crop
 Drag-two-fingers-on-the-stabilized-preview-to-set-opposite-corners = Drag two fingers on the stabilized preview to set opposite corners of the crop.
 # Accessibility hint for the stabilized video preview, where two fingers mark opposite corners of the crop
@@ -1601,13 +1598,10 @@ Listening = Listening…
 LISTENING-FOR = LISTENING FOR
 # Explore filter option for an observation's evidence of presence annotation
 Live-organism--evidence = Live organism
-# Title of a dialog asking whether to download every observation, so they can be sorted in
-# taxonomic order. Only shown for more than 1,000 observations
-Load-all-count-observations = Load all { $count } observations?
 Load-saved-filter = Load saved filter
 # Text shown on the AI camera while the identification model is loading
 Loading-iNaturalists-AI-Camera = Loading iNaturalist's AI Camera
-# Progress of loading Explore results to sort them in taxonomic order
+# Progress of loading Explore results to sort them on the device
 Loading-observations-to-sort-loaded-of-total = Loading observations to sort: { $loaded } of { $total }
 # Accessibility label for the small spinner shown on a map while its results load
 Loading-results = Loading results
@@ -2063,8 +2057,6 @@ Observations = Observations
 Observations-added-least-recently-appear-first = Observations added least recently appear first
 # Description for observations sort order
 Observations-added-recently-appear-first = Observations added recently appear first
-# Description for the taxonomic observations sort order
-Observations-are-grouped-by-species-then-genus-family-and-so-on = Observations are grouped by species, then by genus, family, and so on
 # Notice on My Observations, next to a pencil icon, about observations missing
 # location or date
 Observations-need-location-date--warning = iNaturalist observations need a location and date to be useful to scientists. Please check observations with this icon before uploading.
@@ -3123,14 +3115,10 @@ Taxa = Taxa
 TAXON = TAXON
 # Settings screen
 TAXON-NAMES-DISPLAY = TAXON NAMES DISPLAY
-# Sort option: observations in taxonomic order, i.e. sorted by their full scientific classification
+# Sort option: species in taxonomic order, i.e. sorted by their full scientific classification
 Taxonomic-order = Taxonomic order
-# Shown above Explore results in taxonomic order when the search has more than it can sort
-Taxonomic-order-covers-the-1000-most-recently-added-observations = Taxonomic order covers the 1,000 most recently added observations
 # Shown above Explore species in taxonomic order when the search has more than it can sort
 Taxonomic-order-covers-the-2000-most-observed-species = Taxonomic order covers the 2,000 most observed species
-# Message of a dialog asking whether to download every observation for taxonomic order
-Taxonomic-order-downloads-all-observations-which-may-take-a-while = Sorting in taxonomic order downloads all of these observations to this device. That may take a while.
 # Section header in Explore advanced search for filtering by taxonomic rank
 TAXONOMIC-RANKS = TAXONOMIC RANKS
 # Header for a block of text describing a taxon's taxonomy
@@ -4082,8 +4070,6 @@ x-uploads-failed =
 # Accessibility label for a camera pairs preference bar comparing two camera/lens combinations
 X-vs-Y = { $first } vs. { $second }
 YES = YES
-# Answer to a yes or no question
-Yes = Yes
 # Radio option in the project sheet asking whether project curators may see your
 # hidden coordinates
 Yes-but-only-if-I-add-the-observation-to-the-project-myself = Yes, but only if I add the observation to the project myself

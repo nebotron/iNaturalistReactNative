@@ -1,5 +1,6 @@
 import mergeWith from "lodash/mergeWith";
 import { holdKeepAwake, releaseKeepAwake } from "sharedHelpers/keepAwake";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -62,6 +63,32 @@ const persistableValues = ( namespace: object ) => Object.entries( namespace ).r
   },
   {},
 );
+
+// Observations could once be sorted taxonomically. A search or view stored with that sort gets
+// the default one, since the app no longer knows what to ask the API for.
+const withKnownSort = <T extends { sortBy: OBSERVATIONS_SORT | null }>( stored: T ): T => (
+  ( stored.sortBy as string | null ) === "TAXONOMY"
+    ? { ...stored, sortBy: OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST }
+    : stored
+);
+
+export const withoutTaxonomicSort = ( persisted?: Partial<StoreState> ) => {
+  if ( !persisted ) return persisted;
+  const { exploreSavedSearches, lastExploreSearch, layout } = persisted;
+  return {
+    ...persisted,
+    ...( exploreSavedSearches?.searches && {
+      exploreSavedSearches: {
+        ...exploreSavedSearches,
+        searches: exploreSavedSearches.searches.map( withKnownSort ),
+      },
+    } ),
+    ...( lastExploreSearch && { lastExploreSearch: withKnownSort( lastExploreSearch ) } ),
+    ...( layout?.hotspotLinkView && {
+      layout: { ...layout, hotspotLinkView: withKnownSort( layout.hotspotLinkView ) },
+    } ),
+  };
+};
 
 // Using slices to separate store for Explore and Observation creation flow
 // https://docs.pmnd.rs/zustand/guides/slices-pattern
@@ -150,11 +177,15 @@ const useStore = create<StoreState>()( persist(
     // lodash's default array merging leaves stale trailing elements behind
     // when the persisted array (e.g. groupedPhotos cleared after a Group
     // Photos import) is shorter than what's currently in memory.
-    merge: ( persisted, current ) => mergeWith( current, persisted, ( _objValue, srcValue ) => (
-      Array.isArray( srcValue )
-        ? srcValue
-        : undefined
-    ) ),
+    merge: ( persisted, current ) => mergeWith(
+      current,
+      withoutTaxonomicSort( persisted as Partial<StoreState> | undefined ),
+      ( _objValue, srcValue ) => (
+        Array.isArray( srcValue )
+          ? srcValue
+          : undefined
+      ),
+    ),
   },
 ) );
 
