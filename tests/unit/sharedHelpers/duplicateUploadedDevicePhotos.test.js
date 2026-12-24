@@ -188,7 +188,8 @@ describe( "duplicateUploadedDevicePhotos", ( ) => {
         } ),
       } );
       const indexed = results( "UploadedDevicePhotoUri", [] );
-      // Like a Realm object, it reports itself invalid once deleted
+      // Like a Realm object, once deleted it reports itself invalid and throws
+      // when anything else is read
       const addObservation = ( uuid, uris ) => {
         const observation = {
           uuid,
@@ -202,6 +203,13 @@ describe( "duplicateUploadedDevicePhotos", ( ) => {
       const deleteObservation = index => {
         const [observation] = observations.splice( index, 1 );
         observation.deleted = true;
+        ["uuid", "observationPhotos"].forEach( key => {
+          Object.defineProperty( observation, key, {
+            get: ( ) => {
+              throw new Error( "Accessing object which has been invalidated or deleted" );
+            },
+          } );
+        } );
       };
       addObservation( "obs-1", ["ph://OBS-1"] );
       const realm = {
