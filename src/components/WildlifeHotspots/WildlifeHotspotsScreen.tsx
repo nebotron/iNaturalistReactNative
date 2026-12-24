@@ -56,7 +56,7 @@ import {
 } from "./hooks/useRouteHotspots";
 import HotspotListItem from "./HotspotListItem";
 import type { PlaceResult } from "./placeSearch";
-import { logPlaceSearchSummary, searchPlaces } from "./placeSearch";
+import { searchPlaces } from "./placeSearch";
 
 const logger = log.extend( "WildlifeHotspotsScreen" );
 
@@ -341,8 +341,6 @@ const WildlifeHotspotsScreen = ( {
         { id: makeStopId(), text: "", point: null },
       ];
   } );
-  // Once per visit: which place search provider answered the visit's searches.
-  useEffect( () => logPlaceSearchSummary, [] );
   const setSavedStops = useStore( state => state.layout.setHotspotStops );
   useEffect( () => {
     setSavedStops( stops );

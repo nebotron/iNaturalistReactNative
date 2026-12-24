@@ -61,8 +61,8 @@ interface OSRMRoute {
 }
 
 // Options for a one-off request, answered with any response in the HTTP cache,
-// so retracing a route or retyping an address is instant and works offline
-export const cacheFirst = ( ) => ( {
+// so retracing a route is instant and works offline
+const cacheFirst = ( ) => ( {
   signal: preferCachedResponse( new AbortController( ).signal ),
 } );
 
