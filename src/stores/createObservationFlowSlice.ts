@@ -2,8 +2,10 @@ import { Realm } from "@realm/react";
 import type { ApiSuggestion } from "api/types";
 import cloneDeep from "lodash/cloneDeep";
 import isEmpty from "lodash/isEmpty";
+import isEqual from "lodash/isEqual";
 import pull from "lodash/pull";
 import remove from "lodash/remove";
+import { GEOPRIVACY_OPEN } from "realmModels/geoprivacy";
 import ObservationPhoto from "realmModels/ObservationPhoto";
 import Photo from "realmModels/Photo";
 import Sound from "realmModels/Sound";
@@ -364,6 +366,42 @@ const observationPhotoMatchesUri = (
   uri: string,
 ): boolean => ObservationPhoto.matchesUri( obsPhoto, uri );
 
+// What the user sees for a key, so that values displayed the same way compare as
+// equal: no geoprivacy shows as open, and obscured coordinates show as the
+// private ones.
+const displayedValue = (
+  observation: Partial<RealmObservationPojo> | null,
+  key: keyof RealmObservationPojo,
+): unknown => {
+  switch ( key ) {
+    case "geoprivacy":
+      return observation?.geoprivacy || GEOPRIVACY_OPEN;
+    case "latitude":
+      return observation?.privateLatitude || observation?.latitude;
+    case "longitude":
+      return observation?.privateLongitude || observation?.longitude;
+    // The same taxon can come from Realm or the API with different fields
+    case "taxon":
+      return observation?.taxon?.id;
+    default:
+      return observation?.[key];
+  }
+};
+
+// Whether these values differ from the observation's, as opposed to the user
+// confirming what was already there
+const changesObservation = (
+  keysAndValues: Partial<RealmObservationPojo>,
+  observation: RealmObservationPojo | null,
+): boolean => ( Object.keys( keysAndValues ) as ( keyof RealmObservationPojo )[] )
+  .some( key => {
+    const before = displayedValue( observation, key );
+    const after = displayedValue( keysAndValues, key );
+    // Unset, blank, zero and false all look the same in the form
+    if ( !before && !after ) return false;
+    return !isEqual( before, after );
+  } );
+
 const updateObservationKeysWithState = (
   keysAndValues: Partial<RealmObservationPojo>,
   state: ObservationFlowState,
@@ -376,7 +414,7 @@ const updateObservationKeysWithState = (
   const updatedObservations = observations;
   const updatedObservation = {
     ...observationToJSON( currentObservation ),
-    ...keysAndValuesToJSON( keysAndValues ),
+    ...keysAndValues,
   } as RealmObservationPojo;
   updatedObservations[currentObservationIndex] = updatedObservation;
   return updatedObservations;
@@ -823,13 +861,20 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
     };
   } ),
   // Worked out once: each pass converts the values (a Realm taxon, in bulk ID)
-  // and the current observation to plain objects
+  // and the current observation to plain objects. Pass false for
+  // setUnsavedChanges when the app, not the user, is making the update; changes
+  // the user has already made still count as unsaved.
   updateObservationKeys: ( keysAndValues, setUnsavedChanges = true ) => set( state => {
-    const observations = updateObservationKeysWithState( keysAndValues, state );
+    const newValues = keysAndValuesToJSON( keysAndValues );
+    const unsavedChanges = state.unsavedChanges || (
+      setUnsavedChanges
+      && changesObservation( newValues, observationToJSON( state.currentObservation ) )
+    );
+    const observations = updateObservationKeysWithState( newValues, state );
     return {
       observations,
       currentObservation: observations[state.currentObservationIndex],
-      unsavedChanges: !!setUnsavedChanges,
+      unsavedChanges,
     };
   } ),
   // For situations where a consumer needs access to this part of state
@@ -911,6 +956,13 @@ export const selectCanRollbackToMatch = ( state: ObservationFlowSlice ): boolean
   state.rollbackSnapshot !== null
   && state.rollbackSnapshot.observations[state.rollbackSnapshot.currentObservationIndex]?.uuid
     === state.currentObservation?.uuid
+);
+
+// Whether something the app fills in by itself, like the place name, counts as an
+// unsaved change. It does for an observation that has never been saved, which
+// would be lost by leaving, but not for one the user can go back to as it was.
+export const selectAutomaticUpdatesAreUnsaved = ( state: ObservationFlowSlice ): boolean => (
+  !state.currentObservation?._created_at && !selectCanRollbackToMatch( state )
 );
 
 export default createObservationFlowSlice;

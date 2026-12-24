@@ -27,8 +27,25 @@ const DatePicker = ( { currentObservation, updateObservationKeys }: Props ) => {
     || currentObservation?.observed_on
     || null;
 
+  const observationDateForPicker = parseDateForPicker(
+    observationDate
+      ? String( observationDate )
+      : null,
+    currentObservation?.observed_time_zone,
+  );
+
   const handlePicked = ( value: Date ) => {
     const dateString = formatISONoSeconds( value );
+    // Confirming the date and time the picker opened on isn't an edit. A date
+    // without a time is, because confirming it adds the time.
+    if (
+      observationDateForPicker
+      && String( observationDate ).includes( "T" )
+      && dateString === formatISONoSeconds( observationDateForPicker )
+    ) {
+      closeModal();
+      return;
+    }
     updateObservationKeys( {
       observed_on_string: dateString,
     } );
@@ -46,13 +63,6 @@ const DatePicker = ( { currentObservation, updateObservationKeys }: Props ) => {
     }
     return formatLongDate( observationDate, i18n, opts );
   };
-
-  const observationDateForPicker = parseDateForPicker(
-    observationDate
-      ? String( observationDate )
-      : null,
-    currentObservation?.observed_time_zone,
-  );
 
   return (
     <>

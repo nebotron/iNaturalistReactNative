@@ -1,8 +1,17 @@
-import { screen } from "@testing-library/react-native";
+import { act, screen } from "@testing-library/react-native";
 import DatePicker from "components/ObsEdit/DatePicker";
 import React from "react";
 import factory from "tests/factory";
 import { renderComponent } from "tests/helpers/render";
+
+let mockOnDatePicked;
+jest.mock( "components/SharedComponents/DateTimePicker", ( ) => ( {
+  __esModule: true,
+  default: ( { onDatePicked } ) => {
+    mockOnDatePicked = onDatePicked;
+    return null;
+  },
+} ) );
 
 const mockLocalObservation = factory( "LocalObservation", {
   observed_on_string: "2024-08-09T12:21",
@@ -45,5 +54,23 @@ describe( "DatePicker", ( ) => {
 
     const addDateText = screen.getByText( "Add Date/Time" );
     expect( addDateText ).toBeVisible( );
+  } );
+
+  it( "only updates the observation when the picked date is different", ( ) => {
+    const updateObservationKeys = jest.fn( );
+    renderComponent(
+      <DatePicker
+        currentObservation={mockLocalObservation}
+        updateObservationKeys={updateObservationKeys}
+      />,
+    );
+
+    act( ( ) => mockOnDatePicked( new Date( "2024-08-09T12:21:00" ) ) );
+    expect( updateObservationKeys ).not.toHaveBeenCalled( );
+
+    act( ( ) => mockOnDatePicked( new Date( "2024-08-09T12:22:00" ) ) );
+    expect( updateObservationKeys ).toHaveBeenCalledWith( {
+      observed_on_string: "2024-08-09T12:22",
+    } );
   } );
 } );
