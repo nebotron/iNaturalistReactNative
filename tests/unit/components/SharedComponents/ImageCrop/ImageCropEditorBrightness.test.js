@@ -125,7 +125,8 @@ describe( "ImageCropEditor brightness while editing an observation", ( ) => {
     expect( Photo.displayLocalOrRemoteSquarePhoto( editedPhoto( ) ) ).toEqual( newUri );
     expect( editedPhoto( ) ).toMatchObject( { cropX: savedCrop.x, cropBrightness: 3 } );
     // Still framed the way the user framed it for computer vision
-    expect( getAnimalCrop( newUri ) ).toMatchObject( newCrop );
+    // without zooming the grid in on it
+    expect( getAnimalCrop( newUri ) ).toMatchObject( { ...newCrop, notForGrid: true } );
   } );
 
   it( "brightens a photo that was never cropped", async ( ) => {
@@ -147,6 +148,8 @@ describe( "ImageCropEditor brightness while editing an observation", ( ) => {
     await act( ( ) => mockViewProps.current.onConfirm( newCrop, 1 ) );
     expect( cropImageFile ).not.toHaveBeenCalled( );
     expect( editedPhoto( ).localFilePath ).toEqual( croppedPhoto.localFilePath );
+    expect( getAnimalCrop( Photo.getLocalPhotoUri( croppedPhoto.localFilePath ) ) )
+      .toMatchObject( { ...newCrop, notForGrid: true } );
   } );
 
   it( "saves crop and brightness together from the edit screen", async ( ) => {

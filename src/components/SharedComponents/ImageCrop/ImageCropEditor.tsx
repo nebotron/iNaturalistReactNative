@@ -905,8 +905,8 @@ const ImageCropEditor = ( ) => {
     // The new file shows what the old one did, so the framing still fits it.
     // Saved first, so the photo is already framed when it's drawn.
     const saveFraming = ( newUri: string ) => {
-      if ( imageUri ) saveAnimalCrop( imageUri, framing );
-      saveAnimalCrop( newUri, framing );
+      if ( imageUri ) saveAnimalCrop( imageUri, framing, { notForGrid: true } );
+      saveAnimalCrop( newUri, framing, { notForGrid: true } );
     };
     // From the untouched original where there is one, so edits don't stack up
     // encodes. The slider started from the photo as it was already brightened.
@@ -946,7 +946,7 @@ const ImageCropEditor = ( ) => {
     }
     // Only reframes what computer vision scores; the photo itself is untouched.
     if ( cvOnly ) {
-      saveAnimalCrop( imageUri, crop );
+      saveAnimalCrop( imageUri, crop, { notForGrid: true } );
       releaseCropSource( imageUri, sourceUris );
       finishOrAdvance( );
       return Promise.resolve( );
@@ -998,7 +998,9 @@ const ImageCropEditor = ( ) => {
         ? Photo.displayLocalOrRemoteOriginalPhoto( existingPhoto )
         : null;
       if ( photoUrl ) {
-        saveAnimalCrop( photoUrl, crop );
+        // Relative to the uncropped original, so it would zoom the grid in on
+        // a photo that's already cropped
+        saveAnimalCrop( photoUrl, crop, { notForGrid: true } );
       }
 
       releaseCropSource( imageUri, sourceUris );

@@ -45,6 +45,9 @@ interface SubjectDetectionOptions {
   // AI subject detector. This is how the user's own photos work: they're shown
   // full-frame unless the user has framed them themselves.
   loggedCropOnly?: boolean;
+  // With loggedCropOnly, also ignore crops the crop editor logged, which aren't
+  // how the user framed the photo for display
+  forGrid?: boolean;
   // Prepared ahead of being shown, so it waits behind photos on screen
   inAdvance?: boolean;
 }
@@ -58,10 +61,17 @@ const getCachedResult = ( uri: string ): DetectionResult | null => {
   return existing ?? null;
 };
 
+const getLoggedCrop = ( uri: string, forGrid: boolean ): NormalizedCrop | null => {
+  const loggedCrop = getAnimalCrop( uri );
+  return forGrid && loggedCrop?.notForGrid
+    ? null
+    : loggedCrop;
+};
+
 // Same lookup, but a cached AI detection doesn't count: only a crop the user
 // framed by hand does.
-const getLoggedResult = ( uri: string ): DetectionResult | null => {
-  const loggedCrop = getAnimalCrop( uri );
+const getLoggedResult = ( uri: string, forGrid: boolean ): DetectionResult | null => {
+  const loggedCrop = getLoggedCrop( uri, forGrid );
   if ( !loggedCrop ) return null;
   const existing = cache.get( uri );
   return existing
@@ -72,8 +82,9 @@ const getLoggedResult = ( uri: string ): DetectionResult | null => {
 const readResult = (
   uri: string,
   loggedCropOnly: boolean,
+  forGrid: boolean,
 ): DetectionResult | null => ( loggedCropOnly
-  ? getLoggedResult( uri )
+  ? getLoggedResult( uri, forGrid )
   : getCachedResult( uri ) );
 
 // Resolves the best crop for a URI (crop log entry wins over AI detection),
@@ -82,11 +93,11 @@ const readResult = (
 // subject detector to be ready".
 export const resolveSubjectDetectionForUri = async (
   uri: string,
-  { loggedCropOnly = false, inAdvance = false }: SubjectDetectionOptions = {},
+  { loggedCropOnly = false, forGrid = false, inAdvance = false }: SubjectDetectionOptions = {},
 ): Promise<DetectionResult | null> => {
-  const cached = readResult( uri, loggedCropOnly );
+  const cached = readResult( uri, loggedCropOnly, forGrid );
   if ( cached ) return cached;
-  if ( loggedCropOnly && !getAnimalCrop( uri ) ) return null;
+  if ( loggedCropOnly && !getLoggedCrop( uri, forGrid ) ) return null;
 
   // Logged-crop-only runs never reach the detector, so they can't share an
   // in-flight full detection.
@@ -160,13 +171,13 @@ export const preloadSubjectDetectionForUri = ( uri: string ): void => {
 
 const useSubjectDetectionForUri = (
   uri?: string,
-  { loggedCropOnly = false }: SubjectDetectionOptions = {},
+  { loggedCropOnly = false, forGrid = false }: SubjectDetectionOptions = {},
 ): DetectionResult | null => {
   const read = useCallback( ( ): DetectionResult | null => (
     uri
-      ? readResult( uri, loggedCropOnly )
+      ? readResult( uri, loggedCropOnly, forGrid )
       : null
-  ), [loggedCropOnly, uri] );
+  ), [forGrid, loggedCropOnly, uri] );
 
   const stateKey = `${loggedCropOnly}:${uri ?? ""}`;
   const [prevStateKey, setPrevStateKey] = useState( stateKey );
@@ -185,7 +196,7 @@ const useSubjectDetectionForUri = (
     }
 
     let cancelled = false;
-    resolveSubjectDetectionForUri( uri, { loggedCropOnly } )
+    resolveSubjectDetectionForUri( uri, { loggedCropOnly, forGrid } )
       .then( detection => {
         if ( cancelled || !detection ) return;
         setResult( detection );
@@ -200,7 +211,7 @@ const useSubjectDetectionForUri = (
     // reading the cache covers the first framing of a photo, where the image
     // dimensions the crop is drawn against haven't been looked up yet.
     const unsubscribe = subscribeAnimalCropLog( ( ) => {
-      resolveSubjectDetectionForUri( uri, { loggedCropOnly } )
+      resolveSubjectDetectionForUri( uri, { loggedCropOnly, forGrid } )
         .then( detection => {
           if ( cancelled ) return;
           // Null here means the framing was removed, so drop it.
@@ -215,7 +226,7 @@ const useSubjectDetectionForUri = (
       cancelled = true;
       unsubscribe( );
     };
-  }, [loggedCropOnly, uri] );
+  }, [forGrid, loggedCropOnly, uri] );
 
   return result;
 };

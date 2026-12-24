@@ -111,8 +111,8 @@ const ObsImage = ( {
       ? uri.uri
       : undefined,
     // Without autoDetectSubject the detector never runs; only a crop the user
-    // framed by hand is honored.
-    { loggedCropOnly: !autoDetectSubject },
+    // pinched to is honored, not one from the crop editor.
+    { loggedCropOnly: !autoDetectSubject, forGrid: true },
   );
 
   const displayUri = uri?.uri;

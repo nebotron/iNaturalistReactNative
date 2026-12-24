@@ -53,6 +53,22 @@ describe( "framing a photo by hand", ( ) => {
     expect( detectSubjectInImage ).not.toHaveBeenCalled( );
   } );
 
+  it( "keeps a crop editor's framing out of the grid but not out of scoring", async ( ) => {
+    const url = "https://example.com/photos/4/large.jpeg";
+    saveAnimalCrop( url, CROP, { notForGrid: true } );
+
+    // Scoring first, so the crop is already cached when the grid asks
+    expect( await resolveSubjectDetectionForUri( url, { loggedCropOnly: true } ) )
+      .toMatchObject( { crop: CROP } );
+    expect( await resolveSubjectDetectionForUri( url, { loggedCropOnly: true, forGrid: true } ) )
+      .toBeNull( );
+
+    // Pinching the photo in the grid afterwards frames it there again
+    saveAnimalCrop( url, CROP );
+    expect( await resolveSubjectDetectionForUri( url, { loggedCropOnly: true, forGrid: true } ) )
+      .toMatchObject( { crop: CROP } );
+  } );
+
   it( "leaves an unframed photo alone rather than detecting a subject", async ( ) => {
     const detection = await resolveSubjectDetectionForUri(
       "https://example.com/photos/3/medium.jpeg",
