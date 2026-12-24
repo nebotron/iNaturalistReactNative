@@ -33,19 +33,10 @@ interface TrackedLocationMatch {
   placeGuess?: string | null;
 }
 
-// A wrong location the app itself filled in earlier. The Photos library only
-// has its blank locations filled in, except where it still holds this one.
-interface ReplacedLocation {
-  latitude: number;
-  longitude: number;
-}
-
 interface AssetLocationUpdate {
   phUri: string;
   latitude: number;
   longitude: number;
-  replacesLatitude?: number;
-  replacesLongitude?: number;
 }
 
 const { ImageCropper } = NativeModules as {
@@ -233,7 +224,6 @@ export const endLocationWriteBatch = async ( ) => {
 export const applyLocationToDevicePhotoLibrary = async (
   originalDevicePhotoUri: string | null | undefined,
   match: TrackedLocationMatch,
-  replaces?: ReplacedLocation,
 ): Promise<void> => {
   const phUri = normalizeDevicePhotoUri( originalDevicePhotoUri );
   if ( Platform.OS !== "ios" || !phUri?.startsWith( "ph://" ) || !ImageCropper ) {
@@ -247,10 +237,6 @@ export const applyLocationToDevicePhotoLibrary = async (
     phUri,
     latitude: match.latitude,
     longitude: match.longitude,
-    ...( replaces && {
-      replacesLatitude: replaces.latitude,
-      replacesLongitude: replaces.longitude,
-    } ),
   };
   if ( locationWriteBatchDepth > 0 ) {
     // Held until the bracketing caller closes the batch, so a hundred photos
@@ -290,7 +276,6 @@ const applyTrackedLocationToObservation = async (
   realm: Realm,
   observation: RealmObservation,
   match: TrackedLocationMatch,
-  replaces?: ReplacedLocation,
 ): Promise<boolean> => {
   const observationPhotos = observation.observationPhotos ?? [];
   const localUris = observationPhotos
@@ -314,7 +299,7 @@ const applyTrackedLocationToObservation = async (
       const localUri = Photo.getLocalPhotoUri( op.photo?.localFilePath );
       const devicePhotoUri = normalizeDevicePhotoUri( op.originalDevicePhotoUri )
         ?? lookupImportedPhotoDeviceUri( importedPhotoDeviceUriByLocalUri, localUri );
-      return applyLocationToDevicePhotoLibrary( devicePhotoUri, match, replaces );
+      return applyLocationToDevicePhotoLibrary( devicePhotoUri, match );
     } ) );
   }
 

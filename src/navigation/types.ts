@@ -440,7 +440,6 @@ export type BaseTabStackParamList = {
   CameraPairs: undefined;
   VideoStabilizer: undefined;
   LocationHistoryPointsMap: undefined;
-  LocationHistoryTimeZoneErrors: undefined;
   LocationHistoryDetailMap: {
     uuid: string;
     observationLat: number;

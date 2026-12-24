@@ -438,9 +438,6 @@ Change-user = Change user
 Change-view-options = Change view options
 # Label for a button that cycles through zoom levels for the camera
 Change-zoom = Change zoom
-# Button that looks for observations whose location was filled in from tracked
-# location history using the wrong time zone
-Check-for-time-zone-errors = Check for time zone errors
 # Notification that appears after pressing the reset password button
 CHECK-YOUR-EMAIL = CHECK YOUR EMAIL!
 # Placeholder for a date-type project field on the Add to Projects screen
@@ -1094,12 +1091,6 @@ Filters = Filters
 Fish = Fish
 # Heading of a section of camera tips about fishes
 Fishes = Fishes
-# Button that corrects the selected observations' locations
-Fix-X-Locations =
-    { $count ->
-        [one] Fix { $count } Location
-       *[other] Fix { $count } Locations
-    }
 # Status when an item has been flagged
 Flagged = Flagged
 # Accessibility label for the camera flash toggle button
@@ -1772,8 +1763,6 @@ Most-recent-photo = Most recent photo
 Most-Species = Most Species
 # Onboarding Impact screen: title of a story about a moth rediscovered in New Zealand
 Moth-presumed-extinct-for-decades-rediscovered-by-tourist = Moth presumed extinct for decades rediscovered by tourist
-# How far correcting an observation's location will move it
-Moves-X-km = Moves { $distance } km
 must-be-captive-cultivated = must be captive / cultivated
 # Bulleted item in the list of observation requirements on a project's details
 # screen; lowercase fragment; means observation must have coordinates
@@ -1956,7 +1945,6 @@ No-saved-filters-yet = No saved filters yet.
 # Title of a camera tip about mollusks
 No-shell-Show-the-body = No shell? Show the body!
 No-similar-species-found-to-compare-against = No similar species found to compare against.
-No-time-zone-errors-found = No time zone errors found
 No-tracked-location-nearby = No tracked location nearby
 No-Unuploaded-Observations = No Unuploaded Observations
 # Displayed in place of positional accuracy when that value is missing
@@ -3246,10 +3234,6 @@ This-user-has-no-followers = This user has no followers.
 This-user-has-not-joined-any-projects = This user has not joined any projects.
 # Empty-state message on the list of users a user is following
 This-user-is-not-following-anyone = This user is not following anyone.
-# Explains the list of observations whose location is about to be corrected
-Time-zone-errors-explanation = These observations got their tracked location using the wrong time zone. Tap one to compare the locations on a map. Fixing them also corrects their photos in your photo library, and uploads the change for observations already on iNaturalist.
-# Explains a list of observations whose location can't be corrected automatically
-Time-zone-unknown-explanation = These observations also use a tracked location, but the correct one can't be worked out because the time zone of the photo is unknown or no location was tracked at that time. Check them yourself if you imported them in a different time zone.
 # Warning shown under a project on the Add to Projects screen (opened from the
 # observation editor) when the observation is missing required project fields
 To-add-to-this-project-all-required-fields-must-be-filled = To add to this project, all required fields must be filled
@@ -3921,12 +3905,6 @@ X-Location-Points-Recorded =
     { $count ->
         [one] { $count } location point recorded
        *[other] { $count } location points recorded
-    }
-# Result message after correcting observation locations
-X-Locations-Fixed =
-    { $count ->
-        [one] { $count } location fixed
-       *[other] { $count } locations fixed
     }
 # Map scale bar distance in meters
 X-m--distance = { $value } m

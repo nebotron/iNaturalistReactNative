@@ -1772,9 +1772,7 @@ RCT_EXPORT_METHOD( updateAssetLocations
     }
 
     // Collect the assets that actually need a write. As in updateAssetLocation,
-    // an asset that already carries its own GPS is left alone, unless it's still
-    // at the wrong location this app filled in (replacesLatitude/Longitude,
-    // within a metre). An empty change
+    // an asset that already carries its own GPS is left alone. An empty change
     // block can make performChanges never call its completion handler, so
     // resolve without opening a transaction at all.
     NSMutableArray<PHAsset *> *targets = [NSMutableArray array];
@@ -1788,16 +1786,7 @@ RCT_EXPORT_METHOD( updateAssetLocations
         identifier = [identifier substringToIndex:slash.location];
       }
       PHAsset *asset = assetsById[identifier];
-      if ( !asset ) { continue; }
-      if ( asset.location != nil ) {
-        NSNumber *replacesLat = update[@"replacesLatitude"];
-        NSNumber *replacesLng = update[@"replacesLongitude"];
-        if ( ![replacesLat isKindOfClass:[NSNumber class]]
-          || ![replacesLng isKindOfClass:[NSNumber class]] ) { continue; }
-        CLLocation *replaces = [[CLLocation alloc] initWithLatitude:replacesLat.doubleValue
-                                                          longitude:replacesLng.doubleValue];
-        if ( [asset.location distanceFromLocation:replaces] > 1 ) { continue; }
-      }
+      if ( !asset || asset.location != nil ) { continue; }
       [targets addObject:asset];
       [locations addObject:[[CLLocation alloc]
         initWithLatitude:[update[@"latitude"] doubleValue]

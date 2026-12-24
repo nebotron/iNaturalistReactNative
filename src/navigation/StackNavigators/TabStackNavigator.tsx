@@ -19,8 +19,6 @@ import Journal from "components/Journal/Journal";
 import LocationHistory from "components/LocationHistory/LocationHistory";
 import LocationHistoryDetailMap from "components/LocationHistory/LocationHistoryDetailMap";
 import LocationHistoryPointsMap from "components/LocationHistory/LocationHistoryPointsMap";
-import LocationHistoryTimeZoneErrors from
-  "components/LocationHistory/LocationHistoryTimeZoneErrors";
 import Menu from "components/Menu/Menu";
 import MyObservationsContainer from "components/MyObservations/MyObservationsContainer";
 import Notifications from "components/Notifications/Notifications";
@@ -411,13 +409,6 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
           <Stack.Screen
             name="LocationHistoryPointsMap"
             component={LocationHistoryPointsMap}
-            options={{
-              headerTitle: locationHistoryTitle,
-            }}
-          />
-          <Stack.Screen
-            name="LocationHistoryTimeZoneErrors"
-            component={LocationHistoryTimeZoneErrors}
             options={{
               headerTitle: locationHistoryTitle,
             }}

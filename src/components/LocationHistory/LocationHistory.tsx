@@ -283,14 +283,6 @@ const LocationHistory = ( ) => {
                 testID="LocationHistory.ViewPointsButton"
               />
             )}
-            {historyPoints.length > 0 && (
-              <Button
-                className="mb-3"
-                text={t( "Check-for-time-zone-errors" )}
-                onPress={( ) => navigation.navigate( "LocationHistoryTimeZoneErrors" )}
-                testID="LocationHistory.TimeZoneErrorsButton"
-              />
-            )}
             {applicableObservations.length > 0 && (
               <Button
                 text={t(

@@ -36,7 +36,7 @@ const hasZone = ( time: string ) => /\d{2}:\d{2}.*([+-]\d{2}:?\d{2}|Z)$/.test( t
 // in ms. The offset is null when no photo recorded one, or when the time isn't
 // the photo's (the user changed it). The clock time is null when there is no
 // time, or it states its own zone.
-export const observedClockTime = ( observation: TimedObservation ): {
+const observedClockTime = ( observation: TimedObservation ): {
   clockMs: number | null;
   offsetMs: number | null;
 } => {
