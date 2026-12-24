@@ -2,6 +2,7 @@ import { MMKV } from "react-native-mmkv";
 import {
   CACHED_AT_HEADER,
   createHttpCache,
+  endpointOf,
   HTTP_CACHE_TTL_MS,
   preferCachedResponse,
   RECENT_RESULTS_MS,
@@ -121,6 +122,74 @@ describe( "httpCache", ( ) => {
     const after = makeCache( );
     network.mockRejectedValueOnce( new TypeError( "Network request failed" ) );
     expect( await read( await after.fetch( URL ) ) ).toEqual( { results: [1] } );
+  } );
+
+  const storedEntries = ( ) => storage.getAllKeys( )
+    .map( key => JSON.parse( storage.getString( key ) as string ) );
+
+  it( "stores only the entries that changed", async ( ) => {
+    const cache = makeCache( );
+    network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+    await read( await cache.fetch( URL ) );
+    network.mockResolvedValueOnce( jsonResponse( { results: [2] } ) );
+    await read( await cache.fetch( `${URL}&page=2` ) );
+    await settle( );
+    cache.flush( );
+    expect( storedEntries( ) ).toHaveLength( 2 );
+
+    const set = jest.spyOn( storage, "set" );
+    network.mockRejectedValueOnce( new TypeError( "Network request failed" ) );
+    await read( await cache.fetch( URL ) );
+    cache.flush( );
+    expect( set ).toHaveBeenCalledTimes( 1 );
+    cache.flush( );
+    expect( set ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  it( "moves an index stored as one value to an entry each", async ( ) => {
+    const first = makeCache( );
+    network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+    await read( await first.fetch( URL ) );
+    network.mockResolvedValueOnce( jsonResponse( { results: [2] } ) );
+    await read( await first.fetch( `${URL}&page=2` ) );
+    await settle( );
+    first.flush( );
+    const index = Object.fromEntries(
+      storedEntries( ).map( ( { key, ...entry } ) => [key, entry] ),
+    );
+    storage.clearAll( );
+    storage.set( "index", JSON.stringify( index ) );
+
+    network.mockRejectedValue( new TypeError( "Network request failed" ) );
+    expect( await read( await makeCache( ).fetch( URL ) ) ).toEqual( { results: [1] } );
+    expect( storage.contains( "index" ) ).toBe( false );
+    // And again from the entries alone
+    expect( await read( await makeCache( ).fetch( `${URL}&page=2` ) ) ).toEqual( { results: [2] } );
+  } );
+
+  it( "forgets a dropped entry", async ( ) => {
+    const cache = makeCache( );
+    network.mockResolvedValueOnce( jsonResponse( { results: [1] } ) );
+    await read( await cache.fetch( URL ) );
+    await settle( );
+    cache.flush( );
+    expect( storedEntries( ) ).toHaveLength( 1 );
+
+    store.files.clear( );
+    network.mockRejectedValue( new TypeError( "Network request failed" ) );
+    await expect( cache.fetch( URL ) ).rejects.toThrow( );
+    expect( storedEntries( ) ).toHaveLength( 0 );
+  } );
+
+  it( "names endpoints without IDs, usernames or parameters", ( ) => {
+    const v2 = "https://api.inaturalist.org/v2";
+    expect( endpointOf( `none ${v2}/observations?taxon_id=1` ) )
+      .toBe( "api.inaturalist.org/v2/observations" );
+    expect( endpointOf( `user:1 ${v2}/taxa/12,13?fields=all {"a":1}` ) )
+      .toBe( "api.inaturalist.org/v2/taxa/:id" );
+    expect( endpointOf( `user:1 ${v2}/users/kestrel/projects` ) )
+      .toBe( "api.inaturalist.org/v2/users/:id/projects" );
+    expect( endpointOf( `user:1 ${v2}/users/me` ) ).toBe( "api.inaturalist.org/v2/users/me" );
   } );
 
   it( "doesn't write a response again when it hasn't changed", async ( ) => {

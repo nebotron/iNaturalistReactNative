@@ -13,7 +13,12 @@ const mockTally = ( n = 0 ) => ( {
   n, chars: n * 100, ms: n, maxMs: n,
 } );
 const mockStats = {
-  native: true, read: mockTally( ), write: mockTally( ), unchanged: mockTally( ), failures: 0,
+  native: true,
+  read: mockTally( ),
+  write: mockTally( ),
+  unchanged: mockTally( ),
+  failures: 0,
+  unchangedByEndpoint: {} as Record<string, { n: number; chars: number }>,
 };
 const mockTake = jest.fn( ( ) => ( { ...mockStats } ) );
 let mockListener: ( ( ) => void ) | undefined;
@@ -45,6 +50,21 @@ describe( "httpCacheStats", ( ) => {
         read: mockTally( 3 ), write: mockTally( 2 ), native: true,
       } ),
     );
+  } );
+
+  it( "lists the ten endpoints with the most unchanged responses", ( ) => {
+    mockTake.mockReturnValueOnce( {
+      ...mockStats,
+      unchanged: mockTally( 78 ),
+      unchangedByEndpoint: Object.fromEntries( Array.from(
+        { length: 12 },
+        ( _, i ) => [`host/v2/${i}`, { n: i + 1, chars: 5 }],
+      ) ),
+    } );
+    flushHttpCacheStats( );
+    const { unchangedByEndpoint } = mockInfoWithExtra.mock.calls[0][1];
+    expect( unchangedByEndpoint ).toHaveLength( 10 );
+    expect( unchangedByEndpoint[0] ).toEqual( { endpoint: "host/v2/11", n: 12, chars: 5 } );
   } );
 
   it( "logs nothing when the cache did nothing", ( ) => {

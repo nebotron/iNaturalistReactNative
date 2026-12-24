@@ -145,18 +145,24 @@ export const setMemoryQueryClient = ( client: QueryClient ) => {
   queryClient = client;
 };
 
+// Hermes's own statistics: the js_ figures are totals since launch, times in
+// seconds. Null without Hermes, as in tests.
+export const hermesStats = ( ): Partial<Record<string, number>> | null => {
+  if ( typeof HermesInternal === "undefined" ) return null;
+  // React Native types HermesInternal as {}; getInstrumentedStats is Hermes's
+  const hermes = HermesInternal as {
+    getInstrumentedStats?: ( ) => Partial<Record<string, number>>;
+  } | null;
+  return hermes?.getInstrumentedStats?.( ) ?? null;
+};
+
 // The three launches that ended past 2.7GB (Nov 26-27) held 2.1-2.3GB in
 // malloc_small, which the native counters don't account for. These say how
 // much of it is the JS heap, and how much the React Query cache holds: queries,
 // how many have a screen observing them, infinite-query pages, and the items
 // in their results arrays.
 export const jsHeap = ( ) => {
-  if ( typeof HermesInternal === "undefined" ) return null;
-  // React Native types HermesInternal as {}; getInstrumentedStats is Hermes's
-  const hermes = HermesInternal as {
-    getInstrumentedStats?: ( ) => { js_heapSize?: number; js_allocatedBytes?: number };
-  } | null;
-  const stats = hermes?.getInstrumentedStats?.( );
+  const stats = hermesStats( );
   if ( !stats?.js_heapSize ) return null;
   return {
     heapMB: Math.round( stats.js_heapSize / 1048576 ),

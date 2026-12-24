@@ -11,16 +11,24 @@ const logger = log.extend( "httpCacheStats" );
 // moving the bodies off react-native-fs's base64 path (TextFile.m) saved.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 
+const MAX_ENDPOINTS = 10;
+
 let windowStart = Date.now( );
 
 export const flushHttpCacheStats = ( now = Date.now( ) ) => {
-  const stats = takeHttpCacheStats( );
+  const { unchangedByEndpoint, ...stats } = takeHttpCacheStats( );
   const windowSec = Math.round( ( now - windowStart ) / 1000 );
   windowStart = now;
   if ( stats.read.n + stats.write.n + stats.unchanged.n + stats.failures === 0 ) return;
   logger.infoWithExtra( "http_cache_summary", {
     windowSec,
     ...stats,
+    // The endpoints whose responses most often hadn't changed
+    // (a list, as Firebase doesn't take keys with dots or slashes)
+    unchangedByEndpoint: Object.entries( unchangedByEndpoint )
+      .map( ( [endpoint, tally] ) => ( { endpoint, ...tally } ) )
+      .sort( ( a, b ) => b.n - a.n )
+      .slice( 0, MAX_ENDPOINTS ),
   } );
 };
 

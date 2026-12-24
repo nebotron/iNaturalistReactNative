@@ -37,6 +37,7 @@ import {
   LAST_CRASH_DATA,
 } from "sharedHelpers/installData";
 import { setHttpCacheErrorHandler } from "sharedHelpers/httpCache";
+import { startGcStats } from "sharedHelpers/gcStats";
 import { startHttpCacheStats } from "sharedHelpers/httpCacheStats";
 import { startInteropRenderStats } from "sharedHelpers/interopRenderStats";
 import { reactQueryRetry } from "sharedHelpers/logging";
@@ -55,6 +56,7 @@ setHttpCacheErrorHandler( ( message, error ) => {
   log.extend( "httpCache" ).warn( `HTTP cache ${message} failed`, error );
 } );
 startHttpCacheStats( );
+startGcStats( );
 startInteropRenderStats( );
 
 this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
