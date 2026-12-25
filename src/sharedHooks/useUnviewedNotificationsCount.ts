@@ -4,7 +4,7 @@ import {
   fetchUnviewedObservationUpdates,
   markObservationUpdatesViewed,
 } from "api/observations";
-import type { ApiObservationsUpdatesParams, ApiOpts } from "api/types";
+import type { ApiOpts } from "api/types";
 import { getJWT } from "components/LoginSignUp/AuthenticationService";
 import { prefetchImageData } from "components/SharedComponents/CachedImage";
 import { RealmContext } from "providers/contexts";
@@ -38,12 +38,7 @@ const { useRealm } = RealmContext;
 
 const logger = log.extend( "useUnviewedNotificationsCount" );
 
-const TAB_PARAMS: Record<"owner" | "following", ApiObservationsUpdatesParams> = {
-  owner: { observations_by: "owner" },
-  following: { observations_by: "following" },
-};
-
-const NOTIFICATIONS_COUNT_KEY = "notificationsCount";
+const NOTIFICATIONS_COUNT_KEY = ["notificationsCount"];
 
 // Enough to tell which unviewed updates the notifications list can show
 const UNVIEWED_UPDATE_FIELDS = {
@@ -54,21 +49,19 @@ const UNVIEWED_UPDATE_FIELDS = {
 // The most the endpoint returns at once
 const UNVIEWED_UPDATES_PER_PAGE = 200;
 
-// The observations with unviewed updates in each tab as of the last count, or
-// null when there were more than one request returns
+// The observations with unviewed updates as of the last count: undefined before
+// the first one, null when there were more than one request returns
 let unviewedForUserId: number | undefined;
-let unviewedUuids: Partial<Record<string, Set<string> | null>> = {};
+let unviewedUuids: Set<string> | null | undefined;
 
 // Whether an observation could have updates the user hasn't viewed, so that
-// marking it viewed changes the counts and lists. False only when both tabs
-// were counted and neither has it.
+// marking it viewed changes the counts and lists. False only when they
+// were all counted and it isn't among them.
 export const mayHaveUnviewedUpdates = ( uuid: string, userId?: number ) => (
   userId === undefined
   || userId !== unviewedForUserId
-  || Object.keys( TAB_PARAMS ).some( tab => {
-    const uuids = unviewedUuids[tab];
-    return !uuids || uuids.has( uuid );
-  } )
+  || !unviewedUuids
+  || unviewedUuids.has( uuid )
 );
 
 // Counts only the unviewed updates the notifications list shows. An update
@@ -77,22 +70,17 @@ export const mayHaveUnviewedUpdates = ( uuid: string, userId?: number ) => (
 // server, unless the observation has an update the list does show: viewing
 // that one clears them both.
 const fetchUnviewedCount = async (
-  params: ApiObservationsUpdatesParams,
   optsWithAuth: ApiOpts,
   userId?: number,
 ) => {
   const response = await fetchUnviewedObservationUpdates( {
-    ...params,
     fields: UNVIEWED_UPDATE_FIELDS,
     per_page: UNVIEWED_UPDATES_PER_PAGE,
   }, optsWithAuth );
   if ( !response ) return 0;
   const updates = response.results || [];
-  if ( userId !== unviewedForUserId ) {
-    unviewedForUserId = userId;
-    unviewedUuids = {};
-  }
-  unviewedUuids[String( params.observations_by )] = response.total_results > updates.length
+  unviewedForUserId = userId;
+  unviewedUuids = response.total_results > updates.length
     ? null
     : new Set( updates.map( update => update.resource_uuid ) );
   const orphaned = updates.filter( update => !hasNotifierContent( update ) );
@@ -104,7 +92,7 @@ const fetchUnviewedCount = async (
   const orphanedUuids = [...new Set( orphaned.map( update => update.resource_uuid ) )]
     .filter( uuid => !shownUuids.has( uuid ) );
   logger.info(
-    `${orphaned.length} unviewed ${params.observations_by} updates have no comment or `
+    `${orphaned.length} unviewed updates have no comment or `
     + `identification, marking ${orphanedUuids.length} observations viewed`,
   );
   orphanedUuids.forEach( uuid => {
@@ -117,19 +105,18 @@ const fetchUnviewedCount = async (
 
 // The server marks every update on an observation viewed at once. Mirror that
 // in the cached notification lists and take the same updates off the cached
-// unviewed counts, so the green highlights and the red dots on the tab bar and
-// tab headers clear together instead of the dots waiting on a refetch.
+// unviewed count, so the green highlights and the red dots on the tab bar and
+// tab header clear together instead of the dots waiting on a refetch.
 export const markObservationNotificationsViewedLocally = (
   queryClient: QueryClient,
   resourceUuid: string,
 ) => {
-  const cleared: Record<string, Set<number>> = { owner: new Set( ), following: new Set( ) };
+  const cleared = new Set<number>( );
   queryClient.getQueriesData<InfiniteData<Notification[]>>(
     { queryKey: ["useInfiniteNotificationsScroll"] },
-  ).forEach( ( [queryKey, data] ) => {
-    const tab = JSON.parse( String( queryKey[1] ) ).observations_by;
+  ).forEach( ( [, data] ) => {
     data?.pages.flat( ).forEach( n => {
-      if ( n.resource_uuid === resourceUuid && !n.viewed ) cleared[tab]?.add( n.id );
+      if ( n.resource_uuid === resourceUuid && !n.viewed ) cleared.add( n.id );
     } );
   } );
 
@@ -145,46 +132,38 @@ export const markObservationNotificationsViewedLocally = (
     },
   );
 
-  Object.entries( cleared ).forEach( ( [tab, ids] ) => {
-    if ( ids.size === 0 ) return;
-    const queryKey = [NOTIFICATIONS_COUNT_KEY, tab];
-    // A count request already in flight started before this observation was
-    // marked viewed, and would put the stale number back when it lands
-    // (cancelling reverts it asynchronously, so write only after that)
-    queryClient.cancelQueries( { queryKey } ).then( ( ) => {
-      queryClient.setQueryData<number>(
-        queryKey,
-        count => ( typeof count === "number"
-          ? Math.max( 0, count - ids.size )
-          : count ),
-      );
-    } );
+  if ( cleared.size === 0 ) return;
+  // A count request already in flight started before this observation was
+  // marked viewed, and would put the stale number back when it lands
+  // (cancelling reverts it asynchronously, so write only after that)
+  queryClient.cancelQueries( { queryKey: NOTIFICATIONS_COUNT_KEY } ).then( ( ) => {
+    queryClient.setQueryData<number>(
+      NOTIFICATIONS_COUNT_KEY,
+      count => ( typeof count === "number"
+        ? Math.max( 0, count - cleared.size )
+        : count ),
+    );
   } );
 };
 
-type Tab = "owner" | "following";
-
-// What each tab's saved list covers, so the dot can show straight away after
-// a restart when nothing new has come in since
+// What the saved list covers, so the dot can show straight away after a
+// restart when nothing new has come in since
 const preloadStorage = new MMKV( { id: "notifications-preload" } );
 
-const readPreloadedCounts = (
-  currentUser: UserPojo | null,
-): Partial<Record<Tab, number>> => {
-  if ( !currentUser ) return {};
-  let saved: { userId?: number; counts?: Partial<Record<Tab, number>> } = {};
+const readPreloadedCount = ( currentUser: UserPojo | null ): number | undefined => {
+  let saved: { userId?: number; count?: number } = {};
   try {
     saved = JSON.parse( preloadStorage.getString( "counts" ) ?? "{}" );
   } catch {
-    return {};
+    // Same as nothing saved
   }
-  if ( saved.userId !== currentUser.id || !saved.counts ) return {};
-  // Only where the list it covers is still on disk
-  return Object.fromEntries( Object.entries( saved.counts ).filter( ( [tab] ) => (
-    readPersistedQueryUpdatedAt(
-      getNotificationsFullQueryKey( TAB_PARAMS[tab as Tab], currentUser ),
-    ) !== undefined
-  ) ) );
+  const isCovered = !!currentUser
+    && saved.userId === currentUser.id
+    // Only where the list it covers is still on disk
+    && readPersistedQueryUpdatedAt( getNotificationsFullQueryKey( currentUser ) ) !== undefined;
+  return isCovered
+    ? saved.count
+    : undefined;
 };
 // The dot waits on the preload, so don't let a stalled image hold it back
 const MEDIA_PRELOAD_TIMEOUT = 15000;
@@ -209,8 +188,8 @@ const prefetchNotificationMedia = ( notifications: Notification[] ) => {
   return raceTimeout( downloads, MEDIA_PRELOAD_TIMEOUT );
 };
 
-// The tab bar icon, the Notifications screen and its tab headers each use this
-// hook over the same two queries, so whichever of them sees a reason to
+// The tab bar icon, the Notifications screen and its tab header each use this
+// hook over the same query, so whichever of them sees a reason to
 // refresh first does it for all of them. What each query client last refreshed
 // for, and when it last did on coming to the foreground.
 const refreshes = new WeakMap<QueryClient, { reason?: string; foregroundAt?: number }>( );
@@ -224,9 +203,9 @@ const refreshesOf = ( queryClient: QueryClient ) => {
 };
 
 interface Options {
-  // Load each tab's list, its observations and their photos before reporting
-  // the tab as having unviewed notifications (ownerReady / followingReady), so
-  // the dot never leads to a spinner. Only the tab bar icon asks for this.
+  // Load the list, its observations and their photos before reporting unviewed
+  // notifications as ready, so the dot never leads to a spinner. Only the tab
+  // bar icon asks for this.
   preload?: boolean;
 }
 
@@ -235,33 +214,32 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
   const realm = useRealm( );
   const queryClient = useQueryClient( );
   const observationMarkedAsViewedAt = useStore( state => state.observationMarkedAsViewedAt );
-  // The unviewed count each tab's cached list is known to cover. A count above
-  // it means there are notifications the cache hasn't loaded yet.
-  const [preloadedCounts, setPreloadedCounts] = useState<Partial<Record<Tab, number>>>(
+  // The unviewed count the cached list is known to cover. A count above it
+  // means there are notifications the cache hasn't loaded yet.
+  const [preloadedCount, setPreloadedCount] = useState<number | undefined>(
     ( ) => ( preload
-      ? readPreloadedCounts( currentUser )
-      : {} ),
+      ? readPreloadedCount( currentUser )
+      : undefined ),
   );
   const restoredForUser = useRef( currentUser?.id );
   useEffect( ( ) => {
     // The user loads after the first render
     if ( !preload || restoredForUser.current === currentUser?.id ) return;
     restoredForUser.current = currentUser?.id;
-    setPreloadedCounts( readPreloadedCounts( currentUser ) );
+    setPreloadedCount( readPreloadedCount( currentUser ) );
   }, [preload, currentUser] );
   useEffect( ( ) => {
     if ( !preload || !currentUser ) return;
     preloadStorage.set(
       "counts",
-      JSON.stringify( { userId: currentUser.id, counts: preloadedCounts } ),
+      JSON.stringify( { userId: currentUser.id, count: preloadedCount } ),
     );
-  }, [preload, currentUser, preloadedCounts] );
-  const preloading = useRef<Partial<Record<Tab, boolean>>>( {} );
+  }, [preload, currentUser, preloadedCount] );
+  const preloading = useRef( false );
 
-  const preloadTab = useCallback( async ( tab: Tab, count: number ) => {
-    preloading.current[tab] = true;
+  const preloadList = useCallback( async ( count: number ) => {
+    preloading.current = true;
     try {
-      const params = TAB_PARAMS[tab];
       const apiToken = await getJWT( );
       // getJWT returns null when the token can't be refreshed (e.g. in the
       // background). Fetching without it just 401s and caches an empty page.
@@ -270,9 +248,8 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
         // realm is a stable context value, deliberately kept out of the key so
         // this matches the query key used in useInfiniteNotificationsScroll
         // eslint-disable-next-line @tanstack/query/exhaustive-deps
-        queryKey: getNotificationsFullQueryKey( params, currentUser ),
+        queryKey: getNotificationsFullQueryKey( currentUser ),
         queryFn: ( { pageParam }: { pageParam: number } ) => fetchNotificationsPage(
-          params,
           pageParam,
           { api_token: apiToken },
           realm,
@@ -290,35 +267,21 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
       // Still show the dot: the user should hear about new notifications even
       // when the network won't let us load them ahead of time
     } finally {
-      preloading.current[tab] = false;
+      preloading.current = false;
     }
-    setPreloadedCounts( counts => ( { ...counts, [tab]: count } ) );
+    setPreloadedCount( count );
   }, [queryClient, realm, currentUser] );
 
-  const { data: ownerUnviewedCount, refetch: refetchOwner } = useAuthenticatedQuery(
-    [NOTIFICATIONS_COUNT_KEY, "owner"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount(
-      TAB_PARAMS.owner,
-      optsWithAuth,
-      currentUser?.id,
-    ),
+  const { data, refetch: refetchCount } = useAuthenticatedQuery(
+    NOTIFICATIONS_COUNT_KEY,
+    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount( optsWithAuth, currentUser?.id ),
     { enabled: !!currentUser, requireLoggedIn: true },
   );
-
-  const { data: followingUnviewedCount, refetch: refetchFollowing } = useAuthenticatedQuery(
-    [NOTIFICATIONS_COUNT_KEY, "following"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount(
-      TAB_PARAMS.following,
-      optsWithAuth,
-      currentUser?.id,
-    ),
-    { enabled: !!currentUser, requireLoggedIn: true },
-  );
+  const unviewedCount = data as number | undefined;
 
   const refetch = useCallback( ( ) => {
-    refetchOwner( );
-    refetchFollowing( );
-  }, [refetchOwner, refetchFollowing] );
+    refetchCount( );
+  }, [refetchCount] );
 
   useEffect( ( ) => {
     if ( !currentUser ) return;
@@ -329,7 +292,7 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
     refetch( );
   }, [observationMarkedAsViewedAt, currentUser, queryClient, refetch] );
 
-  // No polling: the counts refresh when the app comes back to the foreground,
+  // No polling: the count refreshes when the app comes back to the foreground,
   // and callers refetch on focusing the Notifications tab.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
@@ -344,39 +307,30 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
   }, [currentUser, queryClient, refetch] );
 
   useEffect( ( ) => {
-    if ( !preload ) return;
-    ( [
-      ["owner", ownerUnviewedCount],
-      ["following", followingUnviewedCount],
-    ] as [Tab, unknown][] ).forEach( ( [tab, count] ) => {
-      const preloadedCount = preloadedCounts[tab];
-      if (
-        typeof count !== "number"
-        || count === preloadedCount
-        || preloading.current[tab]
-      ) return;
-      if ( count === 0 || ( preloadedCount !== undefined && count < preloadedCount ) ) {
-        // Fewer unviewed than the cache already covers: viewing one doesn't
-        // need anything new loaded
-        setPreloadedCounts( counts => ( { ...counts, [tab]: count } ) );
-      } else if ( preloadedCount === undefined || count > preloadedCount ) {
-        preloadTab( tab, count );
-      }
-    } );
-  }, [preload, ownerUnviewedCount, followingUnviewedCount, preloadedCounts, preloadTab] );
-
-  const isReady = ( tab: Tab, count: unknown ) => {
-    const preloadedCount = preloadedCounts[tab];
-    return typeof count === "number" && preloadedCount !== undefined && count <= preloadedCount;
-  };
+    if (
+      !preload
+      || typeof unviewedCount !== "number"
+      || unviewedCount === preloadedCount
+      || preloading.current
+    ) return;
+    if (
+      unviewedCount === 0
+      || ( preloadedCount !== undefined && unviewedCount < preloadedCount )
+    ) {
+      // Fewer unviewed than the cache already covers: viewing one doesn't
+      // need anything new loaded
+      setPreloadedCount( unviewedCount );
+    } else {
+      preloadList( unviewedCount );
+    }
+  }, [preload, unviewedCount, preloadedCount, preloadList] );
 
   return {
-    // undefined while the initial fetch is still in flight, so callers can
-    // distinguish "not loaded yet" from "loaded, zero unviewed"
-    ownerUnviewedCount: ownerUnviewedCount as number | undefined,
-    followingUnviewedCount: followingUnviewedCount as number | undefined,
-    ownerReady: isReady( "owner", ownerUnviewedCount ),
-    followingReady: isReady( "following", followingUnviewedCount ),
+    // undefined while the initial fetch is still in flight
+    unviewedCount,
+    ready: typeof unviewedCount === "number"
+      && preloadedCount !== undefined
+      && unviewedCount <= preloadedCount,
     refetch,
   };
 };

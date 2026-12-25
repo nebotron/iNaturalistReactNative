@@ -57,7 +57,8 @@ const UPDATE_FIELDS = {
 };
 
 const BASE_PARAMS: ApiObservationsUpdatesParams = {
-  // observations_by: "owner",
+  // No observations_by, so this covers the user's own observations and others'
+  // they've identified or commented on
   fields: UPDATE_FIELDS,
   per_page: 30,
   ttl: -1,
@@ -78,9 +79,7 @@ async function fetchObsByUUIDs(
   uuids: string[],
   authOptions: ApiOpts,
   realm: Realm,
-  options: {
-    save?: boolean;
-  } = {},
+  currentUserId?: number,
 ) {
   // TODO convert api/observations to TS
   const observations: ApiObservation[] | null = await fetchRemoteObservations(
@@ -88,24 +87,23 @@ async function fetchObsByUUIDs(
     { fields: NOTIFICATION_OBSERVATION_FIELDS },
     authOptions,
   );
-  if ( options.save ) {
-    Observation.upsertRemoteObservations( observations, realm );
+  // Only the user's own observations belong in the local database
+  const ownObservations = observations?.filter(
+    o => currentUserId !== undefined && o.user?.id === currentUserId,
+  ) || [];
+  if ( ownObservations.length > 0 ) {
+    Observation.upsertRemoteObservations( ownObservations, realm );
   }
   return observations;
 }
 
 // Shared with useUnviewedNotificationsCount, which prefetches this same
 // query in the background when it sees the unviewed count go up.
-const getNotificationsQueryKey = (
-  notificationParams: ApiObservationsUpdatesParams,
-): string[] => ["useInfiniteNotificationsScroll", JSON.stringify( notificationParams )];
+const NOTIFICATIONS_QUERY_KEY = ["useInfiniteNotificationsScroll"];
 
 // The key the query is actually cached (and saved to disk) under
-export const getNotificationsFullQueryKey = (
-  notificationParams: ApiObservationsUpdatesParams,
-  currentUser: UserPojo | null,
-) => [
-  ...getNotificationsQueryKey( notificationParams ),
+export const getNotificationsFullQueryKey = ( currentUser: UserPojo | null ) => [
+  ...NOTIFICATIONS_QUERY_KEY,
   undefined,
   persistedQueryUserKey( currentUser ),
 ];
@@ -124,13 +122,12 @@ export const getNextNotificationsPageParam = (
   : undefined );
 
 export async function fetchNotificationsPage(
-  notificationParams: ApiObservationsUpdatesParams,
   pageParam: number,
   optsWithAuth: ApiOpts,
   realm: Realm,
   currentUserId?: number,
 ): Promise<Notification[]> {
-  const params = { ...BASE_PARAMS, ...notificationParams, page: pageParam || 1 };
+  const params = { ...BASE_PARAMS, page: pageParam || 1 };
 
   const response: null | ApiNotification[] = await fetchObservationUpdates(
     params,
@@ -144,7 +141,7 @@ export async function fetchNotificationsPage(
       obsUUIDs,
       optsWithAuth,
       realm,
-      { save: params.observations_by === "owner" },
+      currentUserId,
     );
     if ( observations ) {
       return updatesWithContent.map( ( update: Notification ) => {
@@ -161,17 +158,10 @@ export async function fetchNotificationsPage(
   return updatesWithContent;
 }
 
-const useInfiniteNotificationsScroll = (
-  notificationParams: ApiObservationsUpdatesParams = {},
-): InfiniteNotificationsScrollResponse => {
+const useInfiniteNotificationsScroll = ( ): InfiniteNotificationsScrollResponse => {
   const currentUser = useCurrentUser( );
   const realm = useRealm( );
   const [showStillLoadingMessage, setShowStillLoadingMessage] = useState( false );
-
-  const queryKey = useMemo(
-    () => getNotificationsQueryKey( notificationParams ),
-    [notificationParams],
-  );
 
   const {
     data,
@@ -182,9 +172,8 @@ const useInfiniteNotificationsScroll = (
     refetch,
     fetchNextPage,
   } = useAuthenticatedInfiniteQuery(
-    queryKey,
+    NOTIFICATIONS_QUERY_KEY,
     ( { pageParam }: { pageParam: number }, optsWithAuth: ApiOpts ) => fetchNotificationsPage(
-      notificationParams,
       pageParam,
       optsWithAuth,
       realm,

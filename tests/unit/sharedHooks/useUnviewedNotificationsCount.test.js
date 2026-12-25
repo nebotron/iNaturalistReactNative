@@ -47,12 +47,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     stopPersisting = persistQueries( queryClient, { writeDelayMs: 0 } );
     inatjs.observations.updates.mockImplementation( params => {
       if ( params.viewed === false ) {
-        return Promise.resolve( makeResponse( params.observations_by === "owner"
-          ? [mockUpdate]
-          : [] ) );
-      }
-      if ( params.observations_by === "following" ) {
-        return Promise.resolve( makeResponse( [] ) );
+        return Promise.resolve( makeResponse( [mockUpdate] ) );
       }
       return new Promise( resolve => {
         resolveList = ( ) => resolve( makeResponse( [mockUpdate] ) );
@@ -70,30 +65,30 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     inatjs.observations.fetch.mockReset( );
   } );
 
-  it( "reports a tab ready only once its notifications are loaded", async ( ) => {
+  it( "reports the count ready only once its notifications are loaded", async ( ) => {
     const { result } = renderHookInApp(
       ( ) => useUnviewedNotificationsCount( { preload: true } ),
     );
     await waitFor( ( ) => {
-      expect( result.current.ownerUnviewedCount ).toEqual( 1 );
+      expect( result.current.unviewedCount ).toEqual( 1 );
     } );
     await waitFor( ( ) => {
       expect( resolveList ).toBeDefined( );
     } );
-    expect( result.current.ownerReady ).toBe( false );
+    expect( result.current.ready ).toBe( false );
 
     resolveList( );
     await waitFor( ( ) => {
-      expect( result.current.ownerReady ).toBe( true );
+      expect( result.current.ready ).toBe( true );
     } );
     const cachedLists = queryClient.getQueriesData(
       { queryKey: ["useInfiniteNotificationsScroll"] },
     );
-    const ownerList = cachedLists.find( ( [key] ) => key[1].includes( "owner" ) );
-    expect( ownerList[1].pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
+    expect( cachedLists ).toHaveLength( 1 );
+    expect( cachedLists[0][1].pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
   } );
 
-  it( "shows the tab ready straight away after a restart when nothing is new", async ( ) => {
+  it( "is ready straight away after a restart when nothing is new", async ( ) => {
     const view = renderHookInApp(
       ( ) => useUnviewedNotificationsCount( { preload: true } ),
     );
@@ -102,7 +97,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     } );
     resolveList( );
     await waitFor( ( ) => {
-      expect( view.result.current.ownerReady ).toBe( true );
+      expect( view.result.current.ready ).toBe( true );
     } );
     // Lets the write to disk, on a timer, happen
     await act( async ( ) => {
@@ -114,27 +109,27 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     queryClient.clear( );
     resolveList = undefined;
     const listRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed !== false && params.observations_by === "owner" );
+      .filter( ( [params] ) => params.viewed !== false );
     const requestsBefore = listRequests( ).length;
 
     const { result } = renderHookInApp(
       ( ) => useUnviewedNotificationsCount( { preload: true } ),
     );
     await waitFor( ( ) => {
-      expect( result.current.ownerReady ).toBe( true );
+      expect( result.current.ready ).toBe( true );
     } );
     expect( listRequests( ) ).toHaveLength( requestsBefore );
     const saved = readPersistedQuery(
-      getNotificationsFullQueryKey( { observations_by: "owner" }, mockUser ),
+      getNotificationsFullQueryKey( mockUser ),
     );
     expect( saved.pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
   } );
 
-  it( "knows which observations have nothing unviewed once both tabs are counted", async ( ) => {
+  it( "knows which observations have nothing unviewed once they are counted", async ( ) => {
     expect( mayHaveUnviewedUpdates( "other-uuid", 456 ) ).toBe( true );
     const { result } = renderHookInApp( ( ) => useUnviewedNotificationsCount( ) );
     await waitFor( ( ) => {
-      expect( result.current.followingUnviewedCount ).toEqual( 0 );
+      expect( result.current.unviewedCount ).toEqual( 1 );
     } );
     await waitFor( ( ) => {
       expect( mayHaveUnviewedUpdates( "other-uuid", mockUser.id ) ).toBe( false );
@@ -146,8 +141,8 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
   it( "refreshes once however many places show the counts", async ( ) => {
     // React Native's jest setup already mocks this
     const listenersBefore = AppState.addEventListener.mock.calls.length;
-    const ownerRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed === false && params.observations_by === "owner" )
+    const countRequests = ( ) => inatjs.observations.updates.mock.calls
+      .filter( ( [params] ) => params.viewed === false )
       .length;
     const { result } = renderHookInApp( ( ) => [
       useUnviewedNotificationsCount( ),
@@ -155,9 +150,9 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
       useUnviewedNotificationsCount( ),
     ] );
     await waitFor( ( ) => {
-      expect( result.current[2].ownerUnviewedCount ).toEqual( 1 );
+      expect( result.current[2].unviewedCount ).toEqual( 1 );
     } );
-    const before = ownerRequests( );
+    const before = countRequests( );
 
     await act( async ( ) => {
       AppState.addEventListener.mock.calls.slice( listenersBefore )
@@ -166,7 +161,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
       await new Promise( resolve => { setTimeout( resolve, 10 ); } );
     } );
 
-    expect( ownerRequests( ) ).toBe( before + 1 );
+    expect( countRequests( ) ).toBe( before + 1 );
   } );
 
   it( "leaves out and clears updates whose comment was deleted", async ( ) => {
@@ -181,15 +176,13 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     // Shares an observation with an update the list shows
     const orphanedSibling = { ...orphanedUpdate, id: 3, resource_uuid: mockObservation.uuid };
     inatjs.observations.viewedUpdates.mockResolvedValue( {} );
-    inatjs.observations.updates.mockImplementation( params => Promise.resolve( makeResponse(
-      params.observations_by === "owner"
-        ? [mockUpdate, orphanedUpdate, orphanedSibling]
-        : [],
-    ) ) );
+    inatjs.observations.updates.mockResolvedValue(
+      makeResponse( [mockUpdate, orphanedUpdate, orphanedSibling] ),
+    );
 
     const { result } = renderHookInApp( ( ) => useUnviewedNotificationsCount( ) );
     await waitFor( ( ) => {
-      expect( result.current.ownerUnviewedCount ).toEqual( 1 );
+      expect( result.current.unviewedCount ).toEqual( 1 );
     } );
     await waitFor( ( ) => {
       expect( inatjs.observations.viewedUpdates ).toHaveBeenCalledWith(

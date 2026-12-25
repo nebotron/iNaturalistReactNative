@@ -1907,9 +1907,6 @@ must-have-media = must have media
 # screen; lowercase fragment; $name is replaced with the observation field's
 # name
 must-have-observation-field-x-filled-out = must have observation field "{ $name }" filled out
-# Title for section in Notifications showing notifications about observations
-# created by the viewer. Should be 16 characters or fewer or it will be ellipsized.
-MY-CONTENT--notifications = MY CONTENT
 # Header on the My Observations screen when the user is not logged in
 My-Observations = My Observations
 # Label for the bottom tab that shows your observations. Feel free to be
@@ -2101,7 +2098,8 @@ NOTES = NOTES
 Notes = Notes
 # Shown on Audio ID before any species has been heard
 Nothing-heard-yet = Nothing yet.
-# Header title of the Notifications screen
+# Tab on the Notifications screen showing activity on observations. Should be 16
+# characters or fewer or it will be ellipsized.
 NOTIFICATIONS = NOTIFICATIONS
 # Label for the bottom tab that shows notifications. Feel free to be flexible
 # in translating this to keep it as short as possible. "Notifications" would
@@ -2315,9 +2313,6 @@ OTHER-DATA = OTHER DATA
 # Section heading on the identification suggestions screen for suggestions other
 # than the top one
 OTHER-SUGGESTIONS = OTHER SUGGESTIONS
-# Tab on notifications showing notifications about content created by others.
-# Should be 16 characters or fewer or it will be ellipsized.
-OTHERS--notifications = OTHERS
 # Match screen tip shown after the person picks a broad group (like plants or
 # insects) for an observation the AI couldn't identify
 Others-can-help-identify-this-from-here = Others can help identify this from here. Share this observation with the community!
@@ -4316,11 +4311,8 @@ You-changed-filters-will-be-discarded = You changed filters, but they were not a
 you-created-an-observation-with-an-identification = <1>you</1><0> created an observation with an identification</0>
 # Shown when the user's message inbox is empty
 You-have-no-messages = You have no messages
-# Empty-state message on the Notifications screen for your own observations
+# Empty-state message on the Notifications screen
 You-have-no-notifications-get-started-by-creating-your-own-observations = You have no notifications! Get started by creating your own observations.
-# Empty-state message on the Notifications screen's tab for others' observations
-# you've identified or commented on
-You-have-no-notifications-you-will-see-updates-to-obs-you-have-left-IDs-or-comments-on = You have no notifications! You will see updates to observations you have left IDs or comments on here.
 # Note on your own observation's detail screen saying you opted out of the
 # Community Taxon
 You-have-opted-out-of-the-Community-Taxon = You have opted out of the Community Taxon

@@ -45,7 +45,6 @@ import {
   blankHeaderTitle,
   fadeInComponent,
   hideHeader,
-  hideHeaderLeft,
   preventSwipeToGoBack,
   removeBottomBorder,
   showHeader,
@@ -107,11 +106,6 @@ const usbImportSettingsTitle = () => (
 const gearNicknamesSettingsTitle = () => (
   <Heading4 accessibilityRole="header" numberOfLines={1}>
     {t( "CAMERA-AND-LENS-NICKNAMES" )}
-  </Heading4>
-);
-const notificationsTitle = () => (
-  <Heading4 accessibilityRole="header" numberOfLines={1}>
-    {t( "NOTIFICATIONS" )}
   </Heading4>
 );
 
@@ -195,13 +189,6 @@ const BASE_SCREEN_OPTIONS = {
   headerTintColor: colors.darkGray,
 } as const;
 
-const NOTIFICATIONS_OPTIONS = {
-  ...preventSwipeToGoBack,
-  ...hideHeaderLeft,
-  headerTitle: notificationsTitle,
-  headerTitleAlign: "center",
-} as const;
-
 const DQA_OPTIONS = {
   ...showLongHeader,
   headerTitle: dqaTitle,
@@ -276,6 +263,11 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
             }}
           />
           <Stack.Screen
+            name={SCREEN_NAME_NOTIFICATIONS}
+            component={Notifications}
+            options={preventSwipeToGoBack}
+          />
+          <Stack.Screen
             name="Explore"
             component={ExploreContainer}
           />
@@ -285,11 +277,6 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
             options={OBS_DETAILS_OPTIONS}
           />
         </Stack.Group>
-        <Stack.Screen
-          name={SCREEN_NAME_NOTIFICATIONS}
-          component={Notifications}
-          options={NOTIFICATIONS_OPTIONS}
-        />
         <Stack.Screen
           name="UserProfile"
           component={FadeInUserProfile}
