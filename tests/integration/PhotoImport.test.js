@@ -253,6 +253,59 @@ describe( "Photo Import", ( ) => {
     }
   } );
 
+  it( "should not import photos deleted from the last batch along with the next one", async ( ) => {
+    const deletedNodes = [1, 2].map( n => makeMockNode( `deleted_batch_${n}`, 1234567890 + n ) );
+    const nextNode = makeMockNode( "after_deleted_batch", 1234567890 );
+    jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
+      makeGetPhotosResult( [...deletedNodes, nextNode] ),
+    );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    await selectPhotosInGallery( deletedNodes );
+    for ( const node of deletedNodes ) {
+      const uri = `${galleryPath}/${node.image.filename}`;
+      // eslint-disable-next-line no-await-in-loop
+      const removeButton = await screen.findByTestId( `GroupPhotos.remove.${uri}` );
+      fireEvent.press( removeButton );
+    }
+
+    // Deleting the last one goes back to the picker
+    await waitFor( ( ) => {
+      expect( screen.getByTestId( "PhotoGallery.done" ) ).toBeDisabled( );
+    }, { timeout: 10_000 } );
+    await selectPhotosInGallery( [nextNode] );
+
+    expect( await screen.findByLabelText( /IMPORT 1 OBSERVATION/ ) ).toBeVisible( );
+  } );
+
+  it( "should keep the selection when going back to the picker to add more", async ( ) => {
+    const deletedNode = makeMockNode( "add_more_deleted", 1234567892 );
+    const keptNode = makeMockNode( "add_more_kept", 1234567891 );
+    const addedNode = makeMockNode( "add_more_added", 1234567890 );
+    jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
+      makeGetPhotosResult( [deletedNode, keptNode, addedNode] ),
+    );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    await selectPhotosInGallery( [deletedNode, keptNode] );
+    const deletedUri = `${galleryPath}/${deletedNode.image.filename}`;
+    fireEvent.press( await screen.findByTestId( `GroupPhotos.remove.${deletedUri}` ) );
+    await screen.findByLabelText( /IMPORT 1 OBSERVATION/ );
+
+    // What the native stack reports after an iOS back swipe
+    fireEvent(
+      screen.getByTestId( "GroupPhotos.list" ),
+      "dismissed",
+      { nativeEvent: { dismissCount: 1 } },
+    );
+    await waitFor( ( ) => {
+      expect( screen.queryByTestId( "GroupPhotos.list" ) ).toBeNull( );
+    } );
+    await selectPhotosInGallery( [addedNode] );
+
+    expect( await screen.findByLabelText( /IMPORT 2 OBSERVATIONS/ ) ).toBeVisible( );
+  } );
+
   it( "should hide a photo that gets saved while the picker is open", async ( ) => {
     const savedNode = makeMockNode( "saved_while_open", 1234567890 );
     const keptNode = makeMockNode( "not_saved_while_open", 1234567891 );

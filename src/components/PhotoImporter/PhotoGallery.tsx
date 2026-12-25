@@ -44,6 +44,9 @@ import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
 import { formatDateStringFromTimestamp } from "sharedHelpers/dateAndTime";
 import {
+  resolveDevicePhotoUriFromGroupedPhoto,
+} from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
+import {
   getDevicePhotoUrisFromObservation,
   getPreviouslyUploadedDevicePhotoUrisSet,
   recordUploadedDevicePhotoUris,
@@ -70,6 +73,7 @@ import {
 import { devicePhotoKey, listStagedPhotoNodes } from "sharedHelpers/usbStaging";
 import { useGridLayout, useTranslation } from "sharedHooks";
 import useUsbImportProgress from "stores/usbImportProgress";
+import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
 type PhotoNode = PhotoIdentifier["node"];
@@ -179,6 +183,10 @@ const PhotoGallery = ( {
     const staged = stagedPhotos.filter( node => !hasNextPage || node.timestamp >= oldestLoaded );
     return [...libraryPhotos, ...staged].sort( ( a, b ) => b.timestamp - a.timestamp );
   }, [libraryPhotos, stagedPhotos, hasNextPage] );
+  const photosRef = useRef( photos );
+  useEffect( ( ) => {
+    photosRef.current = photos;
+  }, [photos] );
   const [endCursor, setEndCursor] = useState<string | undefined>( undefined );
   const [selectedUris, setSelectedUris] = useState<Set<string>>( new Set( ) );
   // Read up front, since a reopen checks its skipped photos against it
@@ -233,6 +241,25 @@ const PhotoGallery = ( {
   const [removedGroupPhotoUris, setRemovedGroupPhotoUris] = useState( readRemovedGroupPhotoUris );
   useFocusEffect( useCallback( ( ) => {
     setRemovedGroupPhotoUris( readRemovedGroupPhotoUris( ) );
+  }, [] ) );
+
+  // Back from Group Photos, only what is still in the batch stays selected.
+  // This screen stays mounted under it, so photos deleted there would
+  // otherwise be imported again, hidden, along with the next selection.
+  const handedOffRef = useRef( false );
+  useFocusEffect( useCallback( ( ) => {
+    if ( !handedOffRef.current ) return;
+    handedOffRef.current = false;
+    const batchKeys = new Set( useStore.getState( ).groupedPhotos
+      .flatMap( group => group.photos || [] )
+      .map( photo => resolveDevicePhotoUriFromGroupedPhoto( photo ) )
+      .filter( ( uri ): uri is string => !!uri )
+      .map( devicePhotoKey ) );
+    const inBatch = new Set( photosRef.current.filter( node => {
+      const uri = getDeviceUriFromNode( node );
+      return !!uri && batchKeys.has( devicePhotoKey( uri ) );
+    } ).map( getSelectionKey ) );
+    setSelectedUris( prev => new Set( [...prev].filter( key => inBatch.has( key ) ) ) );
   }, [] ) );
 
   // Kept up to date while the screen is open rather than read once on mount:
@@ -550,6 +577,7 @@ const PhotoGallery = ( {
         setFailedCount( failed );
       } );
       continuesInBackground = !!result?.continuesInBackground;
+      handedOffRef.current = continuesInBackground;
       // Only a slow import that did finish is logged: a local batch settles in
       // ~150ms, photo_import_stalled below covers a wedge, and an import the
       // process never returns from is reported by the next launch's marker.
