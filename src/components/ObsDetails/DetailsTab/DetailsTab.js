@@ -2,6 +2,8 @@
 
 import { useNavigation } from "@react-navigation/native";
 import checkCamelAndSnakeCase from "components/ObsDetails/helpers/checkCamelAndSnakeCase";
+import AnnotationsSection
+  from "components/ObsDetailsSharedComponents/DetailsTab/AnnotationsSection";
 import Attribution from "components/ObsDetailsSharedComponents/DetailsTab/Attribution";
 import FavoritesList from "components/ObsDetailsSharedComponents/FavoritesList";
 import {
@@ -26,8 +28,10 @@ import LocationSection from "./LocationSection";
 import ProjectSection from "./ProjectSection";
 
 type Props = {
+  belongsToCurrentUser: boolean,
   currentUser: Object,
-  observation: Object
+  observation: Object,
+  refetchRemoteObservation: Function
 }
 
 const OBSERVATION_URL = "https://www.inaturalist.org/observations";
@@ -94,7 +98,12 @@ const qualityGradeDescription = option => {
 const headingClass = "mt-[20px] mb-[11px] text-darkGray";
 const sectionClass = "mx-[15px] mb-[20px]";
 
-const DetailsTab = ( { currentUser, observation }: Props ): Node => {
+const DetailsTab = ( {
+  belongsToCurrentUser,
+  currentUser,
+  observation,
+  refetchRemoteObservation,
+}: Props ): Node => {
   const navigation = useNavigation( );
   const application = observation?.application?.name;
   const qualityGrade = observation?.quality_grade;
@@ -174,6 +183,13 @@ const DetailsTab = ( { currentUser, observation }: Props ): Node => {
       </View>
       <Divider />
       <ProjectSection observation={observation} />
+      <AnnotationsSection
+        belongsToCurrentUser={belongsToCurrentUser}
+        className={sectionClass}
+        heading={<Heading4 className={headingClass}>{t( "ANNOTATIONS" )}</Heading4>}
+        observation={observation}
+        refetchRemoteObservation={refetchRemoteObservation}
+      />
       <FavoritesList
         observation={observation}
         className={sectionClass}

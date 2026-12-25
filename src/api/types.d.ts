@@ -432,6 +432,7 @@ export interface ApiObservationFieldValue {
 export interface ApiAnnotation {
   controlled_attribute_id: number;
   controlled_value_id: number;
+  user_id?: number;
   uuid: string;
 }
 

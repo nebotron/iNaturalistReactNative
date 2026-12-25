@@ -97,7 +97,9 @@ it( "keeps an annotation to try again after any other error", async ( ) => {
 } );
 
 it( "keeps saved annotations when a list response leaves them out", ( ) => {
-  const { annotations, ...remote } = saveRemote( [{ uuid: faker.string.uuid( ), ...scat }] );
+  const { annotations, ...remote } = saveRemote( [{
+    uuid: faker.string.uuid( ), ...scat, user_id: 1,
+  }] );
   Observation.upsertRemoteObservations( [{ ...remote, description: "new" }], realm( ) );
   expect( find( remote.uuid ).description ).toBe( "new" );
   expect( find( remote.uuid ).annotations[0].uuid ).toBe( annotations[0].uuid );
