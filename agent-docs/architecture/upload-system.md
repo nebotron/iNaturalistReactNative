@@ -12,7 +12,7 @@ The upload system implements an offline-first, queue-based architecture that upl
 | `src/uploaders/mediaUploader.ts` | Media filtering, classification, parallel upload |
 | `src/uploaders/dataTransformation/prepareObservationForUpload.ts` | Observation → API payload |
 | `src/uploaders/dataTransformation/prepareMediaForUpload.ts` | Photo/Sound → API payload |
-| `src/uploaders/annotationsUploader.ts` | Evidence annotations: deletes removed ones, then creates new ones |
+| `src/uploaders/annotationsUploader.ts` | Annotations: deletes removed ones, then creates new ones |
 | `src/uploaders/utils/errorHandling.ts` | Error classification and recovery |
 | `src/uploaders/utils/progressTracker.ts` | Event-based progress tracking |
 | `src/uploaders/utils/realmSync.ts` | Post-upload Realm persistence |
@@ -32,7 +32,7 @@ Each observation follows this strict sequence:
 
 4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`). Each file's own mark is saved as soon as it uploads, so a retry never sends it again. The marks for *attached* media are held (`createDeferredMarks`) and saved in one Realm commit with the observation's. They are saved earlier if an attach fails, or before project records or annotations are sent.
 
-Between steps 3 and 4, project records are sent, then evidence annotations (`uploadAnnotations()`), chosen in ObsEdit's "evidence type" sheet. The server gives an annotation its own uuid, which replaces the local one, since deleting it later needs it. An annotation rejected with a 422 (already there, or not allowed for the taxon) is dropped locally instead of failing the upload; any other error fails the upload so it's retried.
+Between steps 3 and 4, project records are sent, then annotations such as life stage and sex (`uploadAnnotations()`), chosen in ObsEdit's annotations sheet. The terms, values and the taxa they apply to are listed in `ObsEdit/helpers/annotations.ts`, copied from the API's `controlled_terms`. The server gives an annotation its own uuid, which replaces the local one, since deleting it later needs it. An annotation rejected with a 422 (already there, or not allowed for the taxon) is dropped locally instead of failing the upload; any other error fails the upload so it's retried.
 
 ## Queue & State Management
 

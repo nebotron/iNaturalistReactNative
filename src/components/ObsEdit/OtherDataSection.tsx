@@ -1,11 +1,9 @@
 import { useNavigation } from "@react-navigation/native";
-import { getEvidenceTypeValues } from "components/Explore/helpers/advancedSearchOptions";
 import {
   Heading4, TextInputSheet,
 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
-import { EVIDENCE_TYPE } from "providers/ExploreContext";
 import React, { useState } from "react";
 import { Alert } from "react-native";
 import type { Geoprivacy } from "realmModels/geoprivacy";
@@ -19,14 +17,14 @@ import { useCurrentUser, useFeatureFlag, useTranslation } from "sharedHooks";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 
 import DropdownItem from "./DropdownItem";
-import type { EvidenceAnnotationType } from "./helpers/evidenceAnnotations";
 import {
-  getEvidenceTypeOptions,
-  getEvidenceTypes,
-  ORGANISM,
-  setEvidenceTypes,
-} from "./helpers/evidenceAnnotations";
-import EvidenceTypeSheet from "./Sheets/EvidenceTypeSheet";
+  applyChoices,
+  describeChoices,
+  getAnnotationTerms,
+  getApplicableTerms,
+  getChoices,
+} from "./helpers/annotations";
+import AnnotationsSheet from "./Sheets/AnnotationsSheet";
 import GeoprivacySheet from "./Sheets/GeoprivacySheet";
 import WildStatusSheet from "./Sheets/WildStatusSheet";
 
@@ -68,7 +66,7 @@ const OtherDataSection = ( {
   const currentUser = useCurrentUser( );
   const [showGeoprivacySheet, setShowGeoprivacySheet] = useState( false );
   const [showWildStatusSheet, setShowWildStatusSheet] = useState( false );
-  const [showEvidenceTypeSheet, setShowEvidenceTypeSheet] = useState( false );
+  const [showAnnotationsSheet, setShowAnnotationsSheet] = useState( false );
   const [showNotesSheet, setShowNotesSheet] = useState( false );
 
   const geoprivacyOptions = [{
@@ -109,12 +107,12 @@ const OtherDataSection = ( {
   const currentCaptiveStatus = captiveOptions
     .find( e => e.value === currentObservation?.captive_flag );
 
-  const evidenceTypeLabels = getEvidenceTypeValues( t );
-  const evidenceTypeLabel = ( type: EvidenceAnnotationType ) => ( type === ORGANISM
-    ? t( "Organism--evidence" )
-    : evidenceTypeLabels[type].label );
-  const evidenceTypes = getEvidenceTypes( currentObservation?.annotations );
-  const evidenceTypeOptions = getEvidenceTypeOptions( currentObservation?.taxon, evidenceTypes );
+  const annotationChoices = getChoices( currentObservation?.annotations );
+  const annotationTerms = getApplicableTerms(
+    getAnnotationTerms( t ),
+    currentObservation?.taxon,
+    annotationChoices,
+  );
 
   const handleProjectsPress = ( ) => {
     if ( !currentUser ) {
@@ -147,18 +145,13 @@ const OtherDataSection = ( {
           } )}
         />
       )}
-      {showEvidenceTypeSheet && (
-        <EvidenceTypeSheet
-          options={evidenceTypeOptions.map( value => ( {
-            label: value === EVIDENCE_TYPE.CONSTRUCTION
-              ? t( "Construction-nest-web-burrow--evidence" )
-              : evidenceTypeLabel( value ),
-            value,
-          } ) )}
-          selectedValues={evidenceTypes}
-          onPressClose={( ) => setShowEvidenceTypeSheet( false )}
-          updateEvidenceTypes={types => updateObservationKeys( {
-            annotations: setEvidenceTypes( currentObservation?.annotations, types ),
+      {showAnnotationsSheet && (
+        <AnnotationsSheet
+          initialChoices={annotationChoices}
+          onPressClose={( ) => setShowAnnotationsSheet( false )}
+          terms={annotationTerms}
+          updateChoices={choices => updateObservationKeys( {
+            annotations: applyChoices( currentObservation?.annotations, choices ),
           } )}
         />
       )}
@@ -190,13 +183,13 @@ const OtherDataSection = ( {
         iconName="pot-outline"
         text={currentCaptiveStatus?.label || captiveOptions[0].label}
       />
-      {/* No kind of evidence can be marked for some taxa, such as plants */}
-      {evidenceTypeOptions.length > 0 && (
+      {/* Nothing can be annotated for some taxa, such as humans */}
+      {annotationTerms.length > 0 && (
         <DropdownItem
-          accessibilityLabel={t( "Select-evidence-type" )}
-          handlePress={( ) => setShowEvidenceTypeSheet( true )}
-          iconName="binoculars"
-          text={evidenceTypes.map( evidenceTypeLabel ).join( ", " ) || t( "Add-evidence-type" )}
+          accessibilityLabel={t( "Select-annotations" )}
+          handlePress={( ) => setShowAnnotationsSheet( true )}
+          iconName="label-outline"
+          text={describeChoices( annotationTerms, annotationChoices ) || t( "Add-annotations" )}
         />
       )}
       <DropdownItem

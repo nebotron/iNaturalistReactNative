@@ -105,18 +105,20 @@ describe( "OtherDataSection", () => {
     } );
   } );
 
-  describe( "evidence type row", ( ) => {
-    it( "saves the chosen evidence types as annotations", ( ) => {
+  describe( "annotations row", ( ) => {
+    it( "saves the chosen annotations", ( ) => {
       renderOtherDataSection( );
 
-      fireEvent.press( screen.getByLabelText( "Select evidence type" ) );
-      fireEvent.press( screen.getByRole( "checkbox", { name: "Live organism" } ) );
-      fireEvent.press( screen.getByRole( "checkbox", { name: /Construction/ } ) );
+      fireEvent.press( screen.getByLabelText( "Select annotations" ) );
+      const choose = name => fireEvent.press( screen.getByRole( "checkbox", { name } ) );
+      choose( "Life stage: Adult" );
+      choose( "Sex: Cannot be determined" );
+      choose( /nest, web, burrow/ );
       fireEvent.press( screen.getByRole( "button", { name: "CONFIRM" } ) );
 
       const { annotations } = mockUpdateObservationKeys.mock.calls[0][0];
       expect( annotations.map( a => [a.controlled_attribute_id, a.controlled_value_id] ) )
-        .toEqual( [[22, 24], [17, 18], [22, 35]] );
+        .toEqual( [[1, 2], [9, 20], [22, 35]] );
     } );
 
     it( "shows what's already marked", ( ) => {
@@ -125,21 +127,23 @@ describe( "OtherDataSection", () => {
           annotations: [
             { uuid: "a", controlled_attribute_id: 22, controlled_value_id: 23 },
             { uuid: "b", controlled_attribute_id: 22, controlled_value_id: 25 },
+            { uuid: "c", controlled_attribute_id: 17, controlled_value_id: 19 },
           ],
         } ),
       } );
 
-      expect( screen.getByText( "Feather, Scat" ) ).toBeVisible( );
+      expect( screen.getByText( "Alive or dead: Dead; Evidence of presence: Feather, Scat" ) )
+        .toBeVisible( );
     } );
 
-    it( "is hidden for plants, which can't be marked with any", ( ) => {
+    it( "is hidden for humans, which can't be annotated", ( ) => {
       renderOtherDataSection( {
         currentObservation: factory( "LocalObservation", {
-          taxon: { id: 47125, ancestor_ids: [48460, 47126, 211194, 47125] },
+          taxon: { id: 43584, ancestor_ids: [48460, 1, 2, 355675, 40151, 43583, 43584] },
         } ),
       } );
 
-      expect( screen.queryByLabelText( "Select evidence type" ) ).toBeNull( );
+      expect( screen.queryByLabelText( "Select annotations" ) ).toBeNull( );
     } );
   } );
 
