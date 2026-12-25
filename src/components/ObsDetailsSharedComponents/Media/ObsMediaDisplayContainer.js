@@ -35,8 +35,11 @@ function jsonifyPotentialRealmObjects( objects ) {
 
 // Whether the stored copy of a photo is more recent than the one shown, which
 // can be from the server or from before the user edited the photo
-const isMoreRecent = ( stored, shown ) => Photo.hasLocalEdits( stored )
-  || ( !!stored?._synced_at && !!shown?._synced_at && stored._synced_at >= shown._synced_at );
+const isMoreRecent = ( stored, shown ) => {
+  if ( Photo.hasLocalEdits( stored ) || Photo.isLaterUpload( stored, shown ) ) return true;
+  if ( Photo.isLaterUpload( shown, stored ) ) return false;
+  return !!stored?._synced_at && !!shown?._synced_at && stored._synced_at >= shown._synced_at;
+};
 
 const ObsMediaDisplayContainer = ( {
   observation,

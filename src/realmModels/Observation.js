@@ -23,6 +23,7 @@ import Identification from "./Identification";
 import ObservationFieldValue from "./ObservationFieldValue";
 import ObservationPhoto from "./ObservationPhoto";
 import ObservationSound from "./ObservationSound";
+import Photo from "./Photo";
 import ProjectObservation from "./ProjectObservation";
 import Taxon from "./Taxon";
 import User from "./User";
@@ -290,6 +291,15 @@ class Observation extends Realm.Object {
           cropH: existingPhoto.cropH,
           cropBrightness: existingPhoto.cropBrightness,
           cropOriginalLocalFilePath: existingPhoto.cropOriginalLocalFilePath,
+        } );
+      }
+      // A response from before an edited photo uploaded (cached, or from a server
+      // that hasn't caught up) still has the photo the edit replaced
+      if ( Photo.isLaterUpload( existingPhoto, mappedObsPhoto.photo ) ) {
+        Object.assign( mappedObsPhoto.photo, {
+          id: existingPhoto.id,
+          url: existingPhoto.url,
+          localFilePath: existingPhoto.localFilePath,
         } );
       }
       return mappedObsPhoto;

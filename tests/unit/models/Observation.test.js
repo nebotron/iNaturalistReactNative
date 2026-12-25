@@ -104,6 +104,56 @@ describe( "Observation", ( ) => {
       expect( mappedObservation.observationPhotos[0].photo ).toMatchObject( edit );
     } );
 
+    // A response cached before an edited photo uploaded still has the photo it
+    // replaced
+    describe( "for a photo replaced by an edit", ( ) => {
+      const storeAndUpsert = ( storedId, remoteId ) => {
+        const obsUuid = uuid.v4( );
+        const syncedAt = new Date( Date.now( ) - 1000 );
+        const stored = {
+          id: storedId,
+          url: `https://example.com/${storedId}/square.jpg`,
+          localFilePath: "photoUploads/edited.jpg",
+        };
+        safeRealmWrite( global.realm, ( ) => {
+          global.realm.create( "Observation", {
+            uuid: obsUuid,
+            _synced_at: syncedAt,
+            _updated_at: new Date( 0 ),
+            needs_sync: false,
+            observationPhotos: [{
+              uuid: "edited-photo",
+              _synced_at: syncedAt,
+              photo: { ...stored, _synced_at: syncedAt, _updated_at: new Date( 0 ) },
+            }],
+          } );
+        }, "seed observation with an uploaded photo edit" );
+        Observation.upsertRemoteObservations( [factory( "RemoteObservation", {
+          uuid: obsUuid,
+          taxon: null,
+          observation_photos: [{
+            uuid: "edited-photo",
+            photo: { id: remoteId, url: `https://example.com/${remoteId}/square.jpg` },
+          }],
+        } )], global.realm );
+        return global.realm.objectForPrimaryKey( "Observation", obsUuid )
+          .observationPhotos[0].photo;
+      };
+
+      it( "should keep the uploaded edit over an out of date response", ( ) => {
+        const photo = storeAndUpsert( 200, 100 );
+        expect( photo.id ).toBe( 200 );
+        expect( photo.url ).toBe( "https://example.com/200/square.jpg" );
+        expect( photo.localFilePath ).toBe( "photoUploads/edited.jpg" );
+      } );
+
+      it( "should take a newer photo from the server", ( ) => {
+        const photo = storeAndUpsert( 200, 300 );
+        expect( photo.id ).toBe( 300 );
+        expect( photo.url ).toBe( "https://example.com/300/square.jpg" );
+      } );
+    } );
+
     it( "should map ofvs to observationFieldValues with created_at metadata", ( ) => {
       const mockRemoteObservation = factory( "RemoteObservation", {
         ofvs: [factory( "RemoteObservationFieldValue" )],

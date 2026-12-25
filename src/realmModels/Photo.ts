@@ -253,6 +253,17 @@ class Photo extends Realm.Object {
     return !photo._synced_at || photo._synced_at <= photo._updated_at;
   }
 
+  // Whether an observation photo's image was uploaded after another copy of the
+  // same observation photo was made. Uploading an edit gives the photo a new,
+  // higher id. When each copy was fetched doesn't tell: a response cached
+  // before the edit can be read after it.
+  static isLaterUpload(
+    photo?: { id?: number | null } | null,
+    other?: { id?: number | null } | null,
+  ) {
+    return photo?.id != null && other?.id != null && photo.id > other.id;
+  }
+
   static preferredLocalPhotoUri( photo?: DisplayablePhoto | null ) {
     const localUri = Photo.getLocalPhotoUri( photo?.localFilePath );
     if ( Photo.hasLocalEdits( photo ) && localUri ) {
