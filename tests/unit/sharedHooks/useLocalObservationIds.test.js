@@ -1,4 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react-native";
+import Realm from "realm";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import useLocalObservationIds, {
   applyObservationIdChanges,
@@ -135,5 +137,53 @@ describe( "useLocalObservationIds", ( ) => {
     // The uuids already listed are the same objects, not re-read copies
     expect( result.current[1] ).toBe( before[0] );
     expect( result.current[2] ).toBe( before[1] );
+  } );
+
+  it( "keeps the list up to date for coming back to it", async ( ) => {
+    createObservations( [1, 2] );
+    const view = renderHook( ( ) => useLocalObservationIds( ) );
+    createObservations( [3] );
+    await waitFor( ( ) => expect( view.result.current ).toHaveLength( 3 ) );
+    const before = view.result.current;
+    view.unmount( );
+
+    // One added, one deleted and one between the ends while nobody shows it
+    write( r => r.delete( r.objectForPrimaryKey( "Observation", "obs-1" ) ), "delete while away" );
+    createObservations( [4] );
+    await new Promise( resolve => { setTimeout( resolve, 100 ); } );
+    const { result, unmount } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( result.current ).toEqual( expectedIds( ) );
+    // Not read again
+    expect( result.current[1] ).toBe( before[0] );
+    unmount( );
+  } );
+
+  it( "reads the list again when a write hasn't reached it yet", ( ) => {
+    createObservations( [1, 2] );
+    renderHook( ( ) => useLocalObservationIds( ) ).unmount( );
+    createObservations( [5] );
+    const { result } = renderHook( ( ) => useLocalObservationIds( ) );
+    expect( result.current ).toEqual( expectedIds( ) );
+  } );
+
+  it( "stops listening after a while, or when another list takes its place", ( ) => {
+    jest.useFakeTimers( );
+    const removed = jest.spyOn( Realm.Collection.prototype, "removeListener" );
+    renderHook( ( ) => useLocalObservationIds( ) ).unmount( );
+    // Whatever an earlier test's list left
+    removed.mockClear( );
+    jest.advanceTimersByTime( 4 * 60 * 1000 );
+    expect( removed ).not.toHaveBeenCalled( );
+    jest.advanceTimersByTime( 60 * 1000 );
+    expect( removed ).toHaveBeenCalledTimes( 1 );
+
+    renderHook( ( ) => useLocalObservationIds( ) ).unmount( );
+    renderHook(
+      ( ) => useLocalObservationIds( OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST ),
+    ).unmount( );
+    expect( removed ).toHaveBeenCalledTimes( 2 );
+    jest.advanceTimersByTime( 5 * 60 * 1000 );
+    removed.mockRestore( );
+    jest.useRealTimers( );
   } );
 } );

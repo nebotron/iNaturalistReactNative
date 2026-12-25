@@ -332,14 +332,16 @@ async function uploadObservation(
     saveUploadedMarks( realm, [
       ...attachedMarks.take( ),
       ( ) => markRecordUploaded( observation.uuid, null, "Observation", response, realm ),
+      ( ) => {
+        const uploadedObservation = realm.objectForPrimaryKey<RealmObservation>(
+          "Observation",
+          observation.uuid,
+        );
+        if ( uploadedObservation ) {
+          recordUploadedDevicePhotoUrisFromObservation( realm, uploadedObservation );
+        }
+      },
     ] );
-    const uploadedObservation = realm.objectForPrimaryKey<RealmObservation>(
-      "Observation",
-      observation.uuid,
-    );
-    if ( uploadedObservation ) {
-      recordUploadedDevicePhotoUrisFromObservation( realm, uploadedObservation );
-    }
   } catch ( error ) {
     const {
       errorContext, totalDuration,

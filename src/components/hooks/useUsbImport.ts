@@ -27,6 +27,7 @@ import {
   copyUsbImageToFile,
   deleteUsbSourceImages,
   finishUsbImportedNames,
+  forgetStaleUsbNames,
   getPendingUsbDeletes,
   getUsbFolderDiagnostics,
   isCameraSubfolder,
@@ -222,6 +223,9 @@ const useUsbImport = ( ) => {
           + `regularFiles=${result.regularFileCount}, dirs=${result.directoryCount}, `
           + `extensions=${JSON.stringify( result.extensions ?? {} )}`
         : `list produced nothing: ${result.reason}` );
+      // Not when files are kept on the drive, since then the names of files on
+      // another drive are what stops them being imported again
+      if ( useStore.getState( ).layout.usbDeleteAfterImport ) await forgetStaleUsbNames( result );
       // A drive that scans clean every time, on a bookmark the camera has
       // walked away from, is indistinguishable in the log from a feature that
       // simply has nothing to do — and it is the state the app stays in until

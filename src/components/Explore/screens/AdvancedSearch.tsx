@@ -56,6 +56,7 @@ import {
   PickerSheet,
   RadioButtonSheet,
 } from "components/SharedComponents";
+import AfterFirstDraw from "components/SharedComponents/AfterFirstDraw";
 import SearchHeader from "components/SharedComponents/SearchHeader";
 import WarningSheet from "components/SharedComponents/Sheets/WarningSheet";
 import { SharedStackViewWrapper } from "components/SharedComponents/ViewWrapper";
@@ -468,291 +469,297 @@ const AdvancedSearch = ( ) => {
             />
           </View>
 
-          {/* Quality Grade Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "QUALITY-GRADE" )}</Heading4>
-            <View className="mb-5">
-              <Checkbox
-                text={t( "Research-Grade--quality-grade" )}
-                isChecked={researchGrade}
-                onPress={() => dispatch( { type: "TOGGLE_RESEARCH_GRADE" } )}
-              />
-              <View className="mb-4" />
-              <Checkbox
-                text={t( "Needs-ID--quality-grade" )}
-                isChecked={needsID}
-                onPress={() => dispatch( { type: "TOGGLE_NEEDS_ID" } )}
-              />
-              <View className="mb-4" />
-              <Checkbox
-                text={t( "Casual--quality-grade" )}
-                isChecked={casual}
-                onPress={() => dispatch( { type: "TOGGLE_CASUAL" } )}
-              />
-            </View>
-          </View>
-
-          {/* User Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "USER" )}</Heading4>
-            <View className="mb-5">
-              {user && (
-                <SelectedFilterRow
-                  accessibilityLabel={t( "Change-user" )}
-                  justify="justify-around"
-                  onEdit={() => setOpenPicker( "user" )}
-                  onRemove={() => updateUser( null )}
-                  removeAccessibilityLabel={t( "Remove-user-filter" )}
-                >
-                  <UserListItem
-                    item={{ user }}
-                    countText={t( "X-Observations", { count: user.observations_count } )}
-                    pressable={false}
-                  />
-                </SelectedFilterRow>
-              )}
-              {!user && (
-                <Button
-                  text={t( "FILTER-BY-A-USER" )}
-                  onPress={() => {
-                    setOpenPicker( "user" );
-                  }}
-                  accessibilityLabel={t( "Filter" )}
-                />
-              )}
-            </View>
-            {currentUser && (
-              <>
+          {/* Building the whole form at once took 1.9 s (median of the slow
+              openings, Dec 23-25), nearly all of it out of sight */}
+          <AfterFirstDraw>
+            {/* Quality Grade Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "QUALITY-GRADE" )}</Heading4>
+              <View className="mb-5">
                 <Checkbox
-                  text={t( "Faved-by-me-observations-filter" )}
-                  isChecked={!!favedByMe}
-                  onPress={() => dispatch( { type: "TOGGLE_FAVED_BY_ME" } )}
+                  text={t( "Research-Grade--quality-grade" )}
+                  isChecked={researchGrade}
+                  onPress={() => dispatch( { type: "TOGGLE_RESEARCH_GRADE" } )}
                 />
-                {favedByMe && (
-                  <View className="ml-8 mt-3">
-                    <Checkbox
-                      text={t( "Only-super-faves-observations-filter" )}
-                      isChecked={!!superFavedByMe}
-                      onPress={() => dispatch( { type: "TOGGLE_SUPER_FAVED_BY_ME" } )}
-                    />
-                  </View>
-                )}
-              </>
-            )}
-          </View>
+                <View className="mb-4" />
+                <Checkbox
+                  text={t( "Needs-ID--quality-grade" )}
+                  isChecked={needsID}
+                  onPress={() => dispatch( { type: "TOGGLE_NEEDS_ID" } )}
+                />
+                <View className="mb-4" />
+                <Checkbox
+                  text={t( "Casual--quality-grade" )}
+                  isChecked={casual}
+                  onPress={() => dispatch( { type: "TOGGLE_CASUAL" } )}
+                />
+              </View>
+            </View>
 
-          {/* Project Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "PROJECT" )}</Heading4>
-            <View className="mb-5">
-              {displayProject
-                ? (
+            {/* User Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "USER" )}</Heading4>
+              <View className="mb-5">
+                {user && (
                   <SelectedFilterRow
-                    accessibilityLabel={t( "Change-project" )}
-                    onEdit={() => setOpenPicker( "project" )}
-                    onRemove={() => updateProject( null )}
-                    removeAccessibilityLabel={t( "Remove-project-filter" )}
+                    accessibilityLabel={t( "Change-user" )}
+                    justify="justify-around"
+                    onEdit={() => setOpenPicker( "user" )}
+                    onRemove={() => updateUser( null )}
+                    removeAccessibilityLabel={t( "Remove-user-filter" )}
                   >
-                    <ProjectListItem item={displayProject} />
+                    <UserListItem
+                      item={{ user }}
+                      countText={t( "X-Observations", { count: user.observations_count } )}
+                      pressable={false}
+                    />
                   </SelectedFilterRow>
-                )
-                : (
+                )}
+                {!user && (
                   <Button
-                    text={t( "FILTER-BY-A-PROJECT" )}
+                    text={t( "FILTER-BY-A-USER" )}
                     onPress={() => {
-                      setOpenPicker( "project" );
+                      setOpenPicker( "user" );
                     }}
                     accessibilityLabel={t( "Filter" )}
                   />
                 )}
+              </View>
+              {currentUser && (
+                <>
+                  <Checkbox
+                    text={t( "Faved-by-me-observations-filter" )}
+                    isChecked={!!favedByMe}
+                    onPress={() => dispatch( { type: "TOGGLE_FAVED_BY_ME" } )}
+                  />
+                  {favedByMe && (
+                    <View className="ml-8 mt-3">
+                      <Checkbox
+                        text={t( "Only-super-faves-observations-filter" )}
+                        isChecked={!!superFavedByMe}
+                        onPress={() => dispatch( { type: "TOGGLE_SUPER_FAVED_BY_ME" } )}
+                      />
+                    </View>
+                  )}
+                </>
+              )}
             </View>
-          </View>
 
-          {/* Taxonomic Ranks section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "TAXONOMIC-RANKS" )}</Heading4>
-            <Body2 className="ml-1 mb-3">{t( "Highest" )}</Body2>
-            <Button
-              text={hrank
-                ? taxonomicRankValues[hrank]?.label
-                : t( "ALL" )}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "hrank" );
-              }}
-              accessibilityLabel={t( "Highest" )}
-            />
-            <Body2 className="ml-1 mb-3">{t( "Lowest" )}</Body2>
-            <Button
-              text={lrank
-                ? taxonomicRankValues[lrank]?.label
-                : t( "ALL" )}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "lrank" );
-              }}
-              accessibilityLabel={t( "Lowest" )}
-            />
-          </View>
-
-          {/* Date observed section */}
-          <DateFilterSection
-            headerText={t( "DATE-OBSERVED" )}
-            accessibilityLabel={t( "Date-observed" )}
-            modeValues={dateObservedValues}
-            mode={dateObserved}
-            onChangeMode={newDateObserved => updateDateObserved( {
-              // Carry existing dates through the mode switch so flipping modes
-              // (e.g. Exact -> Range -> Exact) doesn't reset them to today.
-              newDateObserved,
-              newObservedOn: observedOn,
-              newD1: d1,
-              newD2: d2,
-              newMonths: months,
-            } )}
-            exactMode={DATE_OBSERVED.EXACT_DATE}
-            exactDate={observedOn}
-            onChangeExactDate={newObservedOn => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.EXACT_DATE,
-              newObservedOn,
-            } )}
-            rangeMode={DATE_OBSERVED.DATE_RANGE}
-            rangeStart={d1}
-            rangeEnd={d2}
-            rangeEndBeforeStart={observedEndBeforeStart}
-            onChangeRangeStart={newD1 => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.DATE_RANGE,
-              newD1,
-              newD2: d2,
-            } )}
-            onChangeRangeEnd={newD2 => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.DATE_RANGE,
-              newD1: d1,
-              newD2,
-            } )}
-          >
-            {dateObserved === DATE_OBSERVED.MONTHS
-            && Object.keys( monthValues ).map( monthKey => (
-              <View key={monthKey} className="flex-row items-center mb-5">
-                <Checkbox
-                  text={monthValues[monthKey].label}
-                  isChecked={( months || [] ).includes( monthValues[monthKey].value )}
-                  onPress={() => updateObservedMonths( monthValues[monthKey].value )}
-                />
+            {/* Project Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "PROJECT" )}</Heading4>
+              <View className="mb-5">
+                {displayProject
+                  ? (
+                    <SelectedFilterRow
+                      accessibilityLabel={t( "Change-project" )}
+                      onEdit={() => setOpenPicker( "project" )}
+                      onRemove={() => updateProject( null )}
+                      removeAccessibilityLabel={t( "Remove-project-filter" )}
+                    >
+                      <ProjectListItem item={displayProject} />
+                    </SelectedFilterRow>
+                  )
+                  : (
+                    <Button
+                      text={t( "FILTER-BY-A-PROJECT" )}
+                      onPress={() => {
+                        setOpenPicker( "project" );
+                      }}
+                      accessibilityLabel={t( "Filter" )}
+                    />
+                  )}
               </View>
-            ) )}
-          </DateFilterSection>
+            </View>
 
-          {/* Date uploaded section */}
-          <DateFilterSection
-            headerText={t( "DATE-UPLOADED" )}
-            accessibilityLabel={t( "Date-uploaded" )}
-            modeValues={dateUploadedValues}
-            mode={dateUploaded}
-            onChangeMode={newDateUploaded => updateDateUploaded( {
-              // Carry existing dates through the mode switch so flipping modes
-              // doesn't reset them to today
-              newDateUploaded,
-              newD1: newDateUploaded === DATE_UPLOADED.EXACT_DATE
-                ? createdOn
-                : createdD1,
-              newD2: createdD2,
-            } )}
-            exactMode={DATE_UPLOADED.EXACT_DATE}
-            exactDate={createdOn}
-            onChangeExactDate={newD1 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.EXACT_DATE,
-              newD1,
-            } )}
-            rangeMode={DATE_UPLOADED.DATE_RANGE}
-            rangeStart={createdD1}
-            rangeEnd={createdD2}
-            rangeEndBeforeStart={uploadedEndBeforeStart}
-            onChangeRangeStart={newD1 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.DATE_RANGE,
-              newD1,
-              newD2: createdD2,
-            } )}
-            onChangeRangeEnd={newD2 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.DATE_RANGE,
-              newD1: createdD1,
-              newD2,
-            } )}
-          />
+            {/* Taxonomic Ranks section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "TAXONOMIC-RANKS" )}</Heading4>
+              <Body2 className="ml-1 mb-3">{t( "Highest" )}</Body2>
+              <Button
+                text={hrank
+                  ? taxonomicRankValues[hrank]?.label
+                  : t( "ALL" )}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "hrank" );
+                }}
+                accessibilityLabel={t( "Highest" )}
+              />
+              <Body2 className="ml-1 mb-3">{t( "Lowest" )}</Body2>
+              <Button
+                text={lrank
+                  ? taxonomicRankValues[lrank]?.label
+                  : t( "ALL" )}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "lrank" );
+                }}
+                accessibilityLabel={t( "Lowest" )}
+              />
+            </View>
 
-          {/* Media section */}
-          <RadioGroupSection
-            headerText={t( "MEDIA" )}
-            values={getMediaValues( t )}
-            selectedValue={media}
-            onChange={newMedia => dispatch( { type: "SET_MEDIA", media: newMedia } )}
-          />
+            {/* Date observed section */}
+            <DateFilterSection
+              headerText={t( "DATE-OBSERVED" )}
+              accessibilityLabel={t( "Date-observed" )}
+              modeValues={dateObservedValues}
+              mode={dateObserved}
+              onChangeMode={newDateObserved => updateDateObserved( {
+                // Carry existing dates through the mode switch so flipping modes
+                // (e.g. Exact -> Range -> Exact) doesn't reset them to today.
+                newDateObserved,
+                newObservedOn: observedOn,
+                newD1: d1,
+                newD2: d2,
+                newMonths: months,
+              } )}
+              exactMode={DATE_OBSERVED.EXACT_DATE}
+              exactDate={observedOn}
+              onChangeExactDate={newObservedOn => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.EXACT_DATE,
+                newObservedOn,
+              } )}
+              rangeMode={DATE_OBSERVED.DATE_RANGE}
+              rangeStart={d1}
+              rangeEnd={d2}
+              rangeEndBeforeStart={observedEndBeforeStart}
+              onChangeRangeStart={newD1 => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newD1,
+                newD2: d2,
+              } )}
+              onChangeRangeEnd={newD2 => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newD1: d1,
+                newD2,
+              } )}
+            >
+              {dateObserved === DATE_OBSERVED.MONTHS
+              && Object.keys( monthValues ).map( monthKey => (
+                <View key={monthKey} className="flex-row items-center mb-5">
+                  <Checkbox
+                    text={monthValues[monthKey].label}
+                    isChecked={( months || [] ).includes( monthValues[monthKey].value )}
+                    onPress={() => updateObservedMonths( monthValues[monthKey].value )}
+                  />
+                </View>
+              ) )}
+            </DateFilterSection>
 
-          {/* Establishment Means section */}
-          <RadioGroupSection
-            headerText={t( "ESTABLISHMENT-MEANS" )}
-            values={getEstablishmentValues( t )}
-            selectedValue={establishmentMean}
-            onChange={newEstablishmentMean => dispatch( {
-              type: "SET_ESTABLISHMENT_MEAN",
-              establishmentMean: newEstablishmentMean,
-            } )}
-          />
-
-          {/* Wild Status section */}
-          <RadioGroupSection
-            headerText={t( "WILD-STATUS" )}
-            values={getWildValues( t )}
-            selectedValue={wildStatus}
-            onChange={newWildStatus => dispatch( {
-              type: "SET_WILD_STATUS",
-              wildStatus: newWildStatus,
-            } )}
-          />
-
-          {/* Evidence Type section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "EVIDENCE-TYPE" )}</Heading4>
-            {Object.values( getEvidenceTypeValues( t ) ).map( ( { label, value } ) => (
-              <View key={value} className="mb-4">
-                <Checkbox
-                  text={label}
-                  isChecked={!!evidenceTypes?.includes( value )}
-                  onPress={() => dispatch( { type: "TOGGLE_EVIDENCE_TYPE", evidenceType: value } )}
-                />
-              </View>
-            ) )}
-          </View>
-
-          {/* Reviewed section */}
-          {currentUser && (
-            <RadioGroupSection
-              headerText={t( "REVIEWED" )}
-              values={getReviewedValues( t )}
-              selectedValue={reviewedFilter}
-              onChange={newReviewedFilter => dispatch( {
-                type: "SET_REVIEWED",
-                reviewedFilter: newReviewedFilter,
+            {/* Date uploaded section */}
+            <DateFilterSection
+              headerText={t( "DATE-UPLOADED" )}
+              accessibilityLabel={t( "Date-uploaded" )}
+              modeValues={dateUploadedValues}
+              mode={dateUploaded}
+              onChangeMode={newDateUploaded => updateDateUploaded( {
+                // Carry existing dates through the mode switch so flipping modes
+                // doesn't reset them to today
+                newDateUploaded,
+                newD1: newDateUploaded === DATE_UPLOADED.EXACT_DATE
+                  ? createdOn
+                  : createdD1,
+                newD2: createdD2,
+              } )}
+              exactMode={DATE_UPLOADED.EXACT_DATE}
+              exactDate={createdOn}
+              onChangeExactDate={newD1 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.EXACT_DATE,
+                newD1,
+              } )}
+              rangeMode={DATE_UPLOADED.DATE_RANGE}
+              rangeStart={createdD1}
+              rangeEnd={createdD2}
+              rangeEndBeforeStart={uploadedEndBeforeStart}
+              onChangeRangeStart={newD1 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.DATE_RANGE,
+                newD1,
+                newD2: createdD2,
+              } )}
+              onChangeRangeEnd={newD2 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.DATE_RANGE,
+                newD1: createdD1,
+                newD2,
               } )}
             />
-          )}
 
-          {/* Photo licensing section */}
-          <View>
-            <Heading4 className="mb-5">{t( "PHOTO-LICENSING" )}</Heading4>
-            <Button
-              text={photoLicenseValues[photoLicense]?.label}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "photoLicense" );
-              }}
-              accessibilityLabel={t( "View-photo-licensing-info" )}
+            {/* Media section */}
+            <RadioGroupSection
+              headerText={t( "MEDIA" )}
+              values={getMediaValues( t )}
+              selectedValue={media}
+              onChange={newMedia => dispatch( { type: "SET_MEDIA", media: newMedia } )}
             />
-          </View>
 
+            {/* Establishment Means section */}
+            <RadioGroupSection
+              headerText={t( "ESTABLISHMENT-MEANS" )}
+              values={getEstablishmentValues( t )}
+              selectedValue={establishmentMean}
+              onChange={newEstablishmentMean => dispatch( {
+                type: "SET_ESTABLISHMENT_MEAN",
+                establishmentMean: newEstablishmentMean,
+              } )}
+            />
+
+            {/* Wild Status section */}
+            <RadioGroupSection
+              headerText={t( "WILD-STATUS" )}
+              values={getWildValues( t )}
+              selectedValue={wildStatus}
+              onChange={newWildStatus => dispatch( {
+                type: "SET_WILD_STATUS",
+                wildStatus: newWildStatus,
+              } )}
+            />
+
+            {/* Evidence Type section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "EVIDENCE-TYPE" )}</Heading4>
+              {Object.values( getEvidenceTypeValues( t ) ).map( ( { label, value } ) => (
+                <View key={value} className="mb-4">
+                  <Checkbox
+                    text={label}
+                    isChecked={!!evidenceTypes?.includes( value )}
+                    onPress={() => dispatch( {
+                      type: "TOGGLE_EVIDENCE_TYPE",
+                      evidenceType: value,
+                    } )}
+                  />
+                </View>
+              ) )}
+            </View>
+
+            {/* Reviewed section */}
+            {currentUser && (
+              <RadioGroupSection
+                headerText={t( "REVIEWED" )}
+                values={getReviewedValues( t )}
+                selectedValue={reviewedFilter}
+                onChange={newReviewedFilter => dispatch( {
+                  type: "SET_REVIEWED",
+                  reviewedFilter: newReviewedFilter,
+                } )}
+              />
+            )}
+
+            {/* Photo licensing section */}
+            <View>
+              <Heading4 className="mb-5">{t( "PHOTO-LICENSING" )}</Heading4>
+              <Button
+                text={photoLicenseValues[photoLicense]?.label}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "photoLicense" );
+                }}
+                accessibilityLabel={t( "View-photo-licensing-info" )}
+              />
+            </View>
+          </AfterFirstDraw>
         </View>
       </NestableScrollContainer>
       <ButtonBar containerClass="bg-white border-t border-lightGray">

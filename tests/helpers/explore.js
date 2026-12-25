@@ -19,6 +19,8 @@ export async function openAdvancedSearch( ) {
   const header = await screen.findByTestId( "ExploreHeader" );
   await actor.press( within( header ).getByTestId( "ExploreHeader.searchButton" ) );
   await screen.findByTestId( "AdvancedSearch" );
+  // The last section, added once the screen has been drawn without the lower ones
+  await screen.findByText( "PHOTO LICENSING", {}, { timeout: 10_000 } );
 }
 
 /** Clears the search Advanced Search reopened with, i.e. the search currently applied. */

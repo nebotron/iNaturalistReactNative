@@ -212,6 +212,37 @@ export const getPendingUsbDeletes = ( ): string[] => {
     .map( entry => entry.path );
 };
 
+const STALE_NAMES_FORGOTTEN_KEY = "staleNamesForgotten";
+
+// Once per install, forgets the names of files no longer on the drive. The list
+// used to keep the name of every file it had already deleted: 18,992 of them,
+// none on the card in any of 4 imports (Dec 23-25), too many for the iCloud
+// backup, and enough to skip a new photo that a camera gave an old name.
+//
+// Deleted files' names are now dropped as they are deleted, so what is added
+// since is still on some drive. That may not be the one connected, and nothing
+// in a path says which, so this isn't done on every import: it would import a
+// second card's photos again.
+export const forgetStaleUsbNames = async (
+  list: Pick<UsbListResult, "available" | "alreadyImportedCount">,
+) => {
+  if ( !list.available || store.contains( STALE_NAMES_FORGOTTEN_KEY ) ) return;
+  const names = readNames( IMPORTED_NAMES_KEY );
+  let onDrive = new Set<string>( );
+  if ( names.length > 0 && list.alreadyImportedCount !== 0 ) {
+    // The scan leaves out known names, so list everything to see which are there
+    const everything = await usbStorage?.listNewImages( [], 0 ).catch( ( ) => null );
+    if ( !everything?.available ) return;
+    onDrive = new Set( everything.images.map( image => image.relativePath ) );
+  }
+  // Still to be deleted from a drive that may have been unplugged
+  const pending = new Set( getPendingUsbDeletes( ) );
+  store.set( IMPORTED_NAMES_KEY, JSON.stringify(
+    names.filter( name => onDrive.has( name ) || pending.has( name ) ),
+  ) );
+  store.set( STALE_NAMES_FORGOTTEN_KEY, true );
+};
+
 export const addPendingUsbDeletes = ( relativePaths: string[] ) => {
   if ( relativePaths.length === 0 ) return;
   const savedAt = Date.now( );

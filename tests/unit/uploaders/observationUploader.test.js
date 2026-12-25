@@ -1,5 +1,7 @@
 import * as apiObservations from "api/observations";
 import * as authService from "components/LoginSignUp/AuthenticationService";
+import { recordUploadedDevicePhotoUrisFromObservation }
+  from "sharedHelpers/duplicateUploadedDevicePhotos";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import factory from "tests/factory";
 import prepareObservationForUpload from "uploaders/dataTransformation/prepareObservationForUpload";
@@ -33,6 +35,10 @@ jest.mock( "uploaders/mediaUploader", ( ) => ( {
   attachMediaToObservation: jest.fn( ),
   createDeferredMarks: jest.requireActual( "uploaders/mediaUploader" ).createDeferredMarks,
   uploadObservationMedia: jest.fn( ),
+} ) );
+jest.mock( "sharedHelpers/duplicateUploadedDevicePhotos", ( ) => ( {
+  ...jest.requireActual( "sharedHelpers/duplicateUploadedDevicePhotos" ),
+  recordUploadedDevicePhotoUrisFromObservation: jest.fn( ),
 } ) );
 jest.mock( "uploaders/projectChildrenDeleter" );
 jest.mock( "uploaders/projectChildrenUploader" );
@@ -125,6 +131,7 @@ describe( "uploadObservation", () => {
     it( "saves the media's mark and the observation's in one commit", async ( ) => {
       await uploadObservation( mockObservation, mockRealm );
       expect( batches( ) ).toHaveLength( 1 );
+      expect( recordUploadedDevicePhotoUrisFromObservation ).toHaveBeenCalledTimes( 1 );
       expect( markMedia ).toHaveBeenCalledTimes( 1 );
       expect( markRecordUploaded.mock.calls ).toEqual( [marksObservation] );
     } );

@@ -2,9 +2,19 @@ import {
   addPendingUsbDeletes,
   clearPendingUsbDeletes,
   finishUsbImportedNames,
+  forgetStaleUsbNames,
   getPendingUsbDeletes,
   markUsbImagesImported,
 } from "sharedHelpers/usbStorage";
+
+const mockListNewImages = jest.fn( );
+jest.mock( "react-native", ( ) => {
+  const actual = jest.requireActual( "react-native" );
+  actual.NativeModules.UsbStorage = {
+    listNewImages: ( ...args ) => mockListNewImages( ...args ),
+  };
+  return actual;
+} );
 
 // The MMKV store the helpers write to, in memory.
 const mockStore = new Map( );
@@ -16,6 +26,9 @@ jest.mock( "react-native-mmkv", ( ) => ( {
 
     // eslint-disable-next-line class-methods-use-this
     set( key, value ) { mockStore.set( key, value ); }
+
+    // eslint-disable-next-line class-methods-use-this
+    contains( key ) { return mockStore.has( key ); }
 
     // eslint-disable-next-line class-methods-use-this
     delete( key ) { mockStore.delete( key ); }
@@ -100,5 +113,53 @@ describe( "names of imported USB files", ( ) => {
     finishUsbImportedNames( ["IMG_1.CR3"] );
 
     expect( names( "importedNames" ) ).toEqual( ["OLD_1.CR3", "IMG_2.CR3"] );
+  } );
+
+  describe( "of files no longer on the drive", ( ) => {
+    beforeEach( ( ) => {
+      mockListNewImages.mockReset( );
+      mockStore.set( "importedNames", JSON.stringify( ["GONE.CR3", "KEPT.CR3"] ) );
+    } );
+
+    it( "are all forgotten when the scan found none", async ( ) => {
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 0 } );
+
+      expect( names( "importedNames" ) ).toEqual( [] );
+      expect( mockListNewImages ).not.toHaveBeenCalled( );
+    } );
+
+    it( "are forgotten without the ones still there", async ( ) => {
+      mockListNewImages.mockResolvedValue( {
+        available: true, images: [{ relativePath: "KEPT.CR3" }, { relativePath: "NEW.CR3" }],
+      } );
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 1 } );
+
+      expect( mockListNewImages ).toHaveBeenCalledWith( [], 0 );
+      expect( names( "importedNames" ) ).toEqual( ["KEPT.CR3"] );
+    } );
+
+    it( "are kept while still to be deleted from an unplugged drive", async ( ) => {
+      addPendingUsbDeletes( ["GONE.CR3"] );
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 0 } );
+
+      expect( names( "importedNames" ) ).toEqual( ["GONE.CR3"] );
+    } );
+
+    it( "are kept when the drive can't be read", async ( ) => {
+      await forgetStaleUsbNames( { available: false } );
+      mockListNewImages.mockRejectedValue( new Error( "unplugged" ) );
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 1 } );
+
+      expect( names( "importedNames" ) ).toEqual( ["GONE.CR3", "KEPT.CR3"] );
+    } );
+
+    it( "are only looked for once, as a later drive may be another card", async ( ) => {
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 0 } );
+      markUsbImagesImported( ["OTHER_CARD.CR3"] );
+      finishUsbImportedNames( );
+      await forgetStaleUsbNames( { available: true, alreadyImportedCount: 0 } );
+
+      expect( names( "importedNames" ) ).toEqual( ["OTHER_CARD.CR3"] );
+    } );
   } );
 } );
