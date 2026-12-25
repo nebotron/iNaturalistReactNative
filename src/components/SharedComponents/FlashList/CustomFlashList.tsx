@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewabilityConfig } from "react-native";
 import flashListTracker from "sharedHelpers/flashListPerformanceTracker";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import useStore from "stores/useStore";
 
 const defaultViewabilityConfig: ViewabilityConfig = {
@@ -81,6 +82,13 @@ const CustomFlashList = <T, >( props: Props<T> ) => {
     }
     onContentSizeChange?.( width, height );
   }, [onContentSizeChange] );
+
+  const scrollToTop = useCallback( ( ) => {
+    // Content still loading mustn't jump the list back down afterwards
+    pendingRestore.current = null;
+    internalRef.current?.scrollToOffset( { offset: 0, animated: true } );
+  }, [] );
+  useActiveTabPress( scrollToTop );
 
   useEffect( ( ) => {
     if ( isFirstRender.current ) {

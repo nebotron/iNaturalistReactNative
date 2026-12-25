@@ -16,10 +16,10 @@ jest.mock( "sharedHooks/useAuthenticatedQuery", () => ( {
   } ),
 } ) );
 
-const tabState = ( activeTabName, meTabStack ) => {
+const tabState = ( activeTabName, meTabStack, exploreTabStack ) => {
   const routes = [
     { key: "menu", name: "MenuTab" },
-    { key: "explore", name: "ExploreTab" },
+    { key: "explore", name: "ExploreTab", state: exploreTabStack },
     { key: "me", name: "ObservationsTab", state: meTabStack },
     { key: "notifications", name: "NotificationsTab" },
   ];
@@ -33,6 +33,7 @@ const showTabBar = state => {
   const navigation = {
     getState: jest.fn( ( ) => state ),
     dispatch: jest.fn( ),
+    emit: jest.fn( ),
     navigate: jest.fn( ),
   };
   renderComponent( <CustomTabBarContainer navigation={navigation} state={state} /> );
@@ -54,7 +55,7 @@ describe( "CustomTabBarContainer Me tab", ( ) => {
     expect( navigation.dispatch ).not.toHaveBeenCalled( );
   } );
 
-  it( "doesn't rebuild the list when pressed while showing it", ( ) => {
+  it( "scrolls the list to the top without rebuilding it when pressed while showing it", ( ) => {
     const navigation = showTabBar( tabState( "ObservationsTab", {
       index: 0,
       routes: [{ key: "obsList", name: "ObsList" }],
@@ -62,6 +63,9 @@ describe( "CustomTabBarContainer Me tab", ( ) => {
 
     pressMeTab( );
 
+    expect( navigation.emit ).toHaveBeenCalledWith(
+      expect.objectContaining( { type: "tabPress", target: "me" } ),
+    );
     expect( navigation.dispatch ).not.toHaveBeenCalled( );
   } );
 
@@ -108,5 +112,48 @@ describe( "CustomTabBarContainer Me tab", ( ) => {
     pressMeTab( );
 
     expect( navigation.dispatch ).toHaveBeenCalledTimes( 1 );
+  } );
+} );
+
+describe( "CustomTabBarContainer Explore tab", ( ) => {
+  const pressExploreTab = ( ) => fireEvent.press( screen.getByTestId( "RootExplore" ) );
+  const rootExplore = { key: "rootExplore", name: "RootExplore" };
+
+  it( "scrolls to the top without rebuilding when pressed while showing results", ( ) => {
+    const navigation = showTabBar( tabState( "ExploreTab", undefined, {
+      index: 0,
+      routes: [rootExplore],
+    } ) );
+
+    pressExploreTab( );
+
+    expect( navigation.emit ).toHaveBeenCalledWith(
+      expect.objectContaining( { type: "tabPress", target: "explore" } ),
+    );
+    expect( navigation.dispatch ).not.toHaveBeenCalled( );
+  } );
+
+  it( "returns to the results when a screen is open above them", ( ) => {
+    const navigation = showTabBar( tabState( "ExploreTab", undefined, {
+      index: 1,
+      routes: [rootExplore, { key: "obs", name: "ObsDetails" }],
+    } ) );
+
+    pressExploreTab( );
+
+    expect( navigation.dispatch ).toHaveBeenCalledTimes( 1 );
+    expect( navigation.emit ).not.toHaveBeenCalled( );
+  } );
+
+  it( "switches to the tab without scrolling when pressed from another", ( ) => {
+    const navigation = showTabBar( tabState( "ObservationsTab", undefined, {
+      index: 0,
+      routes: [rootExplore],
+    } ) );
+
+    pressExploreTab( );
+
+    expect( navigation.navigate ).toHaveBeenCalledWith( "ExploreTab" );
+    expect( navigation.emit ).not.toHaveBeenCalled( );
   } );
 } );

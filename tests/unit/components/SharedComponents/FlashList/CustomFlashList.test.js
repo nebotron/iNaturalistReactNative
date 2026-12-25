@@ -1,3 +1,4 @@
+import { NavigationContext } from "@react-navigation/native";
 import { act, render, screen } from "@testing-library/react-native";
 import CustomFlashList from "components/SharedComponents/FlashList/CustomFlashList";
 import React from "react";
@@ -128,5 +129,39 @@ describe( "CustomFlashList scroll restoration", ( ) => {
     now.mockRestore( );
 
     expect( useStore.getState( ).listScrollOffsets[KEY] ).toBeUndefined( );
+  } );
+} );
+
+describe( "CustomFlashList in a bottom tab", ( ) => {
+  it( "scrolls to the top, and stays there, when its tab is pressed", ( ) => {
+    mockScrollToOffset.mockClear( );
+    useStore.setState( { listScrollOffsets: { [KEY]: 1200 } } );
+    const listeners = {};
+    const unsubscribe = jest.fn( );
+    const tab = {
+      getState: ( ) => ( { type: "tab" } ),
+      addListener: ( type, callback ) => {
+        listeners[type] = callback;
+        return unsubscribe;
+      },
+    };
+    const screenNavigation = {
+      getState: ( ) => ( { type: "stack" } ),
+      getParent: ( ) => tab,
+    };
+    const { unmount } = render(
+      <NavigationContext.Provider value={screenNavigation}>
+        <CustomFlashList data={[]} renderItem={( ) => null} scrollRestoreKey={KEY} />
+      </NavigationContext.Provider>,
+    );
+
+    act( ( ) => listeners.tabPress( ) );
+    act( ( ) => list( ).onContentSizeChange( 400, 3000 ) );
+
+    expect( mockScrollToOffset ).toHaveBeenCalledTimes( 1 );
+    expect( mockScrollToOffset ).toHaveBeenCalledWith( { offset: 0, animated: true } );
+
+    unmount( );
+    expect( unsubscribe ).toHaveBeenCalled( );
   } );
 } );

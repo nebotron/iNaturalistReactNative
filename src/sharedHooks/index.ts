@@ -1,3 +1,4 @@
+export { default as useActiveTabPress } from "./useActiveTabPress";
 export { default as useAuthenticatedInfiniteQuery } from "./useAuthenticatedInfiniteQuery";
 export { default as useAuthenticatedMutation } from "./useAuthenticatedMutation";
 export { default as useAuthenticatedQueries } from "./useAuthenticatedQueries";
