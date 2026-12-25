@@ -109,8 +109,10 @@ jobs:
         DOTENV_BASE64: ${{ secrets.DOTENV_BASE64 }}
       run: |
         printf '%s' "$DOTENV_BASE64" | base64 --decode > .env
-        # DOTENV_BASE64 predates the per-platform OAuth rename
-        sed -i '' -e 's/\r$//' -e 's/^OAUTH_CLIENT_/IOS_OAUTH_CLIENT_/' .env
+        # DOTENV_BASE64 predates the per-platform OAuth rename, and the move from
+        # taxonomy.json to .csv on iOS in vision-camera-plugin-inatvision 8
+        sed -i '' -e 's/\r$//' -e 's/^OAUTH_CLIENT_/IOS_OAUTH_CLIENT_/' \
+          -e '/^IOS_TAXONOMY_FILE_NAME=/s/\.json/.csv/' .env
 
     - name: Create GoogleService-Info.production.plist
       if: steps.app.outputs.cache-hit != 'true'
