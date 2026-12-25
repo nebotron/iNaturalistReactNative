@@ -429,6 +429,12 @@ export interface ApiObservationFieldValue {
   value: string;
 }
 
+export interface ApiAnnotation {
+  controlled_attribute_id: number;
+  controlled_value_id: number;
+  uuid: string;
+}
+
 interface ApiVote {
   id?: number;
   created_at?: string | null;
@@ -440,6 +446,7 @@ interface ApiVote {
 }
 
 export interface ApiObservation extends ApiRecord {
+  annotations?: ApiAnnotation[];
   captive?: boolean;
   comments?: ApiComment[];
   geojson?: { coordinates?: [number, number] };

@@ -137,6 +137,21 @@ export interface RealmObservationFieldValue extends RealmObservationFieldValuePo
   wasSynced: ( ) => boolean;
 }
 
+export interface RealmAnnotationPojo {
+  _synced_at?: Date | null;
+  _pending_deletion?: boolean;
+  // Zustand only, like the one on RealmObservationFieldValuePojo
+  _pendingRemoval?: boolean;
+  uuid: string;
+  controlled_attribute_id: number;
+  controlled_value_id: number;
+}
+
+export interface RealmAnnotation extends RealmAnnotationPojo {
+  needsSync: ( ) => boolean;
+  wasSynced: ( ) => boolean;
+}
+
 export interface RealmTaxonPhoto extends RealmObject {
   _created_at?: Date;
   _synced_at?: Date;
@@ -201,6 +216,7 @@ export interface RealmObservationPojo {
   _deleted_at?: Date | null;
   _synced_at?: Date;
   _updated_at?: Date;
+  annotations?: RealmAnnotationPojo[];
   captive?: boolean | null;
   captive_flag: boolean | null;
   comments: RealmComment[];
@@ -240,6 +256,7 @@ export interface RealmObservationPojo {
 export type MissingBasicsField = "taxon" | "location" | "date" | "evidence";
 
 export interface RealmObservation extends RealmObservationPojo {
+  annotations?: RealmAnnotation[];
   missingCoords: ( ) => boolean;
   missingDate: ( ) => boolean;
   missingLocationOrDate: ( ) => boolean;

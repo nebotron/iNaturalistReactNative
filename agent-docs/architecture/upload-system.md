@@ -12,6 +12,7 @@ The upload system implements an offline-first, queue-based architecture that upl
 | `src/uploaders/mediaUploader.ts` | Media filtering, classification, parallel upload |
 | `src/uploaders/dataTransformation/prepareObservationForUpload.ts` | Observation → API payload |
 | `src/uploaders/dataTransformation/prepareMediaForUpload.ts` | Photo/Sound → API payload |
+| `src/uploaders/annotationsUploader.ts` | Evidence annotations: deletes removed ones, then creates new ones |
 | `src/uploaders/utils/errorHandling.ts` | Error classification and recovery |
 | `src/uploaders/utils/progressTracker.ts` | Event-based progress tracking |
 | `src/uploaders/utils/realmSync.ts` | Post-upload Realm persistence |
@@ -29,7 +30,9 @@ Each observation follows this strict sequence:
 
 3. **Media Attachment** (`attachMediaToObservation()`) — Attaches uploaded media to the observation via `inatjs.observation_photos.create()` and `inatjs.observation_sounds.create()`. Handles updates to previously synced media.
 
-4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`). Each file's own mark is saved as soon as it uploads, so a retry never sends it again. The marks for *attached* media are held (`createDeferredMarks`) and saved in one Realm commit with the observation's. They are saved earlier if an attach fails, or before project records are sent.
+4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`). Each file's own mark is saved as soon as it uploads, so a retry never sends it again. The marks for *attached* media are held (`createDeferredMarks`) and saved in one Realm commit with the observation's. They are saved earlier if an attach fails, or before project records or annotations are sent.
+
+Between steps 3 and 4, project records are sent, then evidence annotations (`uploadAnnotations()`), chosen in ObsEdit's "evidence type" sheet. The server gives an annotation its own uuid, which replaces the local one, since deleting it later needs it. An annotation rejected with a 422 (already there, or not allowed for the taxon) is dropped locally instead of failing the upload; any other error fails the upload so it's retried.
 
 ## Queue & State Management
 
@@ -68,6 +71,8 @@ _synced_at == null
   OR ANY observationSounds._synced_at == null
   OR ANY projectObservations._synced_at == null
   OR ANY observationFieldValues._synced_at == null
+  OR ANY annotations._synced_at == null
+  OR ANY (projectObservations | observationFieldValues | annotations)._pending_deletion == true
 ```
 Results are sorted by `_created_at` **descending** (newest first) via `.sorted("_created_at", true)`. Because the upload queue is popped from the tail (see above), observations still end up uploaded oldest-first.
 

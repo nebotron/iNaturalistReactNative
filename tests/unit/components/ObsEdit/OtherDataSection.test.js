@@ -105,6 +105,44 @@ describe( "OtherDataSection", () => {
     } );
   } );
 
+  describe( "evidence type row", ( ) => {
+    it( "saves the chosen evidence types as annotations", ( ) => {
+      renderOtherDataSection( );
+
+      fireEvent.press( screen.getByLabelText( "Select evidence type" ) );
+      fireEvent.press( screen.getByRole( "checkbox", { name: "Live organism" } ) );
+      fireEvent.press( screen.getByRole( "checkbox", { name: /Construction/ } ) );
+      fireEvent.press( screen.getByRole( "button", { name: "CONFIRM" } ) );
+
+      const { annotations } = mockUpdateObservationKeys.mock.calls[0][0];
+      expect( annotations.map( a => [a.controlled_attribute_id, a.controlled_value_id] ) )
+        .toEqual( [[22, 24], [17, 18], [22, 35]] );
+    } );
+
+    it( "shows what's already marked", ( ) => {
+      renderOtherDataSection( {
+        currentObservation: factory( "LocalObservation", {
+          annotations: [
+            { uuid: "a", controlled_attribute_id: 22, controlled_value_id: 23 },
+            { uuid: "b", controlled_attribute_id: 22, controlled_value_id: 25 },
+          ],
+        } ),
+      } );
+
+      expect( screen.getByText( "Feather, Scat" ) ).toBeVisible( );
+    } );
+
+    it( "is hidden for plants, which can't be marked with any", ( ) => {
+      renderOtherDataSection( {
+        currentObservation: factory( "LocalObservation", {
+          taxon: { id: 47125, ancestor_ids: [48460, 47126, 211194, 47125] },
+        } ),
+      } );
+
+      expect( screen.queryByLabelText( "Select evidence type" ) ).toBeNull( );
+    } );
+  } );
+
   describe( "projects row", () => {
     it( "shows Add to Projects when no projects are selected", ( ) => {
       renderOtherDataSection( {

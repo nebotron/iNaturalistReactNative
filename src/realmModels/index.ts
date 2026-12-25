@@ -1,6 +1,7 @@
 import { DocumentDirectoryPath } from "@dr.pogodin/react-native-fs";
 import type Realm from "realm";
 
+import Annotation from "./Annotation";
 import Application from "./Application";
 import Comment from "./Comment";
 import Flag from "./Flag";
@@ -27,6 +28,7 @@ import Vote from "./Vote";
 
 export default {
   schema: [
+    Annotation,
     Application,
     Comment,
     Flag,
@@ -51,7 +53,7 @@ export default {
     User,
     Vote,
   ],
-  schemaVersion: 85,
+  schemaVersion: 86,
   path: `${DocumentDirectoryPath}/db.realm`,
   // https://github.com/realm/realm-js/pull/6076 embedded constraints
   migrationOptions: {

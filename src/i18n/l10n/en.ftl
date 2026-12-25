@@ -89,6 +89,9 @@ ADD-EVIDENCE = ADD EVIDENCE
 # Label for a button that shows options for adding evidence, e.g. camera,
 # photo library, sound, etc
 Add-evidence = Add evidence
+# Observation editor option for marking what the photos or sounds show, e.g. a
+# live organism, a feather or a nest, when nothing is marked yet
+Add-evidence-type = Add evidence type
 # Accessibility label for the star button on an observation's photo that marks
 # it as a favorite
 Add-favorite = Add favorite
@@ -581,6 +584,8 @@ Connect-with-other-naturalists = Connect with other naturalists and engage in co
 Connection-problem-Please-try-again-later = Connection problem. Please try again later.
 # Explore filter option for an observation's evidence of presence annotation
 Construction--evidence = Construction
+# Option in the observation editor for evidence that is something an animal built
+Construction-nest-web-burrow--evidence = Construction (nest, web, burrow, etc.)
 # Section header and button in the Help screen that opens a form to contact
 # iNaturalist support
 CONTACT-SUPPORT = CONTACT SUPPORT
@@ -2237,6 +2242,9 @@ or--project-rule = or
 OR-SIGN-IN-WITH = OR SIGN IN WITH
 # Tip on the match screen when no confident identification could be made
 Or-you-can-try-to-get-a-clearer-photo-by-zooming-in-getting-closer = Or, you can try to get a clearer photo by zooming in, getting closer, or trying a different angle.
+# Evidence type of an observation showing the organism itself, when nobody has
+# marked it as live or dead
+Organism--evidence = Organism
 # Picker prompt on observation edit
 Organism-is-captive = Organism is captive
 Organisms-that-are-identified-to-species = Organisms that are identified to species rank or below
@@ -2911,6 +2919,9 @@ Select-all-photos = Select all
 # Accessibility label for the field in the observation editor that opens the
 # wild vs. captive/cultivated status options
 Select-captive-or-cultivated-status = Select captive or cultivated status
+# Accessibility label for the observation editor option that opens a list of
+# evidence types, e.g. live organism, feather or scat
+Select-evidence-type = Select evidence type
 # Accessibility label for the field in the observation editor that opens the
 # geoprivacy (location privacy) options
 Select-geoprivacy-status = Select geoprivacy status

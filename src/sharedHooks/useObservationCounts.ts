@@ -16,6 +16,7 @@ const KEY_PATHS = [
   "observationSounds._synced_at",
   "observationFieldValues._synced_at",
   "projectObservations._synced_at",
+  "annotations._synced_at",
 ];
 
 interface ObservationCounts {

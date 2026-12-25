@@ -16,6 +16,7 @@ import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import withoutUnchangedRemoteObservations from "sharedHelpers/unchangedRemoteObservations";
 import * as uuid from "uuid";
 
+import Annotation from "./Annotation";
 import Application from "./Application";
 import Comment from "./Comment";
 import { GEOPRIVACY_OPEN } from "./geoprivacy";
@@ -37,8 +38,10 @@ export const UNSYNCED_FILTER
   + " || ANY observationSounds._synced_at == null"
   + " || ANY projectObservations._synced_at == null"
   + " || ANY observationFieldValues._synced_at == null"
+  + " || ANY annotations._synced_at == null"
   + " || ANY projectObservations._pending_deletion == true"
-  + " || ANY observationFieldValues._pending_deletion == true";
+  + " || ANY observationFieldValues._pending_deletion == true"
+  + " || ANY annotations._pending_deletion == true";
 
 // The photo library reports every asset's creation date, but a photo whose
 // metadata was stripped (a screenshot, a download, anything that arrived
@@ -66,6 +69,7 @@ const galleryPhotosTimestamp = photos => {
 // https://github.com/realm/realm-js/issues/3600#issuecomment-785828614
 class Observation extends Realm.Object {
   static FIELDS = {
+    annotations: Annotation.ANNOTATION_FIELDS,
     application: Application.APPLICATION_FIELDS,
     captive: true,
     comments: Comment.COMMENT_FIELDS,
@@ -354,6 +358,13 @@ class Observation extends Realm.Object {
       taxon,
     };
 
+    // List requests don't ask for annotations, and must not clear saved ones
+    if ( obs.annotations ) {
+      localObs.annotations = obs.annotations.map( Annotation.mapApiToRealm );
+    } else {
+      delete localObs.annotations;
+    }
+
     if ( localObs.user ) {
       localObs.user.prefers_community_taxa = (
         localObs.user.prefers_community_taxa
@@ -491,6 +502,11 @@ class Observation extends Realm.Object {
       timestamps._updated_at,
       existingObservation?.observationFieldValues,
     );
+    const annotations = Observation.prepareEmbedsForLocalSave(
+      obs.annotations,
+      timestamps._updated_at,
+      existingObservation?.annotations,
+    );
 
     const obsToSave = {
       // just ...obs causes problems when obs is a realm object
@@ -503,6 +519,7 @@ class Observation extends Realm.Object {
       observationSounds,
       projectObservations,
       observationFieldValues,
+      annotations,
     };
 
     // A save that clears a previously-set location is never something the user
@@ -803,6 +820,7 @@ class Observation extends Realm.Object {
       // datetime the observation was updated on the device (i.e. edited locally)
       _updated_at: "date?",
       uuid: "string",
+      annotations: "Annotation[]",
       application: "Application?",
       // the server's captive/cultivated result from everyone's votes; read
       // only. captive_flag is the owner's own vote, which the app uploads
@@ -866,12 +884,15 @@ class Observation extends Realm.Object {
       .filter( po => po.needsSync( ) ).length > 0;
     const obsFieldValuesNeedSync = this.observationFieldValues
       .filter( ofv => ofv.needsSync( ) ).length > 0;
+    const annotationsNeedSync = this.annotations
+      .filter( annotation => annotation.needsSync( ) ).length > 0;
     return !this._synced_at
       || this._synced_at <= this._updated_at
       || obsPhotosNeedSync
       || obsSoundsNeedSync
       || projectObsNeedSync
-      || obsFieldValuesNeedSync;
+      || obsFieldValuesNeedSync
+      || annotationsNeedSync;
   }
 
   updateNeedsSync() {
