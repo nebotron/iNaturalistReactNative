@@ -308,6 +308,16 @@ const applyTrackedLocationToObservation = async (
     needs_sync?: boolean;
   };
 
+  // An import's first save already holds the match
+  const alreadyApplied = observation.latitude === match.latitude
+    && observation.longitude === match.longitude
+    && ( observation.privateLatitude == null
+      || ( observation.privateLatitude === match.latitude
+        && observation.privateLongitude === match.longitude ) )
+    && ( match.accuracy == null || observation.positional_accuracy === match.accuracy )
+    && ( match.placeGuess == null || observation.place_guess === match.placeGuess );
+  if ( alreadyApplied ) return true;
+
   safeRealmWrite( realm, ( ) => {
     mutableObservation.latitude = match.latitude;
     mutableObservation.longitude = match.longitude;
@@ -453,8 +463,9 @@ export const saveObservationsAndApplyTrackedLocation = async (
         : {} ),
     };
   } );
-  const saveResults = await Promise.allSettled(
-    observationsToSave.map( obs => Observation.saveLocalObservationForUpload( obs, realm ) ),
+  const saveResults = await Observation.saveLocalObservationsForUpload(
+    observationsToSave,
+    realm,
   );
   saveResults.forEach( ( result, idx ) => {
     if ( result.status === "rejected" ) {

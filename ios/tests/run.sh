@@ -10,6 +10,8 @@
 set -euo pipefail
 cd "$( dirname "$0" )"
 src=../iNaturalistReactNative
+# LosslessJpegCropTest compiles these
+../vendor/InatLosslessJpeg/fetch-libjpeg-turbo.sh
 out=$( mktemp -d )
 flags=( -fobjc-arc -fmodules -I "$src" )
 frameworks=( -framework Foundation -framework AVFoundation )

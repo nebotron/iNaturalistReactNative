@@ -21,6 +21,7 @@ let mockPendingDeletes = [];
 const mockBeginBackgroundTask = jest.fn( ( ) => true );
 const mockEndBackgroundTask = jest.fn( ( ) => undefined );
 
+const mockFinishUsbImportedNames = jest.fn( );
 jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   availableMemoryMb: ( ) => 512,
   beginContinuedUsbImport: ( ...args ) => mockBeginContinuedUsbImport( ...args ),
@@ -29,6 +30,7 @@ jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   refreshAvailableMemory: ( ) => undefined,
   clearUsbOffloadMarker: ( ) => mockClearUsbOffloadMarker( ),
   deleteUsbSourceImages: ( ...args ) => mockDeleteUsbSourceImages( ...args ),
+  finishUsbImportedNames: ( ...args ) => mockFinishUsbImportedNames( ...args ),
   getUsbFolderDiagnostics: ( ) => mockGetUsbFolderDiagnostics( ),
   isCameraSubfolder: folder => folder?.parentName?.toUpperCase( ) === "DCIM",
   isUsbImportSupported: ( ) => true,
@@ -487,6 +489,30 @@ describe( "useUsbImport", ( ) => {
     expect( mockDeleteUsbSourceImages ).toHaveBeenCalledWith( ["IMG_LEFTOVER.CR3"] );
     // And forgotten, so the next scan doesn't ask the card to delete it again.
     expect( mockPendingDeletes ).toEqual( [] );
+    expect( mockFinishUsbImportedNames ).toHaveBeenCalledWith( ["IMG_LEFTOVER.CR3"] );
+  } );
+
+  // Forgetting the name of a file still on the card would import it again
+  it( "keeps the imported names when the drive couldn't delete a file", async ( ) => {
+    useStore.getState( ).layout.setUsbDeleteAfterImport( true );
+    mockPendingDeletes.push( "IMG_LEFTOVER.CR3" );
+    mockListNewUsbImages.mockResolvedValue( {
+      available: true,
+      reason: "ok",
+      images: [],
+      imageFileCount: 1,
+      alreadyImportedCount: 1,
+      knownCount: 1,
+      regularFileCount: 1,
+      extensions: { cr3: 1 },
+    } );
+    mockDeleteUsbSourceImages.mockResolvedValue( { deleted: 0, failed: 1 } );
+
+    startImport( );
+    await jest.advanceTimersByTimeAsync( 0 );
+
+    expect( mockDeleteUsbSourceImages ).toHaveBeenCalled( );
+    expect( mockFinishUsbImportedNames ).not.toHaveBeenCalledWith( ["IMG_LEFTOVER.CR3"] );
   } );
 
   // The drive being gone is the one delete failure worth retrying — it is the
@@ -515,6 +541,7 @@ describe( "useUsbImport", ( ) => {
     await jest.advanceTimersByTimeAsync( 0 );
 
     expect( mockPendingDeletes ).toEqual( ["IMG_LEFTOVER.CR3"] );
+    expect( mockFinishUsbImportedNames ).not.toHaveBeenCalledWith( ["IMG_LEFTOVER.CR3"] );
   } );
 
   // Importing waits for the button; mounting only checks the card for it.

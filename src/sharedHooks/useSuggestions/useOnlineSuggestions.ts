@@ -180,15 +180,18 @@ const useOnlineSuggestions = (
           .mapApiToRealm( onlineSuggestions?.common_ancestor.taxon, realm );
         mappedTaxa.push( mappedCommonAncestor );
       }
-      safeRealmWrite( realm, ( ) => {
-        mappedTaxa.forEach( remoteTaxon => {
-          realm.create(
-            "Taxon",
-            Taxon.forUpdate( remoteTaxon ),
-            UpdateMode.Modified,
-          );
-        } );
-      }, "saving remote taxon from onlineSuggestions" );
+      const changedTaxa = mappedTaxa.filter( taxon => !Taxon.isSavedUnchanged( taxon, realm ) );
+      if ( changedTaxa.length > 0 ) {
+        safeRealmWrite( realm, ( ) => {
+          changedTaxa.forEach( remoteTaxon => {
+            realm.create(
+              "Taxon",
+              Taxon.forUpdate( remoteTaxon ),
+              UpdateMode.Modified,
+            );
+          } );
+        }, "saving remote taxon from onlineSuggestions" );
+      }
       onFetched( { isOnline: true } );
     } else if ( error ) {
       onFetchError( { isOnline: true } );

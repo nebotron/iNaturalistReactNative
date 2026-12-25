@@ -21,9 +21,10 @@ import Photo from "realmModels/Photo";
 import type { RealmObservation } from "realmModels/types";
 import applyTrackedLocationToObservation from "sharedHelpers/applyTrackedLocationToPhotos";
 import distanceInMeters from "sharedHelpers/geoDistance";
+import type { TrackedPoint } from "sharedHelpers/interpolateTrackedLocation";
 import {
-  filterUsableTrackedPoints,
   interpolateFromUsablePoints,
+  usableTrackedPoints,
 } from "sharedHelpers/interpolateTrackedLocation";
 import {
   drainTrackedLocationFixes,
@@ -36,15 +37,58 @@ import { useTranslation } from "sharedHooks";
 
 const { useQuery, useRealm } = RealmContext;
 
-const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
-  uuid: string;
-  observed_on: string | null;
-  photoUri: string | null;
-  distanceMeters: number | null;
-  hasPhotoLocation: boolean;
-  hasTrackedLocation: boolean;
-}; onPress?: () => void; onPhotoPress?: () => void; } ) => {
+// When an observation was made, to order the list by. The server's time is
+// read where there is one: observedAtMs reads each photo's saved tags, too
+// slow for every observation, so only rows on screen use it.
+const sortMs = ( obs: RealmObservation ): number => {
+  const serverMs = obs.time_observed_at && !obs.needs_sync
+    ? Date.parse( obs.time_observed_at )
+    : NaN;
+  return Number.isNaN( serverMs )
+    ? observedAtMs( obs )
+    : serverMs;
+};
+
+const comparePhotoToTrack = (
+  obs: RealmObservation,
+  usablePoints: ArrayLike<TrackedPoint>,
+) => {
+  const trackedLocation = interpolateFromUsablePoints( usablePoints, observedAtMs( obs ) );
+  const hasPhotoLocation = obs.latitude != null && obs.longitude != null;
+  return {
+    uuid: obs.uuid,
+    observed_on: obs.observed_on_string ?? obs.observed_on ?? null,
+    photoUri: Photo.displayLocalOrRemoteSquarePhoto( photoFromObservation( obs ) ),
+    distanceMeters: trackedLocation && hasPhotoLocation
+      ? distanceInMeters(
+        obs.latitude,
+        obs.longitude,
+        trackedLocation.latitude,
+        trackedLocation.longitude,
+      )
+      : null,
+    hasPhotoLocation,
+    hasTrackedLocation: !!trackedLocation,
+    observationLat: obs.latitude,
+    observationLng: obs.longitude,
+    trackedLat: trackedLocation?.latitude,
+    trackedLng: trackedLocation?.longitude,
+  };
+};
+
+type PhotoComparison = ReturnType<typeof comparePhotoToTrack>;
+
+const PhotoLocationRow = ( {
+  obs, usablePoints, onPress, onPhotoPress,
+}: {
+  obs: RealmObservation;
+  usablePoints: ArrayLike<TrackedPoint>;
+  onPress: ( item: PhotoComparison ) => void;
+  onPhotoPress: ( item: PhotoComparison ) => void;
+} ) => {
   const { t } = useTranslation();
+
+  const item = useMemo( ( ) => comparePhotoToTrack( obs, usablePoints ), [obs, usablePoints] );
 
   let statusText: string;
   if ( !item.hasPhotoLocation && !item.hasTrackedLocation ) {
@@ -58,14 +102,14 @@ const PhotoLocationRow = ( { item, onPress, onPhotoPress }: { item: {
   }
 
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={!onPress}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={( ) => onPress( item )}
+      disabled={!item.hasPhotoLocation}
+    >
       <View className="flex-row items-center p-3 border-b border-lightGray">
         {item.photoUri && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onPhotoPress}
-            disabled={!onPhotoPress}
-          >
+          <Pressable accessibilityRole="button" onPress={( ) => onPhotoPress( item )}>
             <CachedImage
               source={{ uri: item.photoUri }}
               className="w-16 h-16 rounded"
@@ -108,13 +152,17 @@ const LocationHistory = ( ) => {
   // Show the fixes still waiting for the tracker's drain timer
   useEffect( ( ) => { drainTrackedLocationFixes( ); }, [] );
 
-  const historyPoints = useQuery(
+  const historyPoints = useQuery( { type: LocationHistoryPoint }, [] );
+
+  // Left in Realm: each lookup reads the ~15 points a binary search touches,
+  // where copying them all out read every one (~17,000) on opening the screen
+  const usablePoints = useQuery(
     {
       type: LocationHistoryPoint,
-      query: points => points.sorted( "recordedAt" ),
+      query: points => usableTrackedPoints( points ).sorted( "recordedAt" ),
     },
     [],
-  );
+  ) as unknown as ArrayLike<TrackedPoint>;
 
   const observations = useQuery(
     {
@@ -122,7 +170,6 @@ const LocationHistory = ( ) => {
       query: obsList => obsList
         .filtered(
           "( _deleted_at == nil OR _pending_deletion == false OR _pending_deletion == nil ) "
-          + "AND latitude != null AND longitude != null "
           + "AND ( observed_on != nil OR observed_on_string != nil )",
         ),
     },
@@ -142,52 +189,18 @@ const LocationHistory = ( ) => {
     [],
   ) as unknown as RealmObservation[];
 
-  // Accuracy-filtering the tracked points is O(n) in the number of recorded
-  // points, so it's done once here and reused for every observation below,
-  // rather than re-filtering the full history on every lookup.
-  const usableHistoryPoints = useMemo(
-    ( ) => filterUsableTrackedPoints( historyPoints ),
-    [historyPoints],
+  const applicableObservations = useMemo(
+    ( ) => observationsMissingLocation.filter(
+      obs => !!interpolateFromUsablePoints( usablePoints, observedAtMs( obs ) ),
+    ),
+    [observationsMissingLocation, usablePoints],
   );
 
-  const applicableObservations = useMemo( ( ) => observationsMissingLocation.filter( obs => {
-    const targetMs = observedAtMs( obs );
-    return !!interpolateFromUsablePoints( usableHistoryPoints, targetMs );
-  } ), [observationsMissingLocation, usableHistoryPoints] );
-
-  const photoComparisons = useMemo(
-    ( ) => [
-      ...observations,
-      ...observationsMissingLocation,
-    ].map( obs => {
-      const targetMs = observedAtMs( obs );
-      const trackedLocation = interpolateFromUsablePoints( usableHistoryPoints, targetMs );
-      const hasPhotoLocation = obs.latitude != null && obs.longitude != null;
-      const hasTrackedLocation = !!trackedLocation;
-      const distanceMeters = trackedLocation && hasPhotoLocation
-        ? distanceInMeters(
-          obs.latitude,
-          obs.longitude,
-          trackedLocation.latitude,
-          trackedLocation.longitude,
-        )
-        : null;
-
-      return {
-        uuid: obs.uuid,
-        observed_on: obs.observed_on_string ?? obs.observed_on ?? null,
-        photoUri: Photo.displayLocalOrRemoteSquarePhoto( photoFromObservation( obs ) ),
-        distanceMeters,
-        targetMs,
-        hasPhotoLocation,
-        hasTrackedLocation,
-        observationLat: obs.latitude,
-        observationLng: obs.longitude,
-        trackedLat: trackedLocation?.latitude,
-        trackedLng: trackedLocation?.longitude,
-      };
-    } ).sort( ( a, b ) => b.targetMs - a.targetMs ),
-    [observations, observationsMissingLocation, usableHistoryPoints],
+  const rows = useMemo(
+    ( ) => observations
+      .map( obs => ( { obs, uuid: obs.uuid, ms: sortMs( obs ) } ) )
+      .sort( ( a, b ) => b.ms - a.ms ),
+    [observations],
   );
 
   const handleToggleTracking = useCallback( async ( newValue: boolean ) => {
@@ -209,8 +222,7 @@ const LocationHistory = ( ) => {
     setIsApplyingLocation( true );
     let appliedCount = 0;
     for ( const obs of applicableObservations ) {
-      const targetMs = observedAtMs( obs );
-      const trackedLocation = interpolateFromUsablePoints( usableHistoryPoints, targetMs );
+      const trackedLocation = interpolateFromUsablePoints( usablePoints, observedAtMs( obs ) );
       if ( trackedLocation ) {
         // eslint-disable-next-line no-await-in-loop
         const applied = await applyTrackedLocationToObservation( realm, obs, {
@@ -226,9 +238,9 @@ const LocationHistory = ( ) => {
       t( "Location-Applied" ),
       t( "X-Photos-Updated-With-Tracked-Location", { count: appliedCount } ),
     );
-  }, [applicableObservations, usableHistoryPoints, realm, t] );
+  }, [applicableObservations, usablePoints, realm, t] );
 
-  const handlePhotoLocationPress = useCallback( item => {
+  const handlePhotoLocationPress = useCallback( ( item: PhotoComparison ) => {
     if ( item.observationLat != null && item.observationLng != null ) {
       navigation.navigate( "LocationHistoryDetailMap", {
         uuid: item.uuid,
@@ -242,23 +254,25 @@ const LocationHistory = ( ) => {
     }
   }, [navigation] );
 
-  const handlePhotoPress = useCallback( item => {
+  const handlePhotoPress = useCallback( ( item: PhotoComparison ) => {
     navigation.navigate( "ObsDetails", { uuid: item.uuid } );
   }, [navigation] );
 
   return (
     <ScreenShell>
       <FlatList
-        data={photoComparisons}
+        data={rows}
         keyExtractor={item => item.uuid}
-        renderItem={( { item } ) => (
-          <PhotoLocationRow
-            item={item}
-            onPress={item.hasPhotoLocation
-              ? () => handlePhotoLocationPress( item )
-              : undefined}
-            onPhotoPress={() => handlePhotoPress( item )}
-          />
+        renderItem={( { item: { obs } } ) => ( obs.isValid( )
+          ? (
+            <PhotoLocationRow
+              obs={obs}
+              usablePoints={usablePoints}
+              onPress={handlePhotoLocationPress}
+              onPhotoPress={handlePhotoPress}
+            />
+          )
+          : null
         )}
         ListHeaderComponent={(
           <View className="p-4 border-b border-lightGray">

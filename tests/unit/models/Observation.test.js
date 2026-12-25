@@ -358,6 +358,44 @@ describe( "Observation", ( ) => {
     } );
   } );
 
+  describe( "saveLocalObservationsForUpload", ( ) => {
+    const newObservation = ( ) => ( {
+      uuid: uuid.v4( ),
+      projectObservations: [],
+      observationFieldValues: [],
+      observationPhotos: [],
+      observationSounds: [],
+    } );
+    const isSaved = ( { uuid: obsUuid } ) => !!global.realm
+      .objectForPrimaryKey( "Observation", obsUuid );
+
+    it( "saves several observations in one commit", async ( ) => {
+      const observations = [newObservation( ), newObservation( ), newObservation( )];
+      const commit = jest.spyOn( global.realm, "commitTransaction" );
+      const results = await Observation.saveLocalObservationsForUpload(
+        observations,
+        global.realm,
+      );
+      expect( commit ).toHaveBeenCalledTimes( 1 );
+      commit.mockRestore( );
+      expect( results.map( ( { status } ) => status ) )
+        .toEqual( ["fulfilled", "fulfilled", "fulfilled"] );
+      expect( observations.every( isSaved ) ).toBe( true );
+    } );
+
+    it( "saves the others when one can't be saved", async ( ) => {
+      const observations = [newObservation( ), newObservation( ), newObservation( )];
+      observations[1].latitude = "not a number";
+      const results = await Observation.saveLocalObservationsForUpload(
+        observations,
+        global.realm,
+      );
+      expect( results.map( ( { status } ) => status ) )
+        .toEqual( ["fulfilled", "rejected", "fulfilled"] );
+      expect( observations.map( isSaved ) ).toEqual( [true, false, true] );
+    } );
+  } );
+
   describe( "saveLocalObservationForUpload", ( ) => {
     it( "creates Realm tombstones from pending-removal POs", async ( ) => {
       const obsUuid = uuid.v4( );

@@ -116,6 +116,18 @@ describe( "useObservationsUpdates", ( ) => {
     expect( observation.identifications_viewed ).toBe( true );
   } );
 
+  it( "opens no transaction when nothing differs", ( ) => {
+    const uuid = faker.string.uuid( );
+    writeObs( { uuid, comments_viewed: false, identifications_viewed: true } );
+    mockCurrentData = [commentUpdateFor( uuid )];
+    const begin = jest.spyOn( global.mockRealms[mockRealmIdentifier], "beginTransaction" );
+
+    renderHook( ( ) => useObservationsUpdates( mockUser ) );
+
+    expect( begin ).not.toHaveBeenCalled( );
+    begin.mockRestore( );
+  } );
+
   it( "skips the sweep when the response reaches per_page limit and may be truncated", ( ) => {
     const uuid = faker.string.uuid( );
     writeObs( { uuid, comments_viewed: false, identifications_viewed: false } );

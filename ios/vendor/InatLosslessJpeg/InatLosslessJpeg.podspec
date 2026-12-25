@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Lossless JPEG crop (InatLosslessJpegCrop.h) over a vendored copy of
-# libjpeg-turbo, built without its SIMD code: a crop copies DCT blocks and
+# Lossless JPEG crop (InatLosslessJpegCrop.h) over libjpeg-turbo, whose sources
+# fetch-libjpeg-turbo.sh downloads before this is read, built without its SIMD code: a crop copies DCT blocks and
 # never runs the (I)DCT the SIMD code speeds up. See README.md.
 
 # libjpeg-turbo compiles some sources once per sample precision through the

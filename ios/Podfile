@@ -102,6 +102,10 @@ target "iNaturalistReactNative" do
   pod "react-native-config", path: "../node_modules/react-native-config"
   pod "onnxruntime-c"
   # Crops faved photos losslessly before saving them to Photos (ImageCropper.m)
+  unless system( File.join( __dir__, "vendor/InatLosslessJpeg/fetch-libjpeg-turbo.sh" ) )
+    raise "Couldn't fetch the libjpeg-turbo sources InatLosslessJpeg needs"
+  end
+
   pod "InatLosslessJpeg", path: "vendor/InatLosslessJpeg"
 
   envfiles = {

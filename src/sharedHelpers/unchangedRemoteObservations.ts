@@ -2,6 +2,7 @@
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
 import APP_COMMIT from "sharedHelpers/appCommit";
+import { noteObservationsRewritten } from "sharedHelpers/realmWriteStats";
 
 // A list refetch (My Observations pages, pull to refresh, every return to the
 // tab) mostly returns observations exactly as they were, and writing one anyway
@@ -52,6 +53,23 @@ if ( lastWrittenHashes.getString( COMMIT_KEY ) !== APP_COMMIT ) resetHashes( );
 // Counted once, then kept up to date, so a write needn't list every key
 let hashCount = lastWrittenHashes.getAllKeys( ).length;
 
+// Payload hashes written this session, by uuid, only to count rewrites of a
+// payload already written once (obsAlternated in realm_write_summary)
+const MAX_SESSION_OBS = 5000;
+const sessionHashes = new Map<string, Set<number>>( );
+const countRewrites = ( written: [RemoteObservation, number][] ) => {
+  if ( sessionHashes.size > MAX_SESSION_OBS ) sessionHashes.clear( );
+  let alternated = 0;
+  written.forEach( ( [{ uuid }, payloadHash] ) => {
+    if ( !uuid ) return;
+    const seen = sessionHashes.get( uuid ) ?? new Set<number>( );
+    if ( seen.has( payloadHash ) ) alternated += 1;
+    seen.add( payloadHash );
+    sessionHashes.set( uuid, seen );
+  } );
+  noteObservationsRewritten( written.length, alternated );
+};
+
 // Splits off the observations whose payload was the last one written for them
 // (and which are still in Realm), and returns the rest with a function that
 // records them as written. Call it only once their write has committed, so a
@@ -73,6 +91,7 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
   const commitsItself = !realm.isInTransaction;
   const markWritten = ( ) => {
     if ( !commitsItself || changed.length === 0 ) return;
+    countRewrites( changed );
     if ( hashCount > MAX_HASHES ) {
       resetHashes( );
       hashCount = 1;

@@ -26,6 +26,7 @@ import {
   clearUsbOffloadMarker,
   copyUsbImageToFile,
   deleteUsbSourceImages,
+  finishUsbImportedNames,
   getPendingUsbDeletes,
   getUsbFolderDiagnostics,
   isCameraSubfolder,
@@ -130,6 +131,9 @@ const deletePendingFromDevice = async ( ) => {
   // means the file is already gone or refuses to be deleted, and retrying it on
   // every scan from now on would never come good.
   if ( del.available !== false ) clearPendingUsbDeletes( paths );
+  // The drive only counts failures, so with any, keep every name: forgetting
+  // one still on the card would import it again
+  if ( del.available !== false && del.failed === 0 ) finishUsbImportedNames( paths );
   return { ...del, attempted: paths.length };
 };
 
@@ -603,7 +607,11 @@ const useUsbImport = ( ) => {
       // that vanish with the process.
       clearUsbOffloadMarker( );
       offloading.current = false;
-      if ( started ) setPowerProfileActivity( "UsbOffload", false );
+      if ( started ) {
+        setPowerProfileActivity( "UsbOffload", false );
+        // Whatever the deletion didn't already move into the full list
+        finishUsbImportedNames( );
+      }
       if ( heldContinuedTask ) {
         heldContinuedTask = false;
         endContinuedTask( "usbimport", continuedTaskSucceeded );

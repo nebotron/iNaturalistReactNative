@@ -184,6 +184,20 @@ const prefetchNotificationMedia = ( notifications: Notification[] ) => {
   return raceTimeout( downloads, MEDIA_PRELOAD_TIMEOUT );
 };
 
+// The tab bar icon, the Notifications screen and its tab headers each use this
+// hook over the same two queries, so whichever of them sees a reason to
+// refresh first does it for all of them. What each query client last refreshed
+// for, and when it last did on coming to the foreground.
+const refreshes = new WeakMap<QueryClient, { reason?: string; foregroundAt?: number }>( );
+const FOREGROUND_REFRESH_GAP_MS = 1000;
+const refreshesOf = ( queryClient: QueryClient ) => {
+  const existing = refreshes.get( queryClient );
+  if ( existing ) return existing;
+  const created = {};
+  refreshes.set( queryClient, created );
+  return created as { reason?: string; foregroundAt?: number };
+};
+
 interface Options {
   // Load each tab's list, its observations and their photos before reporting
   // the tab as having unviewed notifications (ownerReady / followingReady), so
@@ -274,17 +288,27 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
   }, [refetchOwner, refetchFollowing] );
 
   useEffect( ( ) => {
-    if ( currentUser ) refetch( );
-  }, [observationMarkedAsViewedAt, currentUser, refetch] );
+    if ( !currentUser ) return;
+    const reason = `${currentUser.id}:${observationMarkedAsViewedAt?.getTime( )}`;
+    const shared = refreshesOf( queryClient );
+    if ( shared.reason === reason ) return;
+    shared.reason = reason;
+    refetch( );
+  }, [observationMarkedAsViewedAt, currentUser, queryClient, refetch] );
 
   // No polling: the counts refresh when the app comes back to the foreground,
   // and callers refetch on focusing the Notifications tab.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
-      if ( state === "active" && currentUser ) refetch( );
+      if ( state !== "active" || !currentUser ) return;
+      const shared = refreshesOf( queryClient );
+      const now = Date.now( );
+      if ( now - ( shared.foregroundAt ?? 0 ) < FOREGROUND_REFRESH_GAP_MS ) return;
+      shared.foregroundAt = now;
+      refetch( );
     } );
     return ( ) => subscription.remove( );
-  }, [currentUser, refetch] );
+  }, [currentUser, queryClient, refetch] );
 
   useEffect( ( ) => {
     if ( !preload ) return;

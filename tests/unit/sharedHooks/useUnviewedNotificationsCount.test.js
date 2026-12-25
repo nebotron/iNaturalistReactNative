@@ -1,5 +1,6 @@
 import { act, waitFor } from "@testing-library/react-native";
 import inatjs from "inaturalistjs";
+import { AppState } from "react-native";
 import {
   clearPersistedQueries,
   persistQueries,
@@ -125,6 +126,32 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
       getNotificationsFullQueryKey( { observations_by: "owner" }, mockUser ),
     );
     expect( saved.pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
+  } );
+
+  it( "refreshes once however many places show the counts", async ( ) => {
+    // React Native's jest setup already mocks this
+    const listenersBefore = AppState.addEventListener.mock.calls.length;
+    const ownerRequests = ( ) => inatjs.observations.updates.mock.calls
+      .filter( ( [params] ) => params.viewed === false && params.observations_by === "owner" )
+      .length;
+    const { result } = renderHookInApp( ( ) => [
+      useUnviewedNotificationsCount( ),
+      useUnviewedNotificationsCount( ),
+      useUnviewedNotificationsCount( ),
+    ] );
+    await waitFor( ( ) => {
+      expect( result.current[2].ownerUnviewedCount ).toEqual( 1 );
+    } );
+    const before = ownerRequests( );
+
+    await act( async ( ) => {
+      AppState.addEventListener.mock.calls.slice( listenersBefore )
+        .filter( ( [type] ) => type === "change" )
+        .forEach( ( [, listener] ) => listener( "active" ) );
+      await new Promise( resolve => { setTimeout( resolve, 10 ); } );
+    } );
+
+    expect( ownerRequests( ) ).toBe( before + 1 );
   } );
 
   it( "leaves out and clears updates whose comment was deleted", async ( ) => {

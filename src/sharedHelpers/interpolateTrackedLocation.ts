@@ -68,9 +68,12 @@ export const filterUsableTrackedPoints = (
 // The stored fixes filterUsableTrackedPoints would keep, as a Realm query:
 // counted or searched there without reading any of them into JS. A null or
 // non-positive accuracy fails the comparison, as in hasUsableAccuracy.
-export const usableTrackedPointsQuery = ( realm: Realm ) => realm
-  .objects<TrackedPoint>( "LocationHistoryPoint" )
+export const usableTrackedPoints = <T extends TrackedPoint>( points: Realm.Results<T> ) => points
   .filtered( "accuracy > 0 AND accuracy <= $0", MAX_USABLE_ACCURACY_M );
+
+export const usableTrackedPointsQuery = ( realm: Realm ) => usableTrackedPoints(
+  realm.objects<TrackedPoint>( "LocationHistoryPoint" ),
+);
 
 // The only usable fixes interpolateFromUsablePoints reads for targetMs -- the
 // last one before it and the first at or after it -- found by Realm, so the
@@ -93,7 +96,7 @@ export const usableTrackedPointsAround = (
 // tracked range entirely. `points` must already be accuracy-filtered (see
 // filterUsableTrackedPoints) and sorted by recordedAt.
 export const interpolateFromUsablePoints = (
-  points: TrackedPoint[],
+  points: ArrayLike<TrackedPoint>,
   targetMs: number,
 ): InterpolatedLocation | null => {
   if ( points.length === 0 ) return null;

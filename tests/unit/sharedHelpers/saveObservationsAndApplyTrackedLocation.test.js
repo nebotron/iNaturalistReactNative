@@ -69,6 +69,16 @@ describe( "saveObservationsAndApplyTrackedLocation", ( ) => {
     } ) );
   } );
 
+  it( "doesn't write the location a second time", async ( ) => {
+    realm.beginTransaction = jest.fn( );
+    await saveObservationsAndApplyTrackedLocation( [{
+      uuid: "no-gps",
+      observed_on_string: "2026-11-27T10:00:00",
+    }], realm );
+
+    expect( realm.beginTransaction ).not.toHaveBeenCalled( );
+  } );
+
   // The fix is the only one, so only a time read in the photo's own zone falls
   // within the match window: its clock is 14 hours off the fix's UTC time.
   it( "matches the track in the photo's time zone", async ( ) => {

@@ -1,7 +1,9 @@
 import {
   addPendingUsbDeletes,
   clearPendingUsbDeletes,
+  finishUsbImportedNames,
   getPendingUsbDeletes,
+  markUsbImagesImported,
 } from "sharedHelpers/usbStorage";
 
 // The MMKV store the helpers write to, in memory.
@@ -65,5 +67,38 @@ describe( "pending USB deletions", ( ) => {
     jest.setSystemTime( new Date( "2026-09-01T00:00:00Z" ).getTime( ) + 10_000 );
 
     expect( getPendingUsbDeletes( ) ).toEqual( ["IMG_1.CR3"] );
+  } );
+} );
+
+describe( "names of imported USB files", ( ) => {
+  const names = key => JSON.parse( mockStore.get( key ) ?? "[]" );
+
+  beforeEach( ( ) => {
+    mockStore.clear( );
+    mockStore.set( "importedNames", JSON.stringify( ["OLD_1.CR3"] ) );
+  } );
+
+  it( "leaves the full list alone while a run saves files", ( ) => {
+    const before = mockStore.get( "importedNames" );
+    markUsbImagesImported( ["IMG_1.CR3"] );
+    markUsbImagesImported( ["IMG_2.CR3"] );
+
+    expect( mockStore.get( "importedNames" ) ).toBe( before );
+    expect( names( "importedNamesThisRun" ) ).toEqual( ["IMG_1.CR3", "IMG_2.CR3"] );
+  } );
+
+  it( "adds the run's names to the full list when it ends", ( ) => {
+    markUsbImagesImported( ["IMG_1.CR3"] );
+    finishUsbImportedNames( );
+
+    expect( names( "importedNames" ) ).toEqual( ["OLD_1.CR3", "IMG_1.CR3"] );
+    expect( names( "importedNamesThisRun" ) ).toEqual( [] );
+  } );
+
+  it( "drops only the names the drive deleted", ( ) => {
+    markUsbImagesImported( ["IMG_1.CR3", "IMG_2.CR3"] );
+    finishUsbImportedNames( ["IMG_1.CR3"] );
+
+    expect( names( "importedNames" ) ).toEqual( ["OLD_1.CR3", "IMG_2.CR3"] );
   } );
 } );

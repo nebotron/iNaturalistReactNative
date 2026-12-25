@@ -169,9 +169,12 @@ const saveTaxaToRealm = ( realm: Realm, response: OnlineSuggestionsQueryResponse
     apiTaxa.push( response.common_ancestor.taxon );
   }
   try {
+    const changedTaxa = apiTaxa
+      .map( apiTaxon => Taxon.mapApiToRealm( apiTaxon, realm ) )
+      .filter( taxon => !Taxon.isSavedUnchanged( taxon, realm ) );
+    if ( changedTaxa.length === 0 ) return;
     safeRealmWrite( realm, ( ) => {
-      apiTaxa.forEach( apiTaxon => {
-        const remoteTaxon = Taxon.mapApiToRealm( apiTaxon, realm );
+      changedTaxa.forEach( remoteTaxon => {
         realm.create( "Taxon", Taxon.forUpdate( remoteTaxon ), UpdateMode.Modified );
       } );
     }, "saving remote taxon from useSuggestionsV2" );

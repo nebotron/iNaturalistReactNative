@@ -406,6 +406,31 @@ class Observation extends Realm.Object {
   }
 
   static async saveLocalObservationForUpload( obs, realm ) {
+    return Observation.writeLocalObservationForUpload( obs, realm );
+  }
+
+  // Saves them all in one transaction, since each commit costs far more than
+  // what's in it. If any fails, the transaction is undone and each is saved
+  // on its own, so one bad observation can't take the others with it.
+  static async saveLocalObservationsForUpload( observations, realm ) {
+    if ( observations.length > 1 ) {
+      try {
+        safeRealmWrite( realm, ( ) => {
+          observations.forEach(
+            obs => Observation.writeLocalObservationForUpload( obs, realm ),
+          );
+        }, "saving local observations for upload in Observation" );
+        return observations.map( ( ) => ( { status: "fulfilled" } ) );
+      } catch ( error ) {
+        logger.warn( "Saving observations together failed, saving each alone", error );
+      }
+    }
+    return Promise.allSettled(
+      observations.map( obs => Observation.saveLocalObservationForUpload( obs, realm ) ),
+    );
+  }
+
+  static writeLocalObservationForUpload( obs, realm ) {
     // make sure local observations have user details for ObsDetail
     const currentUser = User.currentUser( realm );
     if ( currentUser ) {

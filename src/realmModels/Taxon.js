@@ -2,6 +2,8 @@ import { Realm } from "@realm/react";
 
 import Photo from "./Photo";
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 class Taxon extends Realm.Object {
   static STATEOFMATTER_LEVEL = 100;
 
@@ -130,6 +132,34 @@ class Taxon extends Realm.Object {
       mappedTaxon.default_photo = Photo.mapApiToRealm( taxon.default_photo );
     }
     return mappedTaxon;
+  }
+
+  // Whether writing this mapApiToRealm result would only move _synced_at, by
+  // less than a day. Suggestions return the same nearby species over and over,
+  // and each rewrite is a commit.
+  static isSavedUnchanged( mappedTaxon, realm ) {
+    const saved = realm.objectForPrimaryKey( "Taxon", mappedTaxon.id );
+    if ( !saved?._synced_at || Date.now( ) - saved._synced_at >= ONE_DAY_MS ) return false;
+    if ( mappedTaxon.taxonPhotos ) return false;
+    const same = key => mappedTaxon[key] === undefined || mappedTaxon[key] === saved[key];
+    const photo = mappedTaxon.default_photo;
+    const savedPhoto = saved.default_photo;
+    return same( "name" )
+      && same( "rank" )
+      && same( "rank_level" )
+      && same( "iconic_taxon_name" )
+      && same( "isIconic" )
+      && same( "preferred_common_name" )
+      && ( !mappedTaxon.ancestor_ids
+        || mappedTaxon.ancestor_ids.join( ) === Array.from( saved.ancestor_ids ).join( ) )
+      && ( photo !== null || !savedPhoto )
+      && ( !photo || (
+        !!savedPhoto
+        && ( photo.id === undefined || photo.id === savedPhoto.id )
+        && ( photo.url === undefined || photo.url === savedPhoto.url )
+        && ( photo.attribution === undefined || photo.attribution === savedPhoto.attribution )
+        && ( photo.license_code === undefined || photo.license_code === savedPhoto.license_code )
+      ) );
   }
 
   /**

@@ -39,7 +39,6 @@ import {
 import { setHttpCacheErrorHandler } from "sharedHelpers/httpCache";
 import { startGcStats } from "sharedHelpers/gcStats";
 import { startHttpCacheStats } from "sharedHelpers/httpCacheStats";
-import { startInteropRenderStats } from "sharedHelpers/interopRenderStats";
 import { reactQueryRetry } from "sharedHelpers/logging";
 import { setMemoryQueryClient } from "sharedHelpers/memoryWatermark";
 import { persistQueries } from "sharedHelpers/persistedQueries";
@@ -57,7 +56,6 @@ setHttpCacheErrorHandler( ( message, error ) => {
 } );
 startHttpCacheStats( );
 startGcStats( );
-startInteropRenderStats( );
 
 this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
 

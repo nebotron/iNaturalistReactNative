@@ -89,67 +89,49 @@ const useObservationsUpdates = ( enabled: boolean ): Object => {
       unviewedByUuid.set( update.resource_uuid, entry );
     } );
 
-    safeRealmWrite( realm, ( ) => {
-      remoteUnviewed?.forEach( update => {
-        // Get the observation from local realm that matches the update's resource_uuid
-        const existingObs = realm?.objectForPrimaryKey(
-          "Observation",
-          update.resource_uuid,
-        );
-        if ( !existingObs ) {
-          return;
-        }
-        // If both comments and identifications are already unviewed, nothing to do here
-        if (
-          existingObs.comments_viewed === false
-          && existingObs.identifications_viewed === false
-        ) {
-          return;
-        }
-        // If the update is a comment, set the observation's comments_viewed to false
-        if (
-          existingObs.comments_viewed || existingObs.comments_viewed === null
-        ) {
-          if ( update.comment_id ) {
-            existingObs.comments_viewed = false;
-          }
-        }
-        // If the update is an identification, set the observation's identifications_viewed to false
-        if (
-          existingObs.identifications_viewed || existingObs.identifications_viewed === null
-        ) {
-          if ( update.identification_id ) {
-            existingObs.identifications_viewed = false;
-          }
-        }
-      } );
-
-      // If the response was capped at per_page, we can't tell if observations beyond that cap
-      // are truly viewed or not, so we'll skip the sweep to avoid falsely clearing filled state.
-      if ( data && data.length >= PER_PAGE ) {
-        return;
+    // Worked out before opening a transaction: this runs on every ObsDetails
+    // visit and usually changes nothing, and even an empty commit costs a write
+    const changes = [];
+    unviewedByUuid.forEach( ( { hasComment, hasIdent }, uuid ) => {
+      const obs = realm.objectForPrimaryKey( "Observation", uuid );
+      if ( !obs ) return;
+      if ( hasComment && obs.comments_viewed !== false ) {
+        changes.push( ( ) => { obs.comments_viewed = false; } );
       }
+      if ( hasIdent && obs.identifications_viewed !== false ) {
+        changes.push( ( ) => { obs.identifications_viewed = false; } );
+      }
+    } );
 
+    // If the response was capped at per_page, we can't tell if observations beyond that cap
+    // are truly viewed or not, so we'll skip the sweep to avoid falsely clearing filled state.
+    if ( data.length < PER_PAGE ) {
       // Reconcile obs the user viewed elsewhere (e.g. the website): any observation currently
       // marked unviewed locally that no longer has a matching unviewed update on the
       // server should flip back to viewed.
-      const locallyUnviewed = realm.objects( "Observation" ).filtered(
+      realm.objects( "Observation" ).filtered(
         "comments_viewed == false OR identifications_viewed == false",
-      );
-      locallyUnviewed.forEach( obs => {
+      ).forEach( obs => {
         const serverUnviewed = unviewedByUuid.get( obs.uuid );
         if ( !serverUnviewed ) {
-          obs.comments_viewed = true;
-          obs.identifications_viewed = true;
+          changes.push( ( ) => {
+            obs.comments_viewed = true;
+            obs.identifications_viewed = true;
+          } );
           return;
         }
         if ( obs.comments_viewed === false && !serverUnviewed.hasComment ) {
-          obs.comments_viewed = true;
+          changes.push( ( ) => { obs.comments_viewed = true; } );
         }
         if ( obs.identifications_viewed === false && !serverUnviewed.hasIdent ) {
-          obs.identifications_viewed = true;
+          changes.push( ( ) => { obs.identifications_viewed = true; } );
         }
       } );
+    }
+
+    if ( changes.length === 0 ) return;
+    safeRealmWrite( realm, ( ) => {
+      changes.forEach( change => change( ) );
     }, "reconciling comments and/or identifications viewed state in useObservationsUpdates" );
   }, [data, realm] );
 

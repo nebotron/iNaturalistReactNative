@@ -92,6 +92,11 @@ const usbStorage = Platform.OS === "ios"
   : undefined;
 
 const IMPORTED_NAMES_KEY = "importedNames";
+// Names from the run in progress, moved into IMPORTED_NAMES_KEY when it ends.
+// The full list holds tens of thousands of names (456K chars, Dec 25), and
+// parsing and rewriting it for every file saved cost a 394-photo import about
+// 190 MB of writes and most of its garbage collection.
+const RUN_NAMES_KEY = "importedNamesThisRun";
 
 // Files copied off the card that have not yet been deleted from it.
 //
@@ -112,9 +117,12 @@ const MAX_PENDING_DELETES = 2000;
 
 const store = new MMKV( { id: "usb-import" } );
 
-const getImportedNames = ( ): string[] => JSON.parse(
-  store.getString( IMPORTED_NAMES_KEY ) ?? "[]",
-);
+const readNames = ( key: string ): string[] => JSON.parse( store.getString( key ) ?? "[]" );
+
+const getImportedNames = ( ): string[] => [
+  ...readNames( IMPORTED_NAMES_KEY ),
+  ...readNames( RUN_NAMES_KEY ),
+];
 
 export const isUsbImportSupported = ( ) => !!usbStorage;
 
@@ -130,6 +138,7 @@ export const getUsbFolderDiagnostics = ( ): Promise<UsbFolderDiagnostics> => (
 export const forgetUsbFolder = async ( ) => {
   await usbStorage?.forgetFolder( );
   store.delete( IMPORTED_NAMES_KEY );
+  store.delete( RUN_NAMES_KEY );
   store.delete( PENDING_DELETE_KEY );
 };
 
@@ -157,10 +166,22 @@ export const deleteUsbSourceImages = ( relativePaths: string[] ): Promise<UsbDel
 // deletion) doesn't cause them to be copied a second time.
 export const markUsbImagesImported = ( relativePaths: string[] ) => {
   if ( relativePaths.length === 0 ) return;
-  store.set( IMPORTED_NAMES_KEY, JSON.stringify( [
-    ...getImportedNames( ),
+  store.set( RUN_NAMES_KEY, JSON.stringify( [
+    ...readNames( RUN_NAMES_KEY ),
     ...relativePaths,
   ] ) );
+};
+
+// Moves the run's names into the full list (a run that was killed leaves them
+// for the next one to move), less any the drive has deleted: nothing is left
+// there to import twice, and a new photo given the same name is a new photo.
+export const finishUsbImportedNames = ( deletedPaths: string[] = [] ) => {
+  const runNames = readNames( RUN_NAMES_KEY );
+  if ( runNames.length === 0 && deletedPaths.length === 0 ) return;
+  const deleted = new Set( deletedPaths );
+  const names = [...new Set( getImportedNames( ) )].filter( name => !deleted.has( name ) );
+  store.set( IMPORTED_NAMES_KEY, JSON.stringify( names ) );
+  store.delete( RUN_NAMES_KEY );
 };
 
 // How long a pending path stays deletable. Files are tracked by their path on

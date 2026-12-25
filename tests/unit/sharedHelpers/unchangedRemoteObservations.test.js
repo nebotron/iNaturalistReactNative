@@ -1,4 +1,5 @@
 import Observation from "realmModels/Observation";
+import * as realmWriteStats from "sharedHelpers/realmWriteStats";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import factory from "tests/factory";
 
@@ -21,6 +22,17 @@ describe( "upsertRemoteObservations of an unchanged payload", ( ) => {
     create.mockRestore( );
     const obs = global.realm.objectForPrimaryKey( "Observation", mockRemoteObservation.uuid );
     expect( obs.quality_grade ).toEqual( "research" );
+  } );
+
+  it( "should count payloads that take turns rewriting an observation", ( ) => {
+    const note = jest.spyOn( realmWriteStats, "noteObservationsRewritten" );
+    const listPayload = factory( "RemoteObservation", { quality_grade: "casual" } );
+    const detailPayload = { ...listPayload, quality_grade: "research" };
+    [listPayload, detailPayload, listPayload].forEach(
+      payload => Observation.upsertRemoteObservations( [payload], global.realm ),
+    );
+    expect( note.mock.calls ).toEqual( [[1, 0], [1, 0], [1, 1]] );
+    note.mockRestore( );
   } );
 
   it( "should write an unchanged payload again once the observation was deleted", ( ) => {

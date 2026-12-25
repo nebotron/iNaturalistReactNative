@@ -1,12 +1,13 @@
 ---
 name: optimize
-description: Find ways to make the app lighter and this fork's diff from upstream smaller - data-backed cuts to CPU, memory, battery, latency, disk and network use, plus unnecessary, dead, duplicated or rarely used fork code to remove. Proposes changes as one numbered list; makes none of them.
+description: Find ways to make the app lighter and this fork's diff from upstream smaller - data-backed cuts to CPU, memory, battery, latency, disk and network use, plus unnecessary, dead, duplicated or rarely used fork code to remove. Proposes changes as one numbered list and a checklist to pick from, makes the ones picked, then offers a new checklist.
 ---
 
 Find where the shipped app spends the most resources for the least benefit,
 and where this fork carries more code than it needs over upstream, and propose
-changes that would make both lighter. **This skill only proposes: it doesn't
-edit code, commit or push.** Areas:
+changes that would make both lighter. **Change nothing until the user has picked it from
+the checklist (step 6)**; then make those changes and offer a new checklist
+(step 7). Areas:
 
 - **CPU** and **battery** (overlaps `/battery`; use its notes, don't redo it)
 - **Memory** (peak footprint, memory kills, leaks across screens)
@@ -166,7 +167,7 @@ and what question it answers. Follow existing patterns:
   function, what it would do instead, and why its output stays identical.
 - Say how risky it is and how it would be tested (which suite, what the
   test asserts). Flag native iOS changes, which can't be built here.
-- Don't make the changes. Measurements taken here (bundle builds, scratch
+- Don't make the changes yet. Measurements taken here (bundle builds, scratch
   scripts, a throwaway test run) are fine; leave the working tree clean.
 
 ## 6. Report
@@ -190,8 +191,41 @@ Mark items that rest on a single data point. Leave out anything that isn't a
 change someone could make now: costs waiting on a diagnostic that already
 ships, findings with no proposed change, app-size changes under 1 MB, and
 "nothing to do" observations.
-Ask which items to implement, by number; the notes below record earlier runs
-and are updated only when asked.
+The notes below record earlier runs and are updated only when asked.
+
+Then ask which to make with **checkboxes**: `AskUserQuestion` with
+`multiSelect: true`, one option per item. It takes at most 4 questions of 4
+options, so group the items by area or size of saving (a question needs at
+least 2 options), and with more than 16, put the smallest savings in a later
+checklist and say so. The user may see only the checklist, so each option has
+to stand on its own:
+
+- **label**: the item's number and what would change, in plain words
+  ("3. Skip rewriting unchanged species").
+- **description**: what's slow or unneeded today with its number, what the
+  change does, and what could go wrong or be lost. Say when it removes a
+  feature, needs an iOS build to test, or rests on one data point. Mark what
+  you'd pick with "(Recommended)" in the label.
+
+An unselected item is a no for this round: don't make it.
+
+## 7. Make the picked changes, then offer the next checklist
+
+Make the picked changes, with tests, and run the checks AGENTS.md asks for.
+Report what each did and anything that turned out differently from the
+proposal. Commit and push as the session's git instructions say.
+
+Then, every round, present a new checklist in the same form, holding:
+
+- **Every item not picked so far**, explained in more detail than last time:
+  how it works today, what would change step by step, what the user would
+  notice, the risk, and any smaller or safer version of it. Re-check its
+  numbers first, and drop it, saying why, if this round's changes made it moot.
+- **New opportunities**: what turned up while making the changes, what the
+  changes made possible, and the next-largest costs in the data from step 1.
+  Every one rests on data, as above; say so if there are none.
+
+Repeat until the user picks nothing.
 
 ---
 
