@@ -1,6 +1,6 @@
 import { exists, unlink as rNFSUnlink } from "@dr.pogodin/react-native-fs";
 import { t } from "i18next";
-import { Alert, Linking } from "react-native";
+import { Alert, Linking, Platform } from "react-native";
 
 export const sleep = ( ms: number ) => new Promise( resolve => {
   setTimeout( resolve, ms );
@@ -24,15 +24,25 @@ export const unlink = async ( path: string | null ) => {
   }
 };
 
-export async function openExternalWebBrowser( externalUrl: string ) {
-  // The official iNaturalist app, when installed, claims
-  // www.inaturalist.org/observations/{digit}..., including when the browser gets
-  // there by a redirect (as from the bare domain). The site ignores the extra
-  // slash, but it keeps the link from matching, so the default browser opens it.
-  const url = externalUrl.replace(
-    "https://www.inaturalist.org/observations/",
-    "https://www.inaturalist.org/observations//",
-  );
+// Links the official iNaturalist app claims, directly or by a redirect
+const OBSERVATION_LINK = /^https?:\/\/(www\.)?inaturalist\.org\/observations\/+(?=\d)/;
+
+export async function openExternalWebBrowser( url: string ) {
+  // With the official iNaturalist app installed, iOS opens observation links
+  // there instead of in the browser, and variants of the address (the bare
+  // domain, a doubled slash) end up there too. Safari's own scheme names the
+  // browser, so no app can claim the link. Apple doesn't document the scheme, so
+  // if iOS refuses it, open the link the usual way.
+  if ( Platform.OS === "ios" && OBSERVATION_LINK.test( url ) ) {
+    try {
+      await Linking.openURL(
+        url.replace( OBSERVATION_LINK, "x-safari-https://www.inaturalist.org/observations/" ),
+      );
+      return;
+    } catch {
+      // Fall through to the usual way
+    }
+  }
   const supported = await Linking.canOpenURL( url );
   if ( supported ) {
     await Linking.openURL( url );
