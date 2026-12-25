@@ -24,6 +24,7 @@ import colors from "styles/tailwindColors";
 import ObsImagePreview from "./ObsImagePreview";
 import type { ObsUploadStatusObservation } from "./ObsUploadStatus";
 import ObsUploadStatus from "./ObsUploadStatus";
+import SkippedUploadReason from "./SkippedUploadReason";
 import useObsCameraInfo from "./useObsCameraInfo";
 import type { ObservationMedia } from "./util";
 import {
@@ -236,6 +237,7 @@ const ObsGridItem = ( {
             white
           />
         )}
+        <SkippedUploadReason observation={observation} className="mb-1" />
         {displayTaxonName}
         {overlays?.location && !!placeGuess && (
           <WhiteBody4 className="mt-1">{placeGuess}</WhiteBody4>

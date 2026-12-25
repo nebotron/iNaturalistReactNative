@@ -371,6 +371,53 @@ describe( "MyObservations upload queue", ( ) => {
     await waitForUploadStateReset( );
   } );
 
+  it( "lists observations sync skipped first, saying what each is missing", async ( ) => {
+    // Created first, so the default order puts them at the bottom
+    const incomplete = [
+      { ...uploadableObservation( "2024-04-01" ), taxon: null },
+      { ...uploadableObservation( "2024-04-02" ), latitude: null, longitude: null },
+    ].map( obs => ( { ...obs, _created_at: new Date( 0 ) } ) );
+    safeRealmWrite( global.mockRealms[__filename], ( ) => {
+      incomplete.forEach( obs => global.mockRealms[__filename].create( "Observation", obs ) );
+    }, "writing incomplete observations for MyObservationsUploadQueue integration test" );
+    inatjs.observations.create.mockImplementation(
+      params => Promise.resolve( successfulCreateResponse( params.observation.uuid ) ),
+    );
+    const listedUuids = ( ) => screen.getAllByTestId( /^ObsPressable\./ )
+      .map( item => item.props.testID.replace( "ObsPressable.", "" ) );
+    const incompleteUuids = incomplete.map( o => o.uuid );
+
+    // The count leaves out the two that sync won't upload
+    await startUploadsViaSyncButton( );
+    await waitFor( ( ) => {
+      expect( useStore.getState( ).uploadStatus ).toEqual( "complete" );
+    } );
+
+    const uploadedUuids = inatjs.observations.create.mock.calls
+      .map( ( [params] ) => params.observation.uuid );
+    expect( uploadedUuids ).toHaveLength( 3 );
+    incompleteUuids.forEach( uuid => expect( uploadedUuids ).not.toContain( uuid ) );
+    expect( listedUuids( ).slice( 0, 2 ).sort( ) ).toEqual( [...incompleteUuids].sort( ) );
+    displayItemByText( "Not uploaded: no ID" );
+    displayItemByText( "Not uploaded: no location" );
+
+    // Adding what was missing clears the reason
+    await act( async ( ) => {
+      const realm = global.mockRealms[__filename];
+      safeRealmWrite( realm, ( ) => {
+        const obs = realm.objectForPrimaryKey( "Observation", incompleteUuids[1] );
+        obs.latitude = 1;
+        obs.longitude = 1;
+      }, "completing an observation for MyObservationsUploadQueue integration test" );
+    } );
+    await waitFor( ( ) => {
+      expect( screen.queryByText( "Not uploaded: no location" ) ).toBeNull( );
+    } );
+    displayItemByText( "Not uploaded: no ID" );
+    await waitForUploadStateReset( );
+    useStore.setState( { skippedUploadUuids: [] } );
+  } );
+
   describe( "obs_upload_complete", ( ) => {
     const uploadCompleteEvents = ( ) => logEvent.mock.calls
       .filter( ( [, eventName] ) => eventName === "obs_upload_complete" )

@@ -57,6 +57,7 @@ import type { SpeciesCount } from "types/sorting";
 
 import FullScreenActivityIndicator from "./FullScreenActivityIndicator";
 import useMyObservationsQuery from "./hooks/useMyObservationsQuery";
+import useScrollToSkippedUploads from "./hooks/useScrollToSkippedUploads";
 import useSyncObservations from "./hooks/useSyncObservations";
 import useUploadObservations from "./hooks/useUploadObservations";
 import MyObservationsEmptySimple from "./MyObservationsEmptySimple";
@@ -168,6 +169,8 @@ const MyObservationsResults = ( ) => {
     if ( isServerAuthoritative ) { return; }
     listRef.current?.scrollToOffset( { offset: 0, animated: true } );
   }, [isServerAuthoritative] );
+
+  useScrollToSkippedUploads( listRef );
 
   const { startUploadObservations } = useUploadObservations( canUpload );
   const { syncManually } = useSyncObservations(

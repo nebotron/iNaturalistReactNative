@@ -239,7 +239,9 @@ describe( "MyObservations -> Photo Importer -> ObsEdit -> MyObservations", ( ) =
     }, { timeout: 10_000 } );
     const importButton = await screen.findByLabelText( /IMPORT 1 OBSERVATION/ );
     await actor.press( importButton );
-    await waitForDisplayedText( /Upload 3 observations/, 10_000 );
+    // The import has no location, so sync would skip it and the count leaves it out
+    await waitForDisplayedText( /Upload 2 observations/, 10_000 );
+    expect( screen.getAllByTestId( /^UploadIcon\.needsEdit\./ ) ).toHaveLength( 1 );
   } );
 
   // it( "should display fresh toolbar status after deleting an observation, then"

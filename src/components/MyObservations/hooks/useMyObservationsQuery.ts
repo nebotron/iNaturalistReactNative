@@ -1,4 +1,5 @@
 import { placeUnsyncedAndUploads } from "components/MyObservations/helpers/iconicTaxaSections";
+import moveSkippedToTop from "components/MyObservations/helpers/moveSkippedToTop";
 import { RealmContext } from "providers/contexts";
 import { useMyObservations } from "providers/MyObservationsContext";
 import { useMemo } from "react";
@@ -9,6 +10,7 @@ import {
 } from "sharedHelpers/observationsSort";
 import { useCurrentUser } from "sharedHooks";
 import useLocalObservationIds from "sharedHooks/useLocalObservationIds";
+import useStore from "stores/useStore";
 
 import useServerOrderedObservations from "./useServerOrderedObservations";
 
@@ -95,7 +97,7 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
   );
 
   // dedupe in case any locally unsynced obs also exist in the server results
-  const observationIds = useMemo( ( ) => {
+  const sortedObservationIds = useMemo( ( ) => {
     if ( !isServerAuthoritative ) return localObservationIds;
     const unsyncedUuids = new Set( unsyncedObservationIds.map( o => o.uuid ) );
     const serverIds = serverObservationIds.filter( o => !unsyncedUuids.has( o.uuid ) );
@@ -117,6 +119,12 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
     hasNextPage,
     realm,
   ] );
+
+  const skippedUploadUuids = useStore( store => store.skippedUploadUuids );
+  const observationIds = useMemo(
+    ( ) => moveSkippedToTop( sortedObservationIds, skippedUploadUuids ),
+    [sortedObservationIds, skippedUploadUuids],
+  );
 
   return {
     observationIds,

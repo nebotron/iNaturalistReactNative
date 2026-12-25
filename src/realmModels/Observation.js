@@ -556,6 +556,9 @@ class Observation extends Realm.Object {
       missing_basics: typeof obs.missingBasics === "function"
         ? obs.missingBasics( )
         : undefined,
+      missing_basics_fields: typeof obs.missingBasicsFields === "function"
+        ? obs.missingBasicsFields( )
+        : undefined,
       needs_sync: typeof obs.needsSync === "function"
         ? obs.needsSync( )
         : obs.needs_sync,
@@ -873,15 +876,28 @@ class Observation extends Realm.Object {
     return this.missingCoords( ) || this.missingDate( );
   }
 
+  missingEvidence() {
+    return ( this.observationPhotos?.length ?? 0 ) === 0
+      && ( this.observationSounds?.length ?? 0 ) === 0;
+  }
+
   missingBasics() {
     const missingId = !this.uuid;
-    const missingEvidence = ( this.observationPhotos?.length ?? 0 ) === 0
-      && ( this.observationSounds?.length ?? 0 ) === 0;
     const missingTaxon = !this.taxon;
     return missingId
       || this.missingLocationOrDate( )
-      || missingEvidence
-      || missingTaxon;
+      || missingTaxon
+      || this.missingEvidence( );
+  }
+
+  // Which of the basics are missing, to tell the user why sync skipped this
+  missingBasicsFields() {
+    const fields = [];
+    if ( !this.taxon ) fields.push( "taxon" );
+    if ( this.missingCoords( ) ) fields.push( "location" );
+    if ( this.missingDate( ) ) fields.push( "date" );
+    if ( this.missingEvidence( ) ) fields.push( "evidence" );
+    return fields;
   }
 }
 

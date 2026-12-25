@@ -203,7 +203,9 @@ describe( "Photo Import", ( ) => {
 
     const obsGridItems = await waitForMyObsGridItems();
     expect( obsGridItems[0] ).toBeVisible();
-    await screen.findByText( /Upload \d observation/ );
+    // It has no location, so it needs editing first and isn't offered for upload
+    expect( await screen.findByTestId( /^UploadIcon\.needsEdit\./ ) ).toBeVisible( );
+    expect( screen.queryByText( /Upload \d observation/ ) ).toBeNull( );
   } );
 
   it( "should create and save an observation with multiple imported photos", async ( ) => {

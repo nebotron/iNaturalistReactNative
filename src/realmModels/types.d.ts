@@ -237,11 +237,15 @@ export interface RealmObservationPojo {
   votes?: RealmVote[];
 }
 
+export type MissingBasicsField = "taxon" | "location" | "date" | "evidence";
+
 export interface RealmObservation extends RealmObservationPojo {
   missingCoords: ( ) => boolean;
   missingDate: ( ) => boolean;
   missingLocationOrDate: ( ) => boolean;
   missingBasics: ( ) => boolean;
+  missingBasicsFields: ( ) => MissingBasicsField[];
+  missingEvidence: ( ) => boolean;
   needsSync: ( ) => boolean;
   needs_sync?: boolean;
   observationFieldValues: RealmObservationFieldValue[];

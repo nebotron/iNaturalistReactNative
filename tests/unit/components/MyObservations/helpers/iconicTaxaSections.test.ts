@@ -28,11 +28,13 @@ const buildRows = ( {
   collapsedCategories = new Set<ICONIC_TAXA_GROUP>( ),
   orderedCounts = countsFor( {} ),
   sections = new Map( ),
+  skippedUuids = [] as string[],
   unsyncedByCategory = new Map( ),
 } = {} ) => buildIconicTaxaRows( {
   collapsedCategories,
   orderedCounts,
   sections,
+  skippedUuids,
   unsyncedByCategory,
   uploadsByCategory: new Map( ),
   sort: OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST,
@@ -50,6 +52,26 @@ describe( "buildIconicTaxaRows", ( ) => {
     const headers = rows.filter( row => row.type === "header" );
     expect( headers ).toHaveLength( ICONIC_TAXA_GROUP_ORDER.length );
     expect( headers.every( row => row.type === "header" && row.header.isOpen ) ).toBe( true );
+  } );
+
+  it( "puts unsynced observations the last sync skipped above every section, once", ( ) => {
+    const rows = buildRows( {
+      collapsedCategories: new Set( [ICONIC_TAXA_GROUP.OTHER] ),
+      orderedCounts: countsFor( { [ICONIC_TAXA_GROUP.AVES]: 1 } ),
+      sections: new Map( [
+        [ICONIC_TAXA_GROUP.AVES, section( { uuids: ["bird-1"] } )],
+      ] ),
+      // "gone" has since been uploaded or deleted
+      skippedUuids: ["unknown-1", "bird-2", "gone"],
+      unsyncedByCategory: new Map( [
+        [ICONIC_TAXA_GROUP.AVES, ["bird-2", "bird-3"]],
+        [ICONIC_TAXA_GROUP.OTHER, ["unknown-1"]],
+      ] ),
+    } );
+
+    expect( rows.slice( 0, 2 ).map( row => row.key ) ).toEqual( ["unknown-1", "bird-2"] );
+    expect( rows[2].type ).toEqual( "header" );
+    expect( tileKeys( rows ) ).toEqual( ["unknown-1", "bird-2", "bird-3", "bird-1"] );
   } );
 
   it( "renders only the header for a collapsed category", ( ) => {

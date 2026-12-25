@@ -158,6 +158,9 @@ const useStore = create<StoreState>()( persist(
       // Only kept on this device: iNaturalist has no second level of fave
       superFaves: state.superFaves,
 
+      // Why these weren't uploaded still needs showing after a relaunch
+      skippedUploadUuids: state.skippedUploadUuids,
+
       // Last location used in the location picker
       lastLocationPickerState: state.lastLocationPickerState,
 

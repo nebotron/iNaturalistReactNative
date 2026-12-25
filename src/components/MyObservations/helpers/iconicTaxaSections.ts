@@ -166,6 +166,9 @@ interface BuildIconicTaxaRowsParams {
   // most-observed first; drives both section order and header counts
   orderedCounts: IconicTaxaGroupCount[];
   sections: Map<ICONIC_TAXA_GROUP, IconicTaxaSectionState>;
+  // left out of the last sync; shown above every section, since the one they belong to may be
+  // far down the list or collapsed
+  skippedUuids?: string[];
   unsyncedByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
   uploadsByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
   sort: OBSERVATIONS_SORT;
@@ -177,6 +180,7 @@ export function buildIconicTaxaRows( {
   collapsedCategories,
   orderedCounts,
   sections,
+  skippedUuids = [],
   unsyncedByCategory,
   uploadsByCategory,
   sort,
@@ -187,11 +191,17 @@ export function buildIconicTaxaRows( {
   // section to keep it from rendering twice. Unsynced ones are dropped from their own section
   // too, since placeUnsyncedAndUploads puts them back.
   const pinnedUuids = new Set( [...unsyncedByCategory.values( )].flat( ) );
+  const skipped = new Set( skippedUuids.filter( uuid => pinnedUuids.has( uuid ) ) );
+  const skippedRows: IconicTaxaRow[] = [...skipped].map( uuid => ( {
+    type: "tile",
+    key: uuid,
+    tile: uuid,
+  } ) );
   const uploadCategories = new Map( [...uploadsByCategory].flatMap(
     ( [category, uuids] ) => uuids.map( uuid => [uuid, category] as const ),
   ) );
 
-  return orderedCounts.flatMap( ( { category, count } ): IconicTaxaRow[] => {
+  const sectionRows = orderedCounts.flatMap( ( { category, count } ): IconicTaxaRow[] => {
     const isOpen = !collapsedCategories.has( category );
     const headerRow: IconicTaxaRow = {
       type: "header",
@@ -207,7 +217,8 @@ export function buildIconicTaxaRows( {
       sort,
       sectionUuids,
       hasMore: section?.hasMore ?? count > 0,
-      unsyncedUuids: unsyncedByCategory.get( category ) ?? [],
+      unsyncedUuids: ( unsyncedByCategory.get( category ) ?? [] )
+        .filter( uuid => !skipped.has( uuid ) ),
       uploadUuids: uploadsByCategory.get( category ) ?? [],
       getObservationByUuid,
     } );
@@ -232,6 +243,7 @@ export function buildIconicTaxaRows( {
     };
     return [headerRow, ...tileRows, spanRow];
   } );
+  return [...skippedRows, ...sectionRows];
 }
 
 // Where each section starts and ends in the row list, so a caller can tell which section a

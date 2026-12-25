@@ -369,8 +369,9 @@ const MyObservationsSimple = ( {
   // missing a taxon shouldn't trigger it.
   const obsMissingLocationOrDateExist = numObsMissingLocationOrDate > 0;
 
-  // if user is not logged in, we'll consider all obs 'uploadable' to shepherd people to login flow
-  const numUploadableObservations = isDefaultMode && !!currentUser
+  // if user is not logged in, we'll consider all obs 'uploadable' to shepherd people to login flow.
+  // Otherwise sync skips the ones missing basics in either mode, so don't offer to upload them
+  const numUploadableObservations = currentUser
     ? numUnuploadedObservations - numUnuploadedObsMissingBasics
     : numUnuploadedObservations;
 

@@ -7,6 +7,7 @@ import type { UserPojo } from "realmModels/User";
 
 import ObsImagePreview from "./ObsImagePreview";
 import ObsUploadStatus from "./ObsUploadStatus";
+import SkippedUploadReason from "./SkippedUploadReason";
 import { photoFromObservation, soundUriFromObservation } from "./util";
 
 interface Props {
@@ -58,6 +59,7 @@ const SmallGridObsItem = ( {
           queued={queued}
           white
         />
+        <SkippedUploadReason observation={observation} className="mb-1" />
         <DisplayTaxonName
           color="text-white"
           ellipsizeCommonName

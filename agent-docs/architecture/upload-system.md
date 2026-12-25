@@ -71,6 +71,10 @@ _synced_at == null
 ```
 Results are sorted by `_created_at` **descending** (newest first) via `.sorted("_created_at", true)`. Because the upload queue is popped from the tail (see above), observations still end up uploaded oldest-first.
 
+## Skipped Observations
+
+Sync never uploads an observation missing a taxon, location, date or media (`Observation.missingBasics()`), in either mode. The UUIDs it leaves out go in `skippedUploadUuids` (persisted, replaced by each sync, and dropped for an observation once its upload starts). My Observations lists them first in every list and grid, and `SkippedUploadReason` says what each is missing. The log's `sync_skipped_incomplete` line counts them by missing field.
+
 ## Error Handling
 
 | Scenario | Recovery |

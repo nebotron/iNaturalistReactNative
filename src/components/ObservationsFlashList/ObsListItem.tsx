@@ -25,6 +25,7 @@ import colors from "styles/tailwindColors";
 import ObsImagePreview from "./ObsImagePreview";
 import type { ObsUploadStatusObservation } from "./ObsUploadStatus";
 import ObsUploadStatus from "./ObsUploadStatus";
+import SkippedUploadReason from "./SkippedUploadReason";
 import type { ObservationMedia } from "./util";
 import {
   observationHasSound,
@@ -180,6 +181,7 @@ const ObsListItem = ( {
             />
           </>
         )}
+        <SkippedUploadReason observation={observation} className="mt-1" />
         {!hideRGLabel && qualityGrade === "research" && (
           <Heading6 className="mt-[10px] text-inatGreen">
             {t( "RESEARCH-GRADE--quality-grade" )}

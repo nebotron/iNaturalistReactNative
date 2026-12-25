@@ -34,6 +34,9 @@ interface UploadObservationsState {
   multiError: string | null;
   initialNumObservationsInQueue: number;
   numUploadsAttempted: number;
+  // Uuids the last sync left out because they're incomplete. Listed first in My Observations, with
+  // what's missing. Persisted, and only replaced by the next sync, so clearing uploads keeps them
+  skippedUploadUuids: string[];
   totalToolbarIncrements: number;
   totalToolbarProgress: number;
   totalUploadProgress: TotalUploadProgress[];
@@ -48,6 +51,7 @@ interface UploadObservationsActions {
   stopAllUploads: ( ) => void;
   setCannotUploadObservations: ( ) => void;
   setStartUploadObservations: ( ) => void;
+  setSkippedUploadUuids: ( uuids: string[] ) => void;
   completeUploads: ( ) => void;
   updateTotalUploadProgress: ( uuid: string, increment: number ) => void;
   setUploadStatus: ( uploadStatus: UploadStatus ) => void;
@@ -71,6 +75,7 @@ const DEFAULT_STATE: UploadObservationsState = {
   firstUploadUuids: [],
   // Single error caught during multiple obs upload
   multiError: null,
+  skippedUploadUuids: [],
   initialNumObservationsInQueue: 0,
   // Increments even if there was an error, so here "attempted" means we tried
   // to upload it, not that it succeeded
@@ -215,6 +220,7 @@ const createUploadObservationsSlice: StateCreator<UploadObservationsSlice> = ( s
     abortController: new AbortController( ),
     uploadStatus: UPLOAD_IN_PROGRESS,
   } ),
+  setSkippedUploadUuids: skippedUploadUuids => set( { skippedUploadUuids } ),
   completeUploads: ( ) => set( { uploadStatus: UPLOAD_COMPLETE } ),
   updateTotalUploadProgress: ( uuid: string, increment: number ) => set( state => {
     const {
@@ -270,6 +276,10 @@ const createUploadObservationsSlice: StateCreator<UploadObservationsSlice> = ( s
   startActiveUpload: ( uuid: string, observation: RealmObservation ) => set( state => ( {
     activeUploads: { ...state.activeUploads, [uuid]: observation },
     numUploadsAttempted: state.numUploadsAttempted + 1,
+    // Uploading after all, by its own upload button or because it's since been completed
+    skippedUploadUuids: state.skippedUploadUuids.includes( uuid )
+      ? state.skippedUploadUuids.filter( u => u !== uuid )
+      : state.skippedUploadUuids,
   } ) ),
   // Removes a completed/failed observation from activeUploads and uploadQueue.
   finishUpload: ( uuid: string ) => set( state => {

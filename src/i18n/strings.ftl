@@ -1976,13 +1976,19 @@ No-Camera-Available = No Camera Available
 # Shown in Audio ID history when a species has no saved clips
 No-clips-saved-yet = No clips saved yet.
 No-crop-log-entries-yet = No crop log entries yet
+# One of the reasons listed in "Not uploaded: no ID, no date"
+no-date--skipped-upload = no date
 # Alert dialog title when attempting to send email but no email is installed
 No-email-app-installed = No email app installed
 # Alert message shown on iOS when no email app is installed; $address is
 # replaced with the email address
 No-email-app-installed-body = If you have another way of sending email, the address is { $address }
+# One of the reasons listed in "Not uploaded: no ID, no date"
+no-ID--skipped-upload = no ID
 # Shown in place of a location when an observation has no location
 No-Location = No Location
+# One of the reasons listed in "Not uploaded: no ID, no date"
+no-location--skipped-upload = no location
 # Empty state shown when no background location points have been recorded
 No-location-points-recorded-yet = No location points recorded yet
 No-location-was-recorded-for-this-clip = No location was recorded for this clip.
@@ -1993,6 +1999,8 @@ No-Media = No Media
 No-model-found = No model found
 # Shown on the tunable parameters settings screen when no parameter matches the search
 No-parameters-match-search = No parameters match this search.
+# One of the reasons listed in "Not uploaded: no ID, no date"
+no-photo-or-sound--skipped-upload = no photo or sound
 No-photos-with-location-data-yet = No photos with location data yet
 # Empty-state text on the Projects screen when a search returns no projects
 No-projects-match-that-search = No projects match that search
@@ -2030,6 +2038,9 @@ Not-enough-space-left-on-device = Not enough space left on device
 Not-enough-space-left-on-device-try-again = There is not enough storage space left on your device to do that. Please free up some space and try again.
 # Tips how to take good photos
 not-pets-garden-plants-or-zoo-animals-only-things-living-freely = not pets, garden plants, or zoo animals — only things living freely on their own.
+# Label on an observation that syncing did not upload because it is incomplete.
+# $reasons is a comma-separated list of what is missing, e.g. "no ID, no location"
+Not-uploaded-reasons = Not uploaded: { $reasons }
 # Header for observation description on observation detail
 NOTES = NOTES
 # Label for section in ObsDetails with notes/description of observation
