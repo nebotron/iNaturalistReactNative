@@ -4326,9 +4326,28 @@ RCT_EXPORT_METHOD( editAsset
                   : ( NSString * )fileUri crop
                   : ( NSDictionary * )crop brightness
                   : ( nonnull NSNumber * )brightness resolver
-                  : ( RCTPromiseResolveBlock )resolve rejecter
-                  : ( RCTPromiseRejectBlock )reject )
+                  : ( RCTPromiseResolveBlock )resolvePromise rejecter
+                  : ( RCTPromiseRejectBlock )rejectPromise )
 {
+  // The user may go straight to Photos to see the edit, and iOS would suspend
+  // the app partway through it. Ask for the time to finish.
+  __block UIBackgroundTaskIdentifier backgroundTask = UIBackgroundTaskInvalid;
+  // Main queue only
+  void ( ^endBackgroundTask )( void ) = ^{
+    if ( backgroundTask == UIBackgroundTaskInvalid ) return;
+    [[UIApplication sharedApplication] endBackgroundTask:backgroundTask];
+    backgroundTask = UIBackgroundTaskInvalid;
+  };
+  backgroundTask = [[UIApplication sharedApplication]
+    beginBackgroundTaskWithName:@"editAsset" expirationHandler:endBackgroundTask];
+  RCTPromiseResolveBlock resolve = ^( id result ) {
+    resolvePromise( result );
+    dispatch_async( dispatch_get_main_queue( ), endBackgroundTask );
+  };
+  RCTPromiseRejectBlock reject = ^( NSString *code, NSString *message, NSError *error ) {
+    rejectPromise( code, message, error );
+    dispatch_async( dispatch_get_main_queue( ), endBackgroundTask );
+  };
   dispatch_async( photoSaveQueue( ), ^{
     NSString *localIdentifier = [phUri hasPrefix:@"ph://"]
       ? [phUri substringFromIndex:5]

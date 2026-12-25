@@ -1,5 +1,7 @@
 import { RealmContext } from "providers/contexts";
 import { useEffect } from "react";
+import { AppState } from "react-native";
+import { retryLibraryPhotoEdits } from "sharedHelpers/editLibraryPhoto";
 import type { FavoritableObservation } from "sharedHelpers/queuedDeletionAlbum";
 import {
   onObservationsChanged,
@@ -34,6 +36,15 @@ const useQueuedDeletionAlbum = ( ) => {
       setQueuedDeletionAlbumSource( null );
     };
   }, [realm] );
+
+  // Crop and brightness edits Photos didn't take before the app was closed
+  useEffect( ( ) => {
+    void retryLibraryPhotoEdits( );
+    const subscription = AppState.addEventListener( "change", state => {
+      if ( state === "active" ) void retryLibraryPhotoEdits( );
+    } );
+    return ( ) => subscription.remove( );
+  }, [] );
 };
 
 export default useQueuedDeletionAlbum;

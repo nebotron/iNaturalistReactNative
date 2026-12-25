@@ -51,7 +51,7 @@ const mockStartClocks = jest.fn( );
 jest.mock( "sharedHelpers/usbStaging", ( ) => ( {
   devicePhotoKey: uri => uri,
   expireStagedPhotos: async ( ) => undefined,
-  isUnsavedStagedPhoto: ( ) => false,
+  isUnsavedStagedPhoto: uri => uri.startsWith( "file://" ),
   libraryUriForDevicePhoto: uri => uri,
   saveFavedStagedPhotos: async ( ) => ( { saved: [], failed: [] } ),
   startStagingClocks: ( ...args ) => mockStartClocks( ...args ),
@@ -135,6 +135,25 @@ describe( "queuedDeletionAlbum", ( ) => {
     expect( mockAdd.mock.calls[0][0] ).not.toContain( "ph://B" );
     expect( mockRemove ).toHaveBeenCalledWith( ["ph://B"] );
     expect( mockRestore.mock.calls[0][1] ).toEqual( ["ph://B"] );
+  } );
+
+  it( "tells what a faved USB photo was saved to Photos with", async ( ) => {
+    const faved = observation( "a", ["file:///usbStaging/1_a.jpg"], true );
+    faved.observationPhotos[0].photo = {
+      cropX: 0, cropY: 0, cropW: 1, cropH: 1, cropBrightness: 1.5,
+    };
+    const onSaved = jest.fn( );
+    album.onStagedPhotosSaved( onSaved );
+    album.setQueuedDeletionAlbumSource( realmWith( [faved] ) );
+    await settle( );
+
+    expect( onSaved ).toHaveBeenCalledWith( [{
+      uri: "file:///usbStaging/1_a.jpg",
+      crop: {
+        x: 0, y: 0, w: 1, h: 1,
+      },
+      brightness: 1.5,
+    }] );
   } );
 
   it( "touches only the observation that changed", async ( ) => {

@@ -198,6 +198,19 @@ const obsPhotoFor = ( realm: Realm, uri: string ) => {
     : undefined;
 };
 
+// Told what each staged photo was just saved to Photos with, so an edit made
+// while the save was running isn't lost (editLibraryPhoto.ts).
+export interface SavedStagedPhoto {
+  uri: string;
+  crop?: NormalizedCrop;
+  brightness?: number;
+}
+type StagedPhotosSavedListener = ( photos: SavedStagedPhoto[] ) => void;
+let stagedPhotosSavedListener: StagedPhotosSavedListener | null = null;
+export const onStagedPhotosSaved = ( listener: StagedPhotosSavedListener ) => {
+  stagedPhotosSavedListener = listener;
+};
+
 const readOutbox = ( ): OutboxEntry[] => outbox.getAllKeys( ).flatMap( key => {
   const raw = outbox.getString( key );
   const entry = raw
@@ -245,7 +258,11 @@ const unfileFromAlbum = async ( realm: Realm, entries: OutboxEntry[] ) => {
     );
     // New assets the photo picker would otherwise offer for import again.
     if ( saved.length > 0 && !realm.isClosed ) recordUploadedDevicePhotoUris( realm, saved );
-    staged.filter( entry => !failed.includes( entry.uri ) ).forEach( done );
+    const settledStaged = staged.filter( entry => !failed.includes( entry.uri ) );
+    settledStaged.forEach( done );
+    stagedPhotosSavedListener?.( settledStaged.map( ( { uri } ) => ( {
+      uri, crop: crops[uri], brightness: brightnesses[uri],
+    } ) ) );
   }
   const inLibrary = entries.filter( entry => !staged.includes( entry ) );
   if ( inLibrary.length === 0 ) return;

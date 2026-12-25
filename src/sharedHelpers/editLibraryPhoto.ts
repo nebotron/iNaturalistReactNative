@@ -1,12 +1,15 @@
 import { NativeModules, Platform } from "react-native";
+import { MMKV } from "react-native-mmkv";
+import { cropOriginalPathFromUri, cropOriginalUriFromPath } from "sharedHelpers/cropPhotoMetadata";
 import exportLibraryOriginalForCrop from "sharedHelpers/exportLibraryOriginalForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { enqueuePhotoLibraryWrite } from "sharedHelpers/promptDeleteOriginalDevicePhotos";
-import { libraryUriFor } from "sharedHelpers/queuedDeletionAlbum";
+import { libraryUriFor, onStagedPhotosSaved } from "sharedHelpers/queuedDeletionAlbum";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
+import { devicePhotoKey, isUnsavedStagedPhoto } from "sharedHelpers/usbStaging";
 import { refreshEditedAssetThumbnails } from "sharedHelpers/useDeviceImageThumbnail";
 import { unlink } from "sharedHelpers/util";
 
@@ -36,12 +39,46 @@ interface LibraryPhotoEdit {
   brightness: number;
 }
 
-// The last edit asked for of each asset, so one made while an earlier one is
-// still waiting its turn replaces it
+// Edits Photos hasn't taken yet, by devicePhotoKey, so one cut short by the app
+// being closed, or refused by a busy library, is tried again on the next launch
+// or return to the app.
+const store = new MMKV( { id: "pending-library-edits" } );
+const MAX_TRIES = 3;
+
+interface PendingEdit {
+  edit: LibraryPhotoEdit;
+  // Counted before each try, so an edit that crashes the app can't do so on
+  // every launch
+  tries: number;
+}
+
+const readPending = ( key: string ): PendingEdit | null => {
+  const raw = store.getString( key );
+  if ( !raw ) return null;
+  const pending = JSON.parse( raw ) as PendingEdit;
+  // Stored relative: an app update moves the container
+  return {
+    ...pending,
+    edit: { ...pending.edit, originalUri: cropOriginalUriFromPath( pending.edit.originalUri ) },
+  };
+};
+
+const writePending = ( key: string, { edit, tries }: PendingEdit ) => {
+  store.set( key, JSON.stringify( {
+    edit: { ...edit, originalUri: cropOriginalPathFromUri( edit.originalUri ) },
+    tries,
+  } ) );
+};
+
+// The last edit asked for of each photo, by devicePhotoKey, so one made while
+// an earlier one is still waiting its turn replaces it
 const latestEdits = new Map<string, LibraryPhotoEdit>( );
 
-const applyEdit = async ( libraryUri: string, edit: LibraryPhotoEdit ) => {
-  const isLatest = ( ) => latestEdits.get( libraryUri ) === edit;
+// Edits of staged USB photos that aren't in Photos yet. Faving saves them there
+// with the edits they have when the save starts, which this may be too late for.
+const stagedEdits = new Map<string, LibraryPhotoEdit>( );
+
+const applyEdit = async ( key: string, libraryUri: string, edit: LibraryPhotoEdit ) => {
   const exported = edit.preferLibraryOriginal
     ? await exportLibraryOriginalForCrop( libraryUri, edit.originalUri )
     : null;
@@ -52,38 +89,97 @@ const applyEdit = async ( libraryUri: string, edit: LibraryPhotoEdit ) => {
       return;
     }
     await enqueuePhotoLibraryWrite( async ( ) => {
-      if ( !isLatest( ) ) return;
+      if ( latestEdits.get( key ) !== edit ) return;
       await ImageCropper?.editAsset?.( libraryUri, source, edit.crop, edit.brightness );
       refreshEditedAssetThumbnails( libraryUri );
+      logger.info( `Edited the Photos copy, brightness ${edit.brightness.toFixed( 2 )}` );
     } );
   } finally {
     if ( exported ) await unlink( stripFilePrefix( exported ) );
   }
 };
 
-// Applies the crop and brightness of an observation's photo to the photo in
-// the Photos library it came from, as an edit that Revert in Photos undoes.
-// Does nothing for a photo that isn't in Photos: one from a USB drive gets its
-// edits when it's saved there. Never rejects; the observation has the edit
-// either way. iOS only.
-const editLibraryPhoto = async ( edit: LibraryPhotoEdit ): Promise<void> => {
+const tryEdit = async ( key: string, edit: LibraryPhotoEdit, tries: number ) => {
   const deviceUri = normalizeDevicePhotoUri( edit.deviceUri );
-  if ( Platform.OS !== "ios" || !ImageCropper?.editAsset || !deviceUri ) return;
-  const libraryUri = libraryUriFor( deviceUri );
-  if ( !libraryUri.startsWith( "ph://" ) ) return;
-  latestEdits.set( libraryUri, edit );
+  const libraryUri = deviceUri && libraryUriFor( deviceUri );
+  if ( !libraryUri?.startsWith( "ph://" ) ) {
+    store.delete( key );
+    return;
+  }
+  latestEdits.set( key, edit );
+  writePending( key, { edit, tries: tries + 1 } );
+  let triesUsed: number | null = null;
   try {
-    await applyEdit( libraryUri, edit );
+    await applyEdit( key, libraryUri, edit );
   } catch ( error ) {
     const code = ( error as { code?: string } | undefined )?.code;
     if ( code === "EDIT_DECLINED" || code === "ASSET_NOT_FOUND" ) {
       logger.info( `Photos copy not edited: ${code}` );
     } else {
       logger.error( "Could not edit the Photos copy of an observation photo", error );
+      // A busy library refused without trying
+      triesUsed = code === "PHOTOS_LIBRARY_BUSY"
+        ? tries
+        : tries + 1;
     }
-  } finally {
-    if ( latestEdits.get( libraryUri ) === edit ) latestEdits.delete( libraryUri );
+  }
+  // A newer edit has its own record under the same key
+  if ( latestEdits.get( key ) !== edit ) return;
+  latestEdits.delete( key );
+  if ( triesUsed !== null && triesUsed < MAX_TRIES ) {
+    writePending( key, { edit, tries: triesUsed } );
+  } else {
+    store.delete( key );
   }
 };
+
+// Tries again the edits Photos hasn't taken, but for those still under way.
+export const retryLibraryPhotoEdits = async ( ): Promise<void> => {
+  if ( Platform.OS !== "ios" || !ImageCropper?.editAsset ) return;
+  await Promise.all( store.getAllKeys( ).map( async key => {
+    if ( latestEdits.has( key ) ) return;
+    const pending = readPending( key );
+    if ( !pending || pending.tries >= MAX_TRIES ) {
+      store.delete( key );
+      return;
+    }
+    await tryEdit( key, pending.edit, pending.tries );
+  } ) );
+};
+
+// Applies the crop and brightness of an observation's photo to the photo in
+// the Photos library it came from, as an edit that Revert in Photos undoes.
+// A photo from a USB drive that isn't in Photos yet gets its edits when it's
+// saved there. Never rejects; the observation has the edit either way. iOS only.
+const editLibraryPhoto = async ( edit: LibraryPhotoEdit ): Promise<void> => {
+  if ( Platform.OS !== "ios" || !ImageCropper?.editAsset ) return;
+  const deviceUri = normalizeDevicePhotoUri( edit.deviceUri );
+  if ( !deviceUri ) {
+    logger.info( "Photos copy not edited: the observation photo has no link to one" );
+    return;
+  }
+  const key = devicePhotoKey( deviceUri );
+  if ( isUnsavedStagedPhoto( deviceUri ) ) {
+    stagedEdits.set( key, edit );
+    return;
+  }
+  await tryEdit( key, edit, 0 );
+};
+
+const sameEdit = ( edit: LibraryPhotoEdit, crop?: NormalizedCrop, brightness?: number ) => (
+  edit.brightness === brightness
+  && !!crop
+  && edit.crop.x === crop.x
+  && edit.crop.y === crop.y
+  && edit.crop.w === crop.w
+  && edit.crop.h === crop.h
+);
+
+onStagedPhotosSaved( photos => photos.forEach( ( { uri, crop, brightness } ) => {
+  const key = devicePhotoKey( uri );
+  const edit = stagedEdits.get( key );
+  stagedEdits.delete( key );
+  if ( edit && !sameEdit( edit, crop, brightness ) ) void editLibraryPhoto( edit );
+} ) );
 
 export default editLibraryPhoto;
