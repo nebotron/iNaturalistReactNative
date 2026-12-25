@@ -213,7 +213,14 @@ An unselected item is a no for this round: don't make it.
 
 Make the picked changes, with tests, and run the checks AGENTS.md asks for.
 Report what each did and anything that turned out differently from the
-proposal. Commit and push as the session's git instructions say.
+proposal.
+
+Then commit and **push to `main`**: picking an item is the user's go-ahead for
+that, so don't ask again. First fetch `main` and merge it in, and check that no
+test, lint or type error is new compared to `main`; anything new gets fixed or
+its item left out. Never force-push `main`; if the push is rejected, fetch,
+merge and push again. If an item turned out riskier than its checklist entry
+said, leave it out and put it in the next checklist with the new facts.
 
 Then, every round, present a new checklist in the same form, holding:
 
