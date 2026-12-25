@@ -99,7 +99,7 @@ diff --git a/node_modules/react-native/Libraries/Components/ScrollView/ScrollVie
 +// A momentum scroll that has sent no scroll event for this long has stopped
 +const STOPPED_SCROLLING_THRESHOLD_MS = 100;
  
- export type ScrollViewComponentStatics = $ReadOnly<{
+ export type ScrollViewComponentStatics = Readonly<{
    Context: typeof ScrollViewContext,
 @@ -750,6 +752,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
    _isTouching: boolean = false;
