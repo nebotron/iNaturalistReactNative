@@ -10,7 +10,7 @@ import useDeviceImageThumbnail, {
   invalidateDeviceImageThumbnail,
   isGeneratedThumbnailUri,
 } from "sharedHelpers/useDeviceImageThumbnail";
-import useTapUnlessDoubleTap from "sharedHooks/imageZoom/useTapUnlessDoubleTap";
+import useToggleTap from "sharedHooks/imageZoom/useToggleTap";
 
 // Plain styles with cssInterop={false}: NativeWind wraps every View and
 // Pressable in hooks of its own, className or not, and the photo grids draw
@@ -37,6 +37,8 @@ interface Props {
   selectable?: boolean;
   selected?: boolean;
   obsPhotosCount?: number;
+  // On a pinchable cell this must be a toggle: a double-tap, which zooms the
+  // photo, calls it twice (see useToggleTap)
   onPress?: ( ) => void;
   accessibilityLabel?: string;
   testID?: string;
@@ -81,7 +83,7 @@ const DevicePhotoImage = ( {
 }: Props ) => {
   const zoomable = !!onZoomCropChange && !!zoomSourceUri;
   // A pinchable cell's photo zooms on a double-tap
-  const doubleTapAware = useTapUnlessDoubleTap( zoomable );
+  const toggleTap = useToggleTap( onPress, zoomable );
   // What the cell draws. A pinchable cell draws the original, at full
   // resolution rather than as a thumbnail, since the crop it reports is
   // applied to the original.
@@ -166,8 +168,8 @@ const DevicePhotoImage = ( {
       cssInterop={false}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPressIn={doubleTapAware.onPressIn}
-      onPress={( ) => doubleTapAware.tap( onPress )}
+      onPressIn={toggleTap.onPressIn}
+      onPress={toggleTap.onPress}
       testID={testID}
     >
       {image}

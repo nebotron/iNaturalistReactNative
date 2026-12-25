@@ -182,24 +182,16 @@ const GroupPhotosContainer = ( ) => {
     );
   } );
 
-  const selectObservationPhotos = useStableCallback( (
-    isSelected: boolean,
-    observation: GroupedPhoto,
-  ) => {
+  // Flips the current selection, not the rendered one: a double-tap toggles
+  // twice, possibly before the first has rendered
+  const toggleSelected = useStableCallback( ( observation: GroupedPhoto ) => {
     const index = groupedPhotos.indexOf( observation );
     if ( index < 0 ) {
       return;
     }
-
-    if ( !isSelected ) {
-      setSelectedIndices( prev => (
-        prev.includes( index )
-          ? prev
-          : [...prev, index]
-      ) );
-    } else {
-      setSelectedIndices( prev => prev.filter( selectedIndex => selectedIndex !== index ) );
-    }
+    setSelectedIndices( prev => ( prev.includes( index )
+      ? prev.filter( selectedIndex => selectedIndex !== index )
+      : [...prev, index] ) );
   } );
 
   const setPendingScrollOffset = useCallback( ( targetIndex: number | null ) => {
@@ -790,9 +782,9 @@ const GroupPhotosContainer = ( ) => {
       pendingCount={pendingCount}
       removeItem={removeItem}
       selectAllPhotos={selectAllPhotos}
-      selectObservationPhotos={selectObservationPhotos}
       selectedObservations={selectedObservations}
       separateItem={separateItem}
+      toggleSelected={toggleSelected}
       undo={undo}
     />
   );

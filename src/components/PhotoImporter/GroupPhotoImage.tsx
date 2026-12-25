@@ -78,7 +78,7 @@ interface Props {
   isSelected: boolean;
   item: Item;
   removeItem: ( item: Item ) => void;
-  selectObservationPhotos: ( isSelected: boolean, item: Item ) => void;
+  toggleSelected: ( item: Item ) => void;
   separateItem: ( item: Item ) => void;
   style?: ViewStyle;
 }
@@ -165,9 +165,9 @@ const GroupPhotoImage = ( {
   isSelected,
   item,
   removeItem,
-  selectObservationPhotos,
   separateItem,
   style,
+  toggleSelected,
 }: Props ) => {
   const { t } = useTranslation( );
   const photos = item.photos ?? [];
@@ -190,8 +190,8 @@ const GroupPhotoImage = ( {
   const isPending = photos.length > 0 && photos.every( photo => photo.pending );
 
   const handlePress = useCallback(
-    ( ) => selectObservationPhotos( isSelected, item ),
-    [isSelected, item, selectObservationPhotos],
+    ( ) => toggleSelected( item ),
+    [item, toggleSelected],
   );
   const mediaCount = photos.length;
 

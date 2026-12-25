@@ -70,8 +70,8 @@ interface Props {
   removeItem: ( item: Item ) => void;
   selectAllPhotos: ( ) => void;
   selectedObservations: Item[];
-  selectObservationPhotos: ( isSelected: boolean, item: Item ) => void;
   separateItem: ( item: Item ) => void;
+  toggleSelected: ( item: Item ) => void;
   undo?: ( ) => void;
 }
 
@@ -92,8 +92,8 @@ const GroupPhotos = ( {
   removeItem,
   selectAllPhotos,
   selectedObservations,
-  selectObservationPhotos,
   separateItem,
+  toggleSelected,
   undo,
 }: Props ) => {
   const { t } = useTranslation( );
@@ -207,9 +207,9 @@ const GroupPhotos = ( {
       isSelected={selectedObservations.includes( item )}
       item={item}
       removeItem={removeItem}
-      selectObservationPhotos={selectObservationPhotos}
       separateItem={separateItem}
       style={gridItemStyle}
+      toggleSelected={toggleSelected}
     />
   ), [
     duplicateItem,
@@ -217,8 +217,8 @@ const GroupPhotos = ( {
     isDuplicatingPhotos,
     removeItem,
     selectedObservations,
-    selectObservationPhotos,
     separateItem,
+    toggleSelected,
   ] );
 
   // The grid opens on placeholder cells while the photos are copied off the
