@@ -75,6 +75,9 @@ ADD-AN-ID = ADD AN ID
 # Button in the footer of the identification suggestions screen to skip choosing
 # an ID for now
 Add-an-ID-Later = Add an ID Later
+# Observation editor option for adding annotations such as life stage and sex,
+# shown when there are none yet
+Add-annotations = Add annotations
 # Button that opens a form to add a comment to an identification, in the ID
 # sheets on the observation detail screen
 ADD-COMMENT = ADD COMMENT
@@ -167,6 +170,11 @@ AI-detection = AI detection
 # Storage category: on-device computer vision model files
 AI-models--storage = AI models
 AI-models--storage-description = Files the AI Camera uses to identify species offline
+# Option in the observation editor's annotations list, under "Alive
+# or dead"
+Alive--annotation = Alive
+# Heading above the annotation options Alive and Dead
+Alive-or-dead--annotation = Alive or dead
 # All-caps option meaning no restriction, shown on Explore filter dropdown
 # buttons (e.g. date, taxonomic rank, photo license)
 ALL = ALL
@@ -222,6 +230,9 @@ Analyzing-motion-x-percent = Analyzing motion… { $percent }%
 # All-caps label on a chip above a species name on the Match screen, for a
 # species in animals that aren't in another group (Animalia)
 ANIMAL = ANIMAL
+# Heading of the list of annotations, such as life stage and sex, in the
+# observation editor
+ANNOTATIONS = ANNOTATIONS
 # Title of a camera tip about insects
 Antennae-legs-and-wings = Antennae, legs, and wings
 # Option when choosing a value for an date filter that indicates any value is
@@ -350,6 +361,8 @@ Body-parts-and-colors = Body parts and colors
 Bone--evidence = Bone
 # Header above the list of storage categories on the storage usage screen
 BREAKDOWN--storage = BREAKDOWN
+# Option in the observation editor's annotations list, under "Leaves"
+Breaking-leaf-buds--annotation = Breaking leaf buds
 # Accessibility hint for the dimmed overlay on the Audio ID screen
 Brightens-the-screen = Brightens the screen.
 # Accessibility label for bulk import / photo import button
@@ -400,6 +413,9 @@ CANCEL = CANCEL
 Cancel = Cancel
 # Accessibility label for a button that closes the photo cropper without cropping
 Cancel-crop = Cancel crop
+# Option in the observation editor's annotations list, under "Alive
+# or dead" and "Sex"
+Cannot-be-determined--annotation = Cannot be determined
 Captive-Cultivated = Captive/Cultivated
 # Quality grade indicating observation does not quality for Needs ID or
 # Research Grade, e.g. missing media, voted out, etc.
@@ -523,6 +539,8 @@ Collection-and-Umbrella-Projects = Collection & Umbrella Projects
 # Label for the project type, shown in project lists and on a project's details
 # screen
 Collection-Project = Collection Project
+# Option in the observation editor's annotations list, under "Leaves"
+Colored-leaves--annotation = Colored leaves
 # Title of a camera tip about birds
 Colors-and-markings = Colors and markings
 # Title of a camera tip about fishes
@@ -581,6 +599,8 @@ Connect-with-other-naturalists = Connect with other naturalists and engage in co
 Connection-problem-Please-try-again-later = Connection problem. Please try again later.
 # Explore filter option for an observation's evidence of presence annotation
 Construction--evidence = Construction
+# Option in the observation editor for evidence that is something an animal built
+Construction-nest-web-burrow--evidence = Construction (nest, web, burrow, etc.)
 # Section header and button in the Help screen that opens a form to contact
 # iNaturalist support
 CONTACT-SUPPORT = CONTACT SUPPORT
@@ -753,6 +773,9 @@ datetime-difference-weeks = { $count }w
 # characters at
 # https://github.com/marnusw/date-fns-tz?tab=readme-ov-file#formatintimezone
 datetime-format-medium-with-zone = PP · p zzz
+# Option in the observation editor's annotations list, under "Alive
+# or dead"
+Dead--annotation = Dead
 # Explore filter option for an observation's evidence of presence annotation
 Dead-organism--evidence = Dead organism
 # Month of December
@@ -987,6 +1010,8 @@ Error-title = Error
 ERROR-VOTING-IN-DQA = ERROR VOTING IN DQA
 # Message in the sheet shown when a Data Quality Assessment (DQA) vote fails
 Error-voting-in-DQA-description = Your vote may not have been cast in the DQA. Check your internet connection and try again.
+# Heading above the annotation option Not established
+Established--annotation = Established
 # Label in project requirements for a requirement related to Establishment
 # Means, e.g. if a project only allowed observations of invasive species
 Establishment = Establishment
@@ -1008,6 +1033,8 @@ Every-time-a-collection-project = Every time a collection project's page is load
 EVIDENCE = EVIDENCE
 # Tips how to take good photos
 Evidence-is-ok = Evidence is ok!
+# Heading above annotation options such as Feather, Scat and Track
+Evidence-of-presence--annotation = Evidence of presence
 # Explore filter section heading
 EVIDENCE-TYPE = EVIDENCE TYPE
 Exact-Date = Exact Date
@@ -1136,6 +1163,14 @@ Flagged = Flagged
 Flash = Flash
 # Label for a button that toggles between the front and back cameras
 Flip-camera = Flip camera
+# Option in the observation editor's annotations list, under "Flowers
+# and fruits"
+Flower-buds--annotation = Flower buds
+# Option in the observation editor's annotations list, under "Flowers
+# and fruits"
+Flowers--annotation = Flowers
+# Heading above annotation options such as Flowers and Flower buds
+Flowers-and-fruits--annotation = Flowers and fruits
 # Title of a camera tip about plants
 Flowers-fruit-or-seeds = Flowers, fruit, or seeds
 # Label for a photo's lens focal length in its camera settings
@@ -1165,6 +1200,9 @@ FORGET-USB-FOLDER = FORGET USB FOLDER
 Forgot-Password = Forgot Password
 # Onboarding welcome screen: subtitle describing iNaturalist
 Free-non-profit-community-powered = Free, non-profit, community-powered.
+# Option in the observation editor's annotations list, under "Flowers
+# and fruits"
+Fruits-or-seeds--annotation = Fruits or seeds
 # Display name for the iconic taxa category for fungi
 Fungi = Fungi
 # All-caps label on a chip above a species name on the Match screen, for a
@@ -1208,6 +1246,8 @@ Google-Play-Services-Not-Installed = Google Play Services Not Installed
 GRANT-PERMISSION = GRANT PERMISSION
 # Title of a screen asking for permission
 Grant-Permission-title = Grant Permission
+# Option in the observation editor's annotations list, under "Leaves"
+Green-leaves--annotation = Green leaves
 # Header for a menu of info to show on Explore grid photos
 GRID-OVERLAYS = SHOW ON PHOTOS
 # Legend for the crop box a person drew
@@ -1567,6 +1607,8 @@ Keep-on-drive = Keep on Drive
 Kelp-and-Diatoms = Kelp & Diatoms
 # Unit after the nearby search radius input
 km--unit = km
+# Annotation option for an animal's life stage
+Larva--life-stage = Larva
 # Shows date user last active on iNaturalist on user profile
 Last-Active-date = Last Active: { $date }
 # When Audio ID last heard a species; time is already formatted
@@ -1615,6 +1657,8 @@ Leave-your-observations-in-this-project = Leave your observations in this projec
 Leave-your-observations-revoke-hidden-coordinates = Leave your observations in this project but prevent curators from viewing their hidden coordinates
 # Title of a camera tip about plants
 Leaves = Leaves
+# Heading above annotation options such as Green leaves and Colored leaves
+Leaves--annotation = Leaves
 # Accessibility hint for the Unknown choice in taxon search
 Leaves-this-observation-without-a-taxon = Leaves this observation without a taxon.
 # Label for the lens a photo was taken with
@@ -1630,6 +1674,8 @@ Licenses = Licenses
 Life-List = Life List
 # Accessibility label for the Life List view in Explore
 Life-List-View = Life List View
+# Heading above annotation options such as Egg, Larva and Adult
+Life-stage--annotation = Life stage
 Listen-to-top-faved-sound-observations = Listen to top-faved sound observations
 # Shown while Audio ID is listening but has no result yet
 Listening = Listening…
@@ -1983,8 +2029,13 @@ No-email-app-installed = No email app installed
 # Alert message shown on iOS when no email app is installed; $address is
 # replaced with the email address
 No-email-app-installed-body = If you have another way of sending email, the address is { $address }
+# Option in the observation editor's annotations list, under "Flowers
+# and fruits"
+No-flowers-or-fruits--annotation = No flowers or fruits
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-ID--skipped-upload = no ID
+# Option in the observation editor's annotations list, under "Leaves"
+No-live-leaves--annotation = No live leaves
 # Shown in place of a location when an observation has no location
 No-Location = No Location
 # One of the reasons listed in "Not uploaded: no ID, no date"
@@ -2036,6 +2087,9 @@ Not-enough-space-left-on-device = Not enough space left on device
 # Error message description when not enough storage space on device, e.g. when
 # the disk is full and you try to save a photo
 Not-enough-space-left-on-device-try-again = There is not enough storage space left on your device to do that. Please free up some space and try again.
+# Option in the observation editor's annotations list, under
+# "Established", for an animal outside a self-sustaining population
+Not-established--annotation = Not established
 # Tips how to take good photos
 not-pets-garden-plants-or-zoo-animals-only-things-living-freely = not pets, garden plants, or zoo animals — only things living freely on their own.
 # Label on an observation that syncing did not upload because it is incomplete.
@@ -2068,6 +2122,8 @@ notifications-user1-added-identification-to-observation-by-user2 = <0>{ $user1 }
 November = November
 # Option for showing how many people faved an observation on its photo
 Number-of-favorites = Number of favorites
+# Annotation option for an animal's life stage
+Nymph--life-stage = Nymph
 # Explanation of traditional projects in the About traditional projects section
 # of project details
 Obervations-must-be-manually-added = Observations must be manually added to a traditional project, either during the upload stage or after the observation has been shared to iNaturalist. A user must also join a traditional project in order to add their observations to it.
@@ -2237,6 +2293,8 @@ or--project-rule = or
 OR-SIGN-IN-WITH = OR SIGN IN WITH
 # Tip on the match screen when no confident identification could be made
 Or-you-can-try-to-get-a-clearer-photo-by-zooming-in-getting-closer = Or, you can try to get a clearer photo by zooming in, getting closer, or trying a different angle.
+# Evidence of presence annotation for an observation showing the organism itself
+Organism--evidence = Organism
 # Picker prompt on observation edit
 Organism-is-captive = Organism is captive
 Organisms-that-are-identified-to-species = Organisms that are identified to species rank or below
@@ -2430,6 +2488,8 @@ Pull-to-refresh-and-sync-observations = Pull to refresh and sync observations
 Pull-to-refresh-notifications = Pull to refresh notifications
 # Accessibility label for pull-to-refresh on the Explore species list
 Pull-to-refresh-species = Pull to refresh species
+# Annotation option for an animal's life stage
+Pupa--life-stage = Pupa
 # Onboarding location permission screen: a reason to allow location access
 Quality-data-and-good-identifications = Quality data and good identifications
 # Section header for the quality grade filter on the Explore filters screen; all
@@ -2908,6 +2968,9 @@ Select-a-response = Select a response
 # opens taxon search
 Select-a-species = Select a species
 Select-all-photos = Select all
+# Accessibility label for the observation editor option that opens a list of
+# annotations such as life stage and sex
+Select-annotations = Select annotations
 # Accessibility label for the field in the observation editor that opens the
 # wild vs. captive/cultivated status options
 Select-captive-or-cultivated-status = Select captive or cultivated status
@@ -2942,6 +3005,8 @@ Separate-Photos = Separate Photos
 September = September
 # Header of the Settings screen and label of the Settings item in the main menu
 SETTINGS = SETTINGS
+# Heading above the annotation options Female and Male
+Sex--annotation = Sex
 # Verb. Label for actions that open the system share sheet, e.g. sharing an
 # observation link from observation details
 Share = Share
@@ -3171,6 +3236,8 @@ Stops-the-sound = Stops the sound.
 STORAGE-USAGE = STORAGE USAGE
 # Shown on the storage usage screen when folder sizes could not be read
 Storage-usage-could-not-be-measured = Storage usage could not be measured.
+# Annotation option for a mayfly's life stage, a winged stage before adulthood
+Subimago--life-stage = Subimago
 # Sort option: distance from camera to subject, nearest first
 Subject-distance-Nearest = Subject distance (nearest)
 # Button that submits a form, e.g. the feedback sheet in the main menu or the
@@ -3221,6 +3288,9 @@ TEAM = TEAM
 # Storage category: photo copies kept briefly while creating or editing observations
 Temporary-photos--storage = Temporary photos
 Temporary-photos--storage-description = Copies made while adding photos, cleared on the next launch
+# Annotation option for the life stage of an insect or arachnid that has just
+# molted, before it hardens and colors
+Teneral--life-stage = Teneral
 # Link on the About screen that opens the iNaturalist Terms of Use
 Terms-of-Use = Terms of Use
 # Link button on the sign-up Learn More screen and title of the web view showing

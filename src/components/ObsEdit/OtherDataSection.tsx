@@ -12,10 +12,19 @@ import {
   GEOPRIVACY_OPEN,
   GEOPRIVACY_PRIVATE,
 } from "realmModels/geoprivacy";
+import type { RealmAnnotationPojo, RealmTaxon } from "realmModels/types";
 import { useCurrentUser, useFeatureFlag, useTranslation } from "sharedHooks";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 
 import DropdownItem from "./DropdownItem";
+import {
+  applyChoices,
+  describeChoices,
+  getAnnotationTerms,
+  getApplicableTerms,
+  getChoices,
+} from "./helpers/annotations";
+import AnnotationsSheet from "./Sheets/AnnotationsSheet";
 import GeoprivacySheet from "./Sheets/GeoprivacySheet";
 import WildStatusSheet from "./Sheets/WildStatusSheet";
 
@@ -28,14 +37,19 @@ type UpdateObservationKey =
     }
   | {
       captive_flag: boolean;
+    }
+  | {
+      annotations: RealmAnnotationPojo[];
     };
 
 interface Props {
   currentObservation: {
+    annotations?: RealmAnnotationPojo[];
     captive_flag: boolean;
     description: string;
     geoprivacy: Geoprivacy;
     projectObservations: object[];
+    taxon?: RealmTaxon;
   };
   updateObservationKeys: ( _key: UpdateObservationKey ) => void;
 }
@@ -52,6 +66,7 @@ const OtherDataSection = ( {
   const currentUser = useCurrentUser( );
   const [showGeoprivacySheet, setShowGeoprivacySheet] = useState( false );
   const [showWildStatusSheet, setShowWildStatusSheet] = useState( false );
+  const [showAnnotationsSheet, setShowAnnotationsSheet] = useState( false );
   const [showNotesSheet, setShowNotesSheet] = useState( false );
 
   const geoprivacyOptions = [{
@@ -92,6 +107,13 @@ const OtherDataSection = ( {
   const currentCaptiveStatus = captiveOptions
     .find( e => e.value === currentObservation?.captive_flag );
 
+  const annotationChoices = getChoices( currentObservation?.annotations );
+  const annotationTerms = getApplicableTerms(
+    getAnnotationTerms( t ),
+    currentObservation?.taxon,
+    annotationChoices,
+  );
+
   const handleProjectsPress = ( ) => {
     if ( !currentUser ) {
       Alert.alert(
@@ -123,6 +145,16 @@ const OtherDataSection = ( {
           } )}
         />
       )}
+      {showAnnotationsSheet && (
+        <AnnotationsSheet
+          initialChoices={annotationChoices}
+          onPressClose={( ) => setShowAnnotationsSheet( false )}
+          terms={annotationTerms}
+          updateChoices={choices => updateObservationKeys( {
+            annotations: applyChoices( currentObservation?.annotations, choices ),
+          } )}
+        />
+      )}
       {showNotesSheet && (
         <TextInputSheet
           mentionsEnabled
@@ -151,6 +183,15 @@ const OtherDataSection = ( {
         iconName="pot-outline"
         text={currentCaptiveStatus?.label || captiveOptions[0].label}
       />
+      {/* Nothing can be annotated for some taxa, such as humans */}
+      {annotationTerms.length > 0 && (
+        <DropdownItem
+          accessibilityLabel={t( "Select-annotations" )}
+          handlePress={( ) => setShowAnnotationsSheet( true )}
+          iconName="label-outline"
+          text={describeChoices( annotationTerms, annotationChoices ) || t( "Add-annotations" )}
+        />
+      )}
       <DropdownItem
         accessibilityLabel={t( "Add-optional-notes" )}
         handlePress={( ) => setShowNotesSheet( true )}

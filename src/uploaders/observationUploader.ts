@@ -15,6 +15,7 @@ import { log } from "sharedHelpers/logger";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { awaitObservationSaveFinished } from "sharedHelpers/saveObservation";
 import useStore from "stores/useStore";
+import uploadAnnotations from "uploaders/annotationsUploader";
 import prepareObservationForUpload from "uploaders/dataTransformation/prepareObservationForUpload";
 import {
   attachMediaToObservation,
@@ -266,7 +267,11 @@ async function uploadObservation(
     attachDuration = Date.now( ) - attachStartTime;
     // Requests for these come before the observation's own mark, time enough
     // for the app to be killed with the marks unsaved
-    if ( observation.projectObservations?.length || observation.observationFieldValues?.length ) {
+    if (
+      observation.projectObservations?.length
+      || observation.observationFieldValues?.length
+      || observation.annotations?.length
+    ) {
       saveUploadedMarks( realm, attachedMarks.take( ) );
     }
   } catch ( error ) {
@@ -289,7 +294,7 @@ async function uploadObservation(
     throw errorWithDetails;
   }
 
-  // Step 4: upload project field values and project observations
+  // Step 4: upload project field values, project observations and annotations
   let childrenDuration = 0;
   try {
     const apiToken = await validateAndGetToken( );
@@ -298,6 +303,7 @@ async function uploadObservation(
     await syncProjectChildDeletions( observation, childOptions, realm );
     if ( obsUUID ) {
       await uploadProjectChildren( obsUUID, observation, childOptions, realm );
+      await uploadAnnotations( obsUUID, observation, childOptions, realm );
     }
     childrenDuration = Date.now( ) - childrenStartTime;
   } catch ( error ) {
