@@ -1,5 +1,7 @@
 import { AppState } from "react-native";
 import { log } from "sharedHelpers/logger";
+import { memoryProfileContext } from "sharedHelpers/memoryWatermark";
+import { realmListenerCount, realmListenersByType } from "sharedHelpers/realmListenerStats";
 
 const logger = log.extend( "realmWriteStats" );
 
@@ -16,6 +18,9 @@ const logger = log.extend( "realmWriteStats" );
 // where a high ms with a low beginMs says the write itself was slow.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 const TOP_LABELS = 12;
+const TOP_SCREENS = 8;
+// Upper bounds of the listener counts beginMs is split by
+const LISTENER_STEPS = [10, 20, 40, 80];
 
 interface Tally {
   n: number;
@@ -26,6 +31,23 @@ interface Tally {
 }
 
 let tallies = new Map<string, Tally>( );
+// Time in beginTransaction by how many queries and objects were listened to
+// (realmListenerStats.ts) and by screen: a wait that grows with the listeners
+// says to cut listeners, not commits
+interface Wait { n: number; beginMs: number }
+let waitsByListeners: Record<string, Wait> = {};
+let waitsByScreen: Record<string, Wait> = {};
+const addWait = ( waits: Record<string, Wait>, key: string, beginMs: number ) => {
+  waits[key] ??= { n: 0, beginMs: 0 };
+  waits[key].n += 1;
+  waits[key].beginMs += beginMs;
+};
+const listenerRange = ( count: number ) => {
+  const step = LISTENER_STEPS.find( bound => count < bound );
+  return step
+    ? `<${step}`
+    : `${LISTENER_STEPS[LISTENER_STEPS.length - 1]}+`;
+};
 let windowStart = Date.now( );
 // Commits since launch, for perf_disk (diskWriteStats.ts)
 let commitsTotal = 0;
@@ -77,7 +99,17 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
     byLabel: JSON.stringify( Object.fromEntries( top ) ),
     obsRewritten,
     obsAlternated,
+    listeners: realmListenerCount( ),
+    listenersByType: JSON.stringify( realmListenersByType( ) ),
+    waitsByListeners: JSON.stringify( waitsByListeners ),
+    waitsByScreen: JSON.stringify( Object.fromEntries(
+      Object.entries( waitsByScreen )
+        .sort( ( a, b ) => b[1].beginMs - a[1].beginMs )
+        .slice( 0, TOP_SCREENS ),
+    ) ),
   } );
+  waitsByListeners = {};
+  waitsByScreen = {};
   obsRewritten = 0;
   obsAlternated = 0;
   tallies = new Map( );
@@ -100,6 +132,8 @@ export const recordRealmWrite = (
   tally.beginMs += beginMs;
   tally.maxBeginMs = Math.max( tally.maxBeginMs, beginMs );
   tallies.set( description, tally );
+  addWait( waitsByListeners, listenerRange( realmListenerCount( ) ), beginMs );
+  addWait( waitsByScreen, memoryProfileContext( ).screen, beginMs );
   if ( now - windowStart >= SUMMARY_INTERVAL_MS ) flushRealmWriteStats( now );
 };
 

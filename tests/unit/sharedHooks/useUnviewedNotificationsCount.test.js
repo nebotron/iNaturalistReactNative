@@ -7,7 +7,9 @@ import {
   readPersistedQuery,
 } from "sharedHelpers/persistedQueries";
 import { getNotificationsFullQueryKey } from "sharedHooks/useInfiniteNotificationsScroll";
-import useUnviewedNotificationsCount from "sharedHooks/useUnviewedNotificationsCount";
+import useUnviewedNotificationsCount, {
+  mayHaveUnviewedUpdates,
+} from "sharedHooks/useUnviewedNotificationsCount";
 import factory, { makeResponse } from "tests/factory";
 import { queryClient, renderHookInApp } from "tests/helpers/render";
 
@@ -126,6 +128,19 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
       getNotificationsFullQueryKey( { observations_by: "owner" }, mockUser ),
     );
     expect( saved.pages[0][0].resource.uuid ).toEqual( mockObservation.uuid );
+  } );
+
+  it( "knows which observations have nothing unviewed once both tabs are counted", async ( ) => {
+    expect( mayHaveUnviewedUpdates( "other-uuid", 456 ) ).toBe( true );
+    const { result } = renderHookInApp( ( ) => useUnviewedNotificationsCount( ) );
+    await waitFor( ( ) => {
+      expect( result.current.followingUnviewedCount ).toEqual( 0 );
+    } );
+    await waitFor( ( ) => {
+      expect( mayHaveUnviewedUpdates( "other-uuid", mockUser.id ) ).toBe( false );
+    } );
+    expect( mayHaveUnviewedUpdates( mockObservation.uuid, mockUser.id ) ).toBe( true );
+    expect( mayHaveUnviewedUpdates( "other-uuid", 456 ) ).toBe( true );
   } );
 
   it( "refreshes once however many places show the counts", async ( ) => {

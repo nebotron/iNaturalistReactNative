@@ -12,11 +12,13 @@ import type { RealmObservation, RealmObservationPojo } from "realmModels/types";
 import { recordUploadedDevicePhotoUrisFromObservation } from
   "sharedHelpers/duplicateUploadedDevicePhotos";
 import { log } from "sharedHelpers/logger";
+import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { awaitObservationSaveFinished } from "sharedHelpers/saveObservation";
 import useStore from "stores/useStore";
 import prepareObservationForUpload from "uploaders/dataTransformation/prepareObservationForUpload";
 import {
   attachMediaToObservation,
+  createDeferredMarks,
   uploadObservationMedia,
 } from "uploaders/mediaUploader";
 import syncProjectChildDeletions from "uploaders/projectChildrenDeleter";
@@ -132,6 +134,22 @@ function createErrorContext( stage: string, startTime: number ) {
   return { errorContext, totalDuration };
 }
 
+// Several uploaded marks in one Realm commit, which costs far more than what's
+// in it. If one fails the commit is undone, so each is then saved alone.
+function saveUploadedMarks( realm: Realm, marks: ( ( ) => void )[] ) {
+  if ( marks.length > 1 ) {
+    try {
+      safeRealmWrite( realm, ( ) => {
+        marks.forEach( mark => mark( ) );
+      }, "marking records uploaded together in observationUploader" );
+      return;
+    } catch ( error ) {
+      logger.warn( "Marking records uploaded together failed, marking each alone", error );
+    }
+  }
+  marks.forEach( mark => mark( ) );
+}
+
 async function uploadObservation(
   observation: RealmObservation,
   realm: Realm,
@@ -226,6 +244,15 @@ async function uploadObservation(
 
   // Step 3: attach media to observation with revalidated token
   let attachDuration = 0;
+  const attachedMarks = createDeferredMarks( );
+  // For a failure: what did get attached mustn't be sent again
+  const saveAttachedMarks = ( ) => {
+    try {
+      saveUploadedMarks( realm, attachedMarks.take( ) );
+    } catch ( markError ) {
+      logger.error( `Couldn't mark media of ${observation.uuid} attached`, markError );
+    }
+  };
   try {
     const apiToken = await validateAndGetToken( );
     const attachStartTime = Date.now( );
@@ -234,9 +261,16 @@ async function uploadObservation(
       mediaItems,
       { ...opts, api_token: apiToken },
       realm,
+      attachedMarks,
     );
     attachDuration = Date.now( ) - attachStartTime;
+    // Requests for these come before the observation's own mark, time enough
+    // for the app to be killed with the marks unsaved
+    if ( observation.projectObservations?.length || observation.observationFieldValues?.length ) {
+      saveUploadedMarks( realm, attachedMarks.take( ) );
+    }
   } catch ( error ) {
+    saveAttachedMarks( );
     const {
       errorContext, totalDuration,
     } = createErrorContext( "media_attachment", uploadStartTime );
@@ -267,6 +301,7 @@ async function uploadObservation(
     }
     childrenDuration = Date.now( ) - childrenStartTime;
   } catch ( error ) {
+    saveAttachedMarks( );
     const {
       errorContext, totalDuration,
     } = createErrorContext( "project_children_upload", uploadStartTime );
@@ -288,7 +323,10 @@ async function uploadObservation(
 
   // Step 5: mark observation as uploaded in realm
   try {
-    markRecordUploaded( observation.uuid, null, "Observation", response, realm );
+    saveUploadedMarks( realm, [
+      ...attachedMarks.take( ),
+      ( ) => markRecordUploaded( observation.uuid, null, "Observation", response, realm ),
+    ] );
     const uploadedObservation = realm.objectForPrimaryKey<RealmObservation>(
       "Observation",
       observation.uuid,

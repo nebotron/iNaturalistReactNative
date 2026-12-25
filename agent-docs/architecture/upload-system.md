@@ -29,7 +29,7 @@ Each observation follows this strict sequence:
 
 3. **Media Attachment** (`attachMediaToObservation()`) — Attaches uploaded media to the observation via `inatjs.observation_photos.create()` and `inatjs.observation_sounds.create()`. Handles updates to previously synced media.
 
-4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`).
+4. **Realm Sync** (`markRecordUploaded()`) — Updates local Observation with server-assigned `id`, sets `_synced_at` timestamp, clears `needs_sync` flag. Handles Realm invalidation errors with retry. For an uploaded photo, `Photo.seedImageCache` runs first so the remote URL is already cached when screens switch to it (see `media-filesystem-lifecycle.md`). Each file's own mark is saved as soon as it uploads, so a retry never sends it again. The marks for *attached* media are held (`createDeferredMarks`) and saved in one Realm commit with the observation's. They are saved earlier if an attach fails, or before project records are sent.
 
 ## Queue & State Management
 

@@ -54,6 +54,23 @@ const UNVIEWED_UPDATE_FIELDS = {
 // The most the endpoint returns at once
 const UNVIEWED_UPDATES_PER_PAGE = 200;
 
+// The observations with unviewed updates in each tab as of the last count, or
+// null when there were more than one request returns
+let unviewedForUserId: number | undefined;
+let unviewedUuids: Partial<Record<string, Set<string> | null>> = {};
+
+// Whether an observation could have updates the user hasn't viewed, so that
+// marking it viewed changes the counts and lists. False only when both tabs
+// were counted and neither has it.
+export const mayHaveUnviewedUpdates = ( uuid: string, userId?: number ) => (
+  userId === undefined
+  || userId !== unviewedForUserId
+  || Object.keys( TAB_PARAMS ).some( tab => {
+    const uuids = unviewedUuids[tab];
+    return !uuids || uuids.has( uuid );
+  } )
+);
+
 // Counts only the unviewed updates the notifications list shows. An update
 // whose comment or identification was deleted is left out of the list, so
 // counting it gave a dot nothing could clear. Those are marked viewed on the
@@ -62,6 +79,7 @@ const UNVIEWED_UPDATES_PER_PAGE = 200;
 const fetchUnviewedCount = async (
   params: ApiObservationsUpdatesParams,
   optsWithAuth: ApiOpts,
+  userId?: number,
 ) => {
   const response = await fetchUnviewedObservationUpdates( {
     ...params,
@@ -70,6 +88,13 @@ const fetchUnviewedCount = async (
   }, optsWithAuth );
   if ( !response ) return 0;
   const updates = response.results || [];
+  if ( userId !== unviewedForUserId ) {
+    unviewedForUserId = userId;
+    unviewedUuids = {};
+  }
+  unviewedUuids[String( params.observations_by )] = response.total_results > updates.length
+    ? null
+    : new Set( updates.map( update => update.resource_uuid ) );
   const orphaned = updates.filter( update => !hasNotifierContent( update ) );
   if ( orphaned.length === 0 ) return response.total_results;
 
@@ -272,13 +297,21 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
 
   const { data: ownerUnviewedCount, refetch: refetchOwner } = useAuthenticatedQuery(
     [NOTIFICATIONS_COUNT_KEY, "owner"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount( TAB_PARAMS.owner, optsWithAuth ),
+    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount(
+      TAB_PARAMS.owner,
+      optsWithAuth,
+      currentUser?.id,
+    ),
     { enabled: !!currentUser, requireLoggedIn: true },
   );
 
   const { data: followingUnviewedCount, refetch: refetchFollowing } = useAuthenticatedQuery(
     [NOTIFICATIONS_COUNT_KEY, "following"],
-    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount( TAB_PARAMS.following, optsWithAuth ),
+    ( optsWithAuth: ApiOpts ) => fetchUnviewedCount(
+      TAB_PARAMS.following,
+      optsWithAuth,
+      currentUser?.id,
+    ),
     { enabled: !!currentUser, requireLoggedIn: true },
   );
 

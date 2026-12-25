@@ -1,5 +1,6 @@
 import * as apiObservations from "api/observations";
 import * as authService from "components/LoginSignUp/AuthenticationService";
+import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import factory from "tests/factory";
 import prepareObservationForUpload from "uploaders/dataTransformation/prepareObservationForUpload";
 import * as mediaUploader from "uploaders/mediaUploader";
@@ -28,13 +29,17 @@ jest.mock( "sharedHelpers/logger", () => {
 
 jest.mock( "components/LoginSignUp/AuthenticationService" );
 jest.mock( "uploaders/utils/progressTracker" );
-jest.mock( "uploaders/mediaUploader" );
+jest.mock( "uploaders/mediaUploader", ( ) => ( {
+  attachMediaToObservation: jest.fn( ),
+  createDeferredMarks: jest.requireActual( "uploaders/mediaUploader" ).createDeferredMarks,
+  uploadObservationMedia: jest.fn( ),
+} ) );
 jest.mock( "uploaders/projectChildrenDeleter" );
 jest.mock( "uploaders/projectChildrenUploader" );
 jest.mock( "uploaders/dataTransformation/prepareObservationForUpload" );
 jest.mock( "uploaders/utils/realmSync" );
 jest.mock( "api/observations" );
-jest.mock( "sharedHelpers/safeRealmWrite", () => jest.fn() );
+jest.mock( "sharedHelpers/safeRealmWrite", () => jest.fn( ( _realm, action ) => action( ) ) );
 jest.mock( "realmModels/Observation", () => {
   const actual = jest.requireActual( "realmModels/Observation" );
   actual.default.upsertRemoteObservations = jest.fn();
@@ -101,6 +106,64 @@ describe( "uploadObservation", () => {
     expect( progressTracker.trackObservationUpload ).toHaveBeenCalledWith( mockObservation.uuid );
     expect( mockProgressTracker.start ).toHaveBeenCalled();
     expect( mockProgressTracker.complete ).toHaveBeenCalled();
+  } );
+
+  describe( "marking attached media uploaded", ( ) => {
+    const marksObservation = expect.objectContaining( { 2: "Observation" } );
+    let markMedia;
+    beforeEach( ( ) => {
+      markMedia = jest.fn( );
+      safeRealmWrite.mockClear( );
+      markRecordUploaded.mockReset( );
+      mediaUploader.attachMediaToObservation.mockImplementation(
+        async ( _uuid, _items, _options, _realm, marks ) => marks.add( markMedia ),
+      );
+    } );
+    const batches = ( ) => safeRealmWrite.mock.calls
+      .filter( ( [, , description] ) => description.startsWith( "marking records" ) );
+
+    it( "saves the media's mark and the observation's in one commit", async ( ) => {
+      await uploadObservation( mockObservation, mockRealm );
+      expect( batches( ) ).toHaveLength( 1 );
+      expect( markMedia ).toHaveBeenCalledTimes( 1 );
+      expect( markRecordUploaded.mock.calls ).toEqual( [marksObservation] );
+    } );
+
+    it( "saves each alone when saving them together fails", async ( ) => {
+      safeRealmWrite.mockImplementationOnce( ( _realm, action ) => action( ) )
+        .mockImplementationOnce( ( ) => { throw new Error( "undone" ); } );
+      await uploadObservation( mockObservation, mockRealm );
+      expect( markMedia ).toHaveBeenCalledTimes( 1 );
+      expect( markRecordUploaded.mock.calls ).toEqual( [marksObservation] );
+    } );
+
+    it( "keeps the marks of media attached before another attach failed", async ( ) => {
+      let marks;
+      mediaUploader.attachMediaToObservation.mockImplementation(
+        async ( _uuid, _items, _options, _realm, deferred ) => {
+          marks = deferred;
+          deferred.add( markMedia );
+          throw new Error( "attach failed" );
+        },
+      );
+      await expect( uploadObservation( mockObservation, mockRealm ) ).rejects.toThrow( );
+      expect( markMedia ).toHaveBeenCalledTimes( 1 );
+      expect( markRecordUploaded ).not.toHaveBeenCalled( );
+      // One still in flight when the other failed
+      const late = jest.fn( );
+      marks.add( late );
+      expect( late ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "saves the media's mark before sending project records", async ( ) => {
+      mockObservation.projectObservations = [{}];
+      projectChildrenUploader.uploadProjectChildren.mockImplementation( async ( ) => {
+        expect( markMedia ).toHaveBeenCalledTimes( 1 );
+      } );
+      await uploadObservation( mockObservation, mockRealm );
+      expect( markRecordUploaded.mock.calls ).toEqual( [marksObservation] );
+      expect( markMedia ).toHaveBeenCalledTimes( 1 );
+    } );
   } );
 
   it( "should validate the API token", async () => {
@@ -189,6 +252,7 @@ describe( "uploadObservation", () => {
         mockMediaItems,
         expect.objectContaining( { api_token: "test-json-web-token" } ),
         mockRealm,
+        expect.objectContaining( { add: expect.any( Function ) } ),
       );
     },
   );

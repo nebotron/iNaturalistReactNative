@@ -55,6 +55,17 @@ const readCache = ( key: string ): LifeListCache => {
   return { entries: [], display: {}, lastSync: null };
 };
 
+// The cache readCachedLifeList last parsed, kept for the sync that follows it:
+// parsing up to 1.4 MB twice was most of a slow opening of Explore results
+let justRead: { key: string; cache: LifeListCache } | null = null;
+const takeCache = ( key: string ): LifeListCache => {
+  const cache = justRead?.key === key
+    ? justRead.cache
+    : readCache( key );
+  justRead = null;
+  return cache;
+};
+
 // Most recently used first; anything past the limit is removed from storage.
 const touchIndex = ( key: string ) => {
   const raw = zustandStorage.getItem( INDEX_KEY );
@@ -112,8 +123,10 @@ const toLifers = ( entries: Map<string, Entry>, display: Record<string, Lifer> )
     .sort( ( a, b ) => ( b.observed_on ?? "" ).localeCompare( a.observed_on ?? "" ) )
 );
 
-export const readCachedLifeList = ( key: string ): Lifer[] => {
-  const { entries, display } = readCache( key );
+export const readCachedLifeList = ( key: string, keepForSync = false ): Lifer[] => {
+  const cache = readCache( key );
+  if ( keepForSync ) justRead = { key, cache };
+  const { entries, display } = cache;
   return toLifers( new Map( entries.map( entry => [entry[0], entry] ) ), display );
 };
 
@@ -134,7 +147,7 @@ export const syncLifeList = async (
 ): Promise<Lifer[]> => {
   const key = lifeListCacheKey( queryParams );
   touchIndex( key );
-  const stored = readCache( key );
+  const stored = takeCache( key );
   const entries = new Map( stored.entries.map( entry => [entry[0], entry] ) );
   const { display } = stored;
   const { startedAt, updatedSince } = stored.pending ?? {
@@ -147,6 +160,7 @@ export const syncLifeList = async (
     const lifers = toLifers( entries, display );
     const pruned: Record<string, Lifer> = {};
     lifers.forEach( lifer => { pruned[lifer.uuid] = lifer; } );
+    if ( justRead?.key === key ) justRead = null;
     zustandStorage.setItem( key, JSON.stringify( {
       entries: Array.from( entries.values( ) ),
       display: pruned,

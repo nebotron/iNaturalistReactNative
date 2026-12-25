@@ -1,4 +1,6 @@
+/* global cancelAnimationFrame, requestAnimationFrame */
 import type { ListRenderItemInfo } from "@shopify/flash-list";
+import { useQueryClient } from "@tanstack/react-query";
 import ExploreFlashList from "components/Explore/components/ExploreFlashList";
 import type { Lifer } from "components/LifeList/LiferGridItem";
 import { LiferGridItem } from "components/LifeList/LiferGridItem";
@@ -64,6 +66,8 @@ const bySpeciesCount = (
   } );
 };
 
+const QUERY_KEY = "exploreLifeList";
+
 // Every matching observation, grouped by species and keeping the earliest, so
 // each species appears once with the date it was first observed. Sorted by
 // that date or by how often the species is observed on all of iNaturalist, and
@@ -79,9 +83,15 @@ const LifeListView = ( {
 }: Props ) => {
   const { t } = useTranslation( );
   const { flashListStyle, gridItemStyle, numColumns } = useGridLayout( );
+  const queryClient = useQueryClient( );
   const cacheKey = lifeListCacheKey( queryParams );
   // What a first sync has found so far, so it doesn't sit on a spinner.
   const [progress, setProgress] = useState<{ key: string; lifers: Lifer[] } | null>( null );
+  // The list saved on the phone, read once the screen has been drawn
+  const [saved, setSaved] = useState<{ key: string; lifers: Lifer[] } | null>( null );
+  const savedLifers = saved?.key === cacheKey
+    ? saved.lifers
+    : null;
   const activeKeyRef = useRef( cacheKey );
   useEffect( ( ) => {
     activeKeyRef.current = cacheKey;
@@ -89,7 +99,7 @@ const LifeListView = ( {
   }, [cacheKey] );
 
   const { data, isFetching } = useAuthenticatedQuery(
-    ["exploreLifeList", cacheKey],
+    [QUERY_KEY, cacheKey],
     optsWithAuth => syncLifeList( queryParams, optsWithAuth, {
       onProgress: lifers => {
         if ( activeKeyRef.current === cacheKey ) setProgress( { key: cacheKey, lifers } );
@@ -97,27 +107,46 @@ const LifeListView = ( {
       shouldStop: ( ) => activeKeyRef.current !== cacheKey,
     } ),
     {
-      enabled: !!canFetch,
+      // The sync takes over what was read
+      enabled: !!canFetch && !!savedLifers,
       // Has its own cache, which the sync brings up to date
       cacheFirst: false,
-      initialData: ( ) => {
-        const cached = readCachedLifeList( cacheKey );
-        return cached.length
-          ? cached
-          : undefined;
-      },
     },
   );
+
+  useEffect( ( ) => {
+    if ( savedLifers ) return ( ) => undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A timer set in a frame callback runs after that frame is drawn
+    const frame = requestAnimationFrame( ( ) => {
+      timer = setTimeout( ( ) => {
+        // Already in memory when returning to a list opened recently, though
+        // the query doesn't find it until the sign-in check is done
+        const [, inMemory] = queryClient
+          .getQueriesData<Lifer[]>( { queryKey: [QUERY_KEY, cacheKey] } )
+          .find( ( [, lifers] ) => lifers ) ?? [];
+        setSaved( {
+          key: cacheKey,
+          lifers: inMemory ?? readCachedLifeList( cacheKey, !!canFetch ),
+        } );
+      }, 0 );
+    } );
+    return ( ) => {
+      cancelAnimationFrame( frame );
+      clearTimeout( timer );
+    };
+  }, [cacheKey, canFetch, queryClient, savedLifers] );
 
   const lifers = useMemo( ( ) => {
     const partial = isFetching && progress?.key === cacheKey
       ? progress.lifers
       : [];
-    if ( partial.length > ( data?.length ?? 0 ) ) {
-      return partial;
-    }
-    return data ?? [];
-  }, [cacheKey, data, isFetching, progress] );
+    const known = data ?? savedLifers ?? [];
+    return partial.length > known.length
+      ? partial
+      : known;
+  }, [cacheKey, data, isFetching, progress, savedLifers] );
+  const isLoading = isFetching || ( !data && !savedLifers );
 
   const sortsByCount = sortBy === "rarest" || sortBy === "most_common";
   // Saved counts sort the list offline, and while fresher ones load
@@ -162,8 +191,8 @@ const LifeListView = ( {
   }, [lifers, sortBy, sortsByCount, speciesCounts, t] );
 
   useEffect( ( ) => {
-    if ( !isFetching || lifers.length > 0 ) handleUpdateCount( "lifelist", lifers.length );
-  }, [handleUpdateCount, isFetching, lifers.length] );
+    if ( !isLoading || lifers.length > 0 ) handleUpdateCount( "lifelist", lifers.length );
+  }, [handleUpdateCount, isLoading, lifers.length] );
 
   const contentContainerStyle = useMemo( ( ) => ( {
     ...flashListStyle,
@@ -190,7 +219,7 @@ const LifeListView = ( {
       fetchNextPage={( ) => undefined}
       // The header shows the spinner instead
       hideLoadingWheel
-      isFetchingNextPage={isFetching}
+      isFetchingNextPage={isLoading}
       ListHeaderComponent={listHeader}
       isConnected={isConnected}
       keyExtractor={( item: Row ) => item.lifer.uuid}
@@ -200,7 +229,7 @@ const LifeListView = ( {
       renderItem={( { item }: ListRenderItemInfo<Row> ) => (
         <LiferGridItem item={item.lifer} caption={item.caption} style={gridItemStyle} />
       )}
-      totalResults={isFetching && lifers.length === 0
+      totalResults={isLoading && lifers.length === 0
         ? null
         : lifers.length}
       testID="ExploreLifeListAnimatedList"

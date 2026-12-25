@@ -1,6 +1,7 @@
 import {
   clearRetiredLifeListCaches,
   lifeListCacheKey,
+  readCachedLifeList,
   syncLifeList,
 } from "components/Explore/lifeListCache";
 
@@ -39,6 +40,26 @@ describe( "life list cache", ( ) => {
     const key = lifeListCacheKey( { user_id: 1 } );
     expect( mockStorage.has( key ) ).toBe( true );
     expect( JSON.parse( mockStorage.get( INDEX_KEY ) as string ) ).toEqual( [key] );
+  } );
+
+  it( "parses the cache once for showing it and then syncing it", async ( ) => {
+    const key = lifeListCacheKey( { user_id: 1 } );
+    const lifer = { uuid: "a", speciesId: 5, observed_on: "2026-01-01" };
+    const cache = JSON.stringify( {
+      entries: [["a", 5, "2026-01-01"]], display: { a: lifer }, lastSync: null,
+    } );
+    mockStorage.set( key, cache );
+    const parse = jest.spyOn( JSON, "parse" );
+    const parses = ( ) => parse.mock.calls.filter( ( [text] ) => text === cache ).length;
+
+    expect( readCachedLifeList( key, true ) ).toEqual( [lifer] );
+    expect( await syncLifeList( { user_id: 1 }, { api_token: null } ) ).toEqual( [lifer] );
+    expect( parses( ) ).toBe( 1 );
+    parse.mockRestore( );
+
+    // Only the sync right after takes over what was read
+    mockStorage.delete( key );
+    expect( await syncLifeList( { user_id: 1 }, { api_token: null } ) ).toEqual( [] );
   } );
 
   it( "removes earlier caches at startup, and nothing else", async ( ) => {

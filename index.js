@@ -42,6 +42,7 @@ import { startHttpCacheStats } from "sharedHelpers/httpCacheStats";
 import { reactQueryRetry } from "sharedHelpers/logging";
 import { setMemoryQueryClient } from "sharedHelpers/memoryWatermark";
 import { persistQueries } from "sharedHelpers/persistedQueries";
+import { startRealmListenerStats } from "sharedHelpers/realmListenerStats";
 import DeviceInfo from "react-native-device-info";
 import useRozenite, { HaltedLaunch, shouldHaltLaunchForDebug } from "sharedHooks/useRozenite";
 import { createMMKVStorageAdapter } from "@rozenite/storage-plugin";
@@ -56,6 +57,7 @@ setHttpCacheErrorHandler( ( message, error ) => {
 } );
 startHttpCacheStats( );
 startGcStats( );
+startRealmListenerStats( );
 
 this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
 

@@ -92,6 +92,25 @@ interface ApiEndpoint {
   ): Promise<MediaApiResponse>;
 }
 
+// Marks for media already attached, held so the caller can save them together
+// with the observation's own mark in one Realm commit. An attach that finishes
+// after they were taken (another one failed) saves its mark itself.
+export const createDeferredMarks = ( ) => {
+  let marks: ( ( ) => void )[] | null = [];
+  return {
+    add: ( mark: ( ) => void ) => {
+      if ( marks ) marks.push( mark );
+      else mark( );
+    },
+    take: ( ) => {
+      const taken = marks ?? [];
+      marks = null;
+      return taken;
+    },
+  };
+};
+type DeferredMarks = ReturnType<typeof createDeferredMarks>;
+
 export type Evidence = RealmObservationPhoto | RealmObservationSound | RealmPhoto | RealmSound;
 
 interface MediaItems {
@@ -121,6 +140,7 @@ const uploadSingleEvidence = async (
   options: UploadOptions,
   observationUUID: string,
   realm: Realm,
+  deferredMarks?: DeferredMarks,
 ): Promise<MediaApiResponse | null> => {
   // Make sure the photo's on-disk upload file isn't too large for the API,
   // re-resizing (and persisting the smaller file) when it is. Without this,
@@ -185,10 +205,12 @@ const uploadSingleEvidence = async (
 
   if ( response && observationUUID ) {
     // TODO: can't mark records as uploaded by primary key for ObsPhotos and ObsSound anymore
-    markRecordUploaded( observationUUID, evidenceUUID, type, response, realm, {
+    const mark = ( ) => markRecordUploaded( observationUUID, evidenceUUID, type, response, realm, {
       record: evidence,
       localFilePath,
     } );
+    if ( deferredMarks ) deferredMarks.add( mark );
+    else mark( );
     if ( isAttachOperation ) {
       // This is attaching evidence to an observation
       evidenceProgress.attached( );
@@ -214,6 +236,7 @@ async function processMediaOperations(
   options: UploadOptions,
   observationUUID: string,
   realm: Realm,
+  deferredMarks?: DeferredMarks,
 ): Promise<MediaApiResponse[]> {
   // use a single Promise.all instead of nested Promise.alls like we were doing before
   return Promise.all(
@@ -226,6 +249,7 @@ async function processMediaOperations(
       options,
       observationUUID,
       realm,
+      deferredMarks,
     ) ),
   );
 }
@@ -503,6 +527,7 @@ async function attachMediaToObservation(
   mediaItems: MediaItems,
   options: UploadOptions,
   realm: Realm,
+  deferredMarks?: DeferredMarks,
 ): Promise<void> {
   // Make sure this happens *after* ObservationPhotos and ObservationSounds
   // are created so the observation doesn't appear uploaded until all its
@@ -518,7 +543,13 @@ async function attachMediaToObservation(
 
   // Process all operations in a single Promise.all
   if ( operations.length > 0 ) {
-    await processMediaOperations( operations, options, observationUUID, realm );
+    await processMediaOperations(
+      operations,
+      options,
+      observationUUID,
+      realm,
+      deferredMarks,
+    );
   }
 }
 

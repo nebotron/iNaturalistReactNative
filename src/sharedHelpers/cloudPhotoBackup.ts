@@ -120,6 +120,14 @@ const buildDocument = ( realm: Realm ): DevicePhotosDocument => {
   return { v: 1, uploaded, photos };
 };
 
+// What buildDocument reads. Listening for any change to an observation rebuilt
+// the document after every upload, up to 90% of a high-CPU burst (Dec 23-25).
+const BACKED_UP_KEY_PATHS = [
+  "observationPhotos.uuid",
+  "observationPhotos.originalDevicePhotoUri",
+  "observationPhotos.cameraInfo",
+];
+
 // Set by Realm listeners, so a backgrounding with nothing new doesn't walk
 // every observation
 let changed = true;
@@ -133,7 +141,7 @@ const listen = ( realm: Realm ) => {
     if ( changes.insertions.length + changes.deletions.length
       + changes.newModifications.length > 0 ) changed = true;
   };
-  realm.objects( "Observation" ).addListener( onChange );
+  realm.objects( "Observation" ).addListener( onChange, BACKED_UP_KEY_PATHS );
   realm.objects( "UploadedDevicePhotoUri" ).addListener( onChange );
 };
 

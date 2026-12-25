@@ -11,9 +11,9 @@ import Observation from "realmModels/Observation";
 import {
   useAuthenticatedMutation,
   useCurrentUser,
-  useObservationsUpdates,
 } from "sharedHooks";
 import { fetchObservationUpdatesKey } from "sharedHooks/useObservationsUpdates";
+import { mayHaveUnviewedUpdates } from "sharedHooks/useUnviewedNotificationsCount";
 import useStore from "stores/useStore";
 
 const useMarkViewedMutation = (
@@ -31,20 +31,22 @@ const useMarkViewedMutation = (
   const observation = localObservation || Observation.mapApiToRealm( remoteObservation );
   const uuid = observation?.uuid;
 
-  const { refetch: refetchObservationUpdates } = useObservationsUpdates(
-    !!currentUser && !!observation,
-  );
-
   const { mutate: markViewedMutate } = useAuthenticatedMutation(
     ( viewedParams, optsWithAuth ) => markObservationUpdatesViewed( viewedParams, optsWithAuth ),
     {
       onSuccess: ( ) => {
+        // Most observations viewed have nothing unread, and then the lists
+        // and counts can't have changed
+        const hadUnviewed = localObservation?.comments_viewed === false
+          || localObservation?.identifications_viewed === false
+          || mayHaveUnviewedUpdates( uuid, currentUser?.id );
         if ( localObservation ) {
           markViewedLocally( );
         }
+        if ( !hadUnviewed ) return;
+        // Refetches the updates once, for useObsDetailsSharedLogic to act on
         queryClient.invalidateQueries( { queryKey: [fetchObservationUpdatesKey] } );
         queryClient.invalidateQueries( { queryKey: ["useInfiniteNotificationsScroll"] } );
-        refetchObservationUpdates( );
         // Set this value so NotificationsIconContainer knows to update the
         // notifications count
         setObservationMarkedAsViewedAt( new Date( ) );
