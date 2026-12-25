@@ -98,4 +98,23 @@ describe( "ObsMediaDisplayContainer", ( ) => {
     );
     expect( mockPhotos.current[0].localFilePath ).toBeFalsy( );
   } );
+
+  it( "shows an uploaded edit over an older response mapped after the upload", async ( ) => {
+    storeObservation( "media-stale" );
+    const editedUrl = "https://static.inaturalist.org/photos/2/square.jpg";
+    global.realm.write( ( ) => {
+      const stored = global.realm.objectForPrimaryKey( "Observation", "media-stale" );
+      stored.observationPhotos[0].photo.id = 2;
+      stored.observationPhotos[0].photo.url = editedUrl;
+    } );
+    renderComponent( <ObsMediaDisplayContainer
+      observation={{
+        uuid: "media-stale",
+        user: mockUser,
+        observationPhotos: [{ uuid: "photo", photo: { id: 1, _synced_at: new Date( ), url } }],
+      }}
+    /> );
+    await screen.findByTestId( "media" );
+    expect( mockPhotos.current[0].url ).toEqual( editedUrl );
+  } );
 } );

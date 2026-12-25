@@ -16,7 +16,7 @@ const withLocalPhotoEdits = (
       ?.find( obsPhoto => obsPhoto.uuid === apiObsPhoto.uuid )?.photo;
     if ( !local ) return apiObsPhoto;
     const isNewer = Photo.hasLocalEdits( local )
-      || ( local.id ?? 0 ) > ( apiObsPhoto.photo?.id ?? Infinity );
+      || Photo.isLaterUpload( local, apiObsPhoto.photo );
     if ( !isNewer ) return apiObsPhoto;
     changed = true;
     return {
