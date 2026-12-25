@@ -7,10 +7,18 @@ describe( "openExternalWebBrowser", ( ) => {
     jest.spyOn( Linking, "openURL" ).mockReset( ).mockResolvedValue( true );
   } );
 
-  it( "opens observations at a URL the official app doesn't claim", async ( ) => {
+  it( "opens observations in Safari, so the official app can't claim them", async ( ) => {
     await openExternalWebBrowser( "https://www.inaturalist.org/observations/1" );
     expect( Linking.openURL.mock.calls )
-      .toEqual( [["https://www.inaturalist.org/observations//1"]] );
+      .toEqual( [["x-safari-https://www.inaturalist.org/observations/1"]] );
+  } );
+
+  it( "opens observations the usual way if iOS refuses Safari's scheme", async ( ) => {
+    Linking.openURL.mockRejectedValueOnce( new Error( "Unable to open URL" ) );
+    await openExternalWebBrowser( "https://www.inaturalist.org/observations/1" );
+    expect( Linking.openURL ).toHaveBeenLastCalledWith(
+      "https://www.inaturalist.org/observations/1",
+    );
   } );
 
   it( "leaves other URLs alone", async ( ) => {
