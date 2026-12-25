@@ -97,7 +97,7 @@ const SearchMyObservationsTaxon = ( ) => {
     <ViewWrapper>
       <SearchHeader
         onClose={closeScreen}
-        headerText={t( "SEARCH" )}
+        headerText={t( "SEARCH-MY-OBSERVATIONS" )}
         onReset={resetSearch}
         resetDisabled={!searchedTaxon && taxonQuery === ""}
         testID="SearchMyObservationsTaxon.close"

@@ -1208,6 +1208,7 @@
   "SEARCH-FOR-A-TAXON": "SEARCH FOR A TAXON",
   "Search-for-a-taxon": "Search for a taxon",
   "SEARCH-LOCATION": "SEARCH LOCATION",
+  "SEARCH-MY-OBSERVATIONS": "SEARCH MY OBSERVATIONS",
   "Search-parameters": "Search parameters",
   "SEARCH-PROJECTS": "SEARCH PROJECTS",
   "Search-subject-comma-place": "{ $subject }, { $place }",

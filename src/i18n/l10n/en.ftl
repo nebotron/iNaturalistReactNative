@@ -2863,6 +2863,8 @@ SEARCH-FOR-A-TAXON = SEARCH FOR A TAXON
 Search-for-a-taxon = Search for a taxon
 # Header of the Explore screen for searching for a location to filter by
 SEARCH-LOCATION = SEARCH LOCATION
+# Header of the screen for searching your own observations by taxon
+SEARCH-MY-OBSERVATIONS = SEARCH MY OBSERVATIONS
 # Placeholder and accessibility label for the search field on the tunable parameters settings screen
 Search-parameters = Search parameters
 # Header of the Explore screen for searching for a project to filter by
