@@ -18,7 +18,9 @@ on:
 
 jobs:
   native-tests:
-    runs-on: macos-26
+    # The Arm macos-26 pool often has no machine for this repo, which fails the
+    # run after 15 minutes queued without testing anything
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@v6
