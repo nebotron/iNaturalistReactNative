@@ -67,7 +67,7 @@ interface Props {
   } ) => void;
   // How many cells are still standing in for photos the import is copying
   pendingCount?: number;
-  removeItem: ( item: Item ) => void;
+  removeItem: ( item: Item, photo?: PhotoItem ) => void;
   selectAllPhotos: ( ) => void;
   selectedObservations: Item[];
   separateItem: ( item: Item ) => void;
