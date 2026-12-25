@@ -1,5 +1,5 @@
-import Config from "react-native-config";
 import { MMKV } from "react-native-mmkv";
+import { flushFirebaseWrites, queueFirebaseWrite } from "sharedHelpers/firebaseBatch";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
 // Firebase is the record; the device keeps an entry only long enough to show
@@ -18,13 +18,8 @@ const normalizePhotoUrl = ( url: string ): string => url.replace(
 );
 
 // Firebase keys can't contain . $ # [ ] / — encodeURIComponent escapes all of
-// those except the dot, which we handle explicitly. The RTDB REST API also
-// percent-decodes the path once, so a singly-encoded key decodes back into
-// those forbidden tokens ("Invalid token in path", HTTP 400) — double-encode
-// so the server's decode yields a literal, still-escaped key.
-const fbKey = ( url: string ): string => encodeURIComponent(
-  encodeURIComponent( url ).replace( /\./g, "%2E" ),
-);
+// those except the dot, which we handle explicitly.
+const fbKey = ( url: string ): string => encodeURIComponent( url ).replace( /\./g, "%2E" );
 
 interface UrlKeyedFirebaseLogOptions<T> {
   // MMKV key for the local log and the label used by the local-only logger.
@@ -41,7 +36,7 @@ interface UrlKeyedFirebaseLogOptions<T> {
 
 export interface UrlKeyedFirebaseLog<T> {
   load: ( ) => Record<string, T>;
-  save: ( photoUrl: string, value: T ) => Promise<void>;
+  save: ( photoUrl: string, value: T ) => void;
   remove: ( photoUrl: string ) => void;
   get: ( url: string ) => T | null;
   subscribe: ( listener: ( ) => void ) => ( ) => void;
@@ -103,36 +98,24 @@ export const createUrlKeyedFirebaseLog = <T>(
   // means re-saving a photo overwrites its entry instead of appending a
   // duplicate, and writing one child never downloads the (ever-growing) log to
   // merge — that read-before-write was the biggest source of Firebase download
-  // traffic. The log DB allows unauthenticated writes, so no auth token here.
-  // Marks the entry synced once Firebase has it; one that fails is retried by
-  // maintain( ) on a later launch.
-  const putToFirebase = async ( url: string, entry: LocalEntry<T> ): Promise<void> => {
-    const baseUrl = Config.CROP_LOG_FIREBASE_URL;
-    if ( !baseUrl ) return;
-    try {
-      const response = await fetch( `${baseUrl}/${firebasePath}/${fbKey( url )}.json`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify( toFirebaseEntry( url, entry.v ) ),
-      } );
-      // Only if it wasn't changed or removed meanwhile
-      if ( response.ok && read( url )?.t === entry.t ) write( url, { ...entry, synced: true } );
-    } catch {
-      // Sync failures are about Firebase itself; maintain( ) retries.
-    }
+  // traffic. Marks the entry synced once Firebase has it; one that fails is
+  // retried by maintain( ) on a later launch.
+  const putToFirebase = ( url: string, entry: LocalEntry<T> ) => {
+    queueFirebaseWrite( firebasePath, fbKey( url ), toFirebaseEntry( url, entry.v ), {
+      persist: false,
+      onSent: ( ) => {
+        // Only if it wasn't changed or removed meanwhile
+        if ( read( url )?.t === entry.t ) write( url, { ...entry, synced: true } );
+      },
+    } );
   };
 
   // URL-keyed storage lets us delete the single child directly — no download.
   const deleteFromFirebase = ( url: string ) => {
-    const baseUrl = Config.CROP_LOG_FIREBASE_URL;
-    if ( !baseUrl ) return;
-    fetch( `${baseUrl}/${firebasePath}/${fbKey( url )}.json`, { method: "DELETE" } )
-      .catch( ( ) => {
-        // Best-effort delete; a failure just leaves a stale child behind.
-      } );
+    queueFirebaseWrite( firebasePath, fbKey( url ), null );
   };
 
-  const save = ( photoUrl: string, value: T ): Promise<void> => {
+  const save = ( photoUrl: string, value: T ) => {
     const key = normalizeKeyOnSave
       ? normalizePhotoUrl( photoUrl )
       : photoUrl;
@@ -141,8 +124,8 @@ export const createUrlKeyedFirebaseLog = <T>(
     listeners.forEach( l => l( ) );
     // Only sync entries whose value was actually written to Firebase, so we
     // never issue a request for a key that was skipped on save.
-    if ( !shouldSync( key ) ) return Promise.resolve( );
-    return putToFirebase( key, entry );
+    if ( !shouldSync( key ) ) return;
+    putToFirebase( key, entry );
   };
 
   const remove = ( photoUrl: string ) => {
@@ -161,16 +144,15 @@ export const createUrlKeyedFirebaseLog = <T>(
 
   const maintain = async ( ) => {
     const cutoff = Date.now( ) - LOCAL_TTL_MS;
-    const pending: Promise<void>[] = [];
     entries( ).forEach( ( [key, entry] ) => {
       // Local paths never sync and are long gone by now
       if ( !shouldSync( key ) || entry.synced ) {
         if ( entry.t < cutoff ) store.delete( key );
       } else {
-        pending.push( putToFirebase( key, entry ) );
+        putToFirebase( key, entry );
       }
     } );
-    await Promise.all( pending );
+    await flushFirebaseWrites( );
   };
 
   const subscribe = ( listener: ( ) => void ): ( ) => void => {

@@ -276,8 +276,9 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
 - Custom logger: `react-native-logs.config.ts`
 - Sentry-style error tracking with Grafana integration
 - **The shipped app's log is readable from a checkout, with no `.env` and no
-  credentials.** Every logger line from a non-dev build is POSTed to a Firebase
-  Realtime Database that allows unauthenticated reads, and
+  credentials.** Every logger line from a non-dev build is sent, in
+  batches (`sharedHelpers/firebaseBatch.ts`; `AppLogBatch.h` for native lines),
+  to a Firebase Realtime Database that allows unauthenticated reads, and
   `scripts/app_log.py` defaults to it. Read it before theorising about a
   field bug — it is the only record of what the app actually did:
   ```bash

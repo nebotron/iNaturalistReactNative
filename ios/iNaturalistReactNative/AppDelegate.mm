@@ -1,4 +1,5 @@
 #import "AppDelegate.h"
+#import "AppLogBatch.h"
 #import "CpuProfiler.h"
 #import "HeapProfiler.h"
 #import "LocationRelaunch.h"
@@ -236,16 +237,47 @@ static NSString *describeSampledStack( MXCallStackTree *stack )
   return out;
 }
 
+// Where native code's app log lines wait to be sent together, or nil without a
+// log database to send them to
+static INatAppLogBatch *appLogBatch( void )
+{
+  static INatAppLogBatch *batch;
+  static dispatch_once_t onceToken;
+  dispatch_once( &onceToken, ^{
+    NSString *base = [RNCConfig envFor:@"CROP_LOG_FIREBASE_URL"];
+    if ( base.length == 0 ) return;
+    NSURL *url = [NSURL URLWithString:[base stringByAppendingString:@"/app_log.json"]];
+    NSString *support = NSSearchPathForDirectoriesInDomains(
+      NSApplicationSupportDirectory, NSUserDomainMask, YES ).firstObject;
+    batch = [[INatAppLogBatch alloc]
+      initWithDirectory:[support stringByAppendingPathComponent:@"app-log-pending"]
+                  delay:60
+                 sender:^( NSData *body, void ( ^done )( BOOL ) ) {
+      NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+      request.HTTPMethod = @"PATCH";
+      request.HTTPBody = body;
+      [[[NSURLSession sharedSession] dataTaskWithRequest:request
+        completionHandler:^( NSData *data, NSURLResponse *response, NSError *error ) {
+          // One the server refused would only be refused again
+          NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? ( (NSHTTPURLResponse *) response ).statusCode : 0;
+          done( status >= 200 && status < 500 );
+        }] resume];
+    }];
+  } );
+  return batch;
+}
+
 // iOS's own reports of the crashes and hangs the JS handlers can't see: signals
 // (EXC_BAD_ACCESS and the like), watchdog kills, and main-thread hangs. MetricKit
 // hands over the previous launches' reports at the next launch, and they go
-// straight to the app log from here, so a launch that dies before JS logs
+// into the app log from here, so a launch that dies before JS logs
 // anything is still on the record.
 static void postDiagnostic( NSString *message, NSDictionary *fields, MXCallStackTree *stack,
                             NSString *level = @"error", BOOL sampled = NO )
 {
-  NSString *base = [RNCConfig envFor:@"CROP_LOG_FIREBASE_URL"];
-  if ( base.length == 0 ) return;
+  INatAppLogBatch *batch = appLogBatch();
+  if ( !batch ) return;
   NSMutableDictionary *entry = [fields mutableCopy];
   NSISO8601DateFormatter *iso = [NSISO8601DateFormatter new];
   iso.formatOptions |= NSISO8601DateFormatWithFractionalSeconds;
@@ -259,11 +291,7 @@ static void postDiagnostic( NSString *message, NSDictionary *fields, MXCallStack
   if ( stack ) stackText = sampled ? describeSampledStack( stack ) : describeStack( stack );
   if ( stackText.length > 60000 ) stackText = [stackText substringToIndex:60000];
   if ( stackText ) entry[@"stack"] = stackText;
-  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:
-    [NSURL URLWithString:[base stringByAppendingString:@"/app_log.json"]]];
-  request.HTTPMethod = @"POST";
-  request.HTTPBody = [NSJSONSerialization dataWithJSONObject:entry options:0 error:nil];
-  [[[NSURLSession sharedSession] dataTaskWithRequest:request] resume];
+  [batch add:entry urgent:[level isEqualToString:@"error"]];
 }
 
 static NSString *describe( id value )
@@ -338,6 +366,13 @@ static NSNumber *measure( NSMeasurement *value, NSUnit *unit )
     [[INatLocationMonitor shared] start];
   }
 
+  // Sends what the last launch didn't, too
+  [appLogBatch() flush];
+  [[NSNotificationCenter defaultCenter]
+    addObserverForName:UIApplicationDidEnterBackgroundNotification
+                object:nil
+                 queue:nil
+            usingBlock:^( NSNotification *note ) { [appLogBatch() flush]; }];
   [[MXMetricManager sharedManager] addSubscriber:self];
   INatStartCpuWatchdog( ^( NSString *message, NSDictionary *fields ) {
     postDiagnostic( message, fields, nil, @"warn" );

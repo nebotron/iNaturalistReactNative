@@ -108,7 +108,7 @@ export async function applyGroupPhotosCrop(
   if ( update.uri ) {
     // The slider reads brightness by uri, so a re-crop of the cropped file
     // starts from the brightness just baked in.
-    if ( brightness !== 1 ) await saveBrightness( update.uri, brightness );
+    if ( brightness !== 1 ) saveBrightness( update.uri, brightness );
     onCropped?.( update.uri );
   }
   updateGroupedPhotoImages( new Map( [[displayUri, update]] ) );

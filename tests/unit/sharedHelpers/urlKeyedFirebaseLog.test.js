@@ -1,3 +1,4 @@
+import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
 import { createUrlKeyedFirebaseLog } from "sharedHelpers/urlKeyedFirebaseLog";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
@@ -34,7 +35,8 @@ describe( "urlKeyedFirebaseLog", ( ) => {
   it( "retries an entry Firebase never got", async ( ) => {
     global.fetch = jest.fn( ( ) => Promise.reject( new Error( "offline" ) ) );
     const log = createLog( "retryLog" );
-    await log.save( URL, 1 );
+    log.save( URL, 1 );
+    await flushFirebaseWrites( );
 
     global.fetch = jest.fn( ( ) => Promise.resolve( { ok: true } ) );
     await log.maintain( );
@@ -47,7 +49,8 @@ describe( "urlKeyedFirebaseLog", ( ) => {
   it( "keeps a synced entry for a while, then leaves it to Firebase", async ( ) => {
     jest.useFakeTimers( { now: 0 } );
     const log = createLog( "ttlLog" );
-    await log.save( URL, 1 );
+    log.save( URL, 1 );
+    await flushFirebaseWrites( );
 
     jest.setSystemTime( 29 * DAY_MS );
     await log.maintain( );
