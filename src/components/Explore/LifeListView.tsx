@@ -1,4 +1,3 @@
-/* global cancelAnimationFrame, requestAnimationFrame */
 import type { ListRenderItemInfo } from "@shopify/flash-list";
 import { useQueryClient } from "@tanstack/react-query";
 import ExploreFlashList from "components/Explore/components/ExploreFlashList";
@@ -9,6 +8,7 @@ import { View } from "components/styledComponents";
 import React, {
   useEffect, useMemo, useRef, useState,
 } from "react";
+import afterNextDraw from "sharedHelpers/afterNextDraw";
 import { useAuthenticatedQuery, useGridLayout, useTranslation } from "sharedHooks";
 import type { LifeListSort } from "stores/createLayoutSlice";
 
@@ -116,25 +116,17 @@ const LifeListView = ( {
 
   useEffect( ( ) => {
     if ( savedLifers ) return ( ) => undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // A timer set in a frame callback runs after that frame is drawn
-    const frame = requestAnimationFrame( ( ) => {
-      timer = setTimeout( ( ) => {
-        // Already in memory when returning to a list opened recently, though
-        // the query doesn't find it until the sign-in check is done
-        const [, inMemory] = queryClient
-          .getQueriesData<Lifer[]>( { queryKey: [QUERY_KEY, cacheKey] } )
-          .find( ( [, lifers] ) => lifers ) ?? [];
-        setSaved( {
-          key: cacheKey,
-          lifers: inMemory ?? readCachedLifeList( cacheKey, !!canFetch ),
-        } );
-      }, 0 );
+    return afterNextDraw( ( ) => {
+      // Already in memory when returning to a list opened recently, though
+      // the query doesn't find it until the sign-in check is done
+      const [, inMemory] = queryClient
+        .getQueriesData<Lifer[]>( { queryKey: [QUERY_KEY, cacheKey] } )
+        .find( ( [, lifers] ) => lifers ) ?? [];
+      setSaved( {
+        key: cacheKey,
+        lifers: inMemory ?? readCachedLifeList( cacheKey, !!canFetch ),
+      } );
     } );
-    return ( ) => {
-      cancelAnimationFrame( frame );
-      clearTimeout( timer );
-    };
   }, [cacheKey, canFetch, queryClient, savedLifers] );
 
   const lifers = useMemo( ( ) => {

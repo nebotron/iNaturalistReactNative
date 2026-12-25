@@ -166,9 +166,26 @@ beforeEach( ( ) => {
   setSavedSearches( [] );
 } );
 
+// The lower sections are added once the screen has been drawn without them,
+// which the first time can take a busy machine over the default 1 s
+const findLowerSection = heading => screen.findByText( t( heading ), {}, { timeout: 10_000 } );
+
+const renderScreen = async ( ) => {
+  renderComponent( <AdvancedSearch /> );
+  await findLowerSection( "PHOTO-LICENSING" );
+};
+
 describe( "AdvancedSearch screen", ( ) => {
-  it( "renders a section for every filter", ( ) => {
+  it( "draws the top of the form before building the rest", async ( ) => {
     renderComponent( <AdvancedSearch /> );
+
+    expect( screen.getByText( t( "SORT-OBSERVATIONS" ) ) ).toBeVisible( );
+    expect( screen.queryByText( t( "QUALITY-GRADE" ) ) ).toBeNull( );
+    expect( await findLowerSection( "QUALITY-GRADE" ) ).toBeVisible( );
+  } );
+
+  it( "renders a section for every filter", async ( ) => {
+    await renderScreen( );
 
     expect( screen.getByTestId( "AdvancedSearch" ) ).toBeVisible( );
     [
@@ -191,16 +208,16 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
   } );
 
-  it( "hides the reviewed section when logged out", ( ) => {
+  it( "hides the reviewed section when logged out", async ( ) => {
     useCurrentUser.mockReturnValue( null );
-    renderComponent( <AdvancedSearch /> );
+    await renderScreen( );
 
     expect( screen.queryByText( t( "REVIEWED" ) ) ).toBeNull( );
     expect( screen.getByText( t( "WILD-STATUS" ) ) ).toBeVisible( );
   } );
 
   it( "closes without committing anything", async ( ) => {
-    renderComponent( <AdvancedSearch /> );
+    await renderScreen( );
 
     await actor.press( screen.getByTestId( "AdvancedSearch.back" ) );
 
@@ -210,7 +227,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
   describe( "leaving with unsaved changes", ( ) => {
     it( "stays put when the discard is canceled", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
       await actor.press( screen.getByText( t( "Casual--quality-grade" ) ) );
 
       await actor.press( screen.getByTestId( "AdvancedSearch.back" ) );
@@ -221,7 +238,7 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
 
     it( "asks before going back and goes back on discard", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
       await actor.press( screen.getByText( t( "Casual--quality-grade" ) ) );
 
       await actor.press( screen.getByTestId( "AdvancedSearch.back" ) );
@@ -233,45 +250,45 @@ describe( "AdvancedSearch screen", ( ) => {
   } );
 
   describe( "seeding from the current explore search", ( ) => {
-    it( "shows the taxon subject and place already in effect", ( ) => {
+    it( "shows the taxon subject and place already in effect", async ( ) => {
       setExploreState( {
         subject: { type: "taxon", taxon: TAXON },
         location: { placeMode: EXPLORE_PLACE_MODE.PLACE, place: PLACE },
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( "Cup Plant" ) ).toBeVisible( );
       expect( screen.getByText( PLACE.display_name ) ).toBeVisible( );
       expect( screen.queryByText( t( "SEARCH-FOR-A-TAXON" ) ) ).toBeNull( );
     } );
 
-    it( "checks the quality grades that are in effect", ( ) => {
-      renderComponent( <AdvancedSearch /> );
+    it( "checks the quality grades that are in effect", async ( ) => {
+      await renderScreen( );
 
       expect( qualityGrade( "Research-Grade--quality-grade" ) ).toBeChecked( );
       expect( qualityGrade( "Needs-ID--quality-grade" ) ).toBeChecked( );
       expect( qualityGrade( "Casual--quality-grade" ) ).not.toBeChecked( );
     } );
 
-    it( "shows a user subject in the user section", ( ) => {
+    it( "shows a user subject in the user section", async ( ) => {
       setExploreState( { subject: { type: "user", user: USER } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( USER.login ) ).toBeVisible( );
       expect( screen.queryByText( t( "FILTER-BY-A-USER" ) ) ).toBeNull( );
     } );
 
-    it( "shows a project subject in the project section", ( ) => {
+    it( "shows a project subject in the project section", async ( ) => {
       setExploreState( { subject: { type: "project", project: PROJECT } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( PROJECT.title ) ).toBeVisible( );
       expect( screen.queryByText( t( "FILTER-BY-A-PROJECT" ) ) ).toBeNull( );
     } );
 
-    it( "shows the unknown subject as an unknown taxon", ( ) => {
+    it( "shows the unknown subject as an unknown taxon", async ( ) => {
       setExploreState( { subject: { type: "unknown" } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( t( "Unknown--taxon" ) ) ).toBeVisible( );
     } );
@@ -280,7 +297,7 @@ describe( "AdvancedSearch screen", ( ) => {
   describe( "editing the taxon", ( ) => {
     it( "removes a carried taxon", async ( ) => {
       setExploreState( { subject: { type: "taxon", taxon: TAXON } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByLabelText( t( "Remove-taxon-filter" ) ) );
 
@@ -292,7 +309,7 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
 
     it( "picks an iconic taxon from the chooser", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByTestId( "INatIconButton.IconicTaxonButton.aves" ) );
 
@@ -307,7 +324,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "searches for several taxa and excludes one", async ( ) => {
       setExploreState( { subject: { type: "taxon", taxon: TAXON } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByTestId( "INatIconButton.IconicTaxonButton.aves" ) );
       await actor.press( screen.getByTestId( "INatIconButton.IconicTaxonButton.plantae" ) );
@@ -324,7 +341,7 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
 
     it( "deselects an iconic taxon that is tapped again", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByTestId( "INatIconButton.IconicTaxonButton.aves" ) );
       expect( screen.getByText( "Birds" ) ).toBeVisible( );
@@ -339,7 +356,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "removes a carried unknown subject", async ( ) => {
       setExploreState( { subject: { type: "unknown" } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByLabelText( t( "Remove-taxon-filter" ) ) );
 
@@ -353,7 +370,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
   describe( "editing filters", ( ) => {
     it( "commits a quality grade the user checked", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByText( t( "Casual--quality-grade" ) ) );
       await pressSearch( );
@@ -362,7 +379,7 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
 
     it( "commits a single-select filter the user chose", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByText( t( "Sounds" ) ) );
       await pressSearch( );
@@ -371,7 +388,7 @@ describe( "AdvancedSearch screen", ( ) => {
     } );
 
     it( "includes casual observations when the user filters for captive", async ( ) => {
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByText( t( "Captive-Cultivated" ) ) );
       await pressSearch( );
@@ -384,7 +401,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "removes a carried user filter", async ( ) => {
       setExploreState( { filters: { user: USER } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByLabelText( t( "Remove-user-filter" ) ) );
 
@@ -396,7 +413,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "removes a carried project filter", async ( ) => {
       setExploreState( { filters: { project: PROJECT } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByLabelText( t( "Remove-project-filter" ) ) );
 
@@ -410,7 +427,7 @@ describe( "AdvancedSearch screen", ( ) => {
   describe( "committing the search", ( ) => {
     it( "shows the current sort and commits a new one", async ( ) => {
       setExploreState( { sortBy: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
       expect( screen.getByText( t( "Date-Observed-Oldest" ) ) ).toBeVisible( );
 
       await actor.press( screen.getByLabelText( t( "Change-observations-sort-order" ) ) );
@@ -426,7 +443,7 @@ describe( "AdvancedSearch screen", ( ) => {
         location: { placeMode: EXPLORE_PLACE_MODE.PLACE, place: PLACE },
         sortBy: OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST,
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await pressSearch( );
 
@@ -446,7 +463,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "carries a nearby search through untouched", async ( ) => {
       setExploreState( { location: { placeMode: EXPLORE_PLACE_MODE.NEARBY } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( t( "Nearby" ) ) ).toBeVisible( );
 
@@ -461,7 +478,7 @@ describe( "AdvancedSearch screen", ( ) => {
       setExploreState( {
         location: { placeMode: EXPLORE_PLACE_MODE.MAP_AREA, bounds: BOUNDS },
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( t( "Map-Area" ) ) ).toBeVisible( );
 
@@ -475,7 +492,7 @@ describe( "AdvancedSearch screen", ( ) => {
 
     it( "commits a carried unobserved subject as a filter that survives the search", async ( ) => {
       setExploreState( { subject: { type: "unobserved", user: CURRENT_USER } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await pressSearch( );
 
@@ -491,7 +508,7 @@ describe( "AdvancedSearch screen", ( ) => {
         location: { placeMode: EXPLORE_PLACE_MODE.PLACE, place: PLACE },
         filters: { user: USER },
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByTestId( "AdvancedSearch.back.reset" ) );
 
@@ -512,7 +529,7 @@ describe( "AdvancedSearch screen", ( ) => {
     it( "returns Explore to the observations map when the reset search runs", async ( ) => {
       zustandStorage.setItem( EXPLORE_LAYOUT_KEY, "grid" );
       setExploreState( { activeTab: SPECIES_TAB } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       const resetButton = screen.getByTestId( "AdvancedSearch.back.reset" );
       expect( resetButton ).toBeEnabled( );
@@ -532,7 +549,7 @@ describe( "AdvancedSearch screen", ( ) => {
         subject: { type: "taxon", taxon: TAXON },
         activeTab: SPECIES_TAB,
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       await actor.press( screen.getByTestId( "AdvancedSearch.back.reset" ) );
       await pressSearch( );
@@ -565,7 +582,7 @@ describe( "AdvancedSearch screen", ( ) => {
           d2: "2024-02-01",
         },
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( t( "Start-must-be-before-end" ) ) ).toBeVisible( );
       expect( screen.getByTestId( "AdvancedSearch.searchButton" ) ).toBeDisabled( );
@@ -579,7 +596,7 @@ describe( "AdvancedSearch screen", ( ) => {
       setExploreState( {
         filters: { dateObserved: DATE_OBSERVED.MONTHS, months: [] },
       } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByTestId( "AdvancedSearch.searchButton" ) ).toBeDisabled( );
 
@@ -594,7 +611,7 @@ describe( "AdvancedSearch screen", ( ) => {
     it( "blocks the search when the saved search it excludes was renamed", async ( ) => {
       setSavedSearches( [{ ...savedSearch( ), name: "Back yard" }] );
       setExploreState( { filters: { excludeSpeciesInSavedSearch: "Backyard" } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByTestId( "AdvancedSearch.excludeSavedSearchMissing" ) ).toBeVisible( );
       expect( screen.getByTestId( "AdvancedSearch.searchButton" ) ).toBeDisabled( );
@@ -611,7 +628,7 @@ describe( "AdvancedSearch screen", ( ) => {
     it( "commits the saved search by name", async ( ) => {
       setSavedSearches( [{ ...savedSearch( ), name: "Backyard" }] );
       setExploreState( { filters: { excludeSpeciesInSavedSearch: "Backyard" } } );
-      renderComponent( <AdvancedSearch /> );
+      await renderScreen( );
 
       expect( screen.getByText( i18next.t( "Excluding-species-in-saved-search", {
         name: "Backyard",

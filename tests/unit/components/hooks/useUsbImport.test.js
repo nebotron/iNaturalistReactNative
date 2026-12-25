@@ -22,6 +22,7 @@ const mockBeginBackgroundTask = jest.fn( ( ) => true );
 const mockEndBackgroundTask = jest.fn( ( ) => undefined );
 
 const mockFinishUsbImportedNames = jest.fn( );
+const mockForgetStaleUsbNames = jest.fn( );
 jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   availableMemoryMb: ( ) => 512,
   beginContinuedUsbImport: ( ...args ) => mockBeginContinuedUsbImport( ...args ),
@@ -31,6 +32,7 @@ jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   clearUsbOffloadMarker: ( ) => mockClearUsbOffloadMarker( ),
   deleteUsbSourceImages: ( ...args ) => mockDeleteUsbSourceImages( ...args ),
   finishUsbImportedNames: ( ...args ) => mockFinishUsbImportedNames( ...args ),
+  forgetStaleUsbNames: ( ...args ) => mockForgetStaleUsbNames( ...args ),
   getUsbFolderDiagnostics: ( ) => mockGetUsbFolderDiagnostics( ),
   isCameraSubfolder: folder => folder?.parentName?.toUpperCase( ) === "DCIM",
   isUsbImportSupported: ( ) => true,
