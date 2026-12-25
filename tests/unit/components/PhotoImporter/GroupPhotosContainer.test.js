@@ -2,7 +2,6 @@ import { fireEvent, screen } from "@testing-library/react-native";
 import GroupPhotosContainer from "components/PhotoImporter/GroupPhotosContainer";
 import React from "react";
 import useStore from "stores/useStore";
-import { waitOutDoubleTap } from "tests/helpers/doubleTap";
 import { renderComponent } from "tests/helpers/render";
 
 const initialStoreState = useStore.getState( );
@@ -45,12 +44,10 @@ describe( "GroupPhotosContainer", ( ) => {
       `GroupPhotos.${mockGroupedPhotos[0].photos[0].image.uri}`,
     );
     fireEvent.press( firstPhotoPressable );
-    await waitOutDoubleTap( );
     const secondPhotoPressable = screen.getByTestId(
       `GroupPhotos.${mockGroupedPhotos[1].photos[0].image.uri}`,
     );
     fireEvent.press( secondPhotoPressable );
-    await waitOutDoubleTap( );
 
     const combinePhotosButton = screen.getByLabelText( /Combine Photos/ );
     expect( combinePhotosButton ).toBeTruthy( );
@@ -65,6 +62,22 @@ describe( "GroupPhotosContainer", ( ) => {
     expect( firstPhotoCombinedPressable ).toHaveTextContent( /2/ );
   } );
 
+  it( "selects a photo as soon as it's tapped, and not when double-tapped", ( ) => {
+    useStore.setState( { groupedPhotos: mockGroupedPhotos } );
+    renderComponent( <GroupPhotosContainer /> );
+    const cropButton = ( ) => screen.getByTestId( "GroupPhotos.crop" );
+    expect( cropButton( ) ).toBeDisabled( );
+
+    const photo = screen.getByTestId( "GroupPhotos.url_1" );
+    fireEvent( photo, "pressIn" );
+    fireEvent.press( photo );
+    expect( cropButton( ) ).toBeEnabled( );
+
+    fireEvent( photo, "pressIn" );
+    fireEvent.press( photo );
+    expect( cropButton( ) ).toBeDisabled( );
+  } );
+
   it( "combines previously combined photos", async ( ) => {
     useStore.setState( { groupedPhotos: mockGroupedPhotos } );
     renderComponent( <GroupPhotosContainer /> );
@@ -73,12 +86,10 @@ describe( "GroupPhotosContainer", ( ) => {
       `GroupPhotos.${mockGroupedPhotos[0].photos[0].image.uri}`,
     );
     fireEvent.press( firstPhotoPressable );
-    await waitOutDoubleTap( );
     const secondPhotoPressable = screen.getByTestId(
       `GroupPhotos.${mockGroupedPhotos[1].photos[0].image.uri}`,
     );
     fireEvent.press( secondPhotoPressable );
-    await waitOutDoubleTap( );
 
     const combinePhotosButton = screen.getByLabelText( /Combine Photos/ );
     fireEvent.press( combinePhotosButton );
@@ -92,9 +103,7 @@ describe( "GroupPhotosContainer", ( ) => {
       `GroupPhotos.${groupedPhotos[1].photos[0].image.uri}`,
     );
     fireEvent.press( firstPhotoCombinedPressable );
-    await waitOutDoubleTap( );
     fireEvent.press( secondPhotoCombinedPressable );
-    await waitOutDoubleTap( );
     // The combine button only exists while multiple photos are selected, so it
     // unmounts after the first combine resets the selection and must be
     // re-queried once a new selection brings it back.
@@ -111,12 +120,10 @@ describe( "GroupPhotosContainer", ( ) => {
       `GroupPhotos.${mockGroupedPhotos[0].photos[0].image.uri}`,
     );
     fireEvent.press( firstPhotoPressable );
-    await waitOutDoubleTap( );
     const secondPhotoPressable = screen.getByTestId(
       `GroupPhotos.${mockGroupedPhotos[1].photos[0].image.uri}`,
     );
     fireEvent.press( secondPhotoPressable );
-    await waitOutDoubleTap( );
 
     const combinePhotosButton = screen.getByLabelText( /Combine Photos/ );
     fireEvent.press( combinePhotosButton );

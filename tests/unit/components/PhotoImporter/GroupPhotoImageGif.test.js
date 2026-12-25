@@ -14,8 +14,8 @@ const renderCell = photo => render(
     style={CELL_STYLE}
     duplicateItem={jest.fn( )}
     removeItem={jest.fn( )}
-    selectObservationPhotos={jest.fn( )}
     separateItem={jest.fn( )}
+    toggleSelected={jest.fn( )}
   />,
 );
 
