@@ -134,6 +134,7 @@
 		TF1B2C3D4E5F60718293A4B6 /* TextFile.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = TextFile.m; path = iNaturalistReactNative/TextFile.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = ContinuedTask.m; path = iNaturalistReactNative/ContinuedTask.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ContinuedTask.h; path = iNaturalistReactNative/ContinuedTask.h; sourceTree = "<group>"; };
+		AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AppLogBatch.h; path = iNaturalistReactNative/AppLogBatch.h; sourceTree = "<group>"; };
 		PL1B2C3D4E5F60718293A4B6 /* PhotoLibraryChanges.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PhotoLibraryChanges.m; path = iNaturalistReactNative/PhotoLibraryChanges.m; sourceTree = "<group>"; };
 		AB1B2C3D4E5F60718293A4B6 /* AudioBirdId.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = AudioBirdId.m; path = iNaturalistReactNative/AudioBirdId.m; sourceTree = "<group>"; };
 		AB4BF6A1234567890ABCDEF0 /* audio_id.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = audio_id.onnx; path = iNaturalistReactNative/audio_id.onnx; sourceTree = "<group>"; };
@@ -189,6 +190,7 @@
 				TF1B2C3D4E5F60718293A4B6 /* TextFile.m */,
 				CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */,
 				CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */,
+				AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */,
 				PL1B2C3D4E5F60718293A4B6 /* PhotoLibraryChanges.m */,
 				AB1B2C3D4E5F60718293A4B6 /* AudioBirdId.m */,
 				AB4BF6A1234567890ABCDEF0 /* audio_id.onnx */,

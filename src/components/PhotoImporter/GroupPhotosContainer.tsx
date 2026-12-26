@@ -354,8 +354,15 @@ const GroupPhotosContainer = ( ) => {
     if ( removedAnyPhotos.current ) requestQueuedDeletionAlbumSync( );
   }, [] );
 
-  const removeObservations = ( observations: GroupedPhoto[] ) => {
-    const orderedPhotos = flattenAndOrderSelectedPhotos( observations );
+  // Removes one photo from its group, or everything in the given observations
+  // when no photo is given
+  const removeObservations = (
+    observations: GroupedPhoto[],
+    onlyPhoto?: NonNullable<GroupedPhoto["photos"]>[number],
+  ) => {
+    const orderedPhotos = onlyPhoto
+      ? [onlyPhoto]
+      : flattenAndOrderSelectedPhotos( observations );
     const removedPhotos = new Set( orderedPhotos );
 
     // Record the removed photos' device URIs instead of deleting them. An
@@ -453,7 +460,10 @@ const GroupPhotosContainer = ( ) => {
     ( item: GroupedPhoto ) => duplicateObservations( [item] ),
   );
   const removeItem = useStableCallback(
-    ( item: GroupedPhoto ) => removeObservations( [item] ),
+    (
+      item: GroupedPhoto,
+      photo?: NonNullable<GroupedPhoto["photos"]>[number],
+    ) => removeObservations( [item], photo ),
   );
   const clearSelection = useCallback( ( ) => setSelectedIndices( [] ), [] );
 

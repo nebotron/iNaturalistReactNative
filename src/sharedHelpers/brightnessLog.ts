@@ -11,7 +11,7 @@ const brightnessLog = createUrlKeyedFirebaseLog<number>( {
 } );
 
 // brightness is the ideal multiplier (1.0 = no change).
-export const saveBrightness = ( photoUrl: string, brightness: number ): Promise<void> => (
+export const saveBrightness = ( photoUrl: string, brightness: number ) => (
   brightnessLog.save( photoUrl, brightness )
 );
 

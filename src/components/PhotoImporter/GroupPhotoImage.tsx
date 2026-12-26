@@ -77,7 +77,8 @@ interface Props {
   isDuplicatingPhotos?: boolean;
   isSelected: boolean;
   item: Item;
-  removeItem: ( item: Item ) => void;
+  // Removes just the photo when given one, otherwise the whole item
+  removeItem: ( item: Item, photo?: PhotoItem ) => void;
   toggleSelected: ( item: Item ) => void;
   separateItem: ( item: Item ) => void;
   style?: ViewStyle;
@@ -183,7 +184,17 @@ const GroupPhotoImage = ( {
   if ( prevMediaKey !== mediaKey ) {
     setPrevMediaKey( mediaKey );
     setPhotoIndex( 0 );
+  } else if ( photoIndex > 0 && photoIndex >= photos.length ) {
+    // Removing the last page leaves the pager on the one before it. Without
+    // this, undoing that removal would bring back an index the pager isn't on.
+    setPhotoIndex( Math.max( photos.length - 1, 0 ) );
   }
+
+  // The photo the remove button acts on: the page in view. A sound's cell
+  // draws no photo, so there the button removes the whole item.
+  const currentPhoto = item.soundUri
+    ? undefined
+    : photos[photoIndex];
 
   // Still being copied out of the device library: the cell stands in for a
   // file the import hasn't written yet (see PhotoLibrary).
@@ -239,8 +250,10 @@ const GroupPhotoImage = ( {
         height={44}
         color={colors.white}
         backgroundColor={colors.warningRed}
-        accessibilityLabel={t( "Remove-Photos" )}
-        onPress={( ) => removeItem( item )}
+        accessibilityLabel={currentPhoto
+          ? t( "Delete-photo" )
+          : t( "Remove-Photos" )}
+        onPress={( ) => removeItem( item, currentPhoto )}
         testID={`GroupPhotos.remove.${mediaUri}`}
       />
     </View>
