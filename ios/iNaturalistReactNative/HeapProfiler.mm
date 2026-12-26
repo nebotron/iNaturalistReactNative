@@ -656,6 +656,27 @@ static NSArray *censusGroups( const std::vector<inat::HeapSnapshotGroup> &groups
   return out;
 }
 
+// The largest single objects, each with the chain of references holding it
+static NSArray *censusLargest( const std::vector<inat::HeapSnapshotLargest> &largest )
+{
+  NSMutableArray *out = [NSMutableArray arrayWithCapacity:largest.size()];
+  for ( const auto &item : largest ) {
+    std::string label = item.name.empty() ? item.type : item.type + " " + item.name;
+    std::string heldBy;
+    for ( const auto &holder : item.heldBy ) {
+      if ( !heldBy.empty() ) heldBy += " < ";
+      heldBy += holder;
+    }
+    // A name cut mid-character isn't valid UTF-8, which @( ) can't box
+    [out addObject:@{
+      @"name": [NSString stringWithUTF8String:label.c_str()] ?: @"?",
+      @"KB": @( item.selfSize / 1024 ),
+      @"heldBy": [NSString stringWithUTF8String:heldBy.c_str()] ?: @"?",
+    }];
+  }
+  return out;
+}
+
 // Counts every object in the JS heap by type and constructor, from a heap
 // snapshot summarized as it streams. The snapshot pauses JS for as long as it
 // takes (about a second per 100 MB of heap), so only on backgrounding.
@@ -685,6 +706,7 @@ static bool reportJsCensus( jsi::Runtime &rt, const std::string &contextJson )
     @"snapshotMB": @( round( summary.bytesRead / 10485.76 ) / 100 ),
     @"top": censusGroups( summary.top ),
     @"byType": censusGroups( summary.byType ),
+    @"largest": censusLargest( summary.largest ),
     @"footprintMB": @( footprintMB() ),
     @"screen": INatPowerCurrentScreen() ?: @"",
   } mutableCopy];

@@ -118,6 +118,11 @@ describe( "heapProfile", ( ) => {
     mockHeapMB = 250;
     appStateListener( "active" );
     appStateListener( "background" );
+    expect( profiler.census ).not.toHaveBeenCalled( );
+
+    mockHeapMB = 320;
+    appStateListener( "active" );
+    appStateListener( "background" );
     expect( profiler.census ).toHaveBeenCalledTimes( 1 );
     expect( profiler.census ).toHaveBeenCalledWith( expect.stringContaining( "background" ) );
     appStateListener( "active" );

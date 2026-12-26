@@ -16,7 +16,6 @@ describe( "useGestures", ( ) => {
       initialProps: {
         ...baseProps,
         onPanStart: jest.fn( ),
-        onResetAnimationEnd: jest.fn( ),
         cropPanContext: {
           imageWidth: 400, imageHeight: 300, viewportWidth: 300, viewportHeight: 300, cropSize: 300,
         },
@@ -28,7 +27,6 @@ describe( "useGestures", ( ) => {
       ...baseProps,
       center: { x: 150, y: 150 },
       onPanStart: jest.fn( ),
-      onResetAnimationEnd: jest.fn( ),
       cropPanContext: {
         imageWidth: 400, imageHeight: 300, viewportWidth: 300, viewportHeight: 300, cropSize: 300,
       },

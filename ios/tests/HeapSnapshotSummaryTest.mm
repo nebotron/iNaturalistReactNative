@@ -82,6 +82,82 @@ static void testNotableNamesKeptPastTheTop( void )
   CHECK( find( summary, "object", "WeakMap" ), "WeakMap left out" );
 }
 
+// node 0 the root; 1 "Cache" held by the root's appCache; 2 "Uint8Array" held
+// by Cache.pixels; 3 a 2 MB buffer held weakly by the root, then by 2; 4 and 5
+// hold each other and nothing holds them; 5 is 3 MB, in 4's slot 7. 6 is a 1.5
+// MB string. Edges are in node order.
+static const char *kHeld = R"json({"snapshot":{"meta":{
+  "node_fields":["type","name","id","self_size","edge_count","trace_node_id","detachedness"],
+  "node_types":[["hidden","object","string","native"],"string","number"],
+  "edge_fields":["type","name_or_index","to_node"],
+  "edge_types":[["context","element","property","internal","weak"],"string_or_number","node"]},
+  "node_count":7,"edge_count":7},
+"nodes":[0,1,1,0,3,0,0, 1,2,3,48,1,0,0, 1,3,5,48,1,0,0, 3,4,7,2097152,0,0,0,
+  1,5,9,48,1,0,0, 3,4,11,3145728,1,0,0, 2,9,13,1572864,0,0,0],
+"edges":[4,10,21, 2,6,7, 1,0,42, 2,7,14, 3,8,21, 1,7,35, 2,6,28],
+"trace_function_infos":[],"trace_tree":[],"samples":[],"locations":[],
+"strings":["","(root)","Cache","Uint8Array","JSArrayBufferData","Loop","appCache","pixels",
+  "backingStore","private contents","weakly"]})json";
+
+static std::string joined( const std::vector<std::string> &parts )
+{
+  std::string out;
+  for ( const auto &part : parts ) out += ( out.empty() ? "" : " < " ) + part;
+  return out;
+}
+
+static void testNamesWhatHoldsTheLargest( size_t chunk )
+{
+  inat::HeapSnapshotSummary summary = summarize( kHeld, chunk );
+  CHECK( summary.ok, "not ok, chunk %zu", chunk );
+  CHECK( summary.largest.size() == 3, "%zu large objects", summary.largest.size() );
+  if ( summary.largest.size() != 3 ) return;
+  // A loop nothing holds ends rather than going round
+  CHECK( summary.largest[0].selfSize == 3145728, "largest not first" );
+  CHECK( joined( summary.largest[0].heldBy ) == "object Loop[7]",
+         "loop: %s", joined( summary.largest[0].heldBy ).c_str() );
+  // The weak reference, though first, isn't what holds it
+  CHECK( summary.largest[1].name == "JSArrayBufferData", "buffer not named" );
+  CHECK( joined( summary.largest[1].heldBy )
+         == "object Uint8Array.backingStore < object Cache.pixels < hidden (root).appCache",
+         "chain: %s", joined( summary.largest[1].heldBy ).c_str() );
+  // Strings are never named by what they say
+  CHECK( summary.largest[2].type == "string" && summary.largest[2].name.empty(),
+         "string contents named" );
+  CHECK( joined( summary.largest[2].heldBy ) == "hidden (root)[0]", "string's holder wrong" );
+}
+
+static void testPrefersAHolderReachedFromTheRoot( void )
+{
+  // Node 1 (unreached) holds the buffer first; node 3, held by the root, after
+  std::string json = R"({"snapshot":{"meta":{
+    "node_fields":["type","name","id","self_size","edge_count"],
+    "node_types":[["object"]],"edge_fields":["type","name_or_index","to_node"],
+    "edge_types":[["property"]]}},
+  "nodes":[0,0,1,0,1, 0,1,3,8,1, 0,2,5,2000000,0, 0,3,7,8,1],
+  "edges":[0,4,15, 0,4,10, 0,4,10],
+  "strings":["root","Orphan","Data","Owner","x"]})";
+  inat::HeapSnapshotSummary summary = summarize( json, 4096 );
+  CHECK( summary.ok && summary.largest.size() == 1, "not ok" );
+  if ( summary.largest.size() != 1 ) return;
+  CHECK( joined( summary.largest[0].heldBy ) == "object Owner.x < object root.x",
+         "chain: %s", joined( summary.largest[0].heldBy ).c_str() );
+}
+
+static void testBadEdgesAreIgnored( void )
+{
+  // Edges past the nodes there are, and targets past the end
+  std::string json = R"({"snapshot":{"meta":{
+    "node_fields":["type","name","id","self_size","edge_count"],
+    "node_types":[["object"]],"edge_fields":["type","name_or_index","to_node"],
+    "edge_types":[["property"]]}},
+  "nodes":[0,0,1,0,1, 0,1,3,2000000,0],
+  "edges":[0,0,500, 0,0,5, 0,0,5],"strings":["root","Data"]})";
+  inat::HeapSnapshotSummary summary = summarize( json, 1 );
+  CHECK( summary.ok && summary.largest.size() == 1, "not ok" );
+  CHECK( summary.largest.size() == 1 && summary.largest[0].heldBy.empty(), "held by a bad edge" );
+}
+
 static void testMalformedIsNotOk( void )
 {
   std::string json = kSnapshot;
@@ -97,6 +173,10 @@ int main( void )
     testGroupsByTypeAndName( 1 );
     testGroupsByTypeAndName( 3 );
     testNotableNamesKeptPastTheTop( );
+    testNamesWhatHoldsTheLargest( 1 << 16 );
+    testNamesWhatHoldsTheLargest( 1 );
+    testPrefersAHolderReachedFromTheRoot( );
+    testBadEdgesAreIgnored( );
     testMalformedIsNotOk( );
   }
   if ( failures ) {
