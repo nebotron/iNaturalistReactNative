@@ -371,6 +371,33 @@ describe( "MyObservations upload queue", ( ) => {
     await waitForUploadStateReset( );
   } );
 
+  it( "uploads an observation whose arrow is tapped just after a batch finishes", async ( ) => {
+    inatjs.observations.create.mockImplementation(
+      params => Promise.resolve( successfulCreateResponse( params.observation.uuid ) ),
+    );
+    await startUploadsViaSyncButton( );
+    await waitFor( ( ) => {
+      expect( useStore.getState( ).uploadStatus ).toEqual( "complete" );
+    } );
+
+    const late = uploadableObservation( "2024-05-04" );
+    await act( async ( ) => {
+      safeRealmWrite( global.mockRealms[__filename], ( ) => {
+        global.mockRealms[__filename].create( "Observation", late );
+      }, "writing a late observation for MyObservationsUploadQueue integration test" );
+    } );
+    const arrow = await screen.findByTestId( `UploadIcon.start.${late.uuid}` );
+    // Still within the few seconds the finished batch is shown for
+    expect( useStore.getState( ).uploadStatus ).toEqual( "complete" );
+    fireEvent.press( arrow );
+
+    await waitFor( ( ) => {
+      expect( inatjs.observations.create.mock.calls.map( ( [params] ) => params.observation.uuid ) )
+        .toContain( late.uuid );
+    } );
+    await waitForUploadStateReset( );
+  } );
+
   it( "lists observations sync skipped first, saying what each is missing", async ( ) => {
     // Created first, so the default order puts them at the bottom
     const incomplete = [
