@@ -13,10 +13,10 @@ import React, {
   useCallback, useMemo, useRef, useState,
 } from "react";
 import type { AccessibilityActionEvent } from "react-native";
-import { Alert } from "react-native";
 import type { RealmObservation } from "realmModels/types";
 import type { UserPojo } from "realmModels/User";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import showApiErrorAlert from "sharedHelpers/showApiErrorAlert";
 import {
   useAuthenticatedMutation,
   useTranslation,
@@ -39,15 +39,6 @@ interface FaveParams {
   justUploaded: boolean;
 }
 
-interface FaveError {
-  json?: {
-    error?: unknown;
-    errors?: { message?: unknown }[];
-  };
-  message?: string;
-  status?: number;
-}
-
 const callFaveApi = (
   apiFn: typeof faveObservation | typeof unfaveObservation,
   { uuid, justUploaded }: FaveParams,
@@ -55,19 +46,6 @@ const callFaveApi = (
 ) => ( justUploaded
   ? withRetry( ( ) => apiFn( { uuid }, optsWithAuth ), { alsoRetryStatuses: [404] } )
   : apiFn( { uuid }, optsWithAuth ) );
-
-// handleError JSON-parses API error messages, so a message can be a string, an
-// array, or a nested object like { error: "..." } or { errors: { base: [...] } }.
-// Collect the strings so the alert never shows "[object Object]".
-const apiErrorText = ( value: unknown ): string => {
-  if ( value === null || value === undefined ) return "";
-  if ( typeof value === "string" ) return value;
-  if ( typeof value === "number" || typeof value === "boolean" ) return String( value );
-  const parts = Array.isArray( value )
-    ? value.map( apiErrorText )
-    : Object.values( value ).map( apiErrorText );
-  return parts.filter( Boolean ).join( "; " );
-};
 
 interface Props {
   observation: {
@@ -144,26 +122,6 @@ const FaveButton = ( {
     setIsFavedState( faved );
   }, [] );
 
-  const showErrorAlert = ( error: FaveError ) => {
-    let msg = apiErrorText( error?.json?.errors?.map( err => err?.message ) )
-      || apiErrorText( error?.json?.error );
-    if ( error?.status === 401 ) {
-      msg = t( "You-need-log-in-to-do-that" );
-    } else if ( error?.status === 429 ) {
-      msg = t( "Connection-problem-Please-try-again-later" );
-    } else if ( !msg ) {
-      msg = error?.message?.match( /Network request failed/ )
-        ? t( "Connection-problem-Please-try-again-later" )
-        : t( "Something-went-wrong" );
-    }
-    Alert.alert(
-      t( "Error-title" ),
-      msg,
-      [{ text: t( "OK" ) }],
-      { cancelable: true },
-    );
-  };
-
   // Mirrors the fave state onto the local Realm record. This has to happen for
   // uploaded observations too, not just unuploaded ones: nothing else refreshes
   // votes when faving from a list (e.g. the MyObservations grid), so without it
@@ -212,7 +170,7 @@ const FaveButton = ( {
       },
       onError: error => {
         requestInFlightRef.current = false;
-        showErrorAlert( error );
+        showApiErrorAlert( error, t );
         setIsFaved( true );
         writeLocalFave( true );
         setLoading( false );
@@ -230,7 +188,7 @@ const FaveButton = ( {
       },
       onError: error => {
         requestInFlightRef.current = false;
-        showErrorAlert( error );
+        showApiErrorAlert( error, t );
         // Can't be a super-fave without being a fave
         clearSuperFave( uuid );
         setIsFaved( false );

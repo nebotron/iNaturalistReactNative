@@ -10,6 +10,7 @@ class Annotation extends Realm.Object {
     uuid: true,
     controlled_attribute_id: true,
     controlled_value_id: true,
+    user_id: true,
   };
 
   _synced_at?: Date;
@@ -41,6 +42,8 @@ class Annotation extends Realm.Object {
       uuid: apiAnnotation.uuid,
       controlled_attribute_id: apiAnnotation.controlled_attribute_id,
       controlled_value_id: apiAnnotation.controlled_value_id,
+      // Who added it. Not saved, as only other people's observations need it
+      user_id: apiAnnotation.user_id,
       _synced_at: new Date( ),
     };
   }
