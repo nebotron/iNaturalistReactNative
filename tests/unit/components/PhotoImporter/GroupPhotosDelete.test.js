@@ -151,6 +151,65 @@ describe( "GroupPhotos delete syncs to device", ( ) => {
     expect( mockDispatch ).not.toHaveBeenCalled( );
   } );
 
+  describe( "in a group of photos", ( ) => {
+    const makePhoto = n => ( {
+      image: { uri: `file:///local_${n}.jpg` },
+      originalDevicePhotoUri: `ph://DEVICE-${n}`,
+    } );
+    const removeButton = ( ) => screen.getByTestId( "GroupPhotos.remove.file:///local_1.jpg" );
+    const groupedUris = ( ) => useStore.getState( ).groupedPhotos
+      .map( group => group.photos.map( photo => photo.image.uri ) );
+    const swipeToPage = index => fireEvent(
+      screen.getByTestId( "GroupPhotos.carousel.file:///local_1.jpg" ),
+      "momentumScrollEnd",
+      {
+        nativeEvent: {
+          contentOffset: { x: index * 200, y: 0 },
+          contentSize: { width: 600, height: 200 },
+          layoutMeasurement: { width: 200, height: 200 },
+        },
+      },
+    );
+
+    const renderGroup = ( ) => {
+      useStore.setState( {
+        groupedPhotos: [{ photos: [makePhoto( 1 ), makePhoto( 2 ), makePhoto( 3 )] }],
+      } );
+      renderComponent( <GroupPhotosContainer /> );
+    };
+
+    it( "removes only the first photo before any swipe", ( ) => {
+      renderGroup( );
+      fireEvent.press( removeButton( ) );
+
+      expect( groupedUris( ) ).toEqual( [["file:///local_2.jpg", "file:///local_3.jpg"]] );
+      expect( getRemovedGroupPhotoUris( ) ).toEqual( ["ph://DEVICE-1"] );
+      expect( mockDispatch ).not.toHaveBeenCalled( );
+    } );
+
+    it( "removes only the photo swiped to", ( ) => {
+      renderGroup( );
+      swipeToPage( 1 );
+      fireEvent.press( removeButton( ) );
+
+      expect( groupedUris( ) ).toEqual( [["file:///local_1.jpg", "file:///local_3.jpg"]] );
+      expect( getRemovedGroupPhotoUris( ) ).toEqual( ["ph://DEVICE-2"] );
+    } );
+
+    it( "acts on the page left in view after the last photo is removed and restored", ( ) => {
+      renderGroup( );
+      swipeToPage( 2 );
+      fireEvent.press( removeButton( ) );
+      expect( groupedUris( ) ).toEqual( [["file:///local_1.jpg", "file:///local_2.jpg"]] );
+
+      fireEvent.press( screen.getByTestId( "GroupPhotos.undo" ) );
+      expect( groupedUris( )[0] ).toHaveLength( 3 );
+
+      fireEvent.press( removeButton( ) );
+      expect( groupedUris( ) ).toEqual( [["file:///local_1.jpg", "file:///local_3.jpg"]] );
+    } );
+  } );
+
   // Removing a photo is a decision about the photo, not about the import, so
   // abandoning the import leaves it recorded for the imported album.
   it( "keeps the removed photo's device URI after discarding the import", async ( ) => {
