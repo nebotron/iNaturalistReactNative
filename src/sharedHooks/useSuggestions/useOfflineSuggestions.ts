@@ -2,6 +2,7 @@ import { RealmContext } from "providers/contexts";
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type Realm from "realm";
@@ -51,7 +52,7 @@ export const predictOffline = async ( {
     // eslint-disable-next-line prefer-destructuring
     commonAncestor = result.commonAncestor;
   } catch ( predictImageError ) {
-    logger.error( "Error predicting image offline", predictImageError );
+    logger.errorWithExtra( "Error predicting image offline", predictImageError, { photoUri } );
     throw predictImageError;
   }
   // similar to what we're doing in the AICamera to get iconic taxon name,
@@ -103,6 +104,8 @@ export const predictOffline = async ( {
   return returnValue;
 };
 
+const NO_SUGGESTIONS: OfflineSuggestionsResponse = { results: [], commonAncestor: undefined };
+
 const useOfflineSuggestions = (
   photoUri: string,
   options: {
@@ -120,19 +123,25 @@ const useOfflineSuggestions = (
   refetchOfflineSuggestions: () => void;
 } => {
   const realm = useRealm( );
-  const [offlineSuggestions, setOfflineSuggestions] = useState<{
-    results: UseSuggestionsOfflineSuggestion[];
-    commonAncestor?: UseSuggestionsOfflineSuggestion;
-  }>( { results: [], commonAncestor: undefined } );
-  const [error, setError] = useState( null );
+  const [offlineSuggestions, setOfflineSuggestions]
+    = useState<OfflineSuggestionsResponse>( NO_SUGGESTIONS );
 
   const {
     onFetchError, onFetched, latitude, longitude, tryOfflineSuggestions,
   } = options;
 
+  const cacheKey = photoUri
+    ? offlineSuggestionsCacheKey( photoUri, latitude, longitude )
+    : null;
+  // A prediction can finish after another photo was picked (a remote photo is
+  // downloaded first), and its result isn't for the photo on screen
+  const currentCacheKeyRef = useRef( cacheKey );
+  useEffect( ( ) => {
+    currentCacheKeyRef.current = cacheKey;
+  }, [cacheKey] );
+
   const fetchOfflineSuggestions = useCallback( async () => {
-    if ( !photoUri ) return;
-    const cacheKey = offlineSuggestionsCacheKey( photoUri, latitude, longitude );
+    if ( !cacheKey ) return;
     // Running the on-device model is expensive, so avoid re-running it for a
     // photo (+ location) we've already scanned, even across app restarts.
     const cachedSuggestions = getCachedSuggestions<OfflineSuggestionsResponse>( cacheKey );
@@ -152,22 +161,24 @@ const useOfflineSuggestions = (
         return;
       }
       setCachedSuggestions( cacheKey, suggestions );
+      if ( currentCacheKeyRef.current !== cacheKey ) return;
       setOfflineSuggestions( suggestions );
       onFetched( { isOnline: false } );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch ( predictOfflineError: any ) {
+    } catch {
+      // predictOffline logs a failed prediction. The screen still has the online
+      // suggestions, so a failure here only leaves this photo without offline
+      // ones; throwing it while rendering took the whole app down.
+      if ( currentCacheKeyRef.current !== cacheKey ) return;
+      setOfflineSuggestions( NO_SUGGESTIONS );
       onFetchError( { isOnline: false } );
-      setError( predictOfflineError );
     }
-  }, [latitude, longitude, onFetchError, onFetched, photoUri, realm] );
+  }, [cacheKey, latitude, longitude, onFetchError, onFetched, photoUri, realm] );
 
   useEffect( ( ) => {
     if ( tryOfflineSuggestions ) {
       fetchOfflineSuggestions();
     }
   }, [fetchOfflineSuggestions, tryOfflineSuggestions] );
-
-  if ( error ) throw error;
 
   return {
     offlineSuggestions,
