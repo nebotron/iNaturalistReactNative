@@ -12,7 +12,6 @@ import type {
   TapGestureHandlerEventPayload,
 } from "react-native-gesture-handler";
 import type {
-  AnimatableValue,
   AnimateProps,
   SharedValue,
 } from "react-native-reanimated";
@@ -55,26 +54,6 @@ export type ProgrammaticZoomCallback = ( event: {
 
 type OnDoubleTapCallback = ( zoomType: ZOOM_TYPE ) => void;
 type OnProgrammaticZoomCallback = ( zoomType: ZOOM_TYPE ) => void;
-
-export enum ANIMATION_VALUE {
-  SCALE = "SCALE",
-  FOCAL_X = "FOCAL_X",
-  FOCAL_Y = "FOCAL_Y",
-  TRANSLATE_X = "TRANSLATE_X",
-  TRANSLATE_Y = "TRANSLATE_Y",
-}
-
-export type OnResetAnimationEndCallback = (
-  finished?: boolean,
-  values?: Record<
-    ANIMATION_VALUE,
-    {
-      lastValue: number;
-      finished?: boolean;
-      current?: AnimatableValue;
-    }
-  >
-) => void;
 
 interface ZoomProps {
   /**
@@ -163,13 +142,6 @@ interface ZoomProps {
    */
   onProgrammaticZoom?: OnProgrammaticZoomCallback;
   /**
-   * A callback triggered upon the completion of the reset animation. It accepts two parameters: finished and values.
-   * The finished parameter evaluates to true if all animation values have successfully completed the reset animation;
-   * otherwise, it is false, indicating interruption by another gesture or unforeseen circumstances.
-   * The values parameter provides additional detailed information for each animation value.
-   */
-  onResetAnimationEnd?: OnResetAnimationEndCallback;
-  /**
    * When set, panning is clamped so the crop frame can reach every image edge.
    */
   cropPanContext?: CropPanContext;
@@ -255,7 +227,6 @@ export type ZoomableUseGesturesProps = Pick<
     | "onSingleTap"
     | "onDoubleTap"
     | "onProgrammaticZoom"
-    | "onResetAnimationEnd"
     | "cropPanContext"
     | "onSwipeToClose"
     | "gestureLock"

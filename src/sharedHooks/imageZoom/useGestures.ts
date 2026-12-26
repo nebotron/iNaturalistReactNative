@@ -35,9 +35,7 @@ import type {
   ZoomableUseGesturesProps,
 } from "./types";
 import { DOUBLE_TAP_MAX_DELAY_MS } from "./constants";
-import { ANIMATION_VALUE, ZOOM_TYPE } from "./types";
-import { useAnimationEnd } from "./useAnimationEnd";
-import { useInteractionId } from "./useInteractionId";
+import { ZOOM_TYPE } from "./types";
 import { usePanGestureCount } from "./usePanGestureCount";
 import { clamp } from "./utils/clamp";
 import { limits } from "./utils/limits";
@@ -58,6 +56,41 @@ interface JsHandlers {
   onProgrammaticZoom: NonNullable<ZoomableUseGesturesProps["onProgrammaticZoom"]>;
   onSwipeToClose?: ZoomableUseGesturesProps["onSwipeToClose"];
 }
+
+// Where the photo and fingers were when the current pan or pinch began. One
+// shared value for all of it: each shared value costs about a kilobyte or more
+// of JS heap, this is mounted by every pinchable photo tile, and a value apiece
+// made most of the 23 a tile had (32,070 shared values were alive in one
+// Explore session, Dec 25). Nothing draws from it, so the worklets change its
+// fields in place, which notifies nobody.
+interface GestureStart {
+  panOwnsTouch: boolean;
+  pinchOwnsTouch: boolean;
+  scale: number;
+  focalX: number;
+  focalY: number;
+  translateX: number;
+  translateY: number;
+  // The pinch's centroid, finger count and reported scale when it was anchored
+  centroidX: number;
+  centroidY: number;
+  pointers: number;
+  eventScale: number;
+}
+
+const GESTURE_START: GestureStart = {
+  panOwnsTouch: false,
+  pinchOwnsTouch: false,
+  scale: 1,
+  focalX: 0,
+  focalY: 0,
+  translateX: 0,
+  translateY: 0,
+  centroidX: 0,
+  centroidY: 0,
+  pointers: 0,
+  eventScale: 1,
+};
 
 // An x/y pair of shared values that is the same object on every render
 const useXYSharedValue = ( ) => {
@@ -104,7 +137,6 @@ export const useGestures = ( {
   onSingleTap = () => {},
   onDoubleTap = () => {},
   onProgrammaticZoom = () => {},
-  onResetAnimationEnd,
   cropPanContext: cropPanContextProp,
   onSwipeToClose,
   gestureLock,
@@ -113,15 +145,10 @@ export const useGestures = ( {
   const isPinching = useRef( false );
   const { isPanning, startPan, endPan } = usePanGestureCount();
 
-  const savedScale = useSharedValue( 1 );
+  const gestureStart = useSharedValue( ( ) => ( { ...GESTURE_START } ) );
   const internalScaleValue = useSharedValue( 1 );
   const scale = scaleValue ?? internalScaleValue;
-  const initialFocal = useXYSharedValue( );
-  const pinchPointers = useSharedValue( 0 );
-  const pinchBaseEventScale = useSharedValue( 1 );
-  const savedFocal = useXYSharedValue( );
   const focal = useXYSharedValue( );
-  const savedTranslate = useXYSharedValue( );
   const translate = useXYSharedValue( );
   // Read by the worklets below, so kept the same object while its numbers are:
   // a new one each render would rebuild every gesture.
@@ -134,79 +161,31 @@ export const useGestures = ( {
   // from releasing the winner's claim.
   const panLockOwner = useGestureLockOwner( gestureLock );
   const pinchLockOwner = useGestureLockOwner( gestureLock );
-  const panOwnsTouch = useSharedValue( false );
-  const pinchOwnsTouch = useSharedValue( false );
-
-  const { getInteractionId, updateInteractionId } = useInteractionId();
-  const { onAnimationEnd } = useAnimationEnd( onResetAnimationEnd );
 
   // onDone (a JS function) runs once the zoom-out finishes.
   const reset = useCallback( ( onDone?: () => void ) => {
     "worklet";
 
-    const interactionId = getInteractionId();
+    gestureStart.modify( start => {
+      "worklet";
 
-    savedScale.value = 1;
-    const lastScaleValue = scale.value;
-    scale.value = withTiming( 1, withTimingConfig, ( ...args ) => {
-      onAnimationEnd(
-        interactionId,
-        ANIMATION_VALUE.SCALE,
-        lastScaleValue,
-        ...args,
-      );
+      start.scale = 1;
+      start.focalX = 0;
+      start.focalY = 0;
+      start.translateX = 0;
+      start.translateY = 0;
+      start.centroidX = 0;
+      start.centroidY = 0;
+      return start;
+    }, false );
+    scale.value = withTiming( 1, withTimingConfig, ( ) => {
       if ( onDone ) runOnJS( onDone )();
     } );
-    initialFocal.x.value = 0;
-    initialFocal.y.value = 0;
-    savedFocal.x.value = 0;
-    savedFocal.y.value = 0;
-    const lastFocalXValue = focal.x.value;
-    focal.x.value = withTiming( 0, withTimingConfig, ( ...args ) => onAnimationEnd(
-      interactionId,
-      ANIMATION_VALUE.FOCAL_X,
-      lastFocalXValue,
-      ...args,
-    ) );
-    const lastFocalYValue = focal.y.value;
-    focal.y.value = withTiming( 0, withTimingConfig, ( ...args ) => onAnimationEnd(
-      interactionId,
-      ANIMATION_VALUE.FOCAL_Y,
-      lastFocalYValue,
-      ...args,
-    ) );
-    savedTranslate.x.value = 0;
-    savedTranslate.y.value = 0;
-    const lastTranslateXValue = translate.x.value;
-    translate.x.value = withTiming( 0, withTimingConfig, ( ...args ) => onAnimationEnd(
-      interactionId,
-      ANIMATION_VALUE.TRANSLATE_X,
-      lastTranslateXValue,
-      ...args,
-    ) );
-    const lastTranslateYValue = translate.y.value;
-    translate.y.value = withTiming( 0, withTimingConfig, ( ...args ) => onAnimationEnd(
-      interactionId,
-      ANIMATION_VALUE.TRANSLATE_Y,
-      lastTranslateYValue,
-      ...args,
-    ) );
-  }, [
-    savedScale,
-    scale,
-    initialFocal.x,
-    initialFocal.y,
-    savedFocal.x,
-    savedFocal.y,
-    focal.x,
-    focal.y,
-    savedTranslate.x,
-    savedTranslate.y,
-    translate.x,
-    translate.y,
-    getInteractionId,
-    onAnimationEnd,
-  ] );
+    focal.x.value = withTiming( 0, withTimingConfig );
+    focal.y.value = withTiming( 0, withTimingConfig );
+    translate.x.value = withTiming( 0, withTimingConfig );
+    translate.y.value = withTiming( 0, withTimingConfig );
+  }, [focal, gestureStart, scale, translate] );
 
   const moveIntoView = useCallback( () => {
     "worklet";
@@ -280,28 +259,22 @@ export const useGestures = ( {
   const applyTransform = useCallback( ( transform: ImageZoomTransform ) => {
     "worklet";
 
-    savedScale.value = transform.scale;
+    gestureStart.modify( start => {
+      "worklet";
+
+      start.scale = transform.scale;
+      start.focalX = transform.focalX;
+      start.focalY = transform.focalY;
+      start.translateX = transform.translateX;
+      start.translateY = transform.translateY;
+      return start;
+    }, false );
     scale.value = transform.scale;
-    savedFocal.x.value = transform.focalX;
-    savedFocal.y.value = transform.focalY;
     focal.x.value = transform.focalX;
     focal.y.value = transform.focalY;
-    savedTranslate.x.value = transform.translateX;
-    savedTranslate.y.value = transform.translateY;
     translate.x.value = transform.translateX;
     translate.y.value = transform.translateY;
-  }, [
-    focal.x,
-    focal.y,
-    savedFocal.x,
-    savedFocal.y,
-    savedScale,
-    savedTranslate.x,
-    savedTranslate.y,
-    scale,
-    translate.x,
-    translate.y,
-  ] );
+  }, [focal, gestureStart, scale, translate] );
 
   // The JS handlers below change every render (they close over props), and
   // the gestures call them through runOnJS. Calling them through these stable
@@ -351,7 +324,6 @@ export const useGestures = ( {
     if ( !isInteracting.current ) {
       isInteracting.current = true;
       onInteractionStart?.();
-      updateInteractionId();
     }
   };
 
@@ -476,16 +448,18 @@ export const useGestures = ( {
         }
       } )
       .onStart( event => {
-        panOwnsTouch.value = claimGestureLock( gestureLock, panLockOwner );
-        if ( !panOwnsTouch.value ) return;
+        const start = gestureStart.value;
+        start.panOwnsTouch = claimGestureLock( gestureLock, panLockOwner );
+        if ( !start.panOwnsTouch ) return;
         runOnJS( panStarted )( event );
-        savedTranslate.x.value = translate.x.value;
-        savedTranslate.y.value = translate.y.value;
+        start.translateX = translate.x.value;
+        start.translateY = translate.y.value;
       } )
       .onUpdate( event => {
-        if ( !panOwnsTouch.value ) return;
-        const desiredX = savedTranslate.x.value + event.translationX;
-        const desiredY = savedTranslate.y.value + event.translationY;
+        const start = gestureStart.value;
+        if ( !start.panOwnsTouch ) return;
+        const desiredX = start.translateX + event.translationX;
+        const desiredY = start.translateY + event.translationY;
         if ( cropPanContext ) {
           const panLimits = computeCropPanTranslateLimits( cropPanContext, {
             scale: scale.value,
@@ -510,7 +484,7 @@ export const useGestures = ( {
         }
       } )
       .onEnd( ( event, success ) => {
-        if ( !panOwnsTouch.value ) return;
+        if ( !gestureStart.value.panOwnsTouch ) return;
         const {
           leftLimit,
           rightLimit,
@@ -531,8 +505,9 @@ export const useGestures = ( {
         runOnJS( panEnded )( event, success );
       } )
       .onFinalize( ( ) => {
-        if ( !panOwnsTouch.value ) return;
-        panOwnsTouch.value = false;
+        const start = gestureStart.value;
+        if ( !start.panOwnsTouch ) return;
+        start.panOwnsTouch = false;
         releaseGestureLock( gestureLock, panLockOwner );
       } );
 
@@ -547,36 +522,38 @@ export const useGestures = ( {
     const pinchGesture = Gesture.Pinch()
       .enabled( isPinchEnabled )
       .onStart( event => {
-        pinchOwnsTouch.value = claimGestureLock( gestureLock, pinchLockOwner );
-        if ( !pinchOwnsTouch.value ) return;
+        const start = gestureStart.value;
+        start.pinchOwnsTouch = claimGestureLock( gestureLock, pinchLockOwner );
+        if ( !start.pinchOwnsTouch ) return;
         runOnJS( pinchStarted )( event );
-        savedScale.value = scale.value;
-        savedFocal.x.value = focal.x.value;
-        savedFocal.y.value = focal.y.value;
-        savedTranslate.x.value = translate.x.value;
-        savedTranslate.y.value = translate.y.value;
-        initialFocal.x.value = event.focalX;
-        initialFocal.y.value = event.focalY;
-        pinchPointers.value = event.numberOfPointers;
-        pinchBaseEventScale.value = 1;
+        start.scale = scale.value;
+        start.focalX = focal.x.value;
+        start.focalY = focal.y.value;
+        start.translateX = translate.x.value;
+        start.translateY = translate.y.value;
+        start.centroidX = event.focalX;
+        start.centroidY = event.focalY;
+        start.pointers = event.numberOfPointers;
+        start.eventScale = 1;
       } )
       .onUpdate( event => {
-        if ( !pinchOwnsTouch.value ) return;
-        if ( event.numberOfPointers !== pinchPointers.value ) {
+        const start = gestureStart.value;
+        if ( !start.pinchOwnsTouch ) return;
+        if ( event.numberOfPointers !== start.pointers ) {
           // When a finger is added or lifted the reported centroid jumps to the
           // centroid of the new finger set, so re-anchor the pinch at the
           // current transform instead of letting the pin-to-centroid math yank
           // the image (most visible on release, when fingers rarely lift in the
           // same frame).
-          pinchPointers.value = event.numberOfPointers;
-          pinchBaseEventScale.value = event.scale;
-          savedScale.value = scale.value;
-          savedFocal.x.value = focal.x.value;
-          savedFocal.y.value = focal.y.value;
-          savedTranslate.x.value = translate.x.value;
-          savedTranslate.y.value = translate.y.value;
-          initialFocal.x.value = event.focalX;
-          initialFocal.y.value = event.focalY;
+          start.pointers = event.numberOfPointers;
+          start.eventScale = event.scale;
+          start.scale = scale.value;
+          start.focalX = focal.x.value;
+          start.focalY = focal.y.value;
+          start.translateX = translate.x.value;
+          start.translateY = translate.y.value;
+          start.centroidX = event.focalX;
+          start.centroidY = event.focalY;
         }
         // In a crop context, never let the crop square grow past the image's
         // larger dimension: floor the zoom-out at the scale where the crop spans
@@ -585,19 +562,19 @@ export const useGestures = ( {
           ? Math.max( minScale, computeCropMinScale( cropPanContext ) )
           : minScale;
         const newScale = clamp(
-          savedScale.value * ( event.scale / pinchBaseEventScale.value ),
+          start.scale * ( event.scale / start.eventScale ),
           effectiveMinScale,
           maxScale,
         );
-        const ratio = newScale / savedScale.value;
+        const ratio = newScale / start.scale;
         scale.value = newScale;
 
         // Total offset ( translate + focal ) at the start of the pinch.
-        const total0X = savedTranslate.x.value + savedFocal.x.value;
-        const total0Y = savedTranslate.y.value + savedFocal.y.value;
+        const total0X = start.translateX + start.focalX;
+        const total0Y = start.translateY + start.focalY;
         // Start and current centroid positions, relative to the view center.
-        const startFocalX = initialFocal.x.value - centerX;
-        const startFocalY = initialFocal.y.value - centerY;
+        const startFocalX = start.centroidX - centerX;
+        const startFocalY = start.centroidY - centerY;
         const currentFocalX = event.focalX - centerX;
         const currentFocalY = event.focalY - centerY;
 
@@ -609,8 +586,8 @@ export const useGestures = ( {
         if ( cropPanContext ) {
           const panLimits = computeCropPanTranslateLimits( cropPanContext, {
             scale: newScale,
-            translateX: savedTranslate.x.value,
-            translateY: savedTranslate.y.value,
+            translateX: start.translateX,
+            translateY: start.translateY,
             focalX: focal.x.value,
             focalY: focal.y.value,
           } );
@@ -618,24 +595,25 @@ export const useGestures = ( {
             totalNewX,
             panLimits.minTotalTranslateX,
             panLimits.maxTotalTranslateX,
-          ) - savedTranslate.x.value;
+          ) - start.translateX;
           focal.y.value = clamp(
             totalNewY,
             panLimits.minTotalTranslateY,
             panLimits.maxTotalTranslateY,
-          ) - savedTranslate.y.value;
+          ) - start.translateY;
         } else {
-          focal.x.value = totalNewX - savedTranslate.x.value;
-          focal.y.value = totalNewY - savedTranslate.y.value;
+          focal.x.value = totalNewX - start.translateX;
+          focal.y.value = totalNewY - start.translateY;
         }
       } )
       .onEnd( ( ...args ) => {
-        if ( !pinchOwnsTouch.value ) return;
+        if ( !gestureStart.value.pinchOwnsTouch ) return;
         runOnJS( pinchEnded )( ...args );
       } )
       .onFinalize( ( ) => {
-        if ( !pinchOwnsTouch.value ) return;
-        pinchOwnsTouch.value = false;
+        const start = gestureStart.value;
+        if ( !start.pinchOwnsTouch ) return;
+        start.pinchOwnsTouch = false;
         releaseGestureLock( gestureLock, pinchLockOwner );
       } );
 
@@ -669,7 +647,7 @@ export const useGestures = ( {
             focalX = clamped.focalX - translate.x.value;
             focalY = clamped.focalY - translate.y.value;
           }
-          savedScale.value = doubleTapScale;
+          gestureStart.value.scale = doubleTapScale;
           scale.value = withTiming( doubleTapScale, withTimingConfig, finished => {
             if ( finished ) runOnJS( interactionEnded )();
           } );
@@ -681,14 +659,14 @@ export const useGestures = ( {
         }
       } );
 
-    const singleTapGesture = Gesture.Tap()
-      .enabled( isSingleTapEnabled )
-      .numberOfTaps( 1 )
-      .maxDistance( 24 )
-      .onStart( event => {
-        runOnJS( singleTap )( event );
-      } );
-
+    const singleTapGesture = isSingleTapEnabled
+      ? Gesture.Tap()
+        .numberOfTaps( 1 )
+        .maxDistance( 24 )
+        .onStart( event => {
+          runOnJS( singleTap )( event );
+        } )
+      : null;
 
     // The pinch gesture handles two-finger zoom and pan together (see above), so
     // every surface (crop editor, MediaViewer, IDing game) shares the same gesture
@@ -720,7 +698,9 @@ export const useGestures = ( {
         } )
       : null;
 
-    const tapGestures = Gesture.Exclusive( doubleTapGesture, singleTapGesture );
+    const tapGestures = singleTapGesture
+      ? Gesture.Exclusive( doubleTapGesture, singleTapGesture )
+      : doubleTapGesture;
 
     // Build a flat list of competing gestures so there is only one Race layer. The
     // two-finger pinch always competes; the one-finger panOnlyGesture is included
@@ -746,9 +726,9 @@ export const useGestures = ( {
     doubleTapScale,
     focal,
     gestureLock,
+    gestureStart,
     hasSwipeToClose,
     height,
-    initialFocal,
     isPanEnabled,
     isPinchEnabled,
     isSingleFingerPanEnabled,
@@ -757,15 +737,8 @@ export const useGestures = ( {
     maxScale,
     minScale,
     panLockOwner,
-    panOwnsTouch,
-    pinchBaseEventScale,
     pinchLockOwner,
-    pinchOwnsTouch,
-    pinchPointers,
     reset,
-    savedFocal,
-    savedScale,
-    savedTranslate,
     scale,
     translate,
     width,

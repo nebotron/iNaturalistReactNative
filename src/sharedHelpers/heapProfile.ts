@@ -30,7 +30,8 @@ const logger = log.extend( "heapProfile" );
 //   what survives; this says what it is (WeakMaps, closures, arrays of a
 //   given class). The old generation's live size grew from 59 to 293 MB over
 //   13 hours of one process, with young collections 81% of JS samples
-//   (Dec 5-9). The snapshot pauses JS for about a second per 100 MB.
+//   (Dec 5-9). It also names what holds the largest single objects. The
+//   snapshot pauses JS for as long as it takes.
 
 interface HeapProfilerBinding {
   startJs: ( intervalBytes: number ) => boolean;
@@ -45,7 +46,9 @@ const CHECK_MS = 60 * 1000;
 // once it has climbed this far above it
 const NATIVE_JUMP_MB = 300;
 const HIGH_WATER_REPORT_MS = 30 * 60 * 1000;
-const CENSUS_HEAP_MB = 200;
+// High enough that ordinary sessions skip it: at 200 it ran in nearly every one,
+// for 4-38 s each (Dec 23-25)
+const CENSUS_HEAP_MB = 300;
 
 let started = false;
 let jsUnavailable = false;

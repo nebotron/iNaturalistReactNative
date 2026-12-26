@@ -1,5 +1,5 @@
 import CachedImage, { decodesWithFasterImage } from "components/SharedComponents/CachedImage";
-import type { ForwardRefRenderFunction, ReactNode } from "react";
+import type { ForwardRefRenderFunction } from "react";
 import React, {
   forwardRef,
   useCallback,
@@ -12,6 +12,7 @@ import React, {
 import type { LayoutChangeEvent } from "react-native";
 import { Platform, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, {
   isSharedValue,
   runOnJS,
@@ -81,10 +82,44 @@ type SharedZoomableImageProps = ImageZoomProps & {
   onImageDimensionsChange?: ( dims: { width: number; height: number } ) => void;
   onLoad?: () => void;
   onError?: () => void;
-  // Optional custom image renderer. When provided it is drawn inside the
-  // zoom-transformed layer instead of the default CachedImage, letting callers
-  // use a different image backend while sharing the same gesture engine.
-  renderImage?: () => ReactNode;
+};
+
+// React Native's filter brightness(), always attached so switching between a
+// live and a fixed gain (paging the media viewer) never leaves a stale filter
+// behind; a gain of 1 is an empty filter. iOS draws brightness() as a
+// multiply-blended layer that shows its own grey or white wherever nothing is
+// beneath it, so while that filter is on the layer gets a black backing.
+const useFilterBrightnessStyle = ( brightness: BrightnessGain ) => useAnimatedStyle( ( ) => {
+  const gain = isSharedValue( brightness )
+    ? brightness.get( )
+    : brightness;
+  return gain === 1
+    ? { filter: [], backgroundColor: "transparent" }
+    : { filter: [{ brightness: gain }], backgroundColor: "black" };
+}, [brightness] );
+
+// Where the native exposure overlay is available (iOS) it draws the
+// brightness, through the same GPU filter the saved crop is written with, so
+// there's no style to animate: each animated style holds shared values and a
+// UI-thread mapper for as long as its photo tile is mounted.
+const useBrightnessStyle = exposureOverlaySupported
+  ? ( ) => undefined
+  : useFilterBrightnessStyle;
+
+// A component, so photos nobody is listening to don't each run a UI-thread
+// reaction
+const ScaleReporter = ( { scale, onScaleChange }: {
+  scale: SharedValue<number>;
+  onScaleChange: ( scale: number ) => void;
+} ) => {
+  useAnimatedReaction(
+    ( ) => scale.value,
+    value => {
+      runOnJS( onScaleChange )( value );
+    },
+    [onScaleChange, scale],
+  );
+  return null;
 };
 
 const SharedZoomableImage: ForwardRefRenderFunction<
@@ -111,7 +146,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     onSingleTap,
     onDoubleTap,
     onProgrammaticZoom,
-    onResetAnimationEnd,
     onLayout,
     style = {},
     testID,
@@ -129,31 +163,14 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     onImageDimensionsChange,
     onLoad,
     onError,
-    renderImage,
   },
   ref,
 ) => {
   const transformRef = useRef<ImageZoomTransformRefs | null>( null );
   const viewSizeRef = useRef<{ width: number; height: number } | null>( null );
-  // Where the native exposure overlay is available (iOS) it draws the
-  // brightness, through the same GPU filter the saved crop is written with.
-  // Elsewhere (and for a custom renderImage) React Native's filter
-  // brightness() draws it, always attached so switching between a live and a
-  // fixed gain (paging the media viewer) never leaves a stale filter behind;
-  // a gain of 1 is an empty filter. iOS draws brightness() as a
-  // multiply-blended layer that shows its own grey or white wherever nothing
-  // is beneath it, so while that filter is on the layer gets a black backing.
-  const usesExposureOverlay = exposureOverlaySupported && !renderImage;
-  const brightnessStyle = useAnimatedStyle( ( ) => {
-    const gain = isSharedValue( brightness )
-      ? brightness.get( )
-      : brightness;
-    return usesExposureOverlay || gain === 1
-      ? { filter: [], backgroundColor: "transparent" }
-      : { filter: [{ brightness: gain }], backgroundColor: "black" };
-  }, [brightness, usesExposureOverlay] );
+  const brightnessStyle = useBrightnessStyle( brightness );
   // Mounted only where a gain can apply, so plain photos cost nothing extra.
-  const showExposureOverlay = usesExposureOverlay
+  const showExposureOverlay = exposureOverlaySupported
     && !!uri
     && ( isSharedValue( brightness ) || brightness !== 1 );
 
@@ -184,7 +201,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     onSingleTap,
     onDoubleTap,
     onProgrammaticZoom,
-    onResetAnimationEnd,
     onLayout,
     ref: undefined,
     cropPanContext,
@@ -195,16 +211,6 @@ const SharedZoomableImage: ForwardRefRenderFunction<
   useEffect( ( ) => {
     transformRef.current = transform;
   }, [transform] );
-
-  useAnimatedReaction(
-    ( ) => transform.scale.value,
-    scale => {
-      if ( onScaleChange ) {
-        runOnJS( onScaleChange )( scale );
-      }
-    },
-    [onScaleChange],
-  );
 
   useImperativeHandle( ref, ( ) => ( {
     reset,
@@ -278,104 +284,95 @@ const SharedZoomableImage: ForwardRefRenderFunction<
   return (
     <GestureDetector gesture={composedGestures}>
       <View style={[styles.image, style]} onLayout={handleLayout}>
-        {renderImage
-          ? (
-            <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                animatedStyle,
-                brightnessStyle,
-              ]}
-            >
-              {renderImage( )}
-            </Animated.View>
-          )
-          : (
-            // CachedImage rather than Animated.Image so full-screen photos,
-            // the IDing game and the crop editor read from the same disk cache
-            // as the grids that prefetched them. The transform stays on this
-            // wrapper because CachedImage renders a native view underneath.
-            // Brightness filters this whole transformed layer.
-            <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                animatedStyle,
-                brightnessStyle,
-              ]}
-            >
-              <CachedImage
-                testID={testID}
-                className="w-full h-full"
-                source={{ uri }}
-                fullResolution={fullResolution}
-                resizeMode="contain"
-                onLoad={( { width, height } ) => {
-                  onImageDimensionsChange?.( { width, height } );
-                  onLoad?.( );
-                }}
-                maxPixelSize={maxPixelSize}
-                onError={onError}
-              />
-              {
-                // One keyed list, so the copy being replaced keeps its native
-                // view (and its drawn pixels) as it moves from the top slot to
-                // the one beneath; as separate elements it would remount
-                // blank in between.
-                showDetail && [
-                  drawnDetail && drawnDetail.key !== detailKey && (
-                    <CachedImage
-                      key={drawnDetail.key}
-                      className={drawnDetail.region
-                        ? undefined
-                        : "absolute inset-0"}
-                      style={drawnDetail.region
-                        ? [styles.region, drawnDetail.region.frame]
-                        : undefined}
-                      source={{ uri: drawnDetail.uri }}
-                      fullResolution={fullResolution}
-                      maxPixelSize={drawnDetail.maxPixelSize}
-                      cropRect={drawnDetail.region?.crop}
-                      resizeMode={drawnDetail.region
-                        ? "fill"
-                        : "contain"}
-                    />
-                  ),
-                  <CachedImage
-                    key={detailKey}
-                    className={region
-                      ? undefined
-                      : "absolute inset-0"}
-                    style={region
-                      ? [styles.region, region.frame]
-                      : undefined}
-                    source={{ uri: detailSource }}
-                    fullResolution={fullResolution}
-                    maxPixelSize={detailMaxPixelSize}
-                    cropRect={region?.crop}
-                    resizeMode={region
-                      ? "fill"
-                      : "contain"}
-                    onLoad={handleDetailLoad}
-                  />,
-                ]
-              }
-              {showExposureOverlay && (
-                <ExposureImageOverlay
-                  uri={showDetail
-                    ? detailSource
-                    : uri}
-                  brightness={brightness}
-                  // As sharp as the sharpest copy beneath it; a whole-file
-                  // detail copy is capped natively.
-                  maxPixelSize={showDetail
-                    ? detailMaxPixelSize ?? EXPOSURE_FULL_PIXEL_SIZE
-                    : maxPixelSize ?? ( fullResolution
-                      ? EXPOSURE_FULL_PIXEL_SIZE
-                      : undefined )}
+        {!!onScaleChange && (
+          <ScaleReporter scale={transform.scale} onScaleChange={onScaleChange} />
+        )}
+        {
+          // CachedImage rather than Animated.Image so full-screen photos,
+          // the IDing game and the crop editor read from the same disk cache
+          // as the grids that prefetched them. The transform stays on this
+          // wrapper because CachedImage renders a native view underneath.
+          // Brightness filters this whole transformed layer.
+        }
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            animatedStyle,
+            brightnessStyle,
+          ]}
+        >
+          <CachedImage
+            testID={testID}
+            className="w-full h-full"
+            source={{ uri }}
+            fullResolution={fullResolution}
+            resizeMode="contain"
+            onLoad={( { width, height } ) => {
+              onImageDimensionsChange?.( { width, height } );
+              onLoad?.( );
+            }}
+            maxPixelSize={maxPixelSize}
+            onError={onError}
+          />
+          {
+            // One keyed list, so the copy being replaced keeps its native
+            // view (and its drawn pixels) as it moves from the top slot to
+            // the one beneath; as separate elements it would remount
+            // blank in between.
+            showDetail && [
+              drawnDetail && drawnDetail.key !== detailKey && (
+                <CachedImage
+                  key={drawnDetail.key}
+                  className={drawnDetail.region
+                    ? undefined
+                    : "absolute inset-0"}
+                  style={drawnDetail.region
+                    ? [styles.region, drawnDetail.region.frame]
+                    : undefined}
+                  source={{ uri: drawnDetail.uri }}
+                  fullResolution={fullResolution}
+                  maxPixelSize={drawnDetail.maxPixelSize}
+                  cropRect={drawnDetail.region?.crop}
+                  resizeMode={drawnDetail.region
+                    ? "fill"
+                    : "contain"}
                 />
-              )}
-            </Animated.View>
+              ),
+              <CachedImage
+                key={detailKey}
+                className={region
+                  ? undefined
+                  : "absolute inset-0"}
+                style={region
+                  ? [styles.region, region.frame]
+                  : undefined}
+                source={{ uri: detailSource }}
+                fullResolution={fullResolution}
+                maxPixelSize={detailMaxPixelSize}
+                cropRect={region?.crop}
+                resizeMode={region
+                  ? "fill"
+                  : "contain"}
+                onLoad={handleDetailLoad}
+              />,
+            ]
+          }
+          {showExposureOverlay && (
+            <ExposureImageOverlay
+              uri={showDetail
+                ? detailSource
+                : uri}
+              brightness={brightness}
+              // As sharp as the sharpest copy beneath it; a whole-file
+              // detail copy is capped natively.
+              maxPixelSize={showDetail
+                ? detailMaxPixelSize ?? EXPOSURE_FULL_PIXEL_SIZE
+                : maxPixelSize ?? ( fullResolution
+                  ? EXPOSURE_FULL_PIXEL_SIZE
+                  : undefined )}
+            />
           )}
+        </Animated.View>
       </View>
     </GestureDetector>
   );
