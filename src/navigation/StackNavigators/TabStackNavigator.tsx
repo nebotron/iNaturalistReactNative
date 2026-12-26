@@ -31,6 +31,7 @@ import ProjectListContainer from "components/ProjectList/ProjectListContainer";
 import ProjectsContainer from "components/Projects/ProjectsContainer";
 import GearNicknamesSetting from "components/Settings/GearNicknamesSetting";
 import Settings from "components/Settings/Settings";
+import StorageCategoryFiles from "components/Settings/StorageCategoryFiles";
 import StorageUsage from "components/Settings/StorageUsage";
 import TunableParams from "components/Settings/TunableParams";
 import UsbImportSetting from "components/Settings/UsbImportSetting";
@@ -173,6 +174,7 @@ const FadeInProjectRequirements = ( ) => fadeInComponent( <ProjectRequirements /
 const FadeInProjectMembers = ( ) => fadeInComponent( <ProjectMembers /> );
 const FadeInSettings = ( ) => fadeInComponent( <Settings /> );
 const FadeInTunableParams = ( ) => fadeInComponent( <TunableParams /> );
+const FadeInStorageCategoryFiles = ( ) => fadeInComponent( <StorageCategoryFiles /> );
 const FadeInStorageUsage = ( ) => fadeInComponent( <StorageUsage /> );
 const FadeInUsbImportSettings = ( ) => fadeInComponent( <UsbImportSetting /> );
 const FadeInGearNicknamesSettings = ( ) => fadeInComponent( <GearNicknamesSetting /> );
@@ -465,6 +467,13 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
           <Stack.Screen
             name="StorageUsage"
             component={FadeInStorageUsage}
+            options={{
+              headerTitle: storageUsageTitle,
+            }}
+          />
+          <Stack.Screen
+            name="StorageCategoryFiles"
+            component={FadeInStorageCategoryFiles}
             options={{
               headerTitle: storageUsageTitle,
             }}
