@@ -1,5 +1,4 @@
 #import "HeapProfiler.h"
-#import "HeapSnapshotSummary.h"
 #import "PowerProfile.h"
 
 #import <dlfcn.h>
@@ -620,117 +619,6 @@ static bool stopJsSampling( jsi::Runtime &rt, const std::string &contextJson, bo
   return true;
 }
 
-#pragma mark - JS heap census
-
-// Feeds a heap snapshot to the summarizer as Hermes writes it, so the
-// snapshot (often larger than the heap) is never held whole
-class HeapSnapshotSink : public std::streambuf {
- public:
-  inat::HeapSnapshotSummarizer summarizer{ 40 };
-
- protected:
-  std::streamsize xsputn( const char *s, std::streamsize n ) override
-  {
-    summarizer.feed( s, (size_t) n );
-    return n;
-  }
-
-  int_type overflow( int_type c ) override
-  {
-    if ( c != traits_type::eof() ) {
-      char ch = (char) c;
-      summarizer.feed( &ch, 1 );
-    }
-    return traits_type::not_eof( c );
-  }
-};
-
-static NSArray *censusGroups( const std::vector<inat::HeapSnapshotGroup> &groups )
-{
-  NSMutableArray *out = [NSMutableArray arrayWithCapacity:groups.size()];
-  for ( const auto &group : groups ) {
-    NSString *label = group.name.empty()
-      ? @( group.type.c_str() )
-      : [NSString stringWithFormat:@"%s %s", group.type.c_str(), group.name.c_str()];
-    [out addObject:@{
-      @"name": label ?: @"?",
-      @"count": @( group.count ),
-      @"KB": @( group.selfSize / 1024 ),
-    }];
-  }
-  return out;
-}
-
-// The largest single objects, each with the chain of references holding it
-static NSArray *censusLargest( const std::vector<inat::HeapSnapshotLargest> &largest )
-{
-  NSMutableArray *out = [NSMutableArray arrayWithCapacity:largest.size()];
-  for ( const auto &item : largest ) {
-    std::string label = item.name.empty() ? item.type : item.type + " " + item.name;
-    std::string heldBy;
-    for ( const auto &holder : item.heldBy ) {
-      if ( !heldBy.empty() ) heldBy += " < ";
-      heldBy += holder;
-    }
-    // A name cut mid-character isn't valid UTF-8, which @( ) can't box
-    [out addObject:@{
-      @"name": [NSString stringWithUTF8String:label.c_str()] ?: @"?",
-      @"KB": @( item.selfSize / 1024 ),
-      @"heldBy": [NSString stringWithUTF8String:heldBy.c_str()] ?: @"?",
-    }];
-  }
-  return out;
-}
-
-// Counts every object in the JS heap by type and constructor, from a heap
-// snapshot summarized as it streams. The snapshot pauses JS for as long as it
-// takes (about a second per 100 MB of heap), so only on backgrounding.
-static bool reportJsCensus( jsi::Runtime &rt, const std::string &contextJson )
-{
-  double started = CACurrentMediaTime();
-  HeapSnapshotSink sink;
-  std::ostream stream( &sink );
-  try {
-    rt.instrumentation().createSnapshotToStream( stream );
-  } catch ( const std::exception &e ) {
-    reportError( @"js_heap_census_error", @( e.what() ) );
-    return false;
-  }
-  stream.flush();
-  double ms = ( CACurrentMediaTime() - started ) * 1000;
-  inat::HeapSnapshotSummary summary = sink.summarizer.finish();
-  if ( !summary.ok ) {
-    reportError( @"js_heap_census_error", [NSString stringWithFormat:
-      @"malformed snapshot after %llu bytes", (unsigned long long) summary.bytesRead] );
-    return false;
-  }
-  NSMutableDictionary *fields = [@{
-    @"ms": @( round( ms ) ),
-    @"nodes": @( summary.nodes ),
-    @"selfMB": @( round( summary.selfSize / 10485.76 ) / 100 ),
-    @"snapshotMB": @( round( summary.bytesRead / 10485.76 ) / 100 ),
-    @"top": censusGroups( summary.top ),
-    @"byType": censusGroups( summary.byType ),
-    @"largest": censusLargest( summary.largest ),
-    @"footprintMB": @( footprintMB() ),
-    @"screen": INatPowerCurrentScreen() ?: @"",
-  } mutableCopy];
-  try {
-    NSMutableDictionary *heap = [NSMutableDictionary new];
-    for ( const auto &entry : rt.instrumentation().getHeapInfo( false ) ) {
-      heap[@( entry.first.c_str() )] = @( entry.second );
-    }
-    fields[@"heapInfo"] = heap;
-  } catch ( ... ) {
-  }
-  NSDictionary *context = parseContext( contextJson );
-  [fields addEntriesFromDictionary:context];
-  dispatch_async( hpQueue, ^{
-    hpReport( @"js_heap_census", fields );
-  } );
-  return true;
-}
-
 #pragma mark - Native heap
 
 // libmalloc's hook, called after every allocation and before every free (not
@@ -1197,12 +1085,6 @@ void INatInstallHeapProfiler( jsi::Runtime &runtime )
                         size_t count ) -> jsi::Value {
     bool collect = count > 1 && args[1].isBool() && args[1].getBool();
     return jsi::Value( stopJsSampling( rt, stringArg( rt, args, count, 0 ), collect ) );
-  } );
-  // census( contextJson ): counts the JS heap's objects by constructor;
-  // whether a report is on its way. Pauses JS for the snapshot.
-  add( "census", 1, []( jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
-                        size_t count ) -> jsi::Value {
-    return jsi::Value( reportJsCensus( rt, stringArg( rt, args, count, 0 ) ) );
   } );
   add( "isJsSampling", 0, []( jsi::Runtime &, const jsi::Value &, const jsi::Value *,
                               size_t ) -> jsi::Value {

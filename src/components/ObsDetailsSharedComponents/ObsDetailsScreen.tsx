@@ -1,8 +1,6 @@
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useRoute } from "@react-navigation/native";
 import SavedMatchContainer from "components/ObsDetailsDefaultMode/SavedMatch/SavedMatchContainer";
-import useObsDetailsOpenStats
-  from "components/ObsDetailsSharedComponents/hooks/useObsDetailsOpenStats";
 import ObsDetailsContainer
   from "components/ObsDetailsSharedComponents/ObsDetailsContainer";
 import ActivityIndicator from "components/SharedComponents/ActivityIndicator";
@@ -64,14 +62,6 @@ const ObsDetailsScreen = () => {
     observation?.user?.id === currentUser?.id
     || ( !observation?.user && !observation?.id )
   );
-
-  useObsDetailsOpenStats( {
-    hasLocalObservation: !!localObservation,
-    hasRemoteObservation: !!remoteObservation,
-    hasPreloadedObservation: !!preloadedObservation,
-    fetchRemoteObservationEnabled,
-    fetchRemoteObservationFailed: !!fetchRemoteObservationError,
-  } );
 
   const showSavedMatch = useMemo( () => (
     // Saved match screen is used when:

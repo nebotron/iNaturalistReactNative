@@ -76,15 +76,13 @@ describe( "backfillCameraInfo", ( ) => {
     expect( mockReadLibraryCameraInfo ).toHaveBeenCalledTimes( 1 );
   } );
 
-  it( "reads a photo without settings again after a week", async ( ) => {
+  it( "doesn't read a photo without settings again weeks later", async ( ) => {
     mockReadLibraryCameraInfo.mockResolvedValue( null );
-    await run( [makeObsPhoto( "retried" )] );
+    await run( [makeObsPhoto( "remembered" )] );
+    expect( mockReadLibraryCameraInfo ).toHaveBeenCalledTimes( 1 );
 
-    jest.setSystemTime( 1008 * DAY_MS );
-    mockReadLibraryCameraInfo.mockResolvedValue( { camera: "iPhone 16 Pro" } );
-    const obsPhoto = makeObsPhoto( "retried" );
-    await run( [obsPhoto] );
-    expect( mockReadLibraryCameraInfo ).toHaveBeenCalledTimes( 2 );
-    expect( obsPhoto.cameraInfo ).toBeDefined( );
+    jest.setSystemTime( 1060 * DAY_MS );
+    await run( [makeObsPhoto( "remembered" )] );
+    expect( mockReadLibraryCameraInfo ).toHaveBeenCalledTimes( 1 );
   } );
 } );

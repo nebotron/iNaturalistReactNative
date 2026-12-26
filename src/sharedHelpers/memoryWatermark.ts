@@ -161,7 +161,7 @@ export const hermesStats = ( ): Partial<Record<string, number>> | null => {
 // much of it is the JS heap, and how much the React Query cache holds: queries,
 // how many have a screen observing them, infinite-query pages, and the items
 // in their results arrays.
-export const jsHeap = ( ) => {
+const jsHeap = ( ) => {
   const stats = hermesStats( );
   if ( !stats?.js_heapSize ) return null;
   return {

@@ -422,6 +422,15 @@ const ObservationsFlashList = ( {
     ? Photo.displayLocalOrRemoteLargePhoto( photo )
     : Photo.displayLocalOrRemoteSmallPhoto( photo ) ), [layout] );
 
+  // Photos this list has already asked to prefetch. The look-ahead window moves
+  // an item or two at a time, and asking for all of it again each time made
+  // 18,738 requests in 24 minutes of scrolling. Cleared when the connection
+  // changes, since ones asked for offline failed.
+  const prefetchedUrlsRef = useRef( new Set<string>( ) );
+  useEffect( ( ) => {
+    prefetchedUrlsRef.current.clear( );
+  }, [isConnected] );
+
   const handleViewableItemsChanged = useCallback(
     ( { viewableItems }: { viewableItems: ViewToken<unknown>[] } ) => {
       const maxVisibleIndex = viewableItems.reduce(
@@ -457,13 +466,15 @@ const ObservationsFlashList = ( {
         ? Math.ceil( gridItemStyle.width * PixelRatio.get( ) )
         : null;
       // Local files are already on disk
-      const allUrls = nextItemUrls
+      const newUrls = nextItemUrls
         .filter( url => /^https?:\/\//i.test( url ) )
         .map( url => ( tilePx
           ? photoUriForPixelSize( url, tilePx )
-          : url ) );
-      if ( allUrls.length > 0 ) {
-        prefetchImageData( allUrls );
+          : url ) )
+        .filter( url => !prefetchedUrlsRef.current.has( url ) );
+      if ( newUrls.length > 0 ) {
+        newUrls.forEach( url => prefetchedUrlsRef.current.add( url ) );
+        prefetchImageData( newUrls );
       }
     },
     [gridItemStyle, layout, prefetchItemsAhead, tilePhotoUri],

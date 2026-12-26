@@ -1,11 +1,7 @@
 import { AppState } from "react-native";
 import { MMKV } from "react-native-mmkv";
 import { log } from "sharedHelpers/logger";
-import {
-  jsHeap,
-  memoryProfileContext,
-  setMemoryHighWaterListener,
-} from "sharedHelpers/memoryWatermark";
+import { memoryProfileContext, setMemoryHighWaterListener } from "sharedHelpers/memoryWatermark";
 import { getTunable } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "heapProfile" );
@@ -26,21 +22,12 @@ const logger = log.extend( "heapProfile" );
 //   reports it makes itself when the live estimate jumps, it reports what was
 //   allocated during each JS window and is still alive, and everything alive
 //   at most every 30 minutes when the footprint reaches a new high.
-// - js_heap_census: once per process, on backgrounding with a JS heap of
-//   CENSUS_HEAP_MB or more, every object in the heap counted by type and
-//   constructor from a heap snapshot. The sampled profiles name who allocated
-//   what survives; this says what it is (WeakMaps, closures, arrays of a
-//   given class). The old generation's live size grew from 59 to 293 MB over
-//   13 hours of one process, with young collections 81% of JS samples
-//   (Dec 5-9). It also names what holds the largest single objects. The
-//   snapshot pauses JS for as long as it takes.
 
 interface HeapProfilerBinding {
   startJs: ( intervalBytes: number ) => boolean;
   stopJs: ( contextJson: string, collectFirst: boolean ) => boolean;
   startNative: ( sampleEvery: number, jumpMB: number ) => boolean;
   reportNative: ( contextJson: string, scope: "window" | "all" ) => boolean;
-  census: ( contextJson: string ) => boolean;
 }
 
 const CHECK_MS = 60 * 1000;
@@ -48,9 +35,6 @@ const CHECK_MS = 60 * 1000;
 // once it has climbed this far above it
 const NATIVE_JUMP_MB = 300;
 const HIGH_WATER_REPORT_MS = 30 * 60 * 1000;
-// High enough that ordinary sessions skip it: at 200 it ran in nearly every one,
-// for 4-38 s each (Dec 23-25)
-const CENSUS_HEAP_MB = 300;
 
 // When the last window ended, kept so that a launch soon after one skips it
 const store = new MMKV( { id: "heap-profile" } );
@@ -66,7 +50,6 @@ let windowEndedAt = -Infinity;
 // tree of every JS call path it has run, which held 100-640 MB by then.
 let windowTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHighWaterReportAt = -Infinity;
-let censusTaken = false;
 
 const binding = ( ): HeapProfilerBinding | undefined => (
   global as { __inatHeapProfiler?: HeapProfilerBinding }
@@ -117,15 +100,6 @@ const check = ( ) => {
   }
 };
 
-const takeCensus = ( ) => {
-  const profiler = binding( );
-  if ( censusTaken || !profiler ) return;
-  const heapMB = jsHeap( )?.heapMB ?? 0;
-  if ( heapMB < CENSUS_HEAP_MB ) return;
-  censusTaken = true;
-  profiler.census( context( "background" ) );
-};
-
 const startHeapProfiles = ( ) => {
   // Release builds only, like the CPU profiler: a debugger owns the runtime
   // in development
@@ -148,7 +122,6 @@ const startHeapProfiles = ( ) => {
   AppState.addEventListener( "change", state => {
     if ( state === "background" ) {
       endWindow( "background", true );
-      takeCensus( );
     } else if ( state === "active" ) {
       check( );
     }

@@ -15,9 +15,9 @@ const logger = log.extend( "backfillCameraInfo" );
 const attempted = new Set<string>( );
 
 // Photos no read found settings for (originals deleted, or no library photo
-// matches), by when that was, so every launch doesn't read thousands of them
-// again. Retried after a while: a matching photo may be added to the library.
-const RETRY_UNFILLABLE_MS = 7 * 24 * 60 * 60 * 1000;
+// matches), by when that was, so they aren't read again. A weekly retry of the
+// thousands of them ran for minutes and filled 0 of 6,018 (Dec 18-26). Viewing
+// a photo's settings still looks them up (useObsCameraInfo).
 // Versioned: a change to how photos are matched retries every one it missed.
 // v2: same-shot duplicates and obscured observations match.
 const UNFILLABLE_KEY = "unfillableAt-v2";
@@ -26,13 +26,10 @@ store.delete( "unfillableAt" );
 let unfillable: Record<string, number> | null = null;
 
 const getUnfillable = ( ): Record<string, number> => {
-  if ( !unfillable ) {
-    const saved: Record<string, number> = JSON.parse( store.getString( UNFILLABLE_KEY ) ?? "{}" );
-    const now = Date.now( );
-    unfillable = Object.fromEntries( Object.entries( saved )
-      .filter( ( [, at] ) => now - at < RETRY_UNFILLABLE_MS ) );
-  }
-  return unfillable;
+  const saved: Record<string, number> = unfillable
+    ?? JSON.parse( store.getString( UNFILLABLE_KEY ) ?? "{}" );
+  unfillable = saved;
+  return saved;
 };
 
 // Saves the camera settings of observation photos added before they were
