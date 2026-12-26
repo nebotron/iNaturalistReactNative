@@ -34,6 +34,28 @@ const IMMUTABLE_CACHE_POLICY = "discNoCacheControl";
   setMemoryCacheLimit?: ( megabytes: number ) => void;
 } | undefined )?.setMemoryCacheLimit?.( getTunable( "decodedImageCacheMb" ) );
 
+let fullSizeHolds = 0;
+
+// The cache above turns away any photo over a tenth of its size, so a photo
+// decoded at full size ahead of time (~124 MB for 32 MP) was decoded again
+// when it was shown. Call this while such photos are being stepped through,
+// and call what it returns when done: until then the cache takes them, with
+// room for two, the one on screen and the next.
+export const holdFullSizeImages = ( ): ( ( ) => void ) => {
+  const setHolds = ( NativeModules.FasterImageViewManager as {
+    setHoldsFullSizeImages?: ( holds: boolean ) => void;
+  } | undefined )?.setHoldsFullSizeImages;
+  fullSizeHolds += 1;
+  if ( fullSizeHolds === 1 ) setHolds?.( true );
+  let released = false;
+  return ( ) => {
+    if ( released ) return;
+    released = true;
+    fullSizeHolds -= 1;
+    if ( fullSizeHolds === 0 ) setHolds?.( false );
+  };
+};
+
 type CachedImageResizeMode = "cover" | "contain" | "center" | "fill";
 
 interface Props {

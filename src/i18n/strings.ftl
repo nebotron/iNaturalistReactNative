@@ -896,9 +896,6 @@ Dismiss-announcement = Dismiss announcement
 Do-you-know-what-group-this-is-in = Do you know what group this is in?
 # Curator hidden-coordinate access when joining a traditional project
 Do-you-want-private-coordinates-visible-to-curators = Do you want to make your private/obscured observation coordinates visible to the project curators?
-# Accessibility hint for a species button in the Identify view in Explore, after
-# it was chosen and isn't the species the observation is identified as
-Doesnt-match-the-current-identification = Doesn't match the current identification.
 # All-caps title of the Donate screen and label of the Donate item in the main
 # menu
 DONATE = DONATE

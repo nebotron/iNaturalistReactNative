@@ -1,3 +1,4 @@
+import { exists as fileExists } from "@dr.pogodin/react-native-fs";
 import { RealmContext } from "providers/contexts";
 import {
   useCallback,
@@ -34,6 +35,17 @@ export interface OfflineSuggestionsResponse {
   commonAncestor?: UseSuggestionsOfflineSuggestion;
 }
 
+// What kind of photo the model couldn't read, without naming the photo itself
+const describePhoto = async ( photoUri: string ) => {
+  if ( photoUri.startsWith( "http" ) ) return "remote photo";
+  const path = decodeURI( photoUri.replace( /^file:\/\//, "" ) );
+  const folder = path.split( "/" ).at( -2 );
+  const exists = await fileExists( path );
+  return `local photo in ${folder}, ${exists
+    ? "file exists"
+    : "file missing"}`;
+};
+
 export const predictOffline = async ( {
   latitude, longitude, photoUri, realm,
 }: OfflineRequestOptions ): Promise<OfflineSuggestionsResponse | null> => {
@@ -52,7 +64,8 @@ export const predictOffline = async ( {
     // eslint-disable-next-line prefer-destructuring
     commonAncestor = result.commonAncestor;
   } catch ( predictImageError ) {
-    logger.errorWithExtra( "Error predicting image offline", predictImageError, { photoUri } );
+    const photo = await describePhoto( photoUri ).catch( ( ) => "unknown photo" );
+    logger.error( `Error predicting image offline (${photo})`, predictImageError );
     throw predictImageError;
   }
   // similar to what we're doing in the AICamera to get iconic taxon name,

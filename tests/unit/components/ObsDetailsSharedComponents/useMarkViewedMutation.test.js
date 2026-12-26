@@ -3,6 +3,7 @@ import { waitFor } from "@testing-library/react-native";
 import useMarkViewedMutation
   from "components/ObsDetailsSharedComponents/hooks/useMarkViewedMutation";
 import inatjs from "inaturalistjs";
+import markUpdatesViewedOnce from "sharedHelpers/markUpdatesViewedOnce";
 import useStore from "stores/useStore";
 import factory, { makeResponse } from "tests/factory";
 import { queryClient, renderHookInApp } from "tests/helpers/render";
@@ -81,6 +82,16 @@ describe( "useMarkViewedMutation", ( ) => {
     expect( queryClient.getQueryData( queryKey ).pages[0].map( n => n.viewed ) )
       .toEqual( [true, false] );
     expect( queryClient.getQueryState( queryKey ).isInvalidated ).toBe( true );
+  } );
+
+  it( "leaves the request and the count to a notification tapped just before", async ( ) => {
+    const remote = factory( "RemoteObservation" );
+    const tap = markUpdatesViewedOnce( { id: remote.uuid }, { api_token: "test-jwt" } );
+    const { updatesInvalidated } = await view( { mayHaveUnviewed: true, remote } );
+    await expect( tap ).resolves.toBe( true );
+    expect( inatjs.observations.viewedUpdates ).toHaveBeenCalledTimes( 1 );
+    expect( updatesInvalidated ).toBe( 1 );
+    expect( useStore.getState( ).observationMarkedAsViewedAt ).toBeNull( );
   } );
 
   it( "refreshes for an observation marked unread on this phone", async ( ) => {

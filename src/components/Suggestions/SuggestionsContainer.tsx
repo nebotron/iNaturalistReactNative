@@ -480,8 +480,14 @@ const SuggestionsContainer = ( ) => {
   ] );
 
   // offline suggestions load first, so loading only depends on them unless
-  // offline is unavailable (e.g. a remote photo with no connection)
-  const isLoading = usingOfflineSuggestions && ( tryOfflineSuggestions
+  // offline is unavailable (e.g. a remote photo with no connection) or failed
+  // while online ones are still on their way. Without image params the online
+  // request can't be made, as when the photo file can't be read at all.
+  const waitingOnOnline = offlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_OFFLINE_ERROR
+    && isConnected
+    && !!scoreImageParams
+    && !preferOfflineModel;
+  const isLoading = usingOfflineSuggestions && ( tryOfflineSuggestions && !waitingOnOnline
     ? offlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING
     : onlineFetchStatus === FETCH_STATUSES.FETCH_STATUS_LOADING );
 

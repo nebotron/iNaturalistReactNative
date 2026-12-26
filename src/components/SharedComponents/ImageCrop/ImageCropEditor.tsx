@@ -7,6 +7,7 @@ import {
   Button,
   ViewWrapper,
 } from "components/SharedComponents";
+import { holdFullSizeImages } from "components/SharedComponents/CachedImage";
 import findGroupedPhotoByDisplayUri
   from "components/SharedComponents/ImageCrop/findGroupedPhotoByDisplayUri";
 import { isCroppable } from "components/SharedComponents/ImageCrop/groupCropResume";
@@ -545,6 +546,12 @@ const ImageCropEditor = ( ) => {
   // Local files of the upcoming photos whose preload has finished, handed to
   // ImageCropView so it can decode them before the user advances.
   const [warmUris, setWarmUris] = useState<string[]>( [] );
+  // Keep what those decode, so showing the photo doesn't decode it again
+  useEffect( ( ) => (
+    context === "groupPhotos"
+      ? holdFullSizeImages( )
+      : undefined
+  ), [context] );
 
   const applyPreloadResult = useCallback( (
     result: PreloadResult,

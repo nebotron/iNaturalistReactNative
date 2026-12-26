@@ -1,10 +1,10 @@
 import { useNavigation } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
-import { markObservationUpdatesViewed } from "api/observations";
 import classnames from "classnames";
 import ObsNotification from "components/Notifications/ObsNotification";
 import { Pressable, View } from "components/styledComponents";
 import React, { useState } from "react";
+import markUpdatesViewedOnce from "sharedHelpers/markUpdatesViewedOnce";
 import { useAuthenticatedMutation, useLayoutPrefs } from "sharedHooks";
 import type { Notification } from "sharedHooks/useInfiniteNotificationsScroll";
 import {
@@ -31,7 +31,7 @@ const NotificationsListItem = ( { notification }: Props ) => {
   );
 
   const { mutate: markViewed } = useAuthenticatedMutation(
-    ( params, optsWithAuth ) => markObservationUpdatesViewed( params, optsWithAuth ),
+    ( params: { id: string }, optsWithAuth ) => markUpdatesViewedOnce( params, optsWithAuth ),
     {
       onSuccess: ( ) => {
         setObservationMarkedAsViewedAt( new Date( ) );

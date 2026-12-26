@@ -53,18 +53,22 @@ describe( "backUpDevicePhotos", ( ) => {
 
     // What an upload changes
     expect( await documentsAfter( ( ) => write( ( ) => {
-      const observation = realm.objectForPrimaryKey( "Observation", "backup-1" ) as unknown as {
+      const observation = realm.objectForPrimaryKey<{
+        uuid: string;
         _synced_at: Date; needs_sync: boolean; observationPhotos: { _synced_at: Date }[];
-      };
+      }>( "Observation", "backup-1" );
+      if ( !observation ) throw new Error( "backup-1 is missing" );
       observation._synced_at = new Date( );
       observation.needs_sync = false;
       observation.observationPhotos[0]._synced_at = new Date( );
     } ) ) ).toBe( 0 );
 
     expect( await documentsAfter( ( ) => write( ( ) => {
-      const observation = realm.objectForPrimaryKey( "Observation", "backup-1" ) as unknown as {
+      const observation = realm.objectForPrimaryKey<{
+        uuid: string;
         observationPhotos: { cameraInfo: string }[];
-      };
+      }>( "Observation", "backup-1" );
+      if ( !observation ) throw new Error( "backup-1 is missing" );
       observation.observationPhotos[0].cameraInfo = "{\"iso\":100}";
     } ) ) ).toBe( 1 );
 

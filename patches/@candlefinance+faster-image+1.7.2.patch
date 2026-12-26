@@ -168,10 +168,10 @@ index e1cb690..99dc5af 100644
      }
  }
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-index a8401df..f667897 100644
+index a8401df..781a2ff 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-@@ -12,4 +12,14 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
+@@ -12,4 +12,16 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
  
  RCT_EXTERN_METHOD(prefetch:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
  
@@ -185,9 +185,11 @@ index a8401df..f667897 100644
 +
 +RCT_EXTERN_METHOD(setMemoryCacheLimit:(nonnull NSNumber *)megabytes)
 +
++RCT_EXTERN_METHOD(setHoldsFullSizeImages:(BOOL)holds)
++
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..aee9aca 100644
+index d653e1c..b485bef 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -200,7 +202,7 @@ index d653e1c..aee9aca 100644
        DataLoader.sharedUrlCache.removeAllCachedResponses()
        URLSession.shared.invalidateAndCancel()
        DispatchQueue.main.async {
-@@ -23,14 +26,96 @@ final class FasterImageViewManager: RCTViewManager {
+@@ -23,14 +26,121 @@ final class FasterImageViewManager: RCTViewManager {
      }
    }
    
@@ -237,8 +239,8 @@ index d653e1c..aee9aca 100644
 +    FasterImageMemoryStats.add("dataPrefetchCalls")
 +    FasterImageMemoryStats.add("dataPrefetchUrls", sources.count)
 +    Self.dataPrefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
-     resolve(true)
-   }
++    resolve(true)
++  }
 +
 +  // Drops prefetchData downloads the caller no longer needs, queued or under
 +  // way. The prefetcher runs two at a time in the order asked, so a list that
@@ -250,8 +252,8 @@ index d653e1c..aee9aca 100644
 +                           resolve: @escaping RCTPromiseResolveBlock,
 +                           reject: @escaping RCTPromiseRejectBlock) {
 +    Self.dataPrefetcher.stopPrefetching(with: sources.compactMap(URL.init(string:)))
-+    resolve(true)
-+  }
+     resolve(true)
+   }
 +
 +  // The subset of `sources` already in the memory or disk cache, so JS can
 +  // show a cached lower-resolution variant while a larger one downloads.
@@ -296,10 +298,35 @@ index d653e1c..aee9aca 100644
 +  func setMemoryCacheLimit(megabytes: NSNumber) {
 +    ImageCache.shared.costLimit = megabytes.intValue * 1024 * 1024
 +  }
++
++  // Nuke's cache turns away any image costing over a tenth of its limit, so a
++  // photo decoded at full size ahead of time was decoded again when shown.
++  // While holding, it takes images of any size up to the limit, raised to fit
++  // two 32 MP photos. The views draw the same two, so this holds little more
++  // than they do. Calls come one at a time, on this module's queue.
++  private static let fullSizeCostLimit = 250 * 1024 * 1024
++  nonisolated(unsafe) private static var limitsBeforeHolding: (cost: Int, entry: Double)?
++
++  @objc(setHoldsFullSizeImages:)
++  func setHoldsFullSizeImages(holds: Bool) {
++    let cache = ImageCache.shared
++    if holds {
++      guard Self.limitsBeforeHolding == nil else { return }
++      Self.limitsBeforeHolding = (cache.costLimit, cache.entryCostLimit)
++      cache.costLimit = max(cache.costLimit, Self.fullSizeCostLimit)
++      cache.entryCostLimit = 1
++    } else if let before = Self.limitsBeforeHolding {
++      Self.limitsBeforeHolding = nil
++      cache.costLimit = before.cost
++      cache.entryCostLimit = before.entry
++      // The full-size photos have crowded out everything else by now
++      cache.removeAll()
++    }
++  }
  }
  
  struct ImageOptions: Decodable {
-@@ -55,6 +140,46 @@ struct ImageOptions: Decodable {
+@@ -55,6 +165,46 @@ struct ImageOptions: Decodable {
    let colorMatrix: [[Double]]?
    let ignoreQueryParamsForCacheKey: Bool?
    let priority: String?
@@ -346,7 +373,7 @@ index d653e1c..aee9aca 100644
  }
  
  struct BorderRadii {
-@@ -88,6 +213,37 @@ extension ImageRequest.Priority {
+@@ -88,6 +238,37 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -384,7 +411,7 @@ index d653e1c..aee9aca 100644
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +253,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +278,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -392,7 +419,7 @@ index d653e1c..aee9aca 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +263,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +288,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -405,7 +432,7 @@ index d653e1c..aee9aca 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +280,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +305,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -423,7 +450,7 @@ index d653e1c..aee9aca 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +350,8 @@ final class FasterImageView: UIView {
+@@ -176,6 +375,8 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -432,7 +459,7 @@ index d653e1c..aee9aca 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +460,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +485,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -444,7 +471,7 @@ index d653e1c..aee9aca 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +605,36 @@ final class FasterImageView: UIView {
+@@ -424,9 +630,36 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -482,12 +509,12 @@ index d653e1c..aee9aca 100644
      }
    }
    
-@@ -436,15 +644,30 @@ final class FasterImageView: UIView {
+@@ -436,15 +669,34 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    
 +  // Counts this view's load as finished, and what its decoded image holds
-+  func noteLoaded(_ image: UIImage?) {
++  func noteLoaded(_ image: UIImage?, fromMemory: Bool = false) {
 +    if isLoading {
 +      isLoading = false
 +      FasterImageMemoryStats.add("loadsInFlight", -1)
@@ -495,14 +522,18 @@ index d653e1c..aee9aca 100644
 +    guard let cgImage = image?.cgImage else { return }
 +    let decodedKB = cgImage.bytesPerRow * cgImage.height / 1024
 +    FasterImageMemoryStats.add("heldDecodedKB", decodedKB - heldDecodedKB)
-+    FasterImageMemoryStats.add("decodedKB", decodedKB)
++    if fromMemory {
++      FasterImageMemoryStats.add("memoryHitKB", decodedKB)
++    } else {
++      FasterImageMemoryStats.add("decodedKB", decodedKB)
++    }
 +    heldDecodedKB = decodedKB
 +  }
 +
    func completionHandler(with result: Result<ImageResponse, Error>) {
      switch result {
      case .success(let value):
-+      noteLoaded(value.image)
++      noteLoaded(value.image, fromMemory: value.cacheType == .memory)
        onSuccess?([
          "width": value.image.size.width,
          "height": value.image.size.height,

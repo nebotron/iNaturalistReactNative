@@ -1,4 +1,5 @@
 import { AppState } from "react-native";
+import { MMKV } from "react-native-mmkv";
 import { log } from "sharedHelpers/logger";
 import {
   jsHeap,
@@ -18,7 +19,8 @@ const logger = log.extend( "heapProfile" );
 //
 // - js_heap_profile: Hermes samples allocations for jsHeapSampleMinutes, then
 //   reports the sampled objects still alive, and rests jsHeapPauseMinutes,
-//   since sampling tracks every JS call. A window open when the app goes to
+//   since sampling tracks every JS call and ending a window freezes the app.
+//   The rest carries over from one launch to the next. A window open when the app goes to
 //   the background ends there, after a full collection.
 // - native_heap_profile: malloc sampling runs all the time. Besides the
 //   reports it makes itself when the live estimate jumps, it reports what was
@@ -50,6 +52,10 @@ const HIGH_WATER_REPORT_MS = 30 * 60 * 1000;
 // for 4-38 s each (Dec 23-25)
 const CENSUS_HEAP_MB = 300;
 
+// When the last window ended, kept so that a launch soon after one skips it
+const store = new MMKV( { id: "heap-profile" } );
+const WINDOW_ENDED_AT_KEY = "windowEndedAt";
+
 let started = false;
 let jsUnavailable = false;
 let windowStartedAt: number | null = null;
@@ -80,6 +86,7 @@ const endWindow = ( reason: string, collectFirst: boolean ) => {
     windowTimer = null;
   }
   windowEndedAt = Date.now( );
+  store.set( WINDOW_ENDED_AT_KEY, windowEndedAt );
   profiler.stopJs( context( reason ), collectFirst );
   profiler.reportNative( context( reason ), "window" );
 };
@@ -146,7 +153,12 @@ const startHeapProfiles = ( ) => {
       check( );
     }
   } );
-  startWindow( );
+  const lastEndedAt = store.getNumber( WINDOW_ENDED_AT_KEY );
+  // A time in the future means the clock was changed since
+  if ( lastEndedAt !== undefined && lastEndedAt <= Date.now( ) ) {
+    windowEndedAt = lastEndedAt;
+  }
+  check( );
   setInterval( check, CHECK_MS );
 };
 
