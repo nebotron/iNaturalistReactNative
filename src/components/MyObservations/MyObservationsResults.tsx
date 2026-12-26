@@ -50,7 +50,7 @@ import useObservationCounts from "sharedHooks/useObservationCounts";
 import { FeatureFlag, selectFeatureFlagsSettled } from "stores/createFeatureFlagSlice";
 import {
   UPLOAD_COMPLETE,
-  UPLOAD_PENDING,
+  UPLOAD_IN_PROGRESS,
 } from "stores/createUploadObservationsSlice";
 import useStore, { zustandStorage } from "stores/useStore";
 import type { SpeciesCount } from "types/sorting";
@@ -253,7 +253,9 @@ const MyObservationsResults = ( ) => {
     if ( !confirmInternetConnection( ) ) return;
     addTotalToolbarIncrements( observation );
     addToUploadQueue( uuid );
-    if ( uploadStatus === UPLOAD_PENDING ) {
+    // Not only when pending: a finished batch stays "complete" for a few seconds, then clears the
+    // queue, dropping anything added to it without starting it
+    if ( uploadStatus !== UPLOAD_IN_PROGRESS ) {
       setStartUploadObservations( );
     }
   }, [

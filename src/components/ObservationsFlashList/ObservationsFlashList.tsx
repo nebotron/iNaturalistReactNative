@@ -35,6 +35,7 @@ import {
   useFeatureFlag,
   useGridLayout,
   useLayoutPrefs,
+  useListItemObservation,
   useNavigateToObsEdit,
   useTranslation,
 } from "sharedHooks";
@@ -72,7 +73,7 @@ interface ListItem {
 
 type UploadAwareObsPressableProps = Omit<
   ComponentProps<typeof ObsPressable>,
-  "onItemPress" | "onUploadButtonPress" | "queued" | "unsynced" | "uploadProgress"
+  "observation" | "onItemPress" | "onUploadButtonPress" | "queued" | "unsynced" | "uploadProgress"
 > & {
   item: ListItem;
   onItemPress: ( item: ListItem, obsNeedsSync: boolean ) => void;
@@ -97,7 +98,18 @@ const UploadAwareObsPressable = ( {
   const activeProgress = useStore(
     state => state.totalUploadProgress.find( o => o.uuid === uuid )?.totalProgress,
   );
-  const obsNeedsSync = RealmObservation.isUnsyncedObservation( realm, item );
+  // Explore's tiles are API copies: only the user's own can be in Realm waiting to upload
+  const { apiObservation, currentUser } = props;
+  const isOthersObservation = !!apiObservation
+    && !( currentUser?.login && apiObservation.user?.login === currentUser.login );
+  // Not read by uuid alone: the React Compiler caches this check until what's passed to it
+  // changes, so the upload arrow stayed on after the upload. This is a new object each time the
+  // observation changes.
+  const observation = useListItemObservation( isOthersObservation
+    ? null
+    : uuid );
+  const obsNeedsSync = !!observation
+    && RealmObservation.isUnsyncedObservation( realm, observation );
   const uploadProgress = obsNeedsSync
     ? activeProgress || 0
     : activeProgress;
@@ -106,6 +118,7 @@ const UploadAwareObsPressable = ( {
     <ObsPressable
       // eslint-disable-next-line react/jsx-props-no-spreading
       {...props}
+      observation={observation}
       uuid={uuid}
       onItemPress={( ) => onItemPress( item, obsNeedsSync )}
       onUploadButtonPress={( ) => onUploadButtonPress( uuid )}
