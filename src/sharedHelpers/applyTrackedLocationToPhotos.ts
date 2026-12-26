@@ -467,7 +467,7 @@ export const saveObservationsAndApplyTrackedLocation = async (
     observationsToSave,
     realm,
   );
-  saveResults.forEach( ( result, idx ) => {
+  saveResults.forEach( ( result: PromiseSettledResult<unknown>, idx: number ) => {
     if ( result.status === "rejected" ) {
       logger.error(
         `Failed to save observation ${observations[idx]?.uuid}`,

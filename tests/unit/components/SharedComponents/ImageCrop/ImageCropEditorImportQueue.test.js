@@ -2,6 +2,7 @@ import { useRoute } from "@react-navigation/native";
 import { act, screen, waitFor } from "@testing-library/react-native";
 import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEditor";
 import React from "react";
+import { NativeModules } from "react-native";
 import { preloadCache } from "sharedHelpers/imageCropPreload";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
@@ -82,6 +83,21 @@ describe( "ImageCropEditor cropping a photo library import", ( ) => {
     } );
 
     expect( await screen.findByTestId( "ImageCropView" ) ).toBeVisible( );
+  } );
+
+  it( "lets the image cache keep full-size photos until the editor closes", ( ) => {
+    const setHoldsFullSizeImages = jest.fn( );
+    const original = NativeModules.FasterImageViewManager;
+    NativeModules.FasterImageViewManager = { ...original, setHoldsFullSizeImages };
+    useRoute.mockReturnValue( { params: { context: "groupPhotos", cropImport: true } } );
+    useStore.setState( {
+      groupedPhotos: [{ photos: [{ image: { uri: DEVICE_URI }, pending: true }] }],
+    } );
+    const { unmount } = renderComponent( <ImageCropEditor /> );
+    expect( setHoldsFullSizeImages.mock.calls ).toEqual( [[true]] );
+    unmount( );
+    expect( setHoldsFullSizeImages.mock.calls ).toEqual( [[true], [false]] );
+    NativeModules.FasterImageViewManager = original;
   } );
 
   // Coming back to the picker to add more photos crops the ones being added,

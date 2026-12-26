@@ -1,13 +1,11 @@
 // @flow
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  markObservationUpdatesViewed,
-} from "api/observations";
-import {
   useEffect,
   useState,
 } from "react";
 import Observation from "realmModels/Observation";
+import markUpdatesViewedOnce from "sharedHelpers/markUpdatesViewedOnce";
 import {
   useAuthenticatedMutation,
   useCurrentUser,
@@ -35,9 +33,9 @@ const useMarkViewedMutation = (
   const uuid = observation?.uuid;
 
   const { mutate: markViewedMutate } = useAuthenticatedMutation(
-    ( viewedParams, optsWithAuth ) => markObservationUpdatesViewed( viewedParams, optsWithAuth ),
+    ( viewedParams, optsWithAuth ) => markUpdatesViewedOnce( viewedParams, optsWithAuth ),
     {
-      onSuccess: ( ) => {
+      onSuccess: sentHere => {
         // Most observations viewed have nothing unread, and then the lists
         // and counts can't have changed
         const hadUnviewed = localObservation?.comments_viewed === false
@@ -58,8 +56,8 @@ const useMarkViewedMutation = (
           refetchType: "none",
         } );
         // Set this value so NotificationsIconContainer knows to update the
-        // notifications count
-        setObservationMarkedAsViewedAt( new Date( ) );
+        // notifications count, which a tapped notification already did
+        if ( sentHere ) setObservationMarkedAsViewedAt( new Date( ) );
       },
     },
   );

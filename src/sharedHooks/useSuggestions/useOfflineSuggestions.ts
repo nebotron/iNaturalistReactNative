@@ -1,7 +1,9 @@
+import { exists as fileExists } from "@dr.pogodin/react-native-fs";
 import { RealmContext } from "providers/contexts";
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type Realm from "realm";
@@ -33,6 +35,17 @@ export interface OfflineSuggestionsResponse {
   commonAncestor?: UseSuggestionsOfflineSuggestion;
 }
 
+// What kind of photo the model couldn't read, without naming the photo itself
+const describePhoto = async ( photoUri: string ) => {
+  if ( photoUri.startsWith( "http" ) ) return "remote photo";
+  const path = decodeURI( photoUri.replace( /^file:\/\//, "" ) );
+  const folder = path.split( "/" ).at( -2 );
+  const exists = await fileExists( path );
+  return `local photo in ${folder}, ${exists
+    ? "file exists"
+    : "file missing"}`;
+};
+
 export const predictOffline = async ( {
   latitude, longitude, photoUri, realm,
 }: OfflineRequestOptions ): Promise<OfflineSuggestionsResponse | null> => {
@@ -51,7 +64,8 @@ export const predictOffline = async ( {
     // eslint-disable-next-line prefer-destructuring
     commonAncestor = result.commonAncestor;
   } catch ( predictImageError ) {
-    logger.error( "Error predicting image offline", predictImageError );
+    const photo = await describePhoto( photoUri ).catch( ( ) => "unknown photo" );
+    logger.error( `Error predicting image offline (${photo})`, predictImageError );
     throw predictImageError;
   }
   // similar to what we're doing in the AICamera to get iconic taxon name,
@@ -124,7 +138,11 @@ const useOfflineSuggestions = (
     results: UseSuggestionsOfflineSuggestion[];
     commonAncestor?: UseSuggestionsOfflineSuggestion;
   }>( { results: [], commonAncestor: undefined } );
-  const [error, setError] = useState( null );
+  // The photo on screen now, so a failure for an earlier one is ignored
+  const currentPhotoUri = useRef( photoUri );
+  useEffect( ( ) => {
+    currentPhotoUri.current = photoUri;
+  }, [photoUri] );
 
   const {
     onFetchError, onFetched, latitude, longitude, tryOfflineSuggestions,
@@ -154,10 +172,12 @@ const useOfflineSuggestions = (
       setCachedSuggestions( cacheKey, suggestions );
       setOfflineSuggestions( suggestions );
       onFetched( { isOnline: false } );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch ( predictOfflineError: any ) {
+    } catch {
+      // predictOffline logged it. Online suggestions may still arrive, so an
+      // unreadable photo only means none from the model on the phone.
+      if ( currentPhotoUri.current !== photoUri ) return;
+      setOfflineSuggestions( { results: [], commonAncestor: undefined } );
       onFetchError( { isOnline: false } );
-      setError( predictOfflineError );
     }
   }, [latitude, longitude, onFetchError, onFetched, photoUri, realm] );
 
@@ -166,8 +186,6 @@ const useOfflineSuggestions = (
       fetchOfflineSuggestions();
     }
   }, [fetchOfflineSuggestions, tryOfflineSuggestions] );
-
-  if ( error ) throw error;
 
   return {
     offlineSuggestions,

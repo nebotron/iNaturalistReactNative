@@ -1,5 +1,13 @@
 import { AppState } from "react-native";
 
+const mockStored = new Map<string, number>( );
+jest.mock( "react-native-mmkv", ( ) => ( {
+  MMKV: jest.fn( ( ) => ( {
+    set: ( key: string, value: number ) => mockStored.set( key, value ),
+    getNumber: ( key: string ) => mockStored.get( key ),
+  } ) ),
+} ) );
+
 const mockWarn = jest.fn( );
 jest.mock( "sharedHelpers/logger", ( ) => ( {
   log: { extend: ( ) => ( { warn: ( ...args: unknown[] ) => mockWarn( ...args ) } ) },
@@ -44,6 +52,7 @@ describe( "heapProfile", ( ) => {
       return { remove: jest.fn( ) } as ReturnType<typeof AppState.addEventListener>;
     } );
     Object.defineProperty( AppState, "currentState", { value: "active", configurable: true } );
+    mockStored.clear( );
     jest.isolateModules( ( ) => {
       start = jest.requireActual( "sharedHelpers/heapProfile" ).default;
     } );
@@ -73,11 +82,33 @@ describe( "heapProfile", ( ) => {
     );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
 
-    // Rests an hour before the next window
-    jest.advanceTimersByTime( 59 * MINUTE );
+    // Rests four hours before the next window
+    jest.advanceTimersByTime( 239 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
     jest.advanceTimersByTime( 1 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 2 );
+  } );
+
+  it( "waits out the rest of the pause after a relaunch", ( ) => {
+    const profiler = makeBinding( );
+    globals.__inatHeapProfiler = profiler;
+    mockStored.set( "windowEndedAt", Date.now( ) - 180 * MINUTE );
+    start( );
+    expect( profiler.startNative ).toHaveBeenCalledTimes( 1 );
+    jest.advanceTimersByTime( 59 * MINUTE );
+    expect( profiler.startJs ).not.toHaveBeenCalled( );
+    jest.advanceTimersByTime( 1 * MINUTE );
+    expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
+    jest.advanceTimersByTime( 1 * MINUTE );
+    expect( mockStored.get( "windowEndedAt" ) ).toBe( Date.now( ) );
+  } );
+
+  it( "starts at launch when the last window's time is in the future", ( ) => {
+    const profiler = makeBinding( );
+    globals.__inatHeapProfiler = profiler;
+    mockStored.set( "windowEndedAt", Date.now( ) + 600 * MINUTE );
+    start( );
+    expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
   } );
 
   it( "ends a window on time while the app is inactive", ( ) => {
@@ -148,7 +179,7 @@ describe( "heapProfile", ( ) => {
     const profiler = makeBinding( false );
     globals.__inatHeapProfiler = profiler;
     start( );
-    jest.advanceTimersByTime( 120 * MINUTE );
+    jest.advanceTimersByTime( 600 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
     expect( profiler.stopJs ).not.toHaveBeenCalled( );
   } );

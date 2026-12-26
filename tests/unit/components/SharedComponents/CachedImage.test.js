@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react-native";
-import CachedImage from "components/SharedComponents/CachedImage";
+import CachedImage, { holdFullSizeImages } from "components/SharedComponents/CachedImage";
 import { FasterImageView } from "components/styledComponents";
 import React from "react";
-import { Image } from "react-native";
+import { Image, NativeModules } from "react-native";
 
 const REMOTE_GIF = "https://static.inaturalist.org/photos/1/original.gif";
 
@@ -24,5 +24,21 @@ describe( "CachedImage with a GIF", ( ) => {
   it( "keeps a remote one still in a grid tile", ( ) => {
     render( <CachedImage source={{ uri: REMOTE_GIF }} maxPixelSize={300} /> );
     expect( playsAnimation( ) ).toBe( false );
+  } );
+} );
+
+describe( "holdFullSizeImages", ( ) => {
+  it( "holds until the last holder lets go", ( ) => {
+    const setHoldsFullSizeImages = jest.fn( );
+    const original = NativeModules.FasterImageViewManager;
+    NativeModules.FasterImageViewManager = { ...original, setHoldsFullSizeImages };
+    const releaseFirst = holdFullSizeImages( );
+    const releaseSecond = holdFullSizeImages( );
+    releaseFirst( );
+    releaseFirst( );
+    expect( setHoldsFullSizeImages.mock.calls ).toEqual( [[true]] );
+    releaseSecond( );
+    expect( setHoldsFullSizeImages.mock.calls ).toEqual( [[true], [false]] );
+    NativeModules.FasterImageViewManager = original;
   } );
 } );
