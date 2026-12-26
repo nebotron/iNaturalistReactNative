@@ -1,10 +1,13 @@
-import { NativeModules, Platform } from "react-native";
+import { NativeModules } from "react-native";
 import type * as OfflineTaxonomy from "sharedHelpers/offlineTaxonomy";
 
-const TAXONOMY = JSON.stringify( [
-  { taxon_id: 48460, rank_level: 100, name: "Life" },
-  { taxon_id: 3, rank_level: 50, name: "Aves" },
-] );
+const TAXONOMY = [
+  "parent_taxon_id,taxon_id,rank_level,leaf_class_id,iconic_class_id,"
+    + "spatial_class_id,spatial_threshold,name",
+  ",48460,100,,,,,Life",
+  "355675,3,50,,,,,Aves",
+  "",
+].join( "\n" );
 
 // offlineTaxonomy reads NativeModules.TextFile and caches the taxonomy when it
 // loads, so load a fresh copy for each test
@@ -19,14 +22,7 @@ const loadOfflineTaxonomy = ( ) => {
 };
 
 describe( "offlineTaxonomy", ( ) => {
-  const { OS } = Platform;
-
-  beforeEach( ( ) => {
-    Platform.OS = "ios";
-  } );
-
   afterEach( ( ) => {
-    Platform.OS = OS;
     delete ( NativeModules as { TextFile?: unknown } ).TextFile;
   } );
 
@@ -55,6 +51,29 @@ describe( "offlineTaxonomy", ( ) => {
     const ancestors = await module.getAncestorsFromTaxonomyFile( [3] );
 
     expect( fs.readFile ).toHaveBeenCalledWith( expect.any( String ), "utf8" );
+    expect( ancestors.map( taxon => taxon.name ) ).toEqual( ["Aves"] );
+  } );
+
+  it( "reads a file with fewer columns", async ( ) => {
+    const { module, fs } = loadOfflineTaxonomy( );
+    fs.readFile.mockResolvedValueOnce(
+      "parent_taxon_id,taxon_id,rank_level,leaf_class_id,name\r\n355675,3,50,,Aves\r\n",
+    );
+
+    expect( await module.getAncestorsFromTaxonomyFile( [3] ) ).toEqual( [
+      {
+        id: 3, name: "Aves", rank_level: 50, rank: "class",
+      },
+    ] );
+  } );
+
+  it( "tries again after a failed read", async ( ) => {
+    const { module, fs } = loadOfflineTaxonomy( );
+    fs.readFile.mockRejectedValueOnce( new Error( "no file" ) );
+
+    await expect( module.getAncestorsFromTaxonomyFile( [3] ) ).rejects.toThrow( "no file" );
+    const ancestors = await module.getAncestorsFromTaxonomyFile( [3] );
+
     expect( ancestors.map( taxon => taxon.name ) ).toEqual( ["Aves"] );
   } );
 } );

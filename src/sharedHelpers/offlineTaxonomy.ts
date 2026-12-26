@@ -1,5 +1,5 @@
 import { readFile } from "@dr.pogodin/react-native-fs";
-import { NativeModules, Platform } from "react-native";
+import { NativeModules } from "react-native";
 
 import { taxonomyPath } from "./mlModel";
 
@@ -61,38 +61,25 @@ async function buildTaxonomyCache(): Promise<Map<number, OfflineTaxonEntry>> {
   const content = await readTaxonomyFile( );
   const map = new Map<number, OfflineTaxonEntry>();
 
-  if ( Platform.OS === "ios" ) {
-    const data: {
-      taxon_id: number;
-      rank_level: number;
-      name: string;
-    }[] = JSON.parse( content );
-    for ( const item of data ) {
-      map.set( item.taxon_id, {
-        id: item.taxon_id,
-        name: item.name,
-        rank_level: item.rank_level,
-        rank: RANK_LEVEL_TO_RANK[item.rank_level] ?? "stateofmatter",
+  // Which columns there are depends on the model's version, so find them by name,
+  // as the vision plugin does
+  const [header, ...lines] = content.split( "\n" );
+  const columns = header.trim( ).split( "," );
+  const idColumn = columns.indexOf( "taxon_id" );
+  const rankLevelColumn = columns.indexOf( "rank_level" );
+  const nameColumn = columns.indexOf( "name" );
+  for ( const line of lines ) {
+    const parts = line.trim( ).split( "," );
+    const taxonId = Number( parts[idColumn] );
+    const rankLevel = Number( parts[rankLevelColumn] );
+    const name = parts[nameColumn];
+    if ( taxonId && name ) {
+      map.set( taxonId, {
+        id: taxonId,
+        name,
+        rank_level: rankLevel,
+        rank: RANK_LEVEL_TO_RANK[rankLevel] ?? "stateofmatter",
       } );
-    }
-  } else {
-    // CSV: parent_taxon_id,taxon_id,rank_level,leaf_class_id,iconic_class_id,
-    //        spatial_class_id,spatial_threshold,name
-    const lines = content.split( "\n" );
-    for ( let i = 1; i < lines.length; i += 1 ) {
-      const line = lines[i].trim();
-      const parts = line.split( "," );
-      const taxonId = Number( parts[1] );
-      const rankLevel = Number( parts[2] );
-      const name = parts[7];
-      if ( line && parts.length >= 8 && taxonId && name ) {
-        map.set( taxonId, {
-          id: taxonId,
-          name,
-          rank_level: rankLevel,
-          rank: RANK_LEVEL_TO_RANK[rankLevel] ?? "stateofmatter",
-        } );
-      }
     }
   }
 
@@ -104,8 +91,10 @@ export async function loadTaxonomyCache(): Promise<Map<number, OfflineTaxonEntry
   if ( !loadingPromise ) {
     loadingPromise = buildTaxonomyCache().then( cache => {
       taxonomyCache = cache;
-      loadingPromise = null;
       return cache;
+    } ).finally( ( ) => {
+      // Cleared on failure too, so the next call tries again
+      loadingPromise = null;
     } );
   }
   return loadingPromise;
