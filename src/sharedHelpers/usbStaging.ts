@@ -346,9 +346,15 @@ export const startStagingClocks = ( deviceUris: string[], now = Date.now( ) ) =>
 
 let expiring = false;
 
+// The day whose clocks are running out now, as last read, and when the next of
+// them does, so its photos aren't all looked at on every run. Read again when
+// a photo is added to it or the retention changes.
+let runningOut = { key: "", nextDueAt: 0 };
+
 // Deletes the staged photos whose retention has run out. Reads only the days
-// that came due since the last run, so each photo is looked at once. Days are
-// whole, so a photo can outlive its retention by up to a day.
+// that came due since the last run, and the one whose clocks are running out
+// now, photo by photo: waiting for that whole day to end kept photos up to a
+// day too long, 4.7 of 10.1 GB on Dec 26.
 // keep: staged names that mustn't go yet (faved, but not yet saved to Photos);
 // they're looked at again tomorrow.
 export const expireStagedPhotos = async (
@@ -358,9 +364,24 @@ export const expireStagedPhotos = async (
   expiring = true;
   try {
     const retentionMs = getTunable( "usbStagingRetentionDays" ) * DAY_MS;
-    // The last day whose clocks have all run out.
-    const lastDueDay = dayOf( Date.now( ) - retentionMs ) - 1;
+    const cutoff = Date.now( ) - retentionMs;
+    // Clocks started on earlier days have all run out; some of this day's have.
+    const cutoffDay = dayOf( cutoff );
+    const countOn = ( d: number ) => store.getNumber( dueCountKey( d ) ) ?? 0;
+    const runningOutKey = ( ) => `${cutoffDay}/${countOn( cutoffDay )}/${retentionMs}`;
     const removed = new Set<string>( );
+    const expireOne = async ( name?: string ) => {
+      if ( !name ) return;
+      if ( keep( name ) ) {
+        addDue( cutoffDay + 1, name );
+        return;
+      }
+      await unlink( `${usbStagingPath}/${name}` ).catch( ( ) => undefined );
+      store.delete( clockKey( name ) );
+      store.delete( cropKey( name ) );
+      store.delete( brightnessKey( name ) );
+      removed.add( name );
+    };
     // Without a record, start from the earliest day anything could be due.
     let day = ( store.getNumber( EXPIRED_THROUGH_KEY ) ?? -1 ) + 1;
     if ( day === 0 ) {
@@ -370,26 +391,43 @@ export const expireStagedPhotos = async (
         .reduce( ( min, d ) => Math.min( min, d ), Infinity );
       day = Number.isFinite( firstDay )
         ? firstDay
-        : lastDueDay + 1;
+        : cutoffDay;
     }
-    for ( ; day <= lastDueDay; day += 1 ) {
-      const count = store.getNumber( dueCountKey( day ) ) ?? 0;
+    for ( ; day < cutoffDay; day += 1 ) {
+      const count = countOn( day );
       for ( let index = 0; index < count; index += 1 ) {
-        const name = store.getString( dueKey( day, index ) );
-        if ( name && keep( name ) ) {
-          addDue( lastDueDay + 1, name );
-        } else if ( name ) {
-          // eslint-disable-next-line no-await-in-loop
-          await unlink( `${usbStagingPath}/${name}` ).catch( ( ) => undefined );
-          store.delete( clockKey( name ) );
-          store.delete( cropKey( name ) );
-          store.delete( brightnessKey( name ) );
-          removed.add( name );
-        }
+        // eslint-disable-next-line no-await-in-loop
+        await expireOne( store.getString( dueKey( day, index ) ) );
         store.delete( dueKey( day, index ) );
       }
       store.delete( dueCountKey( day ) );
       store.set( EXPIRED_THROUGH_KEY, day );
+    }
+    if ( day === cutoffDay && (
+      runningOut.key !== runningOutKey( ) || Date.now( ) >= runningOut.nextDueAt
+    ) ) {
+      // Photos still to come due move up into the places of the ones that go.
+      // The count changes last, so being killed partway only leaves names to
+      // look at again.
+      let waiting = 0;
+      let nextDueAt = Infinity;
+      for ( let index = 0; index < countOn( day ); index += 1 ) {
+        const name = store.getString( dueKey( day, index ) );
+        const startedAt = ( name && store.getNumber( clockKey( name ) ) ) || 0;
+        if ( name && startedAt > cutoff ) {
+          store.set( dueKey( day, waiting ), name );
+          waiting += 1;
+          nextDueAt = Math.min( nextDueAt, startedAt + retentionMs );
+        } else {
+          // eslint-disable-next-line no-await-in-loop
+          await expireOne( name );
+        }
+      }
+      for ( let index = waiting; index < countOn( day ); index += 1 ) {
+        store.delete( dueKey( day, index ) );
+      }
+      store.set( dueCountKey( day ), waiting );
+      runningOut = { key: runningOutKey( ), nextDueAt };
     }
     // Also when nothing was due, so the next run starts here, not from a scan.
     store.set( EXPIRED_THROUGH_KEY, day - 1 );

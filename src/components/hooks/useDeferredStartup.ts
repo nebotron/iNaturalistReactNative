@@ -22,6 +22,7 @@ import User from "realmModels/User";
 import { maintainAnimalCropLog } from "sharedHelpers/animalCropLog";
 import backfillCameraInfo from "sharedHelpers/backfillCameraInfo";
 import { maintainBrightnessLog } from "sharedHelpers/brightnessLog";
+import getCacheContents from "sharedHelpers/cacheContents";
 import {
   clearComputerVisionPhotos,
   clearExpiredCropSources,
@@ -49,6 +50,7 @@ import getStorageMetrics from "sharedHelpers/storageMetrics";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
+import trimMmkvFiles from "sharedHelpers/trimMmkvFiles";
 import { logThumbnailDiagnostics } from "sharedHelpers/useDeviceImageThumbnail";
 import { useTranslation } from "sharedHooks";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
@@ -148,8 +150,11 @@ const useDeferredStartup = ( ) => {
     }, 30000 );
 
     const id3 = deferTask( "logStorageMetrics", async () => {
-      const metrics = await getStorageMetrics( realm?.path );
-      logger.infoWithExtra( "storage_metrics", metrics );
+      const [metrics, contents] = await Promise.all( [
+        getStorageMetrics( realm?.path ),
+        getCacheContents( ),
+      ] );
+      logger.infoWithExtra( "storage_metrics", { ...metrics, ...contents } );
     }, 30000 );
 
     // Each cache directory gets its own idle callback so that we can still have
@@ -170,15 +175,15 @@ const useDeferredStartup = ( ) => {
       expireOldClips( );
       await retryLabelUploads( );
     } );
-    // MMKV files never shrink on their own, and data has moved out of this one
     const idLogs = deferTask( "maintainFirebaseLogs", async ( ) => {
       await Promise.all( [maintainAnimalCropLog( ), maintainBrightnessLog( )] );
     } );
     const idTrim = deferTask( "trimMmkv", async ( ) => {
       // Before the trim, so it gives their space back
       clearRetiredLifeListCaches( );
-      zustandMMKVBackingStorage.trim( );
       clearRetiredMmkvData( );
+      zustandMMKVBackingStorage.trim( );
+      await trimMmkvFiles( );
     } );
     const id14 = deferTask( "logThumbnailDiagnostics", logThumbnailDiagnostics );
     const idRemoved = deferTask( "pruneRemovedGroupPhotoUris", pruneRemovedGroupPhotoUris );

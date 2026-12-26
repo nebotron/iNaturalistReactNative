@@ -250,4 +250,19 @@ export const retryLabelUploads = async ( ) => {
   }
 };
 
+// Why a file in CLIPS_PATH is kept, for the storage log. "leftover" is a clip
+// neither the history nor a label still owed to Firebase knows of.
+export const clipKind = ( fileName: string ) => {
+  const id = fileName.replace( /(-15s)?\.m4a$/, "" );
+  const clip = useAudioIdHistory.getState( ).clips[id];
+  if ( clip ) {
+    return clip.manual
+      ? "handSaved"
+      : "detected";
+  }
+  return unsyncedStore.get( id )
+    ? "awaitingUpload"
+    : "leftover";
+};
+
 export default useAudioIdHistory;

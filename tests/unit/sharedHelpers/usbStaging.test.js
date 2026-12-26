@@ -177,11 +177,11 @@ describe( "expireStagedPhotos", ( ) => {
     jest.setSystemTime( 11 * DAY_MS );
     staging.startStagingClocks( [uri( "1_UPLOADED.JPG" )] );
 
-    jest.setSystemTime( 13 * DAY_MS );
+    jest.setSystemTime( 13 * DAY_MS - 1 );
     await staging.expireStagedPhotos( );
     expect( mockFiles ).toEqual( ["1_UPLOADED.JPG", "1_REMOVED.JPG", "1_UNUSED.JPG"] );
 
-    jest.setSystemTime( 14 * DAY_MS );
+    jest.setSystemTime( 13 * DAY_MS );
     await staging.expireStagedPhotos( );
     expect( mockFiles ).toEqual( ["1_UNUSED.JPG"] );
 
@@ -189,6 +189,29 @@ describe( "expireStagedPhotos", ( ) => {
     jest.setSystemTime( 400 * DAY_MS );
     await staging.expireStagedPhotos( );
     expect( mockFiles ).toEqual( ["1_UNUSED.JPG"] );
+  } );
+
+  it( "expires each photo of a day by its own clock", async ( ) => {
+    const staging = loadStaging( );
+    mockFiles = ["1_MORNING.JPG", "2_NOON.JPG", "3_NIGHT.JPG"];
+    jest.setSystemTime( 10.3 * DAY_MS );
+    staging.startStagingClocks( [uri( "1_MORNING.JPG" )] );
+    jest.setSystemTime( 10.5 * DAY_MS );
+    staging.startStagingClocks( [uri( "2_NOON.JPG" )] );
+    jest.setSystemTime( 10.9 * DAY_MS );
+    staging.startStagingClocks( [uri( "3_NIGHT.JPG" )] );
+
+    const filesAt = async day => {
+      jest.setSystemTime( day * DAY_MS );
+      await staging.expireStagedPhotos( );
+      return mockFiles;
+    };
+    expect( await filesAt( 13.2 ) ).toHaveLength( 3 );
+    expect( await filesAt( 13.4 ) ).toEqual( ["2_NOON.JPG", "3_NIGHT.JPG"] );
+    expect( await filesAt( 13.45 ) ).toEqual( ["2_NOON.JPG", "3_NIGHT.JPG"] );
+    expect( await filesAt( 13.6 ) ).toEqual( ["3_NIGHT.JPG"] );
+    // The rest of the day is picked up after it has passed, too
+    expect( await filesAt( 15 ) ).toEqual( [] );
   } );
 
   it( "keeps a faved photo until it's been saved", async ( ) => {
