@@ -2234,6 +2234,12 @@ of-one-living-thing = <0>of </0><1>one living thing</1>
 # Message in the error sheet shown when the Data Quality Assessment (DQA) can't
 # load while offline
 Offline-DQA-description = The DQA may not be accurate. Check your internet connection and try again.
+# Shown when searching your own observations by taxon while offline finds nothing.
+# Only observations saved on the device can be searched offline
+Offline-no-saved-observations-match-that-search = You are offline, and no observations saved on this device match that search. Connect to the internet to search all of your observations.
+# Shown under the taxon name when searching your own observations by taxon while
+# offline
+Offline-showing-observations-saved-on-this-device = Offline: showing observations saved on this device
 # Shown above Explore results when offline. timeAgo is a short relative time, e.g. 3h or 2d.
 # Tapping it tries to load the latest results.
 Offline-showing-results-from-time-ago = Offline: showing results from { $timeAgo } ago. Tap to try again.

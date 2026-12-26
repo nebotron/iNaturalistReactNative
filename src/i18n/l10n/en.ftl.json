@@ -947,6 +947,8 @@
   "October": "October",
   "of-one-living-thing": "<0>of </0><1>one living thing</1>",
   "Offline-DQA-description": "The DQA may not be accurate. Check your internet connection and try again.",
+  "Offline-no-saved-observations-match-that-search": "You are offline, and no observations saved on this device match that search. Connect to the internet to search all of your observations.",
+  "Offline-showing-observations-saved-on-this-device": "Offline: showing observations saved on this device",
   "Offline-showing-results-from-time-ago": "Offline: showing results from { $timeAgo } ago. Tap to try again.",
   "Offline-suggestions-may-differ-from-online": "Offline suggestions may differ from online suggestions, and taxon images and common names may not load.",
   "Often-mistaken-for": "Often mistaken for",
