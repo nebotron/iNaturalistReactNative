@@ -8,7 +8,7 @@ import {
   useFeatureFlag, useLayoutPrefs, useListItemObservation, useNavigateToObsEdit, useTranslation,
 } from "sharedHooks";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
-import { UPLOAD_PENDING } from "stores/createUploadObservationsSlice";
+import { UPLOAD_IN_PROGRESS } from "stores/createUploadObservationsSlice";
 import useStore from "stores/useStore";
 
 interface Props {
@@ -90,9 +90,11 @@ const SmallGridObsItemContainer = ( {
     }
     addTotalToolbarIncrements( observation );
     addToUploadQueue( uuid );
+    // Not only when pending: a finished batch stays "complete" for a few seconds, then clears the
+    // queue, dropping anything added to it without starting it
     // Read at press time rather than subscribing, so a change in upload status doesn't
     // re-render every mounted cell
-    if ( useStore.getState( ).uploadStatus === UPLOAD_PENDING ) {
+    if ( useStore.getState( ).uploadStatus !== UPLOAD_IN_PROGRESS ) {
       setStartUploadObservations( );
     }
   };

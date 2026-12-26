@@ -98,8 +98,8 @@ const ObsPressable = ( {
       : RealmObservation.mapObservationForMyObsAdvancedMode( rawRealmObs );
   }, [apiObservation, rawRealmObs, isDefaultMode] );
   const editedApiObservation = useMemo(
-    ( ) => apiObservation && withLocalPhotoEdits( apiObservation, subscribedRealmObs ),
-    [apiObservation, subscribedRealmObs],
+    ( ) => apiObservation && withLocalPhotoEdits( apiObservation, rawRealmObs ),
+    [apiObservation, rawRealmObs],
   );
 
   const selecting = useStore( state => selectable && state.combineSelection !== null );

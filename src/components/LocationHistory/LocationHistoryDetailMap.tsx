@@ -9,7 +9,7 @@ import { Marker } from "react-native-maps";
 import type { RealmObservation } from "realmModels/types";
 import applyTrackedLocationToObservation from "sharedHelpers/applyTrackedLocationToPhotos";
 import { useTranslation } from "sharedHooks";
-import { UPLOAD_PENDING } from "stores/createUploadObservationsSlice";
+import { UPLOAD_IN_PROGRESS } from "stores/createUploadObservationsSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
@@ -119,7 +119,7 @@ const LocationHistoryDetailMap = (
       // upload.
       addTotalToolbarIncrements( observation );
       addToUploadQueue( observation.uuid );
-      if ( uploadStatus === UPLOAD_PENDING ) {
+      if ( uploadStatus !== UPLOAD_IN_PROGRESS ) {
         setStartUploadObservations( );
       }
     }
