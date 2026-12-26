@@ -246,7 +246,7 @@ describe( "IdentifyView", ( ) => {
       expect( screen.getByTestId( "IdentifyView.agree" ) ).toBeDisabled( );
     } );
 
-    it( "doesn't name or agree with a taxon broader than species", ( ) => {
+    it( "names but can't agree with a taxon broader than species", ( ) => {
       mockObservations[0] = {
         ...observation,
         taxon: {
@@ -256,7 +256,7 @@ describe( "IdentifyView", ( ) => {
       renderIdentifyView( );
 
       expect( screen.getByTestId( "IdentifyView.next" ) ).toBeVisible( );
-      expect( screen.queryByText( "Typical Cardinals" ) ).toBeNull( );
+      expect( screen.getByText( "Typical Cardinals" ) ).toBeVisible( );
       expect( screen.getByTestId( "IdentifyView.agree" ) ).toBeDisabled( );
     } );
 

@@ -98,7 +98,7 @@ const soundsForObs = ( obs?: ApiObservation ): PlayableSound[] => (
     .filter( ( sound ): sound is PlayableSound => !!sound?.file_url )
 );
 
-// An ID broader than species adds nothing the observation doesn't already have.
+// Agreeing with a taxon broader than species adds nothing the observation doesn't already have.
 const isSpeciesOrFiner = ( taxon?: ApiTaxon ) => {
   const rankLevel = rankLevelForTaxon( taxon );
   return rankLevel != null && rankLevel <= Taxon.SPECIES_LEVEL;
@@ -377,8 +377,7 @@ const IdentifyView = ( {
   }
 
   const isOwnObs = observation.user?.id != null && observation.user.id === currentUser?.id;
-  const hasSpecies = isSpeciesOrFiner( taxon );
-  const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !hasSpecies;
+  const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !isSpeciesOrFiner( taxon );
 
   const logAction = ( button: string ) => {
     logger.infoWithExtra( "identify_action", {
@@ -550,7 +549,7 @@ const IdentifyView = ( {
         </View>
       </View>
 
-      {/* The species, from an ID or the CV: tap for its details. Hidden with
+      {/* The taxon, from an ID or the CV, whatever its rank: tap for its details. Hidden with
           opacity rather than unmounted until the photo has been on screen for a
           moment, so the layout doesn't shift as it appears. */}
       <View
@@ -563,7 +562,7 @@ const IdentifyView = ( {
           : "none"}
         accessibilityElementsHidden={!taxonShown}
       >
-        {hasSpecies && (
+        {!!taxon?.id && (
           <Pressable
             className="flex-row items-center gap-x-2"
             accessibilityRole="button"
