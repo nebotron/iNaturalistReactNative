@@ -53,18 +53,6 @@ let windowStart = Date.now( );
 let commitsTotal = 0;
 export const realmCommitsTotal = ( ) => commitsTotal;
 
-// Observations upsertRemoteObservations rewrote, and how many of those had the
-// same payload as an earlier write this session but not the last one: list and
-// detail fetches ask for different fields, so taking turns they always look
-// changed (unchangedRemoteObservations.ts). A high share says that keeping a
-// hash per kind of fetch is worth building.
-let obsRewritten = 0;
-let obsAlternated = 0;
-export const noteObservationsRewritten = ( rewritten: number, alternated: number ) => {
-  obsRewritten += rewritten;
-  obsAlternated += alternated;
-};
-
 export const flushRealmWriteStats = ( now = Date.now( ) ) => {
   if ( tallies.size === 0 ) {
     windowStart = now;
@@ -97,8 +85,6 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
     totalBeginMs: Math.round( totalBeginMs ),
     labels: tallies.size,
     byLabel: JSON.stringify( Object.fromEntries( top ) ),
-    obsRewritten,
-    obsAlternated,
     listeners: realmListenerCount( ),
     listenersByType: JSON.stringify( realmListenersByType( ) ),
     waitsByListeners: JSON.stringify( waitsByListeners ),
@@ -110,8 +96,6 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
   } );
   waitsByListeners = {};
   waitsByScreen = {};
-  obsRewritten = 0;
-  obsAlternated = 0;
   tallies = new Map( );
   windowStart = now;
 };

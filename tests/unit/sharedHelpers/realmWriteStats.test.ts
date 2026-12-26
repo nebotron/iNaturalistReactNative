@@ -20,7 +20,6 @@ const fakeRealm = ( ) => ( {
 // The test setup loads Realm models, and with them these modules, before this
 // file's logger mock applies, so load fresh copies that see it
 let flushRealmWriteStats: typeof Stats.flushRealmWriteStats;
-let noteObservationsRewritten: typeof Stats.noteObservationsRewritten;
 let recordRealmWrite: typeof Stats.recordRealmWrite;
 let safeRealmWrite: typeof SafeRealmWrite;
 
@@ -28,7 +27,7 @@ describe( "realmWriteStats", ( ) => {
   beforeEach( ( ) => {
     jest.isolateModules( ( ) => {
       ( {
-        flushRealmWriteStats, noteObservationsRewritten, recordRealmWrite,
+        flushRealmWriteStats, recordRealmWrite,
       } = jest.requireActual<typeof Stats>( "sharedHelpers/realmWriteStats" ) );
       safeRealmWrite = jest.requireActual( "sharedHelpers/safeRealmWrite" ).default;
     } );
@@ -67,19 +66,6 @@ describe( "realmWriteStats", ( ) => {
     expect( byLabel["saving taxa"] ).toEqual( {
       n: 1, ms: 40, maxMs: 40, beginMs: 30, maxBeginMs: 30,
     } );
-  } );
-
-  it( "reports the observations rewritten since the last summary", ( ) => {
-    noteObservationsRewritten( 10, 4 );
-    noteObservationsRewritten( 5, 1 );
-    recordRealmWrite( "a", 5, 1 );
-    flushRealmWriteStats( );
-    recordRealmWrite( "a", 5, 1 );
-    flushRealmWriteStats( );
-
-    const [[, first], [, second]] = mockInfoWithExtra.mock.calls;
-    expect( first ).toEqual( expect.objectContaining( { obsRewritten: 15, obsAlternated: 5 } ) );
-    expect( second ).toEqual( expect.objectContaining( { obsRewritten: 0, obsAlternated: 0 } ) );
   } );
 
   it( "doesn't count a write nested in an open transaction", ( ) => {

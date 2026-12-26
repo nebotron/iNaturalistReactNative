@@ -29,7 +29,11 @@ using namespace facebook;
 
 // Each report's folded stacks are cut to this, with the rest added up in one
 // "(rest)" line, so an entry stays a reasonable size for the log
-static const NSUInteger kMaxFoldedChars = 60000;
+static const NSUInteger kMaxJsFoldedChars = 60000;
+// Native reports were half of all log data (Dec 23-26). Their stacks are fewer
+// and heavier: half the size still names 93% of the memory in a typical one,
+// where it would leave out a third of a JS report.
+static const NSUInteger kMaxNativeFoldedChars = 30000;
 
 static INatHeapReport hpReport;
 static dispatch_queue_t hpQueue;
@@ -88,8 +92,9 @@ static NSString *foldFrame( NSString *frame )
   return [frame stringByReplacingOccurrencesOfString:@";" withString:@","];
 }
 
-// Folded lines, heaviest first, cut to kMaxFoldedChars with the rest added up
-static NSString *foldedText( std::vector<std::pair<NSString *, uint64_t>> &stacks )
+// Folded lines, heaviest first, cut to maxChars with the rest added up
+static NSString *foldedText( std::vector<std::pair<NSString *, uint64_t>> &stacks,
+                             NSUInteger maxChars )
 {
   std::sort( stacks.begin(), stacks.end(), []( const auto &a, const auto &b ) {
     return a.second > b.second;
@@ -98,7 +103,7 @@ static NSString *foldedText( std::vector<std::pair<NSString *, uint64_t>> &stack
   uint64_t restBytes = 0;
   for ( const auto &stack : stacks ) {
     uint64_t kb = ( stack.second + 512 ) / 1024;
-    if ( out.length + stack.first.length + 16 > kMaxFoldedChars ) {
+    if ( out.length + stack.first.length + 16 > maxChars ) {
       restBytes += stack.second;
       continue;
     }
@@ -541,7 +546,7 @@ static void reportJsProfile( std::shared_ptr<JsProfile> profile, size_t interval
     fields[@"samples"] = @( profile->samples.size() );
     fields[@"nodes"] = @( profile->nodes.size() );
     fields[@"strings"] = @( profile->strings.size() );
-    fields[@"folded"] = foldedText( stacks );
+    fields[@"folded"] = foldedText( stacks, kMaxJsFoldedChars );
     hpReport( @"js_heap_profile", fields );
   }
   HP_LEAVE_HOOK();
@@ -1073,7 +1078,7 @@ static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *cont
       @"screen": INatPowerCurrentScreen() ?: @"",
     } mutableCopy];
     [fields addEntriesFromDictionary:context];
-    fields[@"folded"] = foldedText( stacks );
+    fields[@"folded"] = foldedText( stacks, kMaxNativeFoldedChars );
     hpReport( @"native_heap_profile", fields );
   }
   HP_LEAVE_HOOK();
