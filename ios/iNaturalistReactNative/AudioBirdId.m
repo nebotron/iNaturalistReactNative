@@ -268,6 +268,7 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   CFAbsoluteTime    _lastAudio;
   NSInteger         _restartFailures;
   BOOL              _playingClip;
+  BOOL              _pausedForPlayback; // listening is stopped until playback ends
   CFAbsoluteTime    _muteUntil; // model input is zeroed until then, and while a clip plays
   AVAudioEngine    *_clipEngine;
   AVAudioPlayerNode *_clipNode;
@@ -296,6 +297,8 @@ RCT_EXPORT_MODULE( );
                name:AVAudioSessionInterruptionNotification object:nil];
     [nc addObserver:self selector:@selector( mediaServicesReset )
                name:AVAudioSessionMediaServicesWereResetNotification object:nil];
+    [nc addObserver:self selector:@selector( willResignActive )
+               name:UIApplicationWillResignActiveNotification object:nil];
     [nc addObserver:self selector:@selector( memoryWarning )
                name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
   }
@@ -504,6 +507,7 @@ RCT_EXPORT_METHOD( start:( NSArray<NSNumber *> * )outputs
     dispatch_async( dispatch_get_main_queue(), ^{
       NSError *error = nil;
       self->_wantListening = YES;
+      self->_pausedForPlayback = NO;
       if ( ![self startEngine:&error] ) {
         self->_wantListening = NO;
         [self stopListeningWithModel];
@@ -942,19 +946,15 @@ RCT_EXPORT_METHOD( playClipRange:( NSString * )path
       buffer = range;
     }
     ABNormalize( buffer );
-    AVAudioSession *session = [AVAudioSession sharedInstance];
-    // Outside a listening session, a leftover record category (from an earlier
-    // session, the camera or the sound recorder) would force the speaker.
-    if ( !self->_engine ) {
-      [session setCategory:AVAudioSessionCategoryPlayback error:nil];
-      [session setActive:YES error:nil];
-    }
+    [self usePlaybackSession];
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
     AVAudioEngine *engine = [AVAudioEngine new];
     AVAudioPlayerNode *node = [AVAudioPlayerNode new];
     [engine attachNode:node];
     [engine connect:node to:engine.mainMixerNode format:buffer.format];
     if ( ![engine startAndReturnError:&error] ) {
       reject( @"clip", error.localizedDescription ?: @"Could not play the clip", error );
+      [self resumeAfterPlayback];
       return;
     }
     self->_clipEngine = engine;
@@ -967,8 +967,88 @@ RCT_EXPORT_METHOD( playClipRange:( NSString * )path
         if ( self->_clipNode == node ) [self stopClipPlayback];
       } );
     }];
+    // A change of output (e.g. unplugged headphones) stops the engine, and the
+    // buffer may then never report completing, which would leave listening paused.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector( clipConfigurationChanged: )
+                                                 name:AVAudioEngineConfigurationChangeNotification
+                                               object:engine];
     [node play];
+    double limit = buffer.frameLength / rate + 2;
+    dispatch_after( dispatch_time( DISPATCH_TIME_NOW, (int64_t)( limit * NSEC_PER_SEC ) ),
+                    dispatch_get_main_queue(), ^{
+      if ( self->_clipNode == node ) [self stopClipPlayback];
+    } );
+    AVAudioSessionPortDescription *port =
+      [AVAudioSession sharedInstance].currentRoute.outputs.firstObject;
+    [self status:[NSString stringWithFormat:@"clip playing through %@, category %@",
+                  port.portType ?: @"nothing", [AVAudioSession sharedInstance].category]];
   } );
+}
+
+- (void)clipConfigurationChanged:(NSNotification *)note
+{
+  dispatch_async( dispatch_get_main_queue(), ^{
+    if ( note.object != self->_clipEngine || self->_clipEngine.isRunning ) return;
+    if ( [self->_clipEngine startAndReturnError:nil] ) {
+      [self->_clipNode play];
+      return;
+    }
+    [self stopClipPlayback];
+  } );
+}
+
+// The record category listening needs prefers the phone's speaker and offers
+// fewer outputs, so sounds could skip connected headphones. The Playback
+// category always follows the output the user chose. It can't record, so
+// listening pauses; the model ignores the mic during playback anyway.
+- (void)usePlaybackSession
+{
+  // The mic can't be restarted from the background, so don't stop it there.
+  if ( _engine
+       && [UIApplication sharedApplication].applicationState != UIApplicationStateActive ) return;
+  if ( _engine ) {
+    _pausedForPlayback = YES;
+    [self teardownEngine];
+  }
+  AVAudioSession *session = [AVAudioSession sharedInstance];
+  if ( ![session.category isEqualToString:AVAudioSessionCategoryPlayback] ) {
+    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
+                 options:0 error:nil];
+  }
+}
+
+// Goes back to listening once nothing is playing. The short wait lets a
+// player library release the audio session first, which would stop the mic,
+// and avoids restarting it between two sounds.
+- (void)resumeAfterPlayback
+{
+  if ( !_pausedForPlayback ) return;
+  dispatch_after( dispatch_time( DISPATCH_TIME_NOW, NSEC_PER_SEC * 3 / 10 ),
+                  dispatch_get_main_queue(), ^{
+    if ( self->_pausedForPlayback && !self->_playingClip && !self->_clipNode ) {
+      [self resumeListeningNow:@"playback"];
+    }
+  } );
+}
+
+- (void)resumeListeningNow:(NSString *)reason
+{
+  _pausedForPlayback = NO;
+  [self restart:reason];
+}
+
+// Take the mic back while iOS still allows it: it can't be started once the
+// app is in the background, where listening is meant to continue.
+- (void)willResignActive
+{
+  dispatch_block_t resume = ^{
+    if ( !self->_pausedForPlayback ) return;
+    [self stopClipPlayback];
+    [self resumeListeningNow:@"leaving the app during playback"];
+  };
+  if ( NSThread.isMainThread ) resume( );
+  else dispatch_async( dispatch_get_main_queue(), resume );
 }
 
 RCT_EXPORT_METHOD( stopClip )
@@ -984,15 +1064,22 @@ RCT_EXPORT_METHOD( stopClip )
   _clipNode = nil;
   _clipEngine = nil;
   _clipDone = nil;
+  if ( engine ) {
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                    name:AVAudioEngineConfigurationChangeNotification
+                                                  object:engine];
+  }
   [node stop];
   [engine stop];
   if ( done ) done( nil );
+  [self resumeAfterPlayback];
 }
 
 RCT_EXPORT_METHOD( stop )
 {
   dispatch_async( dispatch_get_main_queue(), ^{
     self->_wantListening = NO;
+    self->_pausedForPlayback = NO;
     if ( self->_watchdog ) dispatch_source_cancel( self->_watchdog );
     self->_watchdog = nil;
     [self stopEngine];
@@ -1011,10 +1098,10 @@ RCT_EXPORT_METHOD( stop )
   dispatch_async( _bufferQueue, ^{ self->_muteUntil = MAX( self->_muteUntil, until ); } );
 }
 
-// Measurement mode plays back far quieter through the speaker, so clips play
-// in the default mode while listening; the model ignores the mic during playback anyway.
-// Outside a listening session, other players (whose library sets PlayAndRecord
-// when starting) play in the Playback category, like clips, at the same level.
+// Tells the module when any player in the app starts and stops, so listening
+// pauses meanwhile. Where the mic has to stay on (in the background), sounds
+// play in the record category's default mode, since measurement mode is far
+// quieter through the speaker.
 RCT_EXPORT_METHOD( setPlayingClip:( BOOL )playing )
 {
   dispatch_async( dispatch_get_main_queue(), ^{
@@ -1022,9 +1109,9 @@ RCT_EXPORT_METHOD( setPlayingClip:( BOOL )playing )
     if ( self->_playingClip && !playing ) [self muteFor:1];
     self->_playingClip = playing;
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    if ( playing && !self->_engine ) {
-      [session setCategory:AVAudioSessionCategoryPlayback error:nil];
-    } else if ( [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord] ) {
+    if ( playing ) [self usePlaybackSession];
+    else [self resumeAfterPlayback];
+    if ( [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord] ) {
       [session setMode:playing ? AVAudioSessionModeDefault : AVAudioSessionModeMeasurement
                  error:nil];
     }
@@ -1175,15 +1262,20 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
       [self status:[NSString stringWithFormat:@"interrupted, reason %@",
                     note.userInfo[AVAudioSessionInterruptionReasonKey] ?: @"none"]];
       [self teardownEngine];
+      // An interrupted player may never report its end.
+      if ( self->_clipNode ) [self stopClipPlayback];
     } else {
-      [self restart:@"interruption ended"];
+      [self resumeListeningNow:@"interruption ended"];
     }
   } );
 }
 
 - (void)mediaServicesReset
 {
-  [self restart:@"media services reset"];
+  dispatch_async( dispatch_get_main_queue(), ^{
+    [self stopClipPlayback];
+    [self resumeListeningNow:@"media services reset"];
+  } );
 }
 
 // Starting the microphone can fail while the app is in the background; the
@@ -1191,7 +1283,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 - (void)restart:(NSString *)reason
 {
   dispatch_async( dispatch_get_main_queue(), ^{
-    if ( !self->_wantListening ) return;
+    if ( !self->_wantListening || self->_pausedForPlayback ) return;
     [self teardownEngine];
     NSError *error = nil;
     BOOL ok = [self startEngine:&error];
@@ -1221,7 +1313,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
   AVAudioSession *session = [AVAudioSession sharedInstance];
   // Measurement mode turns off voice processing and gain control, which
   // would otherwise suppress exactly the quiet, tonal sounds we want.
-  // A2DP plays clips through Bluetooth headphones while the built-in mic
+  // A2DP lets Bluetooth headphones play sounds while the built-in mic
   // keeps recording; the HFP option would also switch to the headset mic.
   if ( ![session setCategory:AVAudioSessionCategoryPlayAndRecord
                         mode:_playingClip ? AVAudioSessionModeDefault

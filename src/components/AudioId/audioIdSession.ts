@@ -535,9 +535,9 @@ export const normalizedSoundUri = ( uri: string ): Promise<string> => {
   return normalized;
 };
 
-// The native module zeroes the mic audio while the app plays a sound, so
-// playback isn't identified. Starting one player calls the others'
-// onStopped, since only one sound plays at a time.
+// The native module pauses listening while the app plays a sound, so it plays
+// through the output the user chose and isn't identified. Starting one player
+// calls the others' onStopped, since only one sound plays at a time.
 type OnStopped = ( ) => void;
 const players = new Map<object, OnStopped>( );
 export const setPlayingAudio = (

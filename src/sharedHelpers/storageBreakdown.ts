@@ -57,55 +57,61 @@ const DOCUMENT_PREFIXES: [string, StorageCategory][] = [
 export const categoryForDocument = ( name: string ): StorageCategory => DOCUMENT_PREFIXES
   .find( ( [prefix] ) => name.startsWith( prefix ) )?.[1] ?? "other";
 
-const entryBytes = async ( entry: { isDirectory: ( ) => boolean; path: string; size: number } ) => (
-  entry.isDirectory( )
-    ? directoryBytes( entry.path )
-    : Number( entry.size ) || 0
-);
+export interface StorageEntry {
+  category: StorageCategory;
+  isDirectory: boolean;
+  path: string;
+  size: number;
+}
 
-// Every byte the app keeps on the device, by what it's for. Each root is
-// walked once and every top-level entry lands in exactly one category, so the
-// categories add up to the total.
-const getStorageBreakdown = async ( ): Promise<StorageBreakdown> => {
-  const bytes: Partial<Record<StorageCategory, number>> = {};
-  const add = ( category: StorageCategory, size: number ) => {
-    bytes[category] = ( bytes[category] ?? 0 ) + size;
-  };
-
-  const documents = async ( ) => {
-    const entries = await readDir( DocumentDirectoryPath ).catch( ( ) => [] );
-    await Promise.all( entries.map( async entry => {
-      add( categoryForDocument( entry.name ), await entryBytes( entry ) );
-    } ) );
-  };
+// The files and folders that hold everything the app keeps on the device. None
+// is inside another, and each is in exactly one category.
+export const getStorageEntries = async ( ): Promise<StorageEntry[]> => {
+  const list = async (
+    root: string,
+    categoryFor: ( name: string ) => StorageCategory,
+  ): Promise<StorageEntry[]> => (
+    await readDir( root ).catch( ( ) => [] )
+  ).map( entry => ( {
+    category: categoryFor( entry.name ),
+    isDirectory: entry.isDirectory( ),
+    path: entry.path,
+    size: Number( entry.size ) || 0,
+  } ) );
+  const directory = ( path: string, category: StorageCategory ): StorageEntry => ( {
+    category, isDirectory: true, path, size: 0,
+  } );
 
   // On Android the temporary directory is the cache directory
-  const cacheRoots = [...new Set( [CachesDirectoryPath, TemporaryDirectoryPath] )]
-    .filter( Boolean );
-  const caches = ( ) => Promise.all( cacheRoots.map( async root => {
-    add( "cache", await directoryBytes( root ) );
-  } ) );
+  const caches = [...new Set( [CachesDirectoryPath, TemporaryDirectoryPath] )]
+    .filter( Boolean )
+    .map( root => directory( root, "cache" ) );
+  const documents = await list( DocumentDirectoryPath, categoryForDocument );
+  if ( Platform.OS !== "ios" ) return [...documents, ...caches];
 
   // iOS Library holds Caches (counted above) plus preferences and the like
-  const library = async ( ) => {
-    if ( Platform.OS !== "ios" || !LibraryDirectoryPath ) return;
-    const entries = await readDir( LibraryDirectoryPath ).catch( ( ) => [] );
-    await Promise.all( entries
-      .filter( entry => entry.path !== CachesDirectoryPath && entry.name !== "Caches" )
-      .map( async entry => add( "other", await entryBytes( entry ) ) ) );
-  };
+  const library = LibraryDirectoryPath
+    ? ( await list( LibraryDirectoryPath, ( ) => "other" ) )
+      .filter( ( { path } ) => path !== CachesDirectoryPath && !path.endsWith( "/Caches" ) )
+    : [];
+  const bundle = MainBundlePath
+    ? [directory( MainBundlePath, "app" )]
+    : [];
+  return [...documents, ...caches, ...library, ...bundle];
+};
 
-  const bundle = async ( ) => {
-    if ( Platform.OS !== "ios" || !MainBundlePath ) return;
-    add( "app", await directoryBytes( MainBundlePath ) );
-  };
-
-  await Promise.all( [
-    documents( ),
-    caches( ),
-    library( ),
-    bundle( ),
-  ] );
+// Every byte the app keeps on the device, by what it's for
+const getStorageBreakdown = async ( ): Promise<StorageBreakdown> => {
+  const bytes: Partial<Record<StorageCategory, number>> = {};
+  const entries = await getStorageEntries( );
+  await Promise.all( entries.map( async ( {
+    category, isDirectory, path, size,
+  } ) => {
+    const entryBytes = isDirectory
+      ? await directoryBytes( path )
+      : size;
+    bytes[category] = ( bytes[category] ?? 0 ) + entryBytes;
+  } ) );
 
   const categories = ( Object.entries( bytes ) as [StorageCategory, number][] )
     .filter( ( [, size] ) => size > 0 )

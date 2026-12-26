@@ -1,3 +1,5 @@
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
   ActivityIndicator,
   Body1,
@@ -6,30 +8,14 @@ import {
   Heading4,
   ScrollViewWrapper,
 } from "components/SharedComponents";
-import { View } from "components/styledComponents";
-import type { TFunction } from "i18next";
+import { Pressable, View } from "components/styledComponents";
+import type { TabStackParamList } from "navigation/types";
 import React, { useEffect, useState } from "react";
 import type { StorageBreakdown, StorageCategory } from "sharedHelpers/storageBreakdown";
 import getStorageBreakdown from "sharedHelpers/storageBreakdown";
 import { useTranslation } from "sharedHooks";
 
-const categoryText = ( t: TFunction ): Record<StorageCategory, [string, string]> => ( {
-  photos: [t( "Observation-photos--storage" ), t( "Observation-photos--storage-description" )],
-  sounds: [t( "Observation-sounds--storage" ), t( "Observation-sounds--storage-description" )],
-  videos: [t( "Videos--storage" ), t( "Videos--storage-description" )],
-  usbImports: [t( "USB-imports--storage" ), t( "USB-imports--storage-description" )],
-  audioId: [t( "Audio-ID-clips--storage" ), t( "Audio-ID-clips--storage-description" )],
-  database: [t( "Database--storage" ), t( "Database--storage-description" )],
-  appSettings: [t( "App-settings--storage" ), t( "App-settings--storage-description" )],
-  temporaryPhotos: [
-    t( "Temporary-photos--storage" ),
-    t( "Temporary-photos--storage-description" ),
-  ],
-  aiModels: [t( "AI-models--storage" ), t( "AI-models--storage-description" )],
-  cache: [t( "Cache--storage" ), t( "Cache--storage-description" )],
-  app: [t( "App--storage" ), t( "App--storage-description" )],
-  other: [t( "Other--storage" ), t( "Other--storage-description" )],
-} );
+import storageCategoryText from "./storageCategoryText";
 
 // One fixed color per category, so a category keeps its color between visits
 const CATEGORY_COLORS: Record<StorageCategory, string> = {
@@ -53,6 +39,7 @@ export const formatGB = ( bytes: number ) => `${( bytes / 1073741824 ).toFixed( 
 // How much space the app takes on this device, by what it's for
 const StorageUsage = ( ) => {
   const { t } = useTranslation( );
+  const navigation = useNavigation<NativeStackNavigationProp<TabStackParamList>>( );
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>( null );
   const [failed, setFailed] = useState( false );
 
@@ -81,7 +68,7 @@ const StorageUsage = ( ) => {
     );
   }
 
-  const text = categoryText( t );
+  const text = storageCategoryText( t );
   const shareOf = ( bytes: number ) => ( breakdown.totalBytes > 0
     ? ( bytes / breakdown.totalBytes ) * 100
     : 0 );
@@ -112,11 +99,13 @@ const StorageUsage = ( ) => {
           const [label, description] = text[category];
           const size = formatGB( bytes );
           return (
-            <View
+            <Pressable
               key={category}
               className="flex-row mb-5"
-              accessible
+              accessibilityRole="button"
               accessibilityLabel={`${label}, ${size}`}
+              accessibilityHint={t( "Shows-the-files-in-this-category" )}
+              onPress={( ) => navigation.navigate( "StorageCategoryFiles", { category } )}
             >
               <View
                 className="w-4 h-4 mt-1 mr-3 rounded-sm"
@@ -132,7 +121,7 @@ const StorageUsage = ( ) => {
                   <Body4 className="ml-2">{`${Math.round( shareOf( bytes ) )}%`}</Body4>
                 </View>
               </View>
-            </View>
+            </Pressable>
           );
         } )}
       </View>

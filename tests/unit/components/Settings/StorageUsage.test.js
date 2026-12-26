@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react-native";
+import { screen, userEvent } from "@testing-library/react-native";
 import StorageUsage, { formatGB } from "components/Settings/StorageUsage";
 import React from "react";
 import { renderComponent } from "tests/helpers/render";
@@ -14,7 +14,20 @@ jest.mock( "sharedHelpers/storageBreakdown", ( ) => ( {
   } ) ),
 } ) );
 
+const mockNavigate = jest.fn( );
+jest.mock( "@react-navigation/native", ( ) => ( {
+  ...jest.requireActual( "@react-navigation/native" ),
+  useNavigation: ( ) => ( { navigate: mockNavigate } ),
+} ) );
+
 describe( "StorageUsage", ( ) => {
+  it( "opens a category's files", async ( ) => {
+    const actor = userEvent.setup( );
+    renderComponent( <StorageUsage /> );
+    await actor.press( await screen.findByRole( "button", { name: /Observation photos/ } ) );
+    expect( mockNavigate ).toHaveBeenCalledWith( "StorageCategoryFiles", { category: "photos" } );
+  } );
+
   it( "shows the total and each category's size and share in GB", async ( ) => {
     renderComponent( <StorageUsage /> );
     expect( await screen.findByText( "4.00 GB" ) ).toBeVisible( );
