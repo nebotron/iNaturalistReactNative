@@ -36,6 +36,7 @@ For the upload pipeline after media is on disk, see `upload-system.md`.
 | `src/uploaders/dataTransformation/prepareMediaForUpload.ts` | Photo/Sound → upload payload |
 | `src/components/Developer/hooks/useAppSize.ts` | Developer screen directory size breakdown |
 | `src/sharedHelpers/storageBreakdown.ts` | Settings > Storage Usage breakdown by category |
+| `src/sharedHelpers/storageFiles.ts` | The files behind one category of that breakdown, with sizes and last-used dates (`StorageFiles.h` on iOS) |
 
 ## Filesystem Paths
 

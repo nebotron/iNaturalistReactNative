@@ -19,6 +19,7 @@ import type {
   ExploreTab,
 } from "providers/ExploreContext";
 import type { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
+import type { StorageCategory } from "sharedHelpers/storageBreakdown";
 import type { SharedData } from "sharedHooks/useShare";
 import type { SavedSearch } from "stores/createExploreSearchesSlice";
 
@@ -467,6 +468,7 @@ export type BaseTabStackParamList = {
   Settings: undefined;
   TunableParams: undefined;
   StorageUsage: undefined;
+  StorageCategoryFiles: { category: StorageCategory };
   UsbImportSettings: undefined;
   GearNicknamesSettings: undefined;
   About: undefined;

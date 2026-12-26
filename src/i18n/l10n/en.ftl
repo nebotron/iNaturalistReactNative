@@ -1611,12 +1611,16 @@ Keep-on-drive = Keep on Drive
 Kelp-and-Diatoms = Kelp & Diatoms
 # Unit after the nearby search radius input
 km--unit = km
+# Storage usage screen: tab that lists the largest files first
+LARGEST--storage = LARGEST
 # Annotation option for an animal's life stage
 Larva--life-stage = Larva
 # Shows date user last active on iNaturalist on user profile
 Last-Active-date = Last Active: { $date }
 # When Audio ID last heard a species; time is already formatted
 Last-heard-time = Last heard { $time }
+# Storage usage screen: when a file was last read or shown
+Last-used-date = Last used { $date }
 # Latitude, longitude on a single line
 Lat-Lon = { NUMBER($latitude, maximumFractionDigits: 6) }, { NUMBER($longitude, maximumFractionDigits: 6) }
 # Latitude, longitude, and accuracy on a single line
@@ -1837,6 +1841,8 @@ MISSING-INFO = MISSING INFO
 Missing-photo-and-tracked-location = Missing photo and tracked location
 # Status shown when a photo has no EXIF location but a tracked location is available
 Missing-photo-location = Missing photo location
+# Storage usage screen: when a file was last changed
+Modified-date = Modified { $date }
 # All-caps label on a chip above a species name on the Match screen, for a
 # species in mollusks (Mollusca)
 MOLLUSK = MOLLUSK
@@ -2030,6 +2036,8 @@ No-email-app-installed = No email app installed
 # Alert message shown on iOS when no email app is installed; $address is
 # replaced with the email address
 No-email-app-installed-body = If you have another way of sending email, the address is { $address }
+# Storage usage screen: a category with nothing in it
+No-files--storage = No files
 # Option in the observation editor's annotations list, under "Flowers
 # and fruits"
 No-flowers-or-fruits--annotation = No flowers or fruits
@@ -2237,6 +2245,8 @@ Offline-suggestions-may-differ-from-online = Offline suggestions may differ from
 Often-mistaken-for = Often mistaken for
 # Generic confirmation, e.g. button on a warning alert
 OK = OK
+# Storage usage screen: tab that lists the files unused for the longest first
+OLDEST--storage = OLDEST
 # A hotspot that needs no detour from the planned route
 On-route = On route
 # Explanation on observation details for an observation with needs ID quality grade
@@ -2723,6 +2733,8 @@ Read-more-on-Wikipedia = Read more on Wikipedia
 # Onboarding community identification screen: headline. The word "identify" is
 # underlined for emphasis
 Real-people-will-identify-your-observation = <0>Real people will </0><1>identify</1><0> your observation.</0>
+# Storage usage screen: tab that lists the most recently used files first
+RECENT--storage = RECENT
 # Help text for the button that opens the sound recorder
 Record-a-sound = Record a sound
 # Title of screen asking for permission to access the microphone
@@ -2875,6 +2887,8 @@ Saved-clip = Saved clip
 Saved-clips = Saved clips
 # Audio ID row that opens the clips the user saved by hand, with how many there are
 Saved-clips-X = Saved clips ({ $count })
+# Storage usage screen: when a file was first saved on this device
+Saved-date--storage = Saved { $date }
 Saved-filter-already-exists-description = You already have a saved filter with this name. Choose a different name.
 Saved-filter-already-exists-title = Name already in use
 Saved-filter-name-placeholder = e.g. Nearby birds
@@ -3056,6 +3070,10 @@ Shows-only-pairs-with-this-gear = Shows only pairs comparing this gear.
 # Accessibility hint for a button that shows options for adding photos or
 # sounds to an observation
 Shows-options-for-adding-photos-or-sounds = Shows options for adding photos or sounds.
+# Accessibility hint for a file in a storage category
+Shows-the-file-and-its-details = Shows the file and its details.
+# Accessibility hint for a category on the storage usage screen
+Shows-the-files-in-this-category = Shows the files in this category.
 # Label for a photo's exposure time in its camera settings
 Shutter-speed = Shutter speed
 # Accessibility label for a button that allows user to sign in with their Apple account
@@ -4058,6 +4076,13 @@ x-failed =
        *[other] { $count } failed
     }
 X-failed = { $count } failed
+# Storage usage screen: how many files a category holds and their total size,
+# e.g. "1,204 files, 3.10 GB"
+X-files-size =
+    { $count ->
+        [one] 1 file, { $size }
+       *[other] { $count } files, { $size }
+    }
 # Subtitle for a screen showing the list of followers a user has
 X-FOLLOWERS =
     { $count ->
