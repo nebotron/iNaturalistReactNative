@@ -78,6 +78,9 @@ Add-an-ID-Later = Add an ID Later
 # Observation editor option for adding annotations such as life stage and sex,
 # shown when there are none yet
 Add-annotations = Add annotations
+# Button on someone else's observation that opens a list of annotations such as
+# life stage and sex, when it has none yet
+ADD-ANNOTATIONS = ADD ANNOTATIONS
 # Button that opens a form to add a comment to an identification, in the ID
 # sheets on the observation detail screen
 ADD-COMMENT = ADD COMMENT
@@ -230,9 +233,10 @@ Analyzing-motion-x-percent = Analyzing motion… { $percent }%
 # All-caps label on a chip above a species name on the Match screen, for a
 # species in animals that aren't in another group (Animalia)
 ANIMAL = ANIMAL
-# Heading of the list of annotations, such as life stage and sex, in the
-# observation editor
+# Heading of the list of annotations, such as life stage and sex, on an
+# observation
 ANNOTATIONS = ANNOTATIONS
+Annotations = Annotations
 # Title of a camera tip about insects
 Antennae-legs-and-wings = Antennae, legs, and wings
 # Option when choosing a value for an date filter that indicates any value is
@@ -925,6 +929,9 @@ Each-species-with-the-date-it-was-first-observed = Each species with the date it
 # Heading of a section of camera tips about echinoderms
 Echinoderms = Echinoderms
 Edit = Edit
+# Button on someone else's observation that opens a list of annotations such as
+# life stage and sex
+EDIT-ANNOTATIONS = EDIT ANNOTATIONS
 # All-caps button label in the identification sheets on observation details;
 # opens the form to edit the comment attached to an identification
 EDIT-COMMENT = EDIT COMMENT
@@ -4288,6 +4295,9 @@ You-can-manually-add-observations-to-Traditional-Projects-you-have-joined = You 
 You-can-now-upload-your-observations-to-iNaturalist-and-contribute = You can now upload your observations to iNaturalist and contribute to global biodiversity research.
 # Snackbar message in the camera when the photo limit per observation is reached
 You-can-only-add-20-photos-per-observation = You can only add 20 photos per observation
+# Shown above the list of annotations on someone else's observation, where
+# annotations other people added are grayed out
+You-can-only-change-annotations-you-added = You can only change annotations you added. Ones added by other people are grayed out.
 # Body of the sheet shown when closing an onboarding sign-up step
 You-can-only-get-identifications-from-other-people-by-creating-an-account = You can only get identifications from other people by creating an account.
 # Text below the heading of the onboarding sign-up email step, explaining why to create an account

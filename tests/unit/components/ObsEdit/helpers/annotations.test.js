@@ -3,6 +3,7 @@ import {
   getAnnotationTerms,
   getApplicableTerms,
   getChoices,
+  isLocked,
   toggleChoice,
 } from "components/ObsEdit/helpers/annotations";
 
@@ -81,6 +82,28 @@ describe( "toggleChoice", ( ) => {
     const none = toggle( [choice( 12, 13 ), choice( 12, 15 )], 12, 21 );
     expect( none ).toEqual( [choice( 12, 21 )] );
     expect( toggle( none, 12, 13 ) ).toEqual( [choice( 12, 13 )] );
+  } );
+} );
+
+describe( "isLocked", ( ) => {
+  const locked = ( choices, termId, valueId ) => isLocked(
+    choices,
+    term( termId ),
+    term( termId ).values.find( ( { id } ) => id === valueId ),
+  );
+
+  it( "locks a whole term that takes one value, but not other terms", ( ) => {
+    const theirs = [choice( 17, 18 )];
+    expect( locked( theirs, 17, 18 ) ).toBe( true );
+    expect( locked( theirs, 17, 19 ) ).toBe( true );
+    expect( locked( theirs, 1, 2 ) ).toBe( false );
+  } );
+
+  it( "lets values be added next to someone else's unless one rules out the other", ( ) => {
+    expect( locked( [choice( 12, 13 )], 12, 13 ) ).toBe( true );
+    expect( locked( [choice( 12, 13 )], 12, 14 ) ).toBe( false );
+    expect( locked( [choice( 12, 13 )], 12, 21 ) ).toBe( true );
+    expect( locked( [choice( 12, 21 )], 12, 13 ) ).toBe( true );
   } );
 } );
 

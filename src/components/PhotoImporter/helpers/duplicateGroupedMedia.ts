@@ -46,7 +46,7 @@ export const duplicateGroupedPhotoItem = async (
 ): Promise<GroupedMediaPhotoItem> => {
   const newUri = await copyMediaFile( photo.image.uri );
   const brightness = getBrightness( photo.image.uri );
-  if ( brightness !== null ) await saveBrightness( newUri, brightness );
+  if ( brightness !== null ) saveBrightness( newUri, brightness );
   let { cropOriginalUri } = photo.image;
   if ( cropOriginalUri ) {
     cropOriginalUri = await copyMediaFile( cropOriginalUri );

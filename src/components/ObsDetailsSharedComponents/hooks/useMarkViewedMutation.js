@@ -13,7 +13,10 @@ import {
   useCurrentUser,
 } from "sharedHooks";
 import { fetchObservationUpdatesKey } from "sharedHooks/useObservationsUpdates";
-import { mayHaveUnviewedUpdates } from "sharedHooks/useUnviewedNotificationsCount";
+import {
+  markObservationNotificationsViewedLocally,
+  mayHaveUnviewedUpdates,
+} from "sharedHooks/useUnviewedNotificationsCount";
 import useStore from "stores/useStore";
 
 const useMarkViewedMutation = (
@@ -46,7 +49,14 @@ const useMarkViewedMutation = (
         if ( !hadUnviewed ) return;
         // Refetches the updates once, for useObsDetailsSharedLogic to act on
         queryClient.invalidateQueries( { queryKey: [fetchObservationUpdatesKey] } );
-        queryClient.invalidateQueries( { queryKey: ["useInfiniteNotificationsScroll"] } );
+        // The lists only need this observation's updates marked viewed, which
+        // is done here. Refetching one asks again for every page loaded and
+        // the observations on it, and it does that anyway when next shown.
+        markObservationNotificationsViewedLocally( queryClient, uuid );
+        queryClient.invalidateQueries( {
+          queryKey: ["useInfiniteNotificationsScroll"],
+          refetchType: "none",
+        } );
         // Set this value so NotificationsIconContainer knows to update the
         // notifications count
         setObservationMarkedAsViewedAt( new Date( ) );

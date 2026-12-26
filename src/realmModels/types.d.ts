@@ -145,6 +145,8 @@ export interface RealmAnnotationPojo {
   uuid: string;
   controlled_attribute_id: number;
   controlled_value_id: number;
+  // Not saved in Realm
+  user_id?: number;
 }
 
 export interface RealmAnnotation extends RealmAnnotationPojo {

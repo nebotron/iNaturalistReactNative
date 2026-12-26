@@ -5,8 +5,11 @@ import type {
   ApiObservationsUpdatesParams,
   ApiOpts,
 } from "api/types";
+import chunk from "lodash/chunk";
 import flatten from "lodash/flatten";
 import merge from "lodash/merge";
+import uniq from "lodash/uniq";
+import uniqBy from "lodash/uniqBy";
 import { RealmContext } from "providers/contexts";
 import { useEffect, useMemo, useState } from "react";
 import type Realm from "realm";
@@ -19,10 +22,26 @@ const { useRealm } = RealmContext;
 
 const LOADING_TIMEOUT = 5000;
 
+// Where the next page of the list starts
+interface NotificationsCursor {
+  stage: "unviewed" | "viewed";
+  page: number;
+}
+
+const FIRST_CURSOR: NotificationsCursor = { stage: "unviewed", page: 1 };
+
+const UPDATES_PER_PAGE = 30;
+
+// Enough to fill the screen. A page with fewer keeps loading, so a couple of
+// unviewed notifications don't make a page of their own.
+const MIN_PAGE_LENGTH = 15;
+
 // Extends API response with data we need in this app
 export interface Notification extends ApiNotification {
   resource?: ApiObservation;
   viewerOwnsResource?: boolean;
+  // Only on the last of a page, when there are more to load
+  nextCursor?: NotificationsCursor;
 }
 
 interface InfiniteNotificationsScrollResponse {
@@ -60,7 +79,7 @@ const BASE_PARAMS: ApiObservationsUpdatesParams = {
   // No observations_by, so this covers the user's own observations and others'
   // they've identified or commented on
   fields: UPDATE_FIELDS,
-  per_page: 30,
+  per_page: UPDATES_PER_PAGE,
   ttl: -1,
   page: 1,
 };
@@ -82,15 +101,18 @@ async function fetchObsByUUIDs(
   currentUserId?: number,
 ) {
   // TODO convert api/observations to TS
-  const observations: ApiObservation[] | null = await fetchRemoteObservations(
-    uuids,
-    { fields: NOTIFICATION_OBSERVATION_FIELDS },
-    authOptions,
+  const responses: ( ApiObservation[] | null )[] = await Promise.all(
+    chunk( uuids, UPDATES_PER_PAGE ).map( someUuids => fetchRemoteObservations(
+      someUuids,
+      { fields: NOTIFICATION_OBSERVATION_FIELDS },
+      authOptions,
+    ) ),
   );
+  const observations = responses.flatMap( response => response ?? [] );
   // Only the user's own observations belong in the local database
-  const ownObservations = observations?.filter(
+  const ownObservations = observations.filter(
     o => currentUserId !== undefined && o.user?.id === currentUserId,
-  ) || [];
+  );
   if ( ownObservations.length > 0 ) {
     Observation.upsertRemoteObservations( ownObservations, realm );
   }
@@ -116,46 +138,66 @@ export const hasNotifierContent = ( update: ApiNotification ) => (
 
 export const getNextNotificationsPageParam = (
   lastPage: Notification[],
-  allPages: Notification[][],
-) => ( lastPage.length > 0
-  ? allPages.length + 1
-  : undefined );
+) => lastPage[lastPage.length - 1]?.nextCursor;
 
+// Every unviewed notification loads before any viewed one, however old it is.
+// The API can't return only viewed updates, so the second stage asks for all
+// of them and leaves out the unviewed ones, which are already loaded.
 export async function fetchNotificationsPage(
-  pageParam: number,
+  // A list saved by an earlier version can still have a number here
+  pageParam: NotificationsCursor | number | null | undefined,
   optsWithAuth: ApiOpts,
   realm: Realm,
   currentUserId?: number,
 ): Promise<Notification[]> {
-  const params = { ...BASE_PARAMS, page: pageParam || 1 };
+  let cursor: NotificationsCursor | undefined = pageParam && typeof pageParam === "object"
+    ? pageParam
+    : FIRST_CURSOR;
+  const notifications: Notification[] = [];
 
-  const response: null | ApiNotification[] = await fetchObservationUpdates(
-    params,
-    optsWithAuth,
-  );
+  while ( cursor && notifications.length < MIN_PAGE_LENGTH ) {
+    const { stage, page }: NotificationsCursor = cursor;
+    // Which request comes next depends on what this one returns
+    // eslint-disable-next-line no-await-in-loop
+    const updates: null | ApiNotification[] = await fetchObservationUpdates( {
+      ...BASE_PARAMS,
+      ...( stage === "unviewed" && { viewed: false } ),
+      page,
+    }, optsWithAuth );
+    // Skipped for want of a token
+    if ( !updates ) break;
 
-  const updatesWithContent = response?.filter( hasNotifierContent ) || [];
-  const obsUUIDs = updatesWithContent.map( obsUpdate => obsUpdate.resource_uuid );
-  if ( obsUUIDs.length > 0 ) {
-    const observations = await fetchObsByUUIDs(
-      obsUUIDs,
-      optsWithAuth,
-      realm,
-      currentUserId,
-    );
-    if ( observations ) {
-      return updatesWithContent.map( ( update: Notification ) => {
-        const resource = observations.find(
-          ( o: ApiObservation ) => o.uuid === update.resource_uuid,
-        );
-        update.resource = resource;
-        update.viewerOwnsResource = resource?.user?.id === currentUserId;
-        return update;
-      } );
+    notifications.push( ...updates.filter( update => (
+      hasNotifierContent( update ) && ( stage === "unviewed" || update.viewed )
+    ) ) );
+
+    if ( updates.length >= UPDATES_PER_PAGE ) {
+      cursor = { stage, page: page + 1 };
+    } else if ( stage === "unviewed" ) {
+      cursor = { stage: "viewed", page: 1 };
+    } else {
+      cursor = undefined;
     }
   }
 
-  return updatesWithContent;
+  if ( notifications.length === 0 ) return notifications;
+
+  const observations = await fetchObsByUUIDs(
+    uniq( notifications.map( notification => notification.resource_uuid ) ),
+    optsWithAuth,
+    realm,
+    currentUserId,
+  );
+  if ( observations.length > 0 ) {
+    notifications.forEach( notification => {
+      const resource = observations.find( o => o.uuid === notification.resource_uuid );
+      notification.resource = resource;
+      notification.viewerOwnsResource = resource?.user?.id === currentUserId;
+    } );
+  }
+  notifications[notifications.length - 1].nextCursor = cursor;
+
+  return notifications;
 }
 
 const useInfiniteNotificationsScroll = ( ): InfiniteNotificationsScrollResponse => {
@@ -173,7 +215,10 @@ const useInfiniteNotificationsScroll = ( ): InfiniteNotificationsScrollResponse 
     fetchNextPage,
   } = useAuthenticatedInfiniteQuery(
     NOTIFICATIONS_QUERY_KEY,
-    ( { pageParam }: { pageParam: number }, optsWithAuth: ApiOpts ) => fetchNotificationsPage(
+    (
+      { pageParam }: { pageParam?: NotificationsCursor },
+      optsWithAuth: ApiOpts,
+    ) => fetchNotificationsPage(
       pageParam,
       optsWithAuth,
       realm,
@@ -221,9 +266,10 @@ const useInfiniteNotificationsScroll = ( ): InfiniteNotificationsScrollResponse 
   }, [isFetching] );
 
   // Stable sort: unviewed notifications float to the top, newest-first
-  // within each group (the server already returns pages newest-first).
+  // within each group (the server already returns pages newest-first). One
+  // viewed while the list was loading can be in both an unviewed and a viewed page.
   const notifications = useMemo(
-    ( ) => flatten( data?.pages ).sort(
+    ( ) => uniqBy( flatten( data?.pages ), "id" ).sort(
       ( a: Notification, b: Notification ) => Number( a.viewed ) - Number( b.viewed ),
     ),
     [data],

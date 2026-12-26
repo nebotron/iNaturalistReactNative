@@ -1,4 +1,10 @@
 import { cropSourcesPath } from "appConstants/paths";
+import {
+  noteCropPrepared,
+  noteCropPrepareMoved,
+  noteCropPrepareReleased,
+  noteCropPreparesCleared,
+} from "sharedHelpers/cropPrepareStats";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -123,6 +129,7 @@ async function loadImageData(
   cropSourceUri: string,
   existingSavedCrop: NormalizedCrop | null,
   requestedAt: number,
+  aheadOfPick: boolean,
   exportSource?: PreloadExport,
 ): Promise<PreloadResult | null> {
   // A preload asked for in the moments after launch may be one of last
@@ -141,6 +148,9 @@ async function loadImageData(
   if ( !prepared ) {
     return null;
   }
+  noteCropPrepared( imageUri, aheadOfPick
+    ? "picker"
+    : "queue" );
   const finishedAt = Date.now( );
   return {
     localUri: resolvedUri,
@@ -167,6 +177,7 @@ function preloadImage(
   cropSourceUri: string,
   existingSavedCrop: NormalizedCrop | null,
   requestedAt: number,
+  aheadOfPick: boolean,
   exportSource?: PreloadExport,
 ): Promise<PreloadResult | null> {
   const cached = preloadCache.get( imageUri );
@@ -183,6 +194,7 @@ function preloadImage(
     cropSourceUri,
     existingSavedCrop,
     requestedAt,
+    aheadOfPick,
     exportSource,
   )
     .then( result => {
@@ -213,6 +225,8 @@ interface PreloadRequest {
   // Prepared ahead of any crop (pickerCropPreload): only started when nothing
   // a crop is waiting on is queued.
   background: boolean;
+  // Whether it was asked for as a background one, promoted since or not
+  aheadOfPick: boolean;
   resolve: ( result: PreloadResult | null ) => void;
 }
 
@@ -252,6 +266,7 @@ function startNextPreload( ) {
     request.cropSourceUri,
     request.existingSavedCrop,
     request.requestedAt,
+    request.aheadOfPick,
     request.exportSource,
   ).then( request.resolve, ( ) => request.resolve( null ) ).finally( ( ) => {
     activePreloadCount -= 1;
@@ -308,6 +323,7 @@ export function enqueuePreload(
     requestedAt: Date.now( ),
     exportSource,
     background,
+    aheadOfPick: background,
     resolve,
   } );
   pumpPreloadQueue( );
@@ -343,6 +359,7 @@ export function aliasPreload( fromUri: string, toUri: string ) {
     if ( !result ) {
       return null;
     }
+    noteCropPrepareMoved( fromUri, toUri );
     // A HEIC or plain JPEG is drawn from its source file itself, so its
     // display moves too.
     const aliased = {
@@ -370,6 +387,7 @@ export function aliasPreload( fromUri: string, toUri: string ) {
 // them instead of leaving full-size copies in cropSourcesPath.
 export function releaseCropSource( imageUri: string, uris: ( string | null )[] ) {
   preloadCache.delete( imageUri );
+  noteCropPrepareReleased( imageUri );
   uris
     .map( uri => uri && stripFilePrefix( uri ) )
     .filter( path => path?.startsWith( `${cropSourcesPath}/` ) )
@@ -387,6 +405,7 @@ export async function clearCropSources( ) {
     request.resolve( null );
   } );
   preloadCache.clear( );
+  noteCropPreparesCleared( );
   await removeAllFilesFromDirectory( cropSourcesPath );
 }
 

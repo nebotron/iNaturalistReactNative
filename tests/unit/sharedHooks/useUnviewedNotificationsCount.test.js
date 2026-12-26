@@ -36,6 +36,9 @@ const mockUpdate = {
   viewed: false,
 };
 
+// The list asks for unviewed updates too, but fewer at a time
+const isCountRequest = params => params.viewed === false && params.per_page === 200;
+
 describe( "useUnviewedNotificationsCount with preload", ( ) => {
   let resolveList;
   let stopPersisting;
@@ -46,8 +49,12 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     resolveList = undefined;
     stopPersisting = persistQueries( queryClient, { writeDelayMs: 0 } );
     inatjs.observations.updates.mockImplementation( params => {
-      if ( params.viewed === false ) {
+      if ( isCountRequest( params ) ) {
         return Promise.resolve( makeResponse( [mockUpdate] ) );
+      }
+      // Nothing already viewed
+      if ( params.viewed === undefined ) {
+        return Promise.resolve( makeResponse( [] ) );
       }
       return new Promise( resolve => {
         resolveList = ( ) => resolve( makeResponse( [mockUpdate] ) );
@@ -109,7 +116,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     queryClient.clear( );
     resolveList = undefined;
     const listRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed !== false );
+      .filter( ( [params] ) => !isCountRequest( params ) );
     const requestsBefore = listRequests( ).length;
 
     const { result } = renderHookInApp(
@@ -142,7 +149,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     // React Native's jest setup already mocks this
     const listenersBefore = AppState.addEventListener.mock.calls.length;
     const countRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed === false )
+      .filter( ( [params] ) => isCountRequest( params ) )
       .length;
     const { result } = renderHookInApp( ( ) => [
       useUnviewedNotificationsCount( ),

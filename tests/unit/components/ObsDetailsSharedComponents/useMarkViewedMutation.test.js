@@ -1,3 +1,4 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react-native";
 import useMarkViewedMutation
   from "components/ObsDetailsSharedComponents/hooks/useMarkViewedMutation";
@@ -18,12 +19,14 @@ jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
 const mockMayHaveUnviewedUpdates = jest.fn( );
 jest.mock( "sharedHooks/useUnviewedNotificationsCount", ( ) => ( {
   __esModule: true,
+  ...jest.requireActual( "sharedHooks/useUnviewedNotificationsCount" ),
   mayHaveUnviewedUpdates: ( ...args ) => mockMayHaveUnviewedUpdates( ...args ),
 } ) );
 
-const view = async ( { local = null, mayHaveUnviewed } ) => {
+const view = async ( {
+  local = null, mayHaveUnviewed, remote = factory( "RemoteObservation" ),
+} ) => {
   mockMayHaveUnviewedUpdates.mockReturnValue( mayHaveUnviewed );
-  const remote = factory( "RemoteObservation" );
   const markViewedLocally = jest.fn( );
   const invalidate = jest.spyOn( queryClient, "invalidateQueries" );
   renderHookInApp( ( ) => useMarkViewedMutation( local, markViewedLocally, remote ) );
@@ -56,6 +59,28 @@ describe( "useMarkViewedMutation", ( ) => {
     const { updatesInvalidated } = await view( { mayHaveUnviewed: true } );
     expect( updatesInvalidated ).toBe( 1 );
     expect( useStore.getState( ).observationMarkedAsViewedAt ).not.toBeNull( );
+  } );
+
+  it( "marks it viewed in a notifications list on screen without refetching it", async ( ) => {
+    const remote = factory( "RemoteObservation" );
+    const queryKey = [
+      "useInfiniteNotificationsScroll", JSON.stringify( { observations_by: "owner" } ),
+    ];
+    const fetchList = jest.fn( async ( ) => [
+      { id: 1, resource_uuid: remote.uuid, viewed: false },
+      { id: 2, resource_uuid: "another", viewed: false },
+    ] );
+    renderHookInApp( ( ) => useInfiniteQuery( {
+      queryKey, queryFn: fetchList, initialPageParam: 1, getNextPageParam: ( ) => undefined,
+    } ) );
+    await waitFor( ( ) => expect( queryClient.getQueryData( queryKey ) ).toBeDefined( ) );
+
+    await view( { mayHaveUnviewed: true, remote } );
+
+    expect( fetchList ).toHaveBeenCalledTimes( 1 );
+    expect( queryClient.getQueryData( queryKey ).pages[0].map( n => n.viewed ) )
+      .toEqual( [true, false] );
+    expect( queryClient.getQueryState( queryKey ).isInvalidated ).toBe( true );
   } );
 
   it( "refreshes for an observation marked unread on this phone", async ( ) => {

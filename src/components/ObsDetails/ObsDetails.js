@@ -94,8 +94,10 @@ const ObsDetails = ( {
   const renderDetailsTab = ( ) => (
     <HideView noInitialRender show={!showActivityTab}>
       <DetailsTab
+        belongsToCurrentUser={belongsToCurrentUser}
         currentUser={currentUser}
         observation={observation}
+        refetchRemoteObservation={refetchRemoteObservation}
       />
     </HideView>
   );
