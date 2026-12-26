@@ -227,14 +227,34 @@ export const toggleChoice = (
   ];
 };
 
-// e.g. "Life stage: Adult; Sex: Female"
-export const describeChoices = ( terms: AnnotationTerm[], choices: AnnotationChoice[] ) => terms
-  .map( term => ( {
-    label: term.label,
-    values: term.values.filter( value => isChosen( choices, term.id, value.id ) ),
+// Whether choosing or clearing a value would touch a choice that has to stay,
+// i.e. someone else's
+export const isLocked = (
+  lockedChoices: AnnotationChoice[],
+  term: AnnotationTerm,
+  value: AnnotationValue,
+): boolean => {
+  const after = toggleChoice( lockedChoices, term, value );
+  return lockedChoices.some( ( { termId, valueId } ) => !isChosen( after, termId, valueId ) );
+};
+
+export const getChosenTerms = ( terms: AnnotationTerm[], choices: AnnotationChoice[] ) => terms
+  .map( ( { id, label, values } ) => ( {
+    id,
+    label,
+    value: values
+      .filter( value => isChosen( choices, id, value.id ) )
+      .map( value => value.label )
+      .join( ", " ),
   } ) )
-  .filter( ( { values } ) => values.length > 0 )
-  .map( ( { label, values } ) => `${label}: ${values.map( v => v.label ).join( ", " )}` )
+  .filter( ( { value } ) => value );
+
+// e.g. "Life stage: Adult; Sex: Female"
+export const describeChoices = (
+  terms: AnnotationTerm[],
+  choices: AnnotationChoice[],
+) => getChosenTerms( terms, choices )
+  .map( ( { label, value } ) => `${label}: ${value}` )
   .join( "; " );
 
 // Choices start out as everything on the observation (getChoices), so ones

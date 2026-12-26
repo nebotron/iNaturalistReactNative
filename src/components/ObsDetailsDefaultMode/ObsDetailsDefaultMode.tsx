@@ -1,9 +1,12 @@
 import type { ApiSubscription } from "api/types";
 import FloatingButtons from "components/ObsDetailsSharedComponents/ActivityTab/FloatingButtons";
+import AnnotationsSection
+  from "components/ObsDetailsSharedComponents/DetailsTab/AnnotationsSection";
 import ObsMediaDisplayContainer
   from "components/ObsDetailsSharedComponents/Media/ObsMediaDisplayContainer";
 import {
   ActivityIndicator,
+  Heading3,
 } from "components/SharedComponents";
 import { ScrollView, View } from "components/styledComponents";
 import React, {
@@ -13,6 +16,7 @@ import type Observation from "realmModels/Observation";
 import type { RealmObservation, RealmUser } from "realmModels/types";
 import {
   useScrollToOffset,
+  useTranslation,
 } from "sharedHooks";
 
 import CommunitySection from "./CommunitySection/CommunitySection";
@@ -65,6 +69,7 @@ const ObsDetailsDefaultMode = ( {
   wasSynced,
   uuid,
 }: Props ) => {
+  const { t } = useTranslation( );
   const scrollViewRef = useRef<typeof ScrollView | null>( null );
 
   const {
@@ -135,6 +140,13 @@ const ObsDetailsDefaultMode = ( {
           </View>
         )}
         <StatusSection observation={observation} />
+        <AnnotationsSection
+          belongsToCurrentUser={belongsToCurrentUser}
+          className="mx-4 mt-8"
+          heading={<Heading3 className="mb-3">{t( "Annotations" )}</Heading3>}
+          observation={observation}
+          refetchRemoteObservation={refetchRemoteObservation}
+        />
         <DetailsSection observation={observation} />
         <MoreSection observation={observation} />
       </ScrollView>
