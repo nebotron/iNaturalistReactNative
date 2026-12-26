@@ -271,14 +271,14 @@ const useUnviewedNotificationsCount = ( { preload = false }: Options = {} ) => {
         // this matches the query key used in useInfiniteNotificationsScroll
         // eslint-disable-next-line @tanstack/query/exhaustive-deps
         queryKey: getNotificationsFullQueryKey( params, currentUser ),
-        queryFn: ( { pageParam }: { pageParam: number } ) => fetchNotificationsPage(
+        queryFn: ( { pageParam } ) => fetchNotificationsPage(
           params,
           pageParam,
           { api_token: apiToken },
           realm,
           currentUser?.id,
         ),
-        initialPageParam: 1,
+        initialPageParam: undefined as Notification["nextCursor"],
         getNextPageParam: getNextNotificationsPageParam,
         // Saved to disk like the list's own fetches, so it's still there
         // after a restart

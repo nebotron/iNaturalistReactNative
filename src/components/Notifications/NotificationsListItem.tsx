@@ -4,7 +4,7 @@ import { markObservationUpdatesViewed } from "api/observations";
 import classnames from "classnames";
 import ObsNotification from "components/Notifications/ObsNotification";
 import { Pressable, View } from "components/styledComponents";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useAuthenticatedMutation, useLayoutPrefs } from "sharedHooks";
 import type { Notification } from "sharedHooks/useInfiniteNotificationsScroll";
 import {
@@ -21,15 +21,11 @@ const NotificationsListItem = ( { notification }: Props ) => {
   const { setObsDetailsTab } = useLayoutPrefs( );
   const navigation = useNavigation( );
   const queryClient = useQueryClient( );
-  const [localViewed, setLocalViewed] = useState( notification.viewed );
+  // The list reuses this component for other notifications as it scrolls or
+  // reorders, so remember which one was tapped rather than just that one was
+  const [tappedId, setTappedId] = useState<number | null>( null );
 
-  useEffect( ( ) => {
-    if ( notification.viewed ) {
-      setLocalViewed( true );
-    }
-  }, [notification.viewed] );
-
-  const viewedStatus = localViewed;
+  const viewedStatus = notification.viewed || tappedId === notification.id;
   const setObservationMarkedAsViewedAt = useStore(
     state => state.setObservationMarkedAsViewedAt,
   );
@@ -55,7 +51,7 @@ const NotificationsListItem = ( { notification }: Props ) => {
         },
       )}
       onPress={( ) => {
-        setLocalViewed( true );
+        setTappedId( notification.id );
         markObservationNotificationsViewedLocally( queryClient, notification.resource_uuid );
         if ( !notification.viewed ) {
           markViewed( { id: notification.resource_uuid } );

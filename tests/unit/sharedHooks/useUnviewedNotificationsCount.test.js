@@ -36,6 +36,9 @@ const mockUpdate = {
   viewed: false,
 };
 
+// The list asks for unviewed updates too, but fewer at a time
+const isCountRequest = params => params.viewed === false && params.per_page === 200;
+
 describe( "useUnviewedNotificationsCount with preload", ( ) => {
   let resolveList;
   let stopPersisting;
@@ -46,12 +49,13 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     resolveList = undefined;
     stopPersisting = persistQueries( queryClient, { writeDelayMs: 0 } );
     inatjs.observations.updates.mockImplementation( params => {
-      if ( params.viewed === false ) {
+      if ( isCountRequest( params ) ) {
         return Promise.resolve( makeResponse( params.observations_by === "owner"
           ? [mockUpdate]
           : [] ) );
       }
-      if ( params.observations_by === "following" ) {
+      // Nothing in the other tab, nor anything already viewed in this one
+      if ( params.observations_by === "following" || params.viewed === undefined ) {
         return Promise.resolve( makeResponse( [] ) );
       }
       return new Promise( resolve => {
@@ -114,7 +118,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     queryClient.clear( );
     resolveList = undefined;
     const listRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed !== false && params.observations_by === "owner" );
+      .filter( ( [params] ) => !isCountRequest( params ) && params.observations_by === "owner" );
     const requestsBefore = listRequests( ).length;
 
     const { result } = renderHookInApp(
@@ -147,7 +151,7 @@ describe( "useUnviewedNotificationsCount with preload", ( ) => {
     // React Native's jest setup already mocks this
     const listenersBefore = AppState.addEventListener.mock.calls.length;
     const ownerRequests = ( ) => inatjs.observations.updates.mock.calls
-      .filter( ( [params] ) => params.viewed === false && params.observations_by === "owner" )
+      .filter( ( [params] ) => isCountRequest( params ) && params.observations_by === "owner" )
       .length;
     const { result } = renderHookInApp( ( ) => [
       useUnviewedNotificationsCount( ),
