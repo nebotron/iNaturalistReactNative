@@ -36,13 +36,15 @@ const viewedAge = ( mtime?: Date | null ) => {
 // strings since the log's extra takes only primitives:
 // - imageCacheByAge: remote images by when they were last shown (our
 //   faster-image patch touches a file's date when it's read), to tell how much
-//   of the cache is worth keeping
+//   of the cache is worth keeping, and the playback copies of sounds with them
 // - audioClipsByKind: 332 MB stayed there though detected clips expire after
 //   three days (Dec 24-26)
 // - largestMmkvFilesKB: the MMKV files on disk
 const getCacheContents = async ( ) => {
   const [imageCacheByAge, audioClipsByKind, mmkvFiles] = await Promise.all( [
-    tally( remoteImageCachePath, file => viewedAge( file.mtime ) ),
+    tally( remoteImageCachePath, file => ( file.name.endsWith( ".caf" )
+      ? "sounds"
+      : viewedAge( file.mtime ) ) ),
     tally( `${DocumentDirectoryPath}/audioIdClips`, file => clipKind( file.name ) ),
     listMmkvFiles( ),
   ] );

@@ -25,11 +25,13 @@ describe( "getCacheContents", ( ) => {
       { name: "a", size: 2 * MB, mtime: shown( 0 ) },
       { name: "b", size: 3 * MB, mtime: shown( 40 ) },
       { name: "c", size: 4 * MB, mtime: shown( 50 ) },
+      { name: "d.caf", size: 6 * MB, mtime: shown( 2 ) },
     ];
     const { imageCacheByAge } = await getCacheContents( );
     expect( JSON.parse( imageCacheByAge ) ).toEqual( {
       under1d: { n: 1, mb: 2 },
       older: { n: 2, mb: 7 },
+      sounds: { n: 1, mb: 6 },
     } );
   } );
 

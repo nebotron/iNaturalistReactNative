@@ -241,7 +241,9 @@ const clearExpiredCropSources = async ( ) => {
 // pipeline, and so a new DataCache, per image view. This keeps it least
 // recently used: our faster-image patch touches a file's modification date
 // whenever the DataCache reads it, so the oldest dates are the images not
-// shown for longest, not just the ones downloaded first.
+// shown for longest, not just the ones downloaded first. Playback copies of
+// sounds are in the same folder and dated the same way (AudioBirdId.m), so they
+// share the limit.
 const trimRemoteImageCache = ( ) => trimDirectoryToSize(
   remoteImageCachePath,
   REMOTE_IMAGE_CACHE_MAX_BYTES,
@@ -257,6 +259,10 @@ const RETIRED_OFFLINE_EXPLORE_PATHS = [
   "offlineExploreTiles",
 ].map( name => `${DocumentDirectoryPath}/${name}` );
 
+// Playback copies of sounds had their own folder, which nothing emptied (215 MB,
+// Dec 26). They're made again in the image cache's folder when needed.
+const clearRetiredSoundCopies = ( ) => unlink( `${CachesDirectoryPath}/normalized-sounds-2` );
+
 const clearRetiredOfflineExplore = async ( ) => {
   await Promise.all( RETIRED_OFFLINE_EXPLORE_PATHS.map( path => unlink( path ) ) );
 };
@@ -269,6 +275,7 @@ export {
   clearExpiredTempFiles,
   clearGalleryPhotos,
   clearRetiredOfflineExplore,
+  clearRetiredSoundCopies,
   clearRollbackPhotos,
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,

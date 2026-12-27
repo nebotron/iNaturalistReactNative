@@ -642,8 +642,11 @@ RCT_EXPORT_METHOD( trimClip:( NSString * )path
 }
 
 // Writes a copy of the sound at `uri` (a file path or URL, downloaded if
-// remote), normalized by ABNormalize, to the caches directory and resolves its
-// path, so other players play at the same level as clips. Copies are reused.
+// remote), normalized by ABNormalize, and resolves its path, so other players
+// play at the same level as clips. Copies are reused. They live in the image
+// cache's folder (remoteImageCachePath in appConstants/paths.ts), so its size
+// limit covers both and trimRemoteImageCache removes whichever was used least
+// recently. Nuke only looks up its own files there, which have no extension.
 RCT_EXPORT_METHOD( normalizeSound:( NSString * )uri
                    resolver:( RCTPromiseResolveBlock )resolve
                    rejecter:( RCTPromiseRejectBlock )reject )
@@ -654,11 +657,13 @@ RCT_EXPORT_METHOD( normalizeSound:( NSString * )uri
   NSMutableString *name = [NSMutableString string];
   for ( int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++ ) [name appendFormat:@"%02x", digest[i]];
   NSString *dir = [NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask, YES )
-                     .firstObject stringByAppendingPathComponent:@"normalized-sounds-2"];
+                     .firstObject stringByAppendingPathComponent:@"com.github.kean.Nuke.DataCache"];
   NSString *outPath = [[dir stringByAppendingPathComponent:name]
                          stringByAppendingPathExtension:@"caf"];
   NSFileManager *fm = [NSFileManager defaultManager];
   if ( [fm fileExistsAtPath:outPath] ) {
+    // Marks it as used, as our faster-image patch does for images
+    [fm setAttributes:@{ NSFileModificationDate: [NSDate date] } ofItemAtPath:outPath error:nil];
     resolve( [NSURL fileURLWithPath:outPath].absoluteString );
     return;
   }

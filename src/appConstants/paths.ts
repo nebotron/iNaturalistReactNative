@@ -28,5 +28,6 @@ export const brightnessAdjustedPath = `${CachesDirectoryPath}/inatBrightnessAdju
 
 export const deviceThumbnailsPath = `${CachesDirectoryPath}/inatDeviceThumbnails`;
 
-// faster-image's (Nuke's) disk cache of remote images.
+// faster-image's (Nuke's) disk cache of remote images. AudioBirdId.m keeps its
+// playback copies of sounds here too, as .caf files.
 export const remoteImageCachePath = `${CachesDirectoryPath}/com.github.kean.Nuke.DataCache`;

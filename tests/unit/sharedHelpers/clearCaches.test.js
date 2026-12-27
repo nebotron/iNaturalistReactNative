@@ -1,6 +1,10 @@
 import { readDir } from "@dr.pogodin/react-native-fs";
-import { photoLibraryPhotosPath, photoUploadPath } from "appConstants/paths";
-import { clearGalleryPhotos, clearSyncedMediaForUpload } from "sharedHelpers/clearCaches";
+import {
+  photoLibraryPhotosPath, photoUploadPath, remoteImageCachePath,
+} from "appConstants/paths";
+import {
+  clearGalleryPhotos, clearSyncedMediaForUpload, trimRemoteImageCache,
+} from "sharedHelpers/clearCaches";
 import { unlink } from "sharedHelpers/util";
 import useStore from "stores/useStore";
 
@@ -125,5 +129,39 @@ describe( "clearSyncedMediaForUpload", ( ) => {
       `${photoUploadPath}/uploaded.jpg`,
       `${photoUploadPath}/uploaded-original.jpg`,
     ] );
+  } );
+} );
+
+describe( "trimRemoteImageCache", ( ) => {
+  const MB = 1024 * 1024;
+  const cached = ( name, mb, daysAgo ) => ( {
+    name,
+    path: `${remoteImageCachePath}/${name}`,
+    size: mb * MB,
+    mtime: new Date( Date.now( ) - daysAgo * 24 * 60 * 60 * 1000 ),
+    isFile: ( ) => true,
+  } );
+
+  beforeEach( ( ) => jest.clearAllMocks( ) );
+
+  it( "removes the least recently used images and sounds to fit one limit", async ( ) => {
+    readDir.mockResolvedValueOnce( [
+      cached( "recent.caf", 100, 1 ),
+      cached( "oldest.caf", 100, 9 ),
+      cached( "recentimage", 200, 2 ),
+      cached( "oldimage", 150, 8 ),
+    ] );
+    await trimRemoteImageCache( );
+    expect( unlink.mock.calls.map( ( [path] ) => path ) ).toEqual( [
+      `${remoteImageCachePath}/oldest.caf`, `${remoteImageCachePath}/oldimage`,
+    ] );
+  } );
+
+  it( "removes nothing while images and sounds fit together", async ( ) => {
+    readDir.mockResolvedValueOnce( [
+      cached( "old.caf", 200, 30 ), cached( "image", 250, 1 ),
+    ] );
+    await trimRemoteImageCache( );
+    expect( unlink ).not.toHaveBeenCalled( );
   } );
 } );

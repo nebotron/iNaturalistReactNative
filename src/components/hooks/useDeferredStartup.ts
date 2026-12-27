@@ -33,6 +33,7 @@ import {
   clearExpiredTempFiles,
   clearGalleryPhotos,
   clearRetiredOfflineExplore,
+  clearRetiredSoundCopies,
   clearRollbackPhotos,
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,
@@ -173,6 +174,7 @@ const useDeferredStartup = ( ) => {
     const id17 = deferTask( "clearExpiredMediaCaches", clearExpiredMediaCaches );
     const id18 = deferTask( "trimRemoteImageCache", trimRemoteImageCache );
     const idOffline = deferTask( "clearRetiredOfflineExplore", clearRetiredOfflineExplore );
+    const idSounds = deferTask( "clearRetiredSoundCopies", clearRetiredSoundCopies );
     const idClips = deferTask( "expireOldAudioIdClips", async ( ) => {
       expireOldClips( );
       await deleteLeftoverClipAudio( );
@@ -256,6 +258,7 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id17 );
       cancelIdleCallback( id18 );
       cancelIdleCallback( idOffline );
+      cancelIdleCallback( idSounds );
       cancelIdleCallback( idClips );
       cancelIdleCallback( idImport );
       cancelIdleCallback( idBirdCodes );

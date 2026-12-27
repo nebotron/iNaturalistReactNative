@@ -3561,9 +3561,9 @@ Tunable-placeSearchMaxSuggestions = Place search suggestions
 # Description of a tunable parameter in settings
 Tunable-placeSearchMaxSuggestions-description = Largest number of place suggestions shown while you type a place or address in the location search.
 # Label for a tunable parameter in settings
-Tunable-remoteImageCacheMb = Image cache size (MB)
+Tunable-remoteImageCacheMb = Photo and sound cache size (MB)
 # Description of a tunable parameter in settings
-Tunable-remoteImageCacheMb-description = Most space, in megabytes, used to keep photos downloaded from iNaturalist so they show instantly the next time. When the limit is reached, the images not shown for the longest time are removed.
+Tunable-remoteImageCacheMb-description = Most space, in megabytes, used to keep photos and sounds downloaded from iNaturalist so they open instantly the next time. When the limit is reached, the ones not used for the longest time are removed.
 # Section header on the tunable parameters settings screen
 Tunable-section-ai = AI AND SUGGESTIONS
 # Section header on the tunable parameters settings screen
