@@ -5,11 +5,10 @@ import {
 import Observation from "realmModels/Observation";
 import type { RealmObservation } from "realmModels/types";
 import { log } from "sharedHelpers/logger";
-import { getTunable } from "sharedHelpers/tunableParams";
 import useStore from "stores/useStore";
 
 export const MS_BEFORE_TOOLBAR_RESET = 5_000;
-export const MS_BEFORE_UPLOAD_TIMES_OUT = 60_000 * getTunable( "uploadTimeoutMinutes" );
+export const MS_BEFORE_UPLOAD_TIMES_OUT = 60_000 * 5;
 
 const logger = log.extend( "useUploadObservations" );
 

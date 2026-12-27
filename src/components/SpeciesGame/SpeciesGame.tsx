@@ -35,7 +35,6 @@ import {
   getUsedUuids,
   recordGuess,
 } from "sharedHelpers/speciesGameStats";
-import { getTunable } from "sharedHelpers/tunableParams";
 import {
   preloadSubjectDetectionForUri,
   resolveSubjectDetectionForUri,
@@ -70,11 +69,11 @@ const SEX_VALUE_IDS: Record<SexType, number> = {
 };
 
 const INATURALIST_API = "https://api.inaturalist.org/v1";
-const POOL_SIZE = getTunable( "gamePoolSize" );
+const POOL_SIZE = 20;
 // Max pages of observations we'll page through per taxon to keep supplying fresh,
 // never-before-seen images (POOL_SIZE * MAX_POOL_PAGES photos per taxon).
 const MAX_POOL_PAGES = 25;
-const LOOKALIKE_RADIUS_KM = getTunable( "gameLookalikeRadiusKm" );
+const LOOKALIKE_RADIUS_KM = 500;
 const LOOKALIKE_CACHE_KEY = "speciesGameLookalikes";
 const MAX_LOOKALIKE_OBS = 1000;
 const FETCH_MORE_OBS_COUNT = 400;

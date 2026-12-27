@@ -9,7 +9,9 @@
  * Uses requestIdleCallback to schedule each task in its own callback so the
  * runtime can interleave user interactions between them.
  */
-import { expireOldClips, retryLabelUploads } from "components/AudioId/audioIdHistory";
+import {
+  deleteLeftoverClipAudio, expireOldClips, retryLabelUploads,
+} from "components/AudioId/audioIdHistory";
 import { cleanupLogFiles } from "components/Developer/logManagementHelpers";
 import { clearRetiredLifeListCaches } from "components/Explore/lifeListCache";
 import { getJWT, isLoggedIn } from "components/LoginSignUp/AuthenticationService";
@@ -173,6 +175,7 @@ const useDeferredStartup = ( ) => {
     const idOffline = deferTask( "clearRetiredOfflineExplore", clearRetiredOfflineExplore );
     const idClips = deferTask( "expireOldAudioIdClips", async ( ) => {
       expireOldClips( );
+      await deleteLeftoverClipAudio( );
       await retryLabelUploads( );
     } );
     const idLogs = deferTask( "maintainFirebaseLogs", async ( ) => {

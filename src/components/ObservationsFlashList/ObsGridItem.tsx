@@ -1,4 +1,5 @@
 import type { ApiTaxon } from "api/types";
+import { GRID_SUBJECT_MIN_CONFIDENCE } from "appConstants/limits";
 import classNames from "classnames";
 import {
   useExploreGridOverlays,
@@ -17,7 +18,6 @@ import Photo from "realmModels/Photo";
 import type { RealmTaxon } from "realmModels/types";
 import type { UserPojo } from "realmModels/User";
 import { withGearNicknames } from "sharedHelpers/gearNicknames";
-import { getTunable } from "sharedHelpers/tunableParams";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
@@ -67,10 +67,6 @@ interface Props {
   testID?: string;
   squareCorners?: boolean;
 }
-
-// Below this detector confidence a grid photo is shown whole rather than
-// framed on a subject the detector isn't sure of
-const GRID_SUBJECT_MIN_CONFIDENCE = getTunable( "gridSubjectMinConfidence" );
 
 const WhiteBody4 = (
   { className, children }: PropsWithChildren<{ className?: string }>,

@@ -10,7 +10,6 @@ import type {
 import { NativeModules, StyleSheet } from "react-native";
 import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 // Every remote image in the app loads through this one policy, so they all
 // share a single on-disk cache.
@@ -32,7 +31,7 @@ const IMMUTABLE_CACHE_POLICY = "discNoCacheControl";
 // loads, before any photo is drawn.
 ( NativeModules.FasterImageViewManager as {
   setMemoryCacheLimit?: ( megabytes: number ) => void;
-} | undefined )?.setMemoryCacheLimit?.( getTunable( "decodedImageCacheMb" ) );
+} | undefined )?.setMemoryCacheLimit?.( 150 );
 
 let fullSizeHolds = 0;
 

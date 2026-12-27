@@ -56,10 +56,10 @@ export const { AudioBirdId } = NativeModules as {
 // and lost 2 of 20 right ones; on held-out recordings, bird recall fell 1.2 points.
 // Listing and vibrating have thresholds of their own, so a lower bar can fill
 // the list without buzzing the user for every doubtful call.
-const THRESHOLD = getTunable( "audioIdThreshold" );
-const VIBRATE_THRESHOLD = getTunable( "audioIdVibrateThreshold" );
+const THRESHOLD = 0.5;
+const VIBRATE_THRESHOLD = 0.7;
 const NEW_CALL_GAP_MS = getTunable( "audioIdNewCallGapSeconds" ) * 1000;
-const REALERT_MS = getTunable( "audioIdRealertDays" ) * 86400000;
+const REALERT_MS = 7 * 86400000;
 // Scores by output index, as the native module sends them
 type Scores = Record<number, number>;
 export const isHeard = ( s: number ) => s >= THRESHOLD;
@@ -121,11 +121,11 @@ let sessionLocation: UserLocation | null = null;
 export const BINS_PER_S = 3;
 const CONTEXT_S = 15;
 const WINDOW_BINS = [5 * BINS_PER_S, 10 * BINS_PER_S - 1];
-const CALL_LOGIT = getTunable( "audioIdCallLogit" );
+const CALL_LOGIT = 0;
 const CALL_PEAK_RANGE = getTunable( "audioIdCallPeakRange" );
 const CALL_GAP_BINS = Math.round( getTunable( "audioIdCallGapSeconds" ) * BINS_PER_S );
 const CALL_PADDING_BINS = getTunable( "audioIdCallPaddingBins" );
-const MIN_CALL_S = Math.min( getTunable( "audioIdMinCallSeconds" ), CONTEXT_S );
+const MIN_CALL_S = 1;
 const findCall = ( timeline: ( number | null )[] ): [number, number] | null => {
   const bins = timeline.map( b => b ?? -Infinity );
   const peak = Math.max( ...bins.slice( WINDOW_BINS[0], WINDOW_BINS[1] + 1 ) );

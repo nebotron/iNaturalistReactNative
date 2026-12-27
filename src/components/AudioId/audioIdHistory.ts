@@ -1,6 +1,9 @@
-import { DocumentDirectoryPath, readFile, unlink } from "@dr.pogodin/react-native-fs";
+import {
+  DocumentDirectoryPath, readDir, readFile, unlink,
+} from "@dr.pogodin/react-native-fs";
 import { isCurrentUser } from "components/LoginSignUp/AuthenticationService";
 import Config from "react-native-config";
+import { log } from "sharedHelpers/logger";
 import createMmkvRecordStore, {
   AUDIO_ID_CLIPS_MMKV_ID, AUDIO_ID_UNSYNCED_LABELS_MMKV_ID,
 } from "sharedHelpers/mmkvRecordStore";
@@ -8,6 +11,8 @@ import * as uuid from "uuid";
 import { create } from "zustand";
 
 import type { AudioIdSpecies } from "./audioIdModel";
+
+const logger = log.extend( "audioIdHistory" );
 
 // Every Audio ID detection, kept with a 5 s clip of the call
 // (saved natively as AAC under CLIPS_PATH). A detection is one call: runs of
@@ -263,6 +268,30 @@ export const clipKind = ( fileName: string ) => {
   return unsyncedStore.get( id )
     ? "awaitingUpload"
     : "leftover";
+};
+
+// Deletes clip audio that no clip in the history or awaiting upload owns, so
+// nothing can show or play it: 2,940 files, 331 MB, on Dec 26. Only files older
+// than detected clips are kept, as a new clip's audio and its history entry
+// aren't saved at the same moment. With no clips at all it deletes nothing, in
+// case the history failed to load: its hand-saved clips would lose their audio.
+export const deleteLeftoverClipAudio = async ( ) => {
+  if (
+    Object.keys( useAudioIdHistory.getState( ).clips ).length === 0
+    && Object.keys( unsyncedStore.loadAll( ) ).length === 0
+  ) return;
+  const files = await readDir( CLIPS_PATH ).catch( ( ) => [] );
+  const cutoff = Date.now( ) - CLIP_TTL_MS;
+  const leftover = files.filter( file => file.isFile( )
+    && file.name.endsWith( ".m4a" )
+    && !!file.mtime
+    && new Date( file.mtime ).getTime( ) < cutoff
+    && clipKind( file.name ) === "leftover" );
+  if ( leftover.length === 0 ) return;
+  await Promise.all( leftover.map( file => unlink( file.path ).catch( ( ) => undefined ) ) );
+  const mb = leftover.reduce( ( sum, file ) => sum + ( Number( file.size ) || 0 ), 0 )
+    / ( 1024 * 1024 );
+  logger.info( `audio_clips_leftover deleted=${leftover.length} mb=${Math.round( mb )}` );
 };
 
 export default useAudioIdHistory;

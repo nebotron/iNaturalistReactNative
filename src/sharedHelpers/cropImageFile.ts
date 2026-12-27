@@ -1,4 +1,5 @@
 import { mkdir } from "@dr.pogodin/react-native-fs";
+import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { photoUploadPath } from "appConstants/paths";
 import { NativeModules } from "react-native";
 import { log } from "sharedHelpers/logger";
@@ -6,7 +7,6 @@ import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import pixelCropFromNormalizedCrop from "sharedHelpers/pixelCropBounds";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
-import { getTunable } from "sharedHelpers/tunableParams";
 import * as uuid from "uuid";
 
 const logger = log.extend( "cropImageFile" );
@@ -43,11 +43,6 @@ interface ImageCropperModule {
 // Below this, a written crop is dark enough to be worth a line in the log.
 const DARK_OUTPUT_LEVEL = 24;
 
-// A crop within a few pixels of this is written at exactly this size, and a
-// larger one is scaled down to it in the same native pass, so the upload copy
-// is the crop file itself: one JPEG encode, never a second one on upload.
-const UPLOAD_MAX_SIDE = getTunable( "uploadMaxDimension" );
-
 const { ImageCropper } = NativeModules as {
   ImageCropper?: ImageCropperModule;
 };
@@ -63,7 +58,10 @@ const cropImageFile = async (
   brightness = 1,
   // Longest side written. Defaults to the upload size; 0 keeps the crop's
   // full resolution.
-  maxSide = UPLOAD_MAX_SIDE,
+  // A crop within a few pixels of this is written at exactly this size, and a
+  // larger one is scaled down to it in the same native pass, so the upload copy
+  // is the crop file itself: one JPEG encode, never a second one on upload.
+  maxSide = UPLOAD_MAX_DIMENSION,
 ): Promise<string> => {
   if ( !ImageCropper?.cropImage ) {
     throw new Error( "ImageCropper native module is unavailable" );

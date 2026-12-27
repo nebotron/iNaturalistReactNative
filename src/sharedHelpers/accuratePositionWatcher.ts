@@ -34,7 +34,7 @@ const FRESH_FIX_MAX_AGE_MS = 5_000;
 // How long to keep waiting for an accurate fix before settling for the best
 // one we've seen. Kept under the 10s one-shot timeout this replaced so we
 // never make the caller wait longer than it used to.
-const ACCURACY_DEADLINE_MS = getTunable( "locationAccuracyDeadlineSeconds" ) * 1000;
+const ACCURACY_DEADLINE_MS = 6 * 1000;
 
 const geolocationOptions = {
   distanceFilter: 0,

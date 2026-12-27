@@ -59,8 +59,9 @@
 #define AB_RELIEF_EVERY 10
 // The audio model is freed once nothing has used it for this long (see
 // AudioModelKeeper.h). Long enough that going from listening to the history
-// and back keeps it; opening it again takes about 5 s with CoreML.
-#define AB_MODEL_IDLE_S 300
+// and back keeps it; opening it again took 0.4-0.8 s (Dec 25-27), and it holds
+// 560-740 MB meanwhile.
+#define AB_MODEL_IDLE_S 60
 
 // Raises every sound the app plays, Audio ID clips and observation sounds
 // alike, to the same loud RMS level (at most 40 dB of gain), and soft-limits
@@ -344,6 +345,11 @@ RCT_EXPORT_MODULE( );
   // The arena keeps peak scratch memory for good; a smaller footprint makes
   // iOS less likely to kill the app in the background.
   ort->DisableCpuMemArena( opts );
+  // KleidiAI's convolution (used where the CPU has SME) held 343-491 MB of
+  // working buffers while listening (native_heap_profile, Dec 27). MLAS's own
+  // runs the same model without them, as in ImageCropper.m's detector.
+  status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
+  if ( status ) ort->ReleaseStatus( status );
   // audio_id's per-species heads and audio_geo store their weights as int8
   // (scripts/onnx_weights.py). This lets ORT fold them back to the original
   // weights while loading, before CoreML takes its part of the graph, so the

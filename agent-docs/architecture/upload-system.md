@@ -57,7 +57,7 @@ The Zustand slice (`createUploadObservationsSlice`) manages:
 7. When queue empty: `completeUploads()` → status = `COMPLETE`
 8. UI resets after 5 seconds (`MS_BEFORE_TOOLBAR_RESET`)
 
-**Timeout**: Each observation upload is limited to 5 minutes (the `uploadTimeoutMinutes` tunable) of time the app is running, counted in short timer steps in `uploaders/utils/uploadAbort.ts`. Time iOS keeps the app suspended doesn't count, so an upload can outlive the limit by the clock.
+**Timeout**: Each observation upload is limited to 5 minutes (`MS_BEFORE_UPLOAD_TIMES_OUT`) of time the app is running, counted in short timer steps in `uploaders/utils/uploadAbort.ts`. Time iOS keeps the app suspended doesn't count, so an upload can outlive the limit by the clock.
 
 **Resuming**: A retry doesn't resend a photo or sound that an earlier attempt uploaded in the last day and that hasn't been edited since; it only attaches it (`isAlreadyUploaded` in `mediaUploader.ts`). Connections dropped while the app is in the background don't use up `withRetry` attempts.
 

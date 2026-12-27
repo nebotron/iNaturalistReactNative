@@ -1,5 +1,4 @@
 import type Realm from "realm";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 // Interpolation phase for tracked-location geotagging.
 //
@@ -9,13 +8,13 @@ import { getTunable } from "sharedHelpers/tunableParams";
 
 // Photo location and tracked location are considered comparable only if
 // they're within this many milliseconds of each other
-export const MAX_MATCH_GAP_MS = getTunable( "locationMatchMaxGapHours" ) * 60 * 60 * 1000;
+export const MAX_MATCH_GAP_MS = 12 * 60 * 60 * 1000;
 
 // A fix whose reported accuracy radius (in meters) is worse than this is
 // treated as unreliable and filtered out before interpolating, so a noisy
 // outlier can't drag an interpolated location off course. With no usable fix
 // there's no match.
-export const MAX_USABLE_ACCURACY_M = getTunable( "locationHistoryMaxAccuracyM" );
+export const MAX_USABLE_ACCURACY_M = 100;
 
 export interface TrackedPoint {
   latitude: number;

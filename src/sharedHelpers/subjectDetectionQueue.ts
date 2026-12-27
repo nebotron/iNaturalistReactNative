@@ -1,11 +1,10 @@
 import { setMemoryGauge } from "sharedHelpers/memoryWatermark";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 // Subject detection downloads the original photo, decodes it and runs the
 // detector on it. Identify started one for every upcoming photo at once, and
 // the Nov 26 kill climbed ~1.4 GB in 30 s while swiping through them, so at
 // most this many run at a time and the rest wait their turn.
-const MAX_CONCURRENT = getTunable( "subjectDetectionConcurrency" );
+const MAX_CONCURRENT = 2;
 
 interface Job {
   run: ( ) => void;

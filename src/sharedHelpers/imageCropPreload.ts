@@ -1,3 +1,4 @@
+import { MEDIA_CACHE_TTL_MS } from "appConstants/limits";
 import { cropSourcesPath } from "appConstants/paths";
 import {
   noteCropPrepared,
@@ -59,9 +60,9 @@ export interface PreloadResult {
 // slow crop, to cover a later run of quick ones.
 export const PRELOAD_LOOKAHEAD = getTunable( "cropPreloadAhead" );
 
-// A preload not used within this long (Settings > Tunable Parameters, media
-// cache lifetime) is dropped at the next launch, files and all.
-const PERSISTED_PRELOAD_TTL_MS = getTunable( "mediaCacheDays" ) * 24 * 60 * 60 * 1000;
+// A preload not used within this long is dropped at the next launch, files and
+// all.
+const PERSISTED_PRELOAD_TTL_MS = MEDIA_CACHE_TTL_MS;
 
 // Every finished preload, kept on disk as well (persistedPreloads) so the
 // work survives navigation.replace cycles, the tab tree being torn down, and

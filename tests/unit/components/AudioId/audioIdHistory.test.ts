@@ -1,6 +1,6 @@
-import { readFile, unlink } from "@dr.pogodin/react-native-fs";
+import { readDir, readFile, unlink } from "@dr.pogodin/react-native-fs";
 import useAudioIdHistory, {
-  clipPath, expireOldClips, NO_SPECIES, retryLabelUploads,
+  clipPath, contextClipPath, deleteLeftoverClipAudio, expireOldClips, NO_SPECIES, retryLabelUploads,
 } from "components/AudioId/audioIdHistory";
 import Config from "react-native-config";
 
@@ -39,6 +39,51 @@ describe( "expireOldClips", ( ) => {
     expect( clips[detected.id] ).toBeUndefined( );
     expect( clips[saved.id] ).toEqual( saved );
     expect( clips[recent.id] ).toEqual( recent );
+  } );
+} );
+
+describe( "deleteLeftoverClipAudio", ( ) => {
+  const file = ( path: string, ageDays: number ) => ( {
+    name: path.split( "/" ).pop( ),
+    path,
+    size: 1024,
+    mtime: new Date( Date.now( ) - ageDays * DAY_MS ),
+    isFile: ( ) => true,
+  } );
+
+  afterEach( ( ) => ( readDir as jest.Mock ).mockResolvedValue( [] ) );
+
+  it( "deletes only old audio that no clip owns", async ( ) => {
+    const { addClip, labelClip, deleteClip } = useAudioIdHistory.getState( );
+    const old = Date.now( ) - 30 * DAY_MS;
+    const saved = addClip( NO_SPECIES, 0, { time: old, manual: true, duration: 15 } );
+    const awaiting = addClip( sp, 0.9 );
+    mockFetch.mockResolvedValue( { ok: false } );
+    await labelClip( awaiting.id, sp.taxonId, sp.name );
+    deleteClip( awaiting.id );
+    ( readDir as jest.Mock ).mockResolvedValue( [
+      file( contextClipPath( saved.id ), 30 ),
+      file( clipPath( awaiting.id ), 30 ),
+      file( clipPath( "gone" ), 30 ),
+      file( contextClipPath( "gone" ), 30 ),
+      file( clipPath( "just-saved" ), 1 ),
+    ] );
+    await deleteLeftoverClipAudio( );
+    expect( ( unlink as jest.Mock ).mock.calls.map( ( [path] ) => path ) ).toEqual(
+      [clipPath( "gone" ), contextClipPath( "gone" )],
+    );
+  } );
+
+  it( "deletes nothing when no clips loaded", async ( ) => {
+    const { clips } = useAudioIdHistory.getState( );
+    mockFetch.mockResolvedValue( { ok: true } );
+    await retryLabelUploads( );
+    ( unlink as jest.Mock ).mockClear( );
+    useAudioIdHistory.setState( { clips: {} } );
+    ( readDir as jest.Mock ).mockResolvedValue( [file( clipPath( "gone" ), 30 )] );
+    await deleteLeftoverClipAudio( );
+    expect( unlink ).not.toHaveBeenCalled( );
+    useAudioIdHistory.setState( { clips } );
   } );
 } );
 

@@ -78,8 +78,8 @@ describe( "heapProfile", ( ) => {
     );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
 
-    // Rests four hours before the next window
-    jest.advanceTimersByTime( 239 * MINUTE );
+    // Rests a day before the next window
+    jest.advanceTimersByTime( 1439 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
     jest.advanceTimersByTime( 1 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 2 );
@@ -88,7 +88,7 @@ describe( "heapProfile", ( ) => {
   it( "waits out the rest of the pause after a relaunch", ( ) => {
     const profiler = makeBinding( );
     globals.__inatHeapProfiler = profiler;
-    mockStored.set( "windowEndedAt", Date.now( ) - 180 * MINUTE );
+    mockStored.set( "windowEndedAt", Date.now( ) - 1380 * MINUTE );
     start( );
     expect( profiler.startNative ).toHaveBeenCalledTimes( 1 );
     jest.advanceTimersByTime( 59 * MINUTE );
@@ -153,7 +153,7 @@ describe( "heapProfile", ( ) => {
     const profiler = makeBinding( false );
     globals.__inatHeapProfiler = profiler;
     start( );
-    jest.advanceTimersByTime( 600 * MINUTE );
+    jest.advanceTimersByTime( 3000 * MINUTE );
     expect( profiler.startJs ).toHaveBeenCalledTimes( 1 );
     expect( profiler.stopJs ).not.toHaveBeenCalled( );
   } );

@@ -1,13 +1,11 @@
+import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { photoUploadPath } from "appConstants/paths";
 import { Image, NativeModules, Platform } from "react-native";
 import { log } from "sharedHelpers/logger";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
-import { getTunable } from "sharedHelpers/tunableParams";
 import * as uuid from "uuid";
 
 const logger = log.extend( "nativeUploadResize" );
-
-const UPLOAD_MAX_DIMENSION = getTunable( "uploadMaxDimension" );
 
 interface NativeModulesWithResize {
   ImageCropper?: {

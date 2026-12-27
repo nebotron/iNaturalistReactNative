@@ -3,7 +3,6 @@ import createUTFPosition from "sharedHelpers/createUTFPosition";
 import { EnvConfig } from "sharedHelpers/envConfig";
 import getDataForPixel from "sharedHelpers/fetchUTFGridData";
 import distanceInMeters from "sharedHelpers/geoDistance";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 export interface MapBoundaries {
   swlat: number;
@@ -186,9 +185,7 @@ export function accuracyToEncompassBounds(
   );
 }
 
-export const DEFAULT_OBSERVATION_LOCATION_ACCURACY_METERS = getTunable(
-  "defaultObsLocationAccuracyM",
-);
+export const DEFAULT_OBSERVATION_LOCATION_ACCURACY_METERS = 1000;
 
 export function hasValidMapCoordinates(
   latitude?: number | null,

@@ -22,7 +22,6 @@ import { log } from "sharedHelpers/logger";
 import { setMemoryContext } from "sharedHelpers/memoryWatermark";
 import { hasWriteMediaPermission } from "sharedHelpers/permissions";
 import { completeSentinelFile, createSentinelFile, logStage } from "sharedHelpers/sentinelFiles";
-import { getTunable } from "sharedHelpers/tunableParams";
 import { useLayoutPrefs, useTranslation } from "sharedHooks";
 import useLocationPermission from "sharedHooks/useLocationPermission";
 import { FIREBASE_TRACE_ATTRIBUTES, FIREBASE_TRACES } from "stores/createFirebaseTraceSlice";
@@ -57,7 +56,7 @@ export interface SavePhotoOptions {
   visionResult?: StoredResult | null;
 }
 
-export const MAX_PHOTOS_ALLOWED = getTunable( "maxPhotosPerObservation" );
+export const MAX_PHOTOS_ALLOWED = 20;
 
 const logger = log.extend( "CameraContainer" );
 

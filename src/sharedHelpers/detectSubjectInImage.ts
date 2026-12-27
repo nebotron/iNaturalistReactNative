@@ -1,3 +1,4 @@
+import { GRID_SUBJECT_MIN_CONFIDENCE, UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { NativeModules } from "react-native";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -5,7 +6,6 @@ import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import type { NormalizedBounds } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 import { subjectBoundsToNormalizedCrop } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 import queueSubjectDetection from "sharedHelpers/subjectDetectionQueue";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "detectSubjectInImage" );
 
@@ -26,8 +26,6 @@ interface ImageCropperModule {
 // every TIMING_BATCH detections rather than logged one by one
 const TIMING_BATCH = 100;
 let timings: DetectedBounds[] = [];
-// Detections the observation grid shows whole rather than framed
-const GRID_SUBJECT_MIN_CONFIDENCE = getTunable( "gridSubjectMinConfidence" );
 
 const mean = ( values: number[] ) => Math.round(
   values.reduce( ( sum, v ) => sum + v, 0 ) / Math.max( values.length, 1 ),
@@ -94,7 +92,6 @@ export const subjectCropForFraming = (
 // to 10% over) is framed at exactly that side instead, about the same center:
 // the upload would otherwise be scaled down by a few percent, which costs
 // sharpness for a margin around the subject the user hardly needs.
-const UPLOAD_MAX_SIDE = getTunable( "uploadMaxDimension" );
 const UPLOAD_SNAP_TOLERANCE = 0.1;
 
 export const snapCropToUploadMax = (
@@ -105,12 +102,12 @@ export const snapCropToUploadMax = (
   const side = Math.max( crop.w * imageWidth, crop.h * imageHeight );
   if (
     !( imageWidth > 0 && imageHeight > 0 )
-    || side <= UPLOAD_MAX_SIDE
-    || side > UPLOAD_MAX_SIDE * ( 1 + UPLOAD_SNAP_TOLERANCE )
+    || side <= UPLOAD_MAX_DIMENSION
+    || side > UPLOAD_MAX_DIMENSION * ( 1 + UPLOAD_SNAP_TOLERANCE )
   ) {
     return crop;
   }
-  const scale = UPLOAD_MAX_SIDE / side;
+  const scale = UPLOAD_MAX_DIMENSION / side;
   const w = crop.w * scale;
   const h = crop.h * scale;
   const cx = crop.x + crop.w / 2;

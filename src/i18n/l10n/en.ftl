@@ -3493,26 +3493,6 @@ Tries-to-load-the-latest-results = Tries to load the latest results.
 # Body of the camera tip "Head, beak, and body" for birds
 Try-to-get-the-head-beak-and-body-in-focus-Their-shapes-say-a-lot-about-what-kind-of-bird-it-is = Try to get the head, beak, and body in focus. Their shapes say a lot about what kind of bird it is.
 # Label for a tunable parameter in settings
-Tunable-advancedModeOnboardingObservations = Advanced mode prompt observations
-# Description of a tunable parameter in settings
-Tunable-advancedModeOnboardingObservations-description = Once you have this many observations while in the default mode, My Observations shows a banner offering to switch you to advanced mode.
-# Label for a tunable parameter in settings
-Tunable-aiCameraConfidenceThreshold = AI Camera confidence threshold
-# Description of a tunable parameter in settings
-Tunable-aiCameraConfidenceThreshold-description = How sure the AI Camera must be, from 0 to 100 percent, before it shows a prediction on screen. Lower values show a guess sooner but are wrong more often; higher values show fewer, more reliable predictions.
-# Label for a tunable parameter in settings
-Tunable-aiCameraCropRatio = AI Camera crop ratio
-# Description of a tunable parameter in settings
-Tunable-aiCameraCropRatio-description = How much of the camera frame, from 0.1 to 1, the AI Camera looks at, measured from the center. 1 uses the whole frame; lower values ignore the edges, which helps when the organism is small and in the middle of the view.
-# Label for a tunable parameter in settings
-Tunable-aiCameraFps = AI Camera frames per second
-# Description of a tunable parameter in settings
-Tunable-aiCameraFps-description = How many camera frames the AI Camera analyzes each second. Higher values update the prediction faster as you move the camera, but use more battery and can make the phone warm.
-# Label for a tunable parameter in settings
-Tunable-aiCameraStoredResults = AI Camera smoothing frames
-# Description of a tunable parameter in settings
-Tunable-aiCameraStoredResults-description = How many recent frames the AI Camera averages together before showing a prediction. More frames give a steadier prediction that flickers less, but it takes longer to change when you point at something new.
-# Label for a tunable parameter in settings
 Tunable-audioIdBirdGeoThreshold = Audio ID bird range threshold
 # Description of a tunable parameter in settings
 Tunable-audioIdBirdGeoThreshold-description = Birds that are less likely than this, from 0 to 1, to occur at your location and time of year are left out of Audio ID entirely. Higher values remove more out-of-range birds but can drop rare visitors.
@@ -3520,10 +3500,6 @@ Tunable-audioIdBirdGeoThreshold-description = Birds that are less likely than th
 Tunable-audioIdCallGapSeconds = Audio ID call gap (seconds)
 # Description of a tunable parameter in settings
 Tunable-audioIdCallGapSeconds-description = When finding a call in a recording, pieces of the call separated by a pause no longer than this many seconds are joined into one call instead of being treated separately.
-# Label for a tunable parameter in settings
-Tunable-audioIdCallLogit = Audio ID call logit
-# Description of a tunable parameter in settings
-Tunable-audioIdCallLogit-description = Used to find where in a 15 second recording a call actually is, so the saved clip can be trimmed to it. Moments where the model's raw score (logit) is at or above this value count as part of the call. Lower values make the found call longer.
 # Label for a tunable parameter in settings
 Tunable-audioIdCallPaddingBins = Audio ID call padding (1/3 s steps)
 # Description of a tunable parameter in settings
@@ -3537,10 +3513,6 @@ Tunable-audioIdDimAfterSeconds = Audio ID dim after (seconds)
 # Description of a tunable parameter in settings
 Tunable-audioIdDimAfterSeconds-description = Seconds without a touch before the Audio ID screen goes dark to save battery while it keeps listening. Tap the screen to wake it.
 # Label for a tunable parameter in settings
-Tunable-audioIdMinCallSeconds = Audio ID minimum call length (seconds)
-# Description of a tunable parameter in settings
-Tunable-audioIdMinCallSeconds-description = Shortest length, in seconds, a trimmed call clip can be. Shorter calls are widened around their middle to this length so the clip is long enough to hear and identify.
-# Label for a tunable parameter in settings
 Tunable-audioIdNewCallGapSeconds = Audio ID new call gap (seconds)
 # Description of a tunable parameter in settings
 Tunable-audioIdNewCallGapSeconds-description = If a species is not heard for this many seconds, hearing it again counts as a new call: it adds to the species' call count and saves a new sound clip.
@@ -3549,55 +3521,15 @@ Tunable-audioIdNonBirdGeoThreshold = Audio ID non-bird range threshold
 # Description of a tunable parameter in settings
 Tunable-audioIdNonBirdGeoThreshold-description = Like the bird range threshold, but for frogs, insects, mammals, and other non-birds. Usually kept much lower than the bird value, because range data for non-birds is sparser.
 # Label for a tunable parameter in settings
-Tunable-audioIdRealertDays = Audio ID re-alert after (days)
-# Description of a tunable parameter in settings
-Tunable-audioIdRealertDays-description = After a species has made the phone vibrate, it will not vibrate again for this many days, unless it is a species you have not observed recently (see the recent observation window).
-# Label for a tunable parameter in settings
 Tunable-audioIdRecentObsDays = Audio ID recent observation window (days)
 # Description of a tunable parameter in settings
 Tunable-audioIdRecentObsDays-description = Species you have no research grade observation of within this many days vibrate on every new call, so you notice species you still need. Set to 0 to turn this off.
 # Label for a tunable parameter in settings
-Tunable-audioIdThreshold = Audio ID detection threshold
-# Description of a tunable parameter in settings
-Tunable-audioIdThreshold-description = Minimum model score, from 0 to 1, for a species to count as heard and be added to the Audio ID list. Lower values list more species, including more wrong ones.
-# Label for a tunable parameter in settings
-Tunable-audioIdVibrateThreshold = Audio ID vibration threshold
-# Description of a tunable parameter in settings
-Tunable-audioIdVibrateThreshold-description = Minimum model score, from 0 to 1, for a heard species to make the phone vibrate. Keep it at or above the detection threshold so only confident detections buzz.
-# Label for a tunable parameter in settings
-Tunable-autoAdvancedModeObservations = Auto advanced mode observations
-# Description of a tunable parameter in settings
-Tunable-autoAdvancedModeObservations-description = When you sign in, if your account already has at least this many observations, the app switches to advanced mode for you.
-# Label for a tunable parameter in settings
 Tunable-cropPreloadAhead = Photos to preload for cropping
 # Description of a tunable parameter in settings
 Tunable-cropPreloadAhead-description = How many photos are prepared at full resolution in advance so cropping opens without waiting: the next photos in a bulk crop, the first ones in Group Photos, and the ones the photo picker opens on. Prepared photos are kept across restarts. 0 turns this off.
-# Label for a tunable parameter in settings
-Tunable-cropSourcesCacheMb = Crop source cache size (MB)
-# Description of a tunable parameter in settings
-Tunable-cropSourcesCacheMb-description = Most space, in megabytes, used for full-size copies of photos prepared for cropping. The oldest unused copies are removed when the limit is reached.
-# Label for a tunable parameter in settings
-Tunable-decodedImageCacheMb = Decoded photo memory (MB)
-# Description of a tunable parameter in settings
-Tunable-decodedImageCacheMb-description = Most memory, in megabytes, used to keep photos ready to show again without decoding them. Lower uses less memory; photos are decoded again from the image cache when needed. Takes effect after restarting the app.
 # Shows the default value of a tunable parameter and its allowed range
 Tunable-default-and-range = Default { $default } · Range { $min }–{ $max }
-# Label for a tunable parameter in settings
-Tunable-defaultObsLocationAccuracyM = Default location accuracy (m)
-# Description of a tunable parameter in settings
-Tunable-defaultObsLocationAccuracyM-description = Accuracy, in meters, assumed for an observation that has a location but no recorded accuracy. It sets how far a map zooms in when showing that observation.
-# Label for a tunable parameter in settings
-Tunable-gameLookalikeRadiusKm = Species game lookalike radius (km)
-# Description of a tunable parameter in settings
-Tunable-gameLookalikeRadiusKm-description = Lookalike species, used as the wrong answers in the species game, are chosen from observations within this many kilometers of you, and are used only if they have been observed within this distance too.
-# Label for a tunable parameter in settings
-Tunable-gamePoolSize = Species game photos per round
-# Description of a tunable parameter in settings
-Tunable-gamePoolSize-description = How many photos are downloaded at a time for each species in the species game. Higher values give more variety before photos repeat, but each download is bigger.
-# Label for a tunable parameter in settings
-Tunable-gridSubjectMinConfidence = Grid subject confidence
-# Description of a tunable parameter in settings
-Tunable-gridSubjectMinConfidence-description = Detector confidence needed to frame the subject in the observation grid. Below it, the whole photo is shown.
 # Label for a tunable parameter in settings
 Tunable-identifyPhotoPrefetchAhead = Identify photos downloaded ahead
 # Description of a tunable parameter in settings
@@ -3611,65 +3543,9 @@ Tunable-importSectionGapMinutes = Photo import grouping gap (minutes)
 # Description of a tunable parameter in settings
 Tunable-importSectionGapMinutes-description = In the photo importer, photos taken this many minutes or more apart are put in separate sections. Photos taken closer together than this are grouped, as they are often of the same organism.
 # Label for a tunable parameter in settings
-Tunable-jsHeapPauseMinutes = JS heap profile pause (minutes)
-# Description of a tunable parameter in settings
-Tunable-jsHeapPauseMinutes-description = How many minutes the app waits between JavaScript memory profiles. 0 starts the next one as soon as the last ends.
-# Label for a tunable parameter in settings
-Tunable-jsHeapSampleKB = JS heap profile sampling (KB)
-# Description of a tunable parameter in settings
-Tunable-jsHeapSampleKB-description = While a JavaScript memory profile runs, the app records where memory was allocated about once every this many kilobytes, and reports what is still in use to the developers. Smaller values give more detail but slow the app more. 0 turns it off.
-# Label for a tunable parameter in settings
-Tunable-jsHeapSampleMinutes = JS heap profile length (minutes)
-# Description of a tunable parameter in settings
-Tunable-jsHeapSampleMinutes-description = How many minutes each JavaScript memory profile runs before it is reported. The app runs a little slower while one is running.
-# Label for a tunable parameter in settings
-Tunable-locationAccuracyDeadlineSeconds = Location accuracy wait (seconds)
-# Description of a tunable parameter in settings
-Tunable-locationAccuracyDeadlineSeconds-description = Most seconds to wait for a location as accurate as the target. If the target isn't reached in time, the most accurate location found so far is used.
-# Label for a tunable parameter in settings
 Tunable-locationHistoryDistanceM = Location history distance (m)
 # Description of a tunable parameter in settings
 Tunable-locationHistoryDistanceM-description = While location history is on, a new point is recorded only after you move at least this many meters. Larger values save battery and storage but give a coarser track.
-# Label for a tunable parameter in settings
-Tunable-locationHistoryIntervalMinutes = Location history interval (minutes)
-# Description of a tunable parameter in settings
-Tunable-locationHistoryIntervalMinutes-description = Least time, in minutes, between recorded location history points on Android. Larger values save battery but give a coarser track.
-# Label for a tunable parameter in settings
-Tunable-locationHistoryMaxAccuracyM = Location history max error (m)
-# Description of a tunable parameter in settings
-Tunable-locationHistoryMaxAccuracyM-description = Location history points whose accuracy is worse than this many meters are ignored when estimating a photo's location, as long as more accurate points are available.
-# Label for a tunable parameter in settings
-Tunable-locationMatchMaxGapHours = Location match max gap (hours)
-# Description of a tunable parameter in settings
-Tunable-locationMatchMaxGapHours-description = To give a photo without a location a location from your location history, a history point must be within this many hours of when the photo was taken. If none is close enough, no location is added.
-# Label for a tunable parameter in settings
-Tunable-matchHighConfidence = Match high confidence
-# Description of a tunable parameter in settings
-Tunable-matchHighConfidence-description = Confidence score, from 0 to 100, at or above which the match screen says you observed the suggested taxon, rather than that you likely observed it.
-# Label for a tunable parameter in settings
-Tunable-matchLikelyConfidence = Match likely confidence
-# Description of a tunable parameter in settings
-Tunable-matchLikelyConfidence-description = Confidence score, from 0 to 100, at or above which the match screen says you likely observed the suggested taxon. Below this it says you may have observed it.
-# Label for a tunable parameter in settings
-Tunable-maxConcurrentUploads = Concurrent uploads
-# Description of a tunable parameter in settings
-Tunable-maxConcurrentUploads-description = How many observations are uploaded at the same time. Higher values can finish a large queue sooner on a fast connection, but each upload gets a smaller share of a slow connection.
-# Label for a tunable parameter in settings
-Tunable-maxPhotoInspectZoom = Max photo inspection zoom
-# Label for a tunable parameter in settings
-Tunable-maxPhotosPerObservation = Max photos per observation
-# Description of a tunable parameter in settings
-Tunable-maxPhotosPerObservation-description = Largest number of photos one observation can have. The camera and photo picker stop adding photos once an observation reaches this number.
-# Description of a tunable parameter in settings
-Tunable-maxPhotoZoom-description = How far you can zoom in on a photo that has a zoom slider, whether identifying, playing the IDing game or cropping, as a multiple of its fitted size. 20 means up to 20 times larger.
-# Label for a tunable parameter in settings
-Tunable-mediaCacheDays = Media cache lifetime (days)
-# Description of a tunable parameter in settings
-Tunable-mediaCacheDays-description = How many days temporary media files are kept before they are deleted: brightness-adjusted photos, audio taken from imported videos, photo thumbnails, and photos prepared for cropping but never cropped. They are recreated when needed.
-# Label for a tunable parameter in settings
-Tunable-nativeHeapSampleEvery = Native memory profile sampling
-# Description of a tunable parameter in settings
-Tunable-nativeHeapSampleEvery-description = The app records where about one in this many native memory allocations was made, and reports what is still in use to the developers when memory use climbs. Smaller values give more detail but slow the app more. 0 turns it off. Takes effect after the app restarts.
 # Settings button and screen title for adjusting hard-coded app parameters
 TUNABLE-PARAMETERS = TUNABLE PARAMETERS
 # Note at the top of the tunable parameters settings screen
@@ -3687,15 +3563,7 @@ Tunable-section-ai = AI AND SUGGESTIONS
 # Section header on the tunable parameters settings screen
 Tunable-section-audio = AUDIO ID
 # Section header on the tunable parameters settings screen
-Tunable-section-camera = CAMERA AND MEDIA
-# Section header on the tunable parameters settings screen
-Tunable-section-diagnostics = DIAGNOSTICS
-# Section header on the tunable parameters settings screen
 Tunable-section-explore = EXPLORE AND HOTSPOTS
-# Section header on the tunable parameters settings screen
-Tunable-section-game = SPECIES GAME
-# Section header on the tunable parameters settings screen
-Tunable-section-interface = INTERFACE
 # Section header on the tunable parameters settings screen
 Tunable-section-location = LOCATION
 # Section header on the tunable parameters settings screen
@@ -3709,33 +3577,13 @@ Tunable-subjectCropFrameFraction = Subject framing size
 # Description of a tunable parameter in settings
 Tunable-subjectCropFrameFraction-description = How much of the screen a detected subject fills when a photo is zoomed in on it, as a fraction of the screen's shorter side. 1 fills the screen edge to edge; lower values leave more of the surroundings visible.
 # Label for a tunable parameter in settings
-Tunable-subjectDetectionConcurrency = Subject detections at once
-# Description of a tunable parameter in settings
-Tunable-subjectDetectionConcurrency-description = How many photos are checked at the same time to find their subject. Higher values finish a batch of photos sooner but use more memory and battery.
-# Label for a tunable parameter in settings
-Tunable-syncedPhotoFolderMaxGb = Uploaded photo folder size (GB)
-# Description of a tunable parameter in settings
-Tunable-syncedPhotoFolderMaxGb-description = Most space, in gigabytes, used by copies of your photos that are kept in the app after they have uploaded. When the limit is exceeded, the largest uploaded copies more than a day old are deleted first. Photos not yet uploaded are never deleted.
-# Label for a tunable parameter in settings
 Tunable-targetLocationAccuracyM = Target location accuracy (m)
 # Description of a tunable parameter in settings
 Tunable-targetLocationAccuracyM-description = When getting your location, the app stops refining it once the reported accuracy is this many meters or better. Smaller values give a more precise location but can take longer and use more battery.
 # Label for a tunable parameter in settings
-Tunable-uploadMaxDimension = Upload photo size (px)
-# Description of a tunable parameter in settings
-Tunable-uploadMaxDimension-description = Photos are resized before upload so their longest side is at most this many pixels. Larger values keep more detail but make uploads slower; values that are too large can be rejected by the server.
-# Label for a tunable parameter in settings
-Tunable-uploadMaxMb = Upload photo max size (MB)
-# Description of a tunable parameter in settings
-Tunable-uploadMaxMb-description = A photo file larger than this many megabytes is resized again just before upload, so oversized files don't get rejected by the server.
-# Label for a tunable parameter in settings
 Tunable-uploadMaxRetries = Upload retries
 # Description of a tunable parameter in settings
 Tunable-uploadMaxRetries-description = How many more times a failed upload request is tried, a few seconds apart, before the error is reported. 0 means no retries.
-# Label for a tunable parameter in settings
-Tunable-uploadTimeoutMinutes = Upload timeout (minutes)
-# Description of a tunable parameter in settings
-Tunable-uploadTimeoutMinutes-description = How many minutes an observation can keep trying to upload before it stops and is marked as failed.
 # Label for a tunable parameter in settings
 Tunable-usbStagingRetentionDays = Days to keep USB originals
 # Description of a tunable parameter in settings

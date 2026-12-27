@@ -1,6 +1,7 @@
+import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import CustomImageZoom from "components/MediaViewer/CustomImageZoom";
 import {
-  maxPhotoZoom,
+  MAX_PHOTO_ZOOM,
   MIN_ZOOM,
   transformZoomedAroundCentre,
   ZoomBrightnessSliders,
@@ -37,7 +38,6 @@ import {
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeContainRect, squareCropOfSide } from "sharedHelpers/normalizedCropTypes";
 import { SNAP_SIDE_TOLERANCE_PX } from "sharedHelpers/pixelCropBounds";
-import { getTunable } from "sharedHelpers/tunableParams";
 import {
   EXPOSURE_STOPS_MAX,
   EXPOSURE_STOPS_MIN,
@@ -52,7 +52,6 @@ const DIM_COLOR = "rgba(0, 0, 0, 0.55)";
 const TOOLBAR_HEIGHT = 104;
 const CROP_BUTTON_SIZE = 88;
 const CROP_ICON_SIZE = 36;
-const UPLOAD_MAX_SIDE = getTunable( "uploadMaxDimension" );
 // Two-finger panning is implemented as a pinch with a scale ratio that stays
 // near 1, so ordinary hand tremor makes the live scale (and thus the cropped
 // side length) drift by a few pixels even when the user isn't deliberately
@@ -66,7 +65,7 @@ const UPLOAD_MAX_SIDE = getTunable( "uploadMaxDimension" );
 // downsized beyond that. The warning comes on past it and goes off a few
 // pixels inside it, so the slider tick (exactly the upload size) is never
 // flagged, whichever direction it was approached from.
-const DOWNSIZE_THRESHOLD_PX = UPLOAD_MAX_SIDE + SNAP_SIDE_TOLERANCE_PX;
+const DOWNSIZE_THRESHOLD_PX = UPLOAD_MAX_DIMENSION + SNAP_SIDE_TOLERANCE_PX;
 const DOWNSIZE_HYSTERESIS_PX = SNAP_SIDE_TOLERANCE_PX / 2;
 // How long to wait before showing the loading spinner. With the next photo
 // preloaded and decoded ahead of time (see warmUris), advancing a bulk crop
@@ -413,10 +412,10 @@ const ImageCropView = ( {
     // more comes back to the upload size.
     const shorterSide = Math.min( imageWidth, imageHeight );
     const currentSide = cropSidePxFromScale( currentTransform.scale );
-    const atUploadSize = Math.abs( currentSide - UPLOAD_MAX_SIDE ) <= SNAP_SIDE_TOLERANCE_PX;
+    const atUploadSize = Math.abs( currentSide - UPLOAD_MAX_DIMENSION ) <= SNAP_SIDE_TOLERANCE_PX;
     const targetSide = atUploadSize && shorterSide > DOWNSIZE_THRESHOLD_PX
       ? shorterSide
-      : UPLOAD_MAX_SIDE;
+      : UPLOAD_MAX_DIMENSION;
     const crop = squareCropOfSide( imageWidth, imageHeight, targetSide, currentCrop );
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
@@ -554,7 +553,7 @@ const ImageCropView = ( {
               zoomRef={zoomRef}
               autoReset={!initialCrop}
               cropPanContext={cropPanContext}
-              maxScale={maxPhotoZoom( )}
+              maxScale={MAX_PHOTO_ZOOM}
               brightness={liveBrightness}
               // DESIGN REQUIREMENT: the cropper always shows the photo at full
               // resolution -- the plain image and the brightened preview alike
@@ -620,7 +619,7 @@ const ImageCropView = ( {
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}
           iconColor={colors.white}
-          zoomSnapScale={cropSidePxFromScale( 1 ) / UPLOAD_MAX_SIDE}
+          zoomSnapScale={cropSidePxFromScale( 1 ) / UPLOAD_MAX_DIMENSION}
           minZoom={minZoom}
           gestureLock={gestureLock}
         />
@@ -645,7 +644,7 @@ const ImageCropView = ( {
             : <View style={styles.confirmSlot} />}
           <INatIconButton
             icon="crop"
-            accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_SIDE } )}
+            accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_DIMENSION } )}
             color={colors.inatGreen}
             height={CROP_BUTTON_SIZE}
             width={CROP_BUTTON_SIZE}

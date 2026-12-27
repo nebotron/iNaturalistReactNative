@@ -3,6 +3,7 @@ import {
 } from "@dr.pogodin/react-native-fs";
 import { Realm } from "@realm/react";
 import type { ApiPhoto } from "api/types";
+import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { photoUploadPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
 import type { RealmPhoto } from "realmModels/types";
@@ -22,15 +23,10 @@ import { isWithinUploadSize, resizeNativelyForUpload } from "sharedHelpers/nativ
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import resizeImage from "sharedHelpers/resizeImage";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
-import { getTunable } from "sharedHelpers/tunableParams";
 import { unlink } from "sharedHelpers/util";
 import * as uuid from "uuid";
 
 const logger = log.extend( "Photo" );
-
-// The largest dimension we allow for uploaded photos. Kept well under the
-// API's payload limit so POST /v2/photos doesn't reject uploads with HTTP 413.
-const UPLOAD_MAX_DIMENSION = getTunable( "uploadMaxDimension" );
 
 // One line per outcome per session: whether iOS can decode this camera's raws
 // decides what every imported photo is made of, and it does not change from
@@ -46,7 +42,7 @@ const reportRawDecode = ( outcome: string ) => {
 // Photos whose upload file is larger than this get re-resized before upload.
 // Normal resized uploads are a couple of MB; anything much larger is a
 // full-resolution original left behind by an older code path and will 413.
-const UPLOAD_MAX_BYTES = getTunable( "uploadMaxMb" ) * 1024 * 1024;
+const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
 // All it takes to choose which copy of a photo to show
 // (API photos have only the url)

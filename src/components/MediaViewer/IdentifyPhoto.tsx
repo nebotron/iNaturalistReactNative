@@ -23,7 +23,6 @@ import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop"
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeContainRect } from "sharedHelpers/normalizedCropTypes";
-import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 import {
@@ -39,15 +38,14 @@ import colors from "styles/tailwindColors";
 // minZoom defaults to MIN_ZOOM; the crop editor lowers it so the far left of
 // the slider fits the whole photo inside the crop square.
 export const MIN_ZOOM = 1;
-// The most any photo with a zoom slider can be zoomed, by slider or pinch:
-// the "Max photo zoom" setting, read each time so a change applies at once.
-export const maxPhotoZoom = ( ) => getTunable( "maxPhotoInspectZoom" );
+// The most any photo with a zoom slider can be zoomed, by slider or pinch
+export const MAX_PHOTO_ZOOM = 50;
 export const clampZoom = ( scale: number, minZoom = MIN_ZOOM ) => Math.min(
-  maxPhotoZoom( ),
+  MAX_PHOTO_ZOOM,
   Math.max( minZoom, scale ),
 );
 export const zoomPosToScale = ( pos: number, minZoom = MIN_ZOOM ) => (
-  minZoom * ( maxPhotoZoom( ) / minZoom ) ** pos
+  minZoom * ( MAX_PHOTO_ZOOM / minZoom ) ** pos
 );
 const zoomScaleToPos = ( scale: number, minZoom: number, maxZoom: number ) => {
   "worklet";
@@ -246,7 +244,7 @@ export const IdentifyPhoto = memo( forwardRef<IdentifyPhotoHandle, IdentifyPhoto
       style={styles.image}
       brightness={brightness}
       minScale={MIN_ZOOM}
-      maxScale={maxPhotoZoom( )}
+      maxScale={MAX_PHOTO_ZOOM}
       cropPanContext={cropPanContext}
       isSingleTapEnabled={!!onSingleTap}
       onSingleTap={onSingleTap}
@@ -350,7 +348,7 @@ export const ZoomBrightnessSliders = ( {
   disabled = false,
   gestureLock,
 }: ZoomBrightnessSlidersProps ) => {
-  const maxZoom = maxPhotoZoom( );
+  const maxZoom = MAX_PHOTO_ZOOM;
   const zoomPos = useDerivedValue(
     ( ) => zoomScaleToPos( liveZoomScale.get( ), minZoom, maxZoom ),
     [liveZoomScale, maxZoom, minZoom],

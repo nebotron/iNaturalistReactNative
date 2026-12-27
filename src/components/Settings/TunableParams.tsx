@@ -25,57 +25,17 @@ import colors from "styles/tailwindColors";
 const sectionTitles = ( t: TFunction ): Record<TunableSection, string> => ( {
   ai: t( "Tunable-section-ai" ),
   audio: t( "Tunable-section-audio" ),
-  camera: t( "Tunable-section-camera" ),
   location: t( "Tunable-section-location" ),
   uploads: t( "Tunable-section-uploads" ),
   storage: t( "Tunable-section-storage" ),
   usb: t( "Tunable-section-usb" ),
   explore: t( "Tunable-section-explore" ),
-  game: t( "Tunable-section-game" ),
-  interface: t( "Tunable-section-interface" ),
-  diagnostics: t( "Tunable-section-diagnostics" ),
 } );
 
 const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
-  aiCameraFps: [
-    t( "Tunable-aiCameraFps" ),
-    t( "Tunable-aiCameraFps-description" ),
-  ],
-  aiCameraConfidenceThreshold: [
-    t( "Tunable-aiCameraConfidenceThreshold" ),
-    t( "Tunable-aiCameraConfidenceThreshold-description" ),
-  ],
-  aiCameraStoredResults: [
-    t( "Tunable-aiCameraStoredResults" ),
-    t( "Tunable-aiCameraStoredResults-description" ),
-  ],
-  aiCameraCropRatio: [
-    t( "Tunable-aiCameraCropRatio" ),
-    t( "Tunable-aiCameraCropRatio-description" ),
-  ],
-  matchHighConfidence: [
-    t( "Tunable-matchHighConfidence" ),
-    t( "Tunable-matchHighConfidence-description" ),
-  ],
-  matchLikelyConfidence: [
-    t( "Tunable-matchLikelyConfidence" ),
-    t( "Tunable-matchLikelyConfidence-description" ),
-  ],
   subjectCropFrameFraction: [
     t( "Tunable-subjectCropFrameFraction" ),
     t( "Tunable-subjectCropFrameFraction-description" ),
-  ],
-  gridSubjectMinConfidence: [
-    t( "Tunable-gridSubjectMinConfidence" ),
-    t( "Tunable-gridSubjectMinConfidence-description" ),
-  ],
-  audioIdThreshold: [
-    t( "Tunable-audioIdThreshold" ),
-    t( "Tunable-audioIdThreshold-description" ),
-  ],
-  audioIdVibrateThreshold: [
-    t( "Tunable-audioIdVibrateThreshold" ),
-    t( "Tunable-audioIdVibrateThreshold-description" ),
   ],
   audioIdDimAfterSeconds: [
     t( "Tunable-audioIdDimAfterSeconds" ),
@@ -84,10 +44,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   audioIdNewCallGapSeconds: [
     t( "Tunable-audioIdNewCallGapSeconds" ),
     t( "Tunable-audioIdNewCallGapSeconds-description" ),
-  ],
-  audioIdRealertDays: [
-    t( "Tunable-audioIdRealertDays" ),
-    t( "Tunable-audioIdRealertDays-description" ),
   ],
   audioIdRecentObsDays: [
     t( "Tunable-audioIdRecentObsDays" ),
@@ -101,10 +57,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-audioIdNonBirdGeoThreshold" ),
     t( "Tunable-audioIdNonBirdGeoThreshold-description" ),
   ],
-  audioIdCallLogit: [
-    t( "Tunable-audioIdCallLogit" ),
-    t( "Tunable-audioIdCallLogit-description" ),
-  ],
   audioIdCallPeakRange: [
     t( "Tunable-audioIdCallPeakRange" ),
     t( "Tunable-audioIdCallPeakRange-description" ),
@@ -117,81 +69,17 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-audioIdCallPaddingBins" ),
     t( "Tunable-audioIdCallPaddingBins-description" ),
   ],
-  audioIdMinCallSeconds: [
-    t( "Tunable-audioIdMinCallSeconds" ),
-    t( "Tunable-audioIdMinCallSeconds-description" ),
-  ],
-  maxPhotosPerObservation: [
-    t( "Tunable-maxPhotosPerObservation" ),
-    t( "Tunable-maxPhotosPerObservation-description" ),
-  ],
-  maxPhotoInspectZoom: [
-    t( "Tunable-maxPhotoInspectZoom" ),
-    t( "Tunable-maxPhotoZoom-description" ),
-  ],
   targetLocationAccuracyM: [
     t( "Tunable-targetLocationAccuracyM" ),
     t( "Tunable-targetLocationAccuracyM-description" ),
-  ],
-  locationAccuracyDeadlineSeconds: [
-    t( "Tunable-locationAccuracyDeadlineSeconds" ),
-    t( "Tunable-locationAccuracyDeadlineSeconds-description" ),
   ],
   locationHistoryDistanceM: [
     t( "Tunable-locationHistoryDistanceM" ),
     t( "Tunable-locationHistoryDistanceM-description" ),
   ],
-  locationHistoryIntervalMinutes: [
-    t( "Tunable-locationHistoryIntervalMinutes" ),
-    t( "Tunable-locationHistoryIntervalMinutes-description" ),
-  ],
-  locationMatchMaxGapHours: [
-    t( "Tunable-locationMatchMaxGapHours" ),
-    t( "Tunable-locationMatchMaxGapHours-description" ),
-  ],
-  locationHistoryMaxAccuracyM: [
-    t( "Tunable-locationHistoryMaxAccuracyM" ),
-    t( "Tunable-locationHistoryMaxAccuracyM-description" ),
-  ],
-  defaultObsLocationAccuracyM: [
-    t( "Tunable-defaultObsLocationAccuracyM" ),
-    t( "Tunable-defaultObsLocationAccuracyM-description" ),
-  ],
-  maxConcurrentUploads: [
-    t( "Tunable-maxConcurrentUploads" ),
-    t( "Tunable-maxConcurrentUploads-description" ),
-  ],
-  uploadMaxDimension: [
-    t( "Tunable-uploadMaxDimension" ),
-    t( "Tunable-uploadMaxDimension-description" ),
-  ],
-  jsHeapSampleKB: [
-    t( "Tunable-jsHeapSampleKB" ),
-    t( "Tunable-jsHeapSampleKB-description" ),
-  ],
-  jsHeapSampleMinutes: [
-    t( "Tunable-jsHeapSampleMinutes" ),
-    t( "Tunable-jsHeapSampleMinutes-description" ),
-  ],
-  jsHeapPauseMinutes: [
-    t( "Tunable-jsHeapPauseMinutes" ),
-    t( "Tunable-jsHeapPauseMinutes-description" ),
-  ],
-  nativeHeapSampleEvery: [
-    t( "Tunable-nativeHeapSampleEvery" ),
-    t( "Tunable-nativeHeapSampleEvery-description" ),
-  ],
-  uploadMaxMb: [
-    t( "Tunable-uploadMaxMb" ),
-    t( "Tunable-uploadMaxMb-description" ),
-  ],
   uploadMaxRetries: [
     t( "Tunable-uploadMaxRetries" ),
     t( "Tunable-uploadMaxRetries-description" ),
-  ],
-  uploadTimeoutMinutes: [
-    t( "Tunable-uploadTimeoutMinutes" ),
-    t( "Tunable-uploadTimeoutMinutes-description" ),
   ],
   importSectionGapMinutes: [
     t( "Tunable-importSectionGapMinutes" ),
@@ -201,29 +89,13 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-importMaxSectionSize" ),
     t( "Tunable-importMaxSectionSize-description" ),
   ],
-  mediaCacheDays: [
-    t( "Tunable-mediaCacheDays" ),
-    t( "Tunable-mediaCacheDays-description" ),
-  ],
   remoteImageCacheMb: [
     t( "Tunable-remoteImageCacheMb" ),
     t( "Tunable-remoteImageCacheMb-description" ),
   ],
-  decodedImageCacheMb: [
-    t( "Tunable-decodedImageCacheMb" ),
-    t( "Tunable-decodedImageCacheMb-description" ),
-  ],
   cropPreloadAhead: [
     t( "Tunable-cropPreloadAhead" ),
     t( "Tunable-cropPreloadAhead-description" ),
-  ],
-  cropSourcesCacheMb: [
-    t( "Tunable-cropSourcesCacheMb" ),
-    t( "Tunable-cropSourcesCacheMb-description" ),
-  ],
-  syncedPhotoFolderMaxGb: [
-    t( "Tunable-syncedPhotoFolderMaxGb" ),
-    t( "Tunable-syncedPhotoFolderMaxGb-description" ),
   ],
   usbStagingRetentionDays: [
     t( "Tunable-usbStagingRetentionDays" ),
@@ -236,26 +108,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   identifyPhotoPrefetchAhead: [
     t( "Tunable-identifyPhotoPrefetchAhead" ),
     t( "Tunable-identifyPhotoPrefetchAhead-description" ),
-  ],
-  subjectDetectionConcurrency: [
-    t( "Tunable-subjectDetectionConcurrency" ),
-    t( "Tunable-subjectDetectionConcurrency-description" ),
-  ],
-  gamePoolSize: [
-    t( "Tunable-gamePoolSize" ),
-    t( "Tunable-gamePoolSize-description" ),
-  ],
-  gameLookalikeRadiusKm: [
-    t( "Tunable-gameLookalikeRadiusKm" ),
-    t( "Tunable-gameLookalikeRadiusKm-description" ),
-  ],
-  advancedModeOnboardingObservations: [
-    t( "Tunable-advancedModeOnboardingObservations" ),
-    t( "Tunable-advancedModeOnboardingObservations-description" ),
-  ],
-  autoAdvancedModeObservations: [
-    t( "Tunable-autoAdvancedModeObservations" ),
-    t( "Tunable-autoAdvancedModeObservations-description" ),
   ],
 } );
 

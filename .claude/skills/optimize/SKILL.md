@@ -1,12 +1,12 @@
 ---
 name: optimize
-description: Find ways to make the app lighter and this fork's diff from upstream smaller - data-backed cuts to CPU, memory, battery, latency, disk and network use, plus unnecessary, dead, duplicated or rarely used fork code to remove. Proposes changes as one numbered list and a checklist to pick from, makes the ones picked, then offers a new checklist.
+description: Find ways to make the app lighter and this fork's diff from upstream smaller - data-backed cuts to CPU, memory, battery, latency, disk and network use, plus unnecessary, dead, duplicated or rarely used fork code to remove. Proposes changes as one lettered list to pick from, makes the ones picked, then offers a new list.
 ---
 
 Find where the shipped app spends the most resources for the least benefit,
 and where this fork carries more code than it needs over upstream, and propose
 changes that would make both lighter. **Change nothing until the user has picked it from
-the checklist (step 6)**; then make those changes and offer a new checklist
+the list (step 6)**; then make those changes and offer a new list
 (step 7). Areas:
 
 - **CPU** and **battery** (overlaps `/battery`; use its notes, don't redo it)
@@ -172,12 +172,12 @@ and what question it answers. Follow existing patterns:
 
 ## 6. Report
 
-One **numbered list** holding every suggested change, simplifications and
+One **lettered list** (A, B, C, …) holding every suggested change, simplifications and
 diagnostics included, biggest expected savings first (a diagnostic ranks by the
 size of the cost it would attribute, a simplification by the diff lines it
 removes). Each item:
 
-1. **Area** (CPU / memory / battery / latency / disk / network / size /
+A. **Area** (CPU / memory / battery / latency / disk / network / size /
    simplification), and
    **Diagnostic** for new logging — the measurement (number, source, builds),
    the cause at `file:line`, the proposed change (for a diagnostic: what it
@@ -193,23 +193,22 @@ ships, findings with no proposed change, app-size changes under 1 MB, and
 "nothing to do" observations.
 The notes below record earlier runs and are updated only when asked.
 
-Then ask which to make with **checkboxes**: `AskUserQuestion` with
-`multiSelect: true`, one option per item. It takes at most 4 questions of 4
-options, so group the items by area or size of saving (a question needs at
-least 2 options), and with more than 16, put the smallest savings in a later
-checklist and say so. The user may see only the checklist, so each option has
-to stand on its own:
+Write the list as text in the reply and end by asking which letters to make
+("Which should be made? Reply with letters, e.g. A C D."), then stop and wait
+for the answer. Don't use `AskUserQuestion` or any other checkbox form. Letter
+the items afresh each round, in the order listed. Each item has to make sense
+on its own:
 
-- **label**: the item's number and what would change, in plain words
-  ("3. Skip rewriting unchanged species").
-- **description**: what's slow or unneeded today with its number, what the
-  change does, and what could go wrong or be lost. Say when it removes a
-  feature, needs an iOS build to test, or rests on one data point. Mark what
-  you'd pick with "(Recommended)" in the label.
+- **title**: the item's letter and what would change, in plain words
+  ("C. Skip rewriting unchanged species"), with "(Recommended)" on what
+  you'd pick.
+- **text**: what's slow or unneeded today with its number, what the change
+  does, and what could go wrong or be lost. Say when it removes a feature,
+  needs an iOS build to test, or rests on one data point.
 
-An unselected item is a no for this round: don't make it.
+An item not named is a no for this round: don't make it.
 
-## 7. Make the picked changes, then offer the next checklist
+## 7. Make the picked changes, then offer the next list
 
 Make the picked changes, with tests, and run the checks AGENTS.md asks for.
 Report what each did and anything that turned out differently from the
@@ -219,10 +218,10 @@ Then commit and **push to `main`**: picking an item is the user's go-ahead for
 that, so don't ask again. First fetch `main` and merge it in, and check that no
 test, lint or type error is new compared to `main`; anything new gets fixed or
 its item left out. Never force-push `main`; if the push is rejected, fetch,
-merge and push again. If an item turned out riskier than its checklist entry
-said, leave it out and put it in the next checklist with the new facts.
+merge and push again. If an item turned out riskier than its entry
+said, leave it out and put it in the next list with the new facts.
 
-Then, every round, present a new checklist in the same form, holding:
+Then, every round, present a new lettered list in the same form, holding:
 
 - **Every item not picked so far**, explained in more detail than last time:
   how it works today, what would change step by step, what the user would

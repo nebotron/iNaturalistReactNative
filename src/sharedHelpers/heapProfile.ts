@@ -2,7 +2,6 @@ import { AppState } from "react-native";
 import { MMKV } from "react-native-mmkv";
 import { log } from "sharedHelpers/logger";
 import { memoryProfileContext, setMemoryHighWaterListener } from "sharedHelpers/memoryWatermark";
-import { getTunable } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "heapProfile" );
 
@@ -13,11 +12,11 @@ const logger = log.extend( "heapProfile" );
 // JS samples (js_cpu_summary, builds 1129-1130), and native malloc swung by a
 // gigabyte during Audio ID, without anything saying what held it.
 //
-// - js_heap_profile: Hermes samples allocations for jsHeapSampleMinutes, then
-//   reports the sampled objects still alive, and rests jsHeapPauseMinutes,
-//   since sampling tracks every JS call and ending a window freezes the app.
-//   The rest carries over from one launch to the next. A window open when the app goes to
-//   the background ends there, after a full collection.
+// - js_heap_profile: Hermes samples allocations for JS_WINDOW_MS, then
+//   reports the sampled objects still alive, and rests JS_PAUSE_MS, since
+//   sampling tracks every JS call and ending a window freezes the app. The
+//   rest carries over from one launch to the next. A window open when the app
+//   goes to the background ends there, after a full collection.
 // - native_heap_profile: malloc sampling runs all the time. Besides the
 //   reports it makes itself when the live estimate jumps, it reports what was
 //   allocated during each JS window and is still alive, and everything alive
@@ -31,6 +30,15 @@ interface HeapProfilerBinding {
 }
 
 const CHECK_MS = 60 * 1000;
+const JS_SAMPLE_BYTES = 256 * 1024;
+// Short and rare: while sampling, Hermes tracks every JS call stack in a tree
+// that held 102-251 MB of native memory in 12 reports (Dec 24-26, a window
+// every four hours) and ~560 MB in a 6-minute window, more than the JS heap it
+// measures. Ending one also freezes the app, for 0.3 s typically and 6.4 s at
+// worst.
+const JS_WINDOW_MS = 60 * 1000;
+const JS_PAUSE_MS = 24 * 60 * 60 * 1000;
+const NATIVE_SAMPLE_EVERY = 64;
 // A native report of what was allocated since the live estimate's low point,
 // once it has climbed this far above it
 const NATIVE_JUMP_MB = 300;
@@ -76,13 +84,12 @@ const endWindow = ( reason: string, collectFirst: boolean ) => {
 
 const startWindow = ( ) => {
   const profiler = binding( );
-  const intervalKB = getTunable( "jsHeapSampleKB" );
-  if ( !profiler || jsUnavailable || intervalKB <= 0 ) return;
-  if ( profiler.startJs( intervalKB * 1024 ) ) {
+  if ( !profiler || jsUnavailable ) return;
+  if ( profiler.startJs( JS_SAMPLE_BYTES ) ) {
     windowStartedAt = Date.now( );
     windowTimer = setTimeout(
       ( ) => endWindow( "window", false ),
-      getTunable( "jsHeapSampleMinutes" ) * 60 * 1000,
+      JS_WINDOW_MS,
     );
   } else {
     // Hermes without memory instrumentation; the native side said why
@@ -95,7 +102,7 @@ const check = ( ) => {
   const now = Date.now( );
   // An open window ends on its own timer (startWindow)
   if ( windowStartedAt !== null ) return;
-  if ( now - windowEndedAt >= getTunable( "jsHeapPauseMinutes" ) * 60 * 1000 ) {
+  if ( now - windowEndedAt >= JS_PAUSE_MS ) {
     startWindow( );
   }
 };
@@ -110,8 +117,7 @@ const startHeapProfiles = ( ) => {
     logger.warn( "heap_profile_unavailable" );
     return;
   }
-  const sampleEvery = getTunable( "nativeHeapSampleEvery" );
-  if ( sampleEvery > 0 && profiler.startNative( sampleEvery, NATIVE_JUMP_MB ) ) {
+  if ( profiler.startNative( NATIVE_SAMPLE_EVERY, NATIVE_JUMP_MB ) ) {
     setMemoryHighWaterListener( ( ) => {
       const now = Date.now( );
       if ( now - lastHighWaterReportAt < HIGH_WATER_REPORT_MS ) return;

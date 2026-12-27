@@ -152,9 +152,6 @@ describe( "cropImageFile bounds", ( ) => {
     jest.doMock( "uuid", ( ) => ( {
       v4: ( ) => "test-crop-id",
     } ) );
-    jest.doMock( "sharedHelpers/tunableParams", ( ) => ( {
-      getTunable: ( ) => 2048,
-    } ) );
     return require( "sharedHelpers/cropImageFile" ).default;
   };
 
