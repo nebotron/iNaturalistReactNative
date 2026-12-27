@@ -360,6 +360,15 @@ const WildlifeHotspotsScreen = ( {
   const [hotspotRouteCoords, setHotspotRouteCoords] = useState<RoutePoint[]>( [] );
   const [hotspotRouteDurationSec, setHotspotRouteDurationSec] = useState<number | null>( null );
   const [hotspotRouteLoading, setHotspotRouteLoading] = useState( false );
+  // Identifies the latest hotspot route request, so one that answers after the
+  // selection has changed is ignored
+  const hotspotRouteRequestRef = useRef( 0 );
+  const clearHotspotRoute = useCallback( () => {
+    hotspotRouteRequestRef.current += 1;
+    setHotspotRouteCoords( [] );
+    setHotspotRouteDurationSec( null );
+    setHotspotRouteLoading( false );
+  }, [] );
   const [activeSuggestions, setActiveSuggestions] = useState<{
     stopId: string;
     suggestions: PlaceResult[];
@@ -630,7 +639,7 @@ const WildlifeHotspotsScreen = ( {
     selectionRestoredRef.current = true;
     setSavedSelectedHotspotId( null );
     setSelectedHotspotId( null );
-    setHotspotRouteCoords( [] );
+    clearHotspotRoute();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, filterParams] );
 
@@ -639,13 +648,11 @@ const WildlifeHotspotsScreen = ( {
     setSelectedHotspotId( isDeselecting
       ? null
       : hotspot.id );
-    if ( isDeselecting ) {
-      setHotspotRouteCoords( [] );
-      setHotspotRouteDurationSec( null );
-      return;
-    }
-    if ( confirmedStopPoints.length < 2 ) return;
-    setHotspotRouteDurationSec( null );
+    // The last hotspot's route goes right away, so it isn't left on the map if
+    // this one's can't be fetched (e.g. offline)
+    clearHotspotRoute();
+    if ( isDeselecting || confirmedStopPoints.length < 2 ) return;
+    const requestId = hotspotRouteRequestRef.current;
     setHotspotRouteLoading( true );
     try {
       const via = { latitude: hotspot.centerLatitude, longitude: hotspot.centerLongitude };
@@ -656,12 +663,13 @@ const WildlifeHotspotsScreen = ( {
         ...confirmedStopPoints.slice( insertIdx ),
       ];
       const { coords, durationSec } = await fetchOSRMRoute( withVia );
+      if ( requestId !== hotspotRouteRequestRef.current ) return;
       setHotspotRouteCoords( coords );
       setHotspotRouteDurationSec( durationSec );
     } catch {
-      // silently ignore route fetch failure for hotspot
+      // No route is shown for a hotspot whose route can't be fetched
     } finally {
-      setHotspotRouteLoading( false );
+      if ( requestId === hotspotRouteRequestRef.current ) setHotspotRouteLoading( false );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedHotspotId, stops] );
@@ -696,7 +704,7 @@ const WildlifeHotspotsScreen = ( {
     };
     setStops( prev => [...prev.slice( 0, insertIdx ), newStop, ...prev.slice( insertIdx )] );
     setSelectedHotspotId( null );
-    setHotspotRouteCoords( [] );
+    clearHotspotRoute();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, t] );
 
