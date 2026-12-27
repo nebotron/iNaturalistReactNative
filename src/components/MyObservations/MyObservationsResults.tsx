@@ -123,9 +123,8 @@ const MyObservationsResults = ( ) => {
     totalResults: searchTotalResults,
   } = useMyObservationsQuery( );
   const hasActiveSearch = !!myObsState.searchedTaxon;
-  const showSearchOfflineNotice = hasActiveSearch && isConnected === false;
+  const isOfflineSearch = hasActiveSearch && isConnected === false;
   const showSearchEmptyState = hasActiveSearch
-    && isConnected !== false
     && !isLoadingFromQuery
     && observationIds.length === 0;
   const {
@@ -477,7 +476,9 @@ const MyObservationsResults = ( ) => {
   // species counts. Otherwise show the fresh totals, falling back to the last stored totals
   // when we don't have fresh ones (e.g. offline or still loading)
   const displayedObservationsCount = hasActiveSearch
-    ? searchTotalResults
+    ? searchTotalResults ?? ( isServerAuthoritative
+      ? undefined
+      : observationIds.length )
     : freshObservationsCount ?? numOfUserObservations;
 
   const displayedSpeciesCount = hasActiveSearch
@@ -592,7 +593,8 @@ const MyObservationsResults = ( ) => {
 
   if ( !layout ) { return null; }
 
-  if ( observationIds.length === 0 && !totalResultsRemote ) {
+  // An offline search that finds nothing still needs its banner, to clear it
+  if ( observationIds.length === 0 && !totalResultsRemote && !isOfflineSearch ) {
     return showNoResults
       ? (
         <MyObservationsEmptySimple
@@ -642,7 +644,6 @@ const MyObservationsResults = ( ) => {
       setSpeciesSortOptionId={setSpeciesSortOptionId}
       showNoResults={showNoResults}
       showSearchEmptyState={showSearchEmptyState}
-      showSearchOfflineNotice={showSearchOfflineNotice}
       showSpeciesSearchEmptyState={showSpeciesSearchEmptyState}
       speciesSortOptionId={myObsState.speciesSort}
       taxa={taxa}

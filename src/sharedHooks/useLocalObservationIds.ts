@@ -1,7 +1,7 @@
 import { RealmContext } from "providers/contexts";
 import { useMemo, useSyncExternalStore } from "react";
 import type Realm from "realm";
-import type { RealmObservation } from "realmModels/types";
+import type { RealmObservation, RealmTaxon } from "realmModels/types";
 import type { MyObservationsSort } from "sharedHelpers/observationsSort";
 import {
   OBSERVATIONS_SORT,
@@ -133,6 +133,20 @@ let lastStore: {
   store: ReturnType<typeof createIdsStore>;
 } | null = null;
 
+// Query for observations of a taxon and its descendants. Taxa cached before
+// list requests asked for ancestor_ids have none, so an iconic taxon like Aves
+// also matches by the iconic_taxon_name that every cached taxon has.
+const taxonQuery = ( realm: Realm, taxonId: number ): [string, ...( number | string )[]] => {
+  const taxon = realm.objectForPrimaryKey<RealmTaxon>( "Taxon", taxonId );
+  return taxon?.isIconic && taxon.name
+    ? [
+      `${TAXON_AND_DESCENDANTS_QUERY} OR taxon.iconic_taxon_name == $1`,
+      taxonId,
+      taxon.name,
+    ]
+    : [TAXON_AND_DESCENDANTS_QUERY, taxonId];
+};
+
 const idsStoreFor = ( realm: Realm, sortBy?: MyObservationsSort, taxonId?: number ) => {
   if (
     lastStore
@@ -143,7 +157,7 @@ const idsStoreFor = ( realm: Realm, sortBy?: MyObservationsSort, taxonId?: numbe
   ) return lastStore.store;
   const observations = realm.objects<RealmObservation>( "Observation" );
   const results = ( taxonId
-    ? observations.filtered( TAXON_AND_DESCENDANTS_QUERY, taxonId )
+    ? observations.filtered( ...taxonQuery( realm, taxonId ) )
     : observations )
     .filtered( "_deleted_at == nil OR _pending_deletion == false OR _pending_deletion == nil" )
     .sorted( sortBy

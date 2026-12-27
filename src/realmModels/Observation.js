@@ -133,6 +133,8 @@ class Observation extends Realm.Object {
     observation_sounds: ObservationSound.OBSERVATION_SOUNDS_FIELDS,
     quality_grade: true,
     taxon: {
+      // lets an offline search for e.g. a family find the species in it
+      ancestor_ids: true,
       iconic_taxon_name: true,
       id: true,
       is_active: true,
