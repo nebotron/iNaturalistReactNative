@@ -66,14 +66,7 @@ const MyObservationsSimpleHeader = ( {
   const setBulkUploadMode = useStore( state => state.setBulkUploadMode );
 
   const handleSearchButtonPress = ( ) => {
-    if ( !isConnected ) {
-      Alert.alert(
-        t( "You-are-offline" ),
-        t( "Please-try-again-when-you-are-online" ),
-      );
-    } else {
-      navigation.navigate( SCREEN_NAME_SEARCH_MY_OBSERVATIONS );
-    }
+    navigation.navigate( SCREEN_NAME_SEARCH_MY_OBSERVATIONS );
   };
 
   const handleBulkIDPress = ( ) => {

@@ -109,7 +109,6 @@ interface Props {
   setSpeciesSortOptionId: ( value: SPECIES_SORT ) => void;
   showNoResults: boolean;
   showSearchEmptyState: boolean;
-  showSearchOfflineNotice: boolean;
   showSpeciesSearchEmptyState: boolean;
   speciesSortOptionId: SPECIES_SORT;
   taxa?: SpeciesCount[];
@@ -180,7 +179,6 @@ const MyObservationsSimple = ( {
   setSpeciesSortOptionId,
   showNoResults,
   showSearchEmptyState,
-  showSearchOfflineNotice,
   showSpeciesSearchEmptyState,
   speciesSortOptionId,
   taxa,
@@ -408,10 +406,11 @@ const MyObservationsSimple = ( {
     />
   );
 
-  const observationsListShown = !showSearchOfflineNotice
-    && !showSearchEmptyState
+  // Offline, a search finds the observations saved on this device
+  const isOfflineSearch = hasActiveSearch && isConnected === false;
+  const observationsListShown = !showSearchEmptyState
     && layout !== "map"
-    && !( layout === "smallGrid" && isConnected === false );
+    && !( layout === "smallGrid" && isConnected === false && !isOfflineSearch );
   const listShowsTabs = activeTab === OBSERVATIONS_TAB
     ? observationsListShown
     : !!taxa?.length;
@@ -489,7 +488,7 @@ const MyObservationsSimple = ( {
   };
 
   const renderSmallGridView = ( ) => {
-    if ( isConnected === false ) {
+    if ( isConnected === false && !isOfflineSearch ) {
       return renderOfflineFallback( ( ) => refresh( ) );
     }
     // searching while in small grid view should show a flat grid
@@ -545,11 +544,8 @@ const MyObservationsSimple = ( {
   };
 
   const renderObservationsTabContent = ( ) => {
-    if ( showSearchOfflineNotice ) {
-      return renderOfflineFallback( ( ) => refresh( ) );
-    }
     if ( showSearchEmptyState ) {
-      return <SearchEmptyState />;
+      return <SearchEmptyState offline={isOfflineSearch} />;
     }
     return (
       <>
@@ -665,7 +661,12 @@ const MyObservationsSimple = ( {
           handleSyncButtonPress={handleSyncButtonPress}
         />
         { !listShowsTabs && tabsHeader }
-        <SearchedTaxonBanner onBack={( ) => setActiveTab( TAXA_TAB )} />
+        <SearchedTaxonBanner
+          onBack={( ) => setActiveTab( TAXA_TAB )}
+          showOfflineNote={
+            isOfflineSearch && activeTab === OBSERVATIONS_TAB && observationsListShown
+          }
+        />
         { activeTab === OBSERVATIONS_TAB && renderObservationsTabContent( ) }
         { ( activeTab === TAXA_TAB && taxa.length > 0 ) && (
           <>

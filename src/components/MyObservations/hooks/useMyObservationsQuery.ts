@@ -1,3 +1,4 @@
+import { useNetInfo } from "@react-native-community/netinfo";
 import { placeUnsyncedAndUploads } from "components/MyObservations/helpers/iconicTaxaSections";
 import moveSkippedToTop from "components/MyObservations/helpers/moveSkippedToTop";
 import { RealmContext } from "providers/contexts";
@@ -35,6 +36,8 @@ interface UseMyObservationsQueryResult {
 // to determine whether Realm or the server should be the authoritative source of a user's
 // observations (unsynced obs are always merged in at the top regardless of source).
 //
+// Offline, a taxon search is answered from the observations saved in Realm instead.
+//
 // Logged-out users can never have server-ordered observations, since they can't upload until
 // they log in, so a non-default sort is applied to their local observations instead.
 
@@ -42,20 +45,23 @@ const useMyObservationsQuery = ( ): UseMyObservationsQueryResult => {
   const { state } = useMyObservations( );
   const realm = useRealm( );
   const currentUser = useCurrentUser( );
+  const { isConnected } = useNetInfo( );
   const isDefaultSort = state.observationsSort === OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST;
   const hasActiveSearch = !!state.searchedTaxon;
   // Subject distance only exists in local photo EXIF, so it's always sorted locally
   const isLocalOnlySort = state.observationsSort === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
-  const sortLocally = !isDefaultSort && ( !currentUser || isLocalOnlySort );
+  const isOfflineSearch = hasActiveSearch && !!currentUser && isConnected === false;
+  const sortLocally = !isDefaultSort
+    && ( !currentUser || isLocalOnlySort || isOfflineSearch );
   const isServerAuthoritative = ( !isDefaultSort || hasActiveSearch )
-    && !!currentUser && !isLocalOnlySort;
+    && !!currentUser && !isLocalOnlySort && !isOfflineSearch;
 
   const localObservationIds = useLocalObservationIds(
     sortLocally
       ? state.observationsSort
       : undefined,
     // The server does the searching otherwise
-    isLocalOnlySort
+    isLocalOnlySort || isOfflineSearch
       ? state.searchedTaxon?.id
       : undefined,
   );

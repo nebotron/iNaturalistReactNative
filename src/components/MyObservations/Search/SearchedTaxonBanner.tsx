@@ -1,5 +1,6 @@
 import {
   Body3,
+  Body4,
   CachedImage,
   IconicTaxonIcon,
   INatIconButton,
@@ -15,9 +16,11 @@ import { useCurrentUser, useTranslation } from "sharedHooks";
 
 interface Props {
   onBack: ( ) => void;
+  // Says that only the observations saved on this device were searched
+  showOfflineNote?: boolean;
 }
 
-const SearchedTaxonBanner = ( { onBack }: Props ) => {
+const SearchedTaxonBanner = ( { onBack, showOfflineNote = false }: Props ) => {
   const { t } = useTranslation( );
   const { state, dispatch } = useMyObservations( );
   const { searchedTaxon, previousTaxonSearch } = state;
@@ -62,9 +65,12 @@ const SearchedTaxonBanner = ( { onBack }: Props ) => {
               />
             )}
         </View>
-        <Body3 className="flex-1" numberOfLines={1}>
-          {displayName}
-        </Body3>
+        <View className="flex-1">
+          <Body3 numberOfLines={1}>{displayName}</Body3>
+          {showOfflineNote && (
+            <Body4>{t( "Offline-showing-observations-saved-on-this-device" )}</Body4>
+          )}
+        </View>
       </View>
       <INatIconButton
         icon="close"
