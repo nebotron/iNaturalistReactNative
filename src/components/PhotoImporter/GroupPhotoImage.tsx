@@ -11,6 +11,7 @@ import {
 } from "components/SharedComponents";
 import DuplicateUploadBadge from
   "components/SharedComponents/DuplicateUploadBadge/DuplicateUploadBadge";
+import { isCroppable } from "components/SharedComponents/ImageCrop/groupCropResume";
 import { Pressable, View } from "components/styledComponents";
 import React, { memo, useCallback, useState } from "react";
 import type { ViewStyle } from "react-native";
@@ -114,7 +115,8 @@ const GroupPhotoCell = ( {
   duplicateLabel,
 }: CellProps ) => {
   const { uri, crop, cropOriginalUri } = photo.image;
-  const needsDetection = !crop && !cropOriginalUri && photo.croppable !== false;
+  const croppable = isCroppable( photo );
+  const needsDetection = !crop && !cropOriginalUri && croppable;
   // Once pinched, the cell's framing is the user's; a detection resolving
   // afterwards mustn't reframe it.
   const [pinchedUri, setPinchedUri] = useState<string | null>( null );
@@ -152,9 +154,9 @@ const GroupPhotoCell = ( {
         : 1}
       // A GIF isn't pinchable: the crop would write one still frame over the
       // animation, and only a plain cell plays it.
-      onZoomCropChange={photo.croppable === false
-        ? undefined
-        : handleZoomCropChange}
+      onZoomCropChange={croppable
+        ? handleZoomCropChange
+        : undefined}
       testID={`GroupPhotos.${uri}`}
     >
       {photo.isDuplicateUpload && (
