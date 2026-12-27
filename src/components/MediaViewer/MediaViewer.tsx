@@ -25,6 +25,7 @@ import type { ICarouselInstance } from "react-native-reanimated-carousel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Photo from "realmModels/Photo";
 import { BREAKPOINTS } from "sharedHelpers/breakpoint";
+import { decodeRawToJpeg, isCameraRawUri } from "sharedHelpers/cameraRaw";
 import cropImageFile from "sharedHelpers/cropImageFile";
 import { copyLibraryOriginal, findObservationPhoto } from "sharedHelpers/findLibraryOriginal";
 import type { CropRectangle } from "sharedHelpers/getCropRectangle";
@@ -81,6 +82,15 @@ interface SharePhotoFile {
   path: string;
   uploadCrop?: NormalizedCrop;
 }
+
+// No limit on the size a raw is developed at for sharing
+const FULL_SIZE = 99999;
+
+// Unique per file, so an in-flight prep for a previous photo can't clobber
+// one mid-write, which would produce a broken image iOS can't save.
+const newShareFileBase = ( ) => (
+  `${TemporaryDirectoryPath}/share_photo_${Date.now()}_${Math.random().toString( 36 ).slice( 2 )}`
+);
 
 // Cut the prepared share file down to the part of the photo visible on
 // screen, at full resolution. Null when the whole photo is visible or the
@@ -291,35 +301,9 @@ const MediaViewer = ( {
     setLocalFilePathToCrop( null );
   }, [applyPhotoEdit, localFilePathToCrop] );
 
-  // Build a local, metadata-embedded copy of a photo we can hand to the share
-  // sheet. This is the slow part (copy/download + EXIF write), so it runs ahead
-  // of time (see the pre-warm effect below) rather than blocking the share button.
-  const buildSharePhoto = useCallback( async ( photoUri: string ): Promise<SharePhotoFile> => {
-    // Unique per prep so an in-flight prep for a previous photo can't clobber
-    // the file mid-write, which would produce a broken image iOS can't save.
-    const tempBase = `${TemporaryDirectoryPath}/share_photo_${Date.now()}`
-      + `_${Math.random().toString( 36 ).slice( 2 )}`;
-    const tempPath = `${tempBase}.jpg`;
-
-    // Share the untouched original from the device library when there is one,
-    // rather than iNaturalist's resized, metadata-stripped copy. Looked up
-    // before any await, while the Realm objects are valid.
-    const photo = photos.find(
-      item => Photo.displayLocalOrRemoteOriginalPhoto( item ) === photoUri,
-    );
-    const found = photo
-      ? findObservationPhoto( realm, {
-        uri: Photo.getLocalPhotoUri( photo.localFilePath ),
-        url: photo.url,
-      } )
-      : null;
-    if ( found ) {
-      // The observation photo is cropped to the saved crop, the original isn't.
-      const uploadCrop = Photo.savedNormalizedCrop( found.obsPhoto.photo ) ?? undefined;
-      const original = await copyLibraryOriginal( found.library, tempBase );
-      if ( original ) return { path: original, uploadCrop };
-    }
-
+  // A metadata-embedded temp copy of the photo as displayed, i.e. as uploaded.
+  const copyDisplayedPhoto = useCallback( async ( photoUri: string ): Promise<string> => {
+    const tempPath = `${newShareFileBase( )}.jpg`;
     // Get a local file we can annotate and share
     if ( photoUri.startsWith( "file://" ) ) {
       await copyFile( stripFilePrefix( photoUri ), tempPath );
@@ -346,9 +330,34 @@ const MediaViewer = ( {
         // Continue sharing even if EXIF write fails
       }
     }
+    return tempPath;
+  }, [latitude, longitude, timeObservedAt] );
 
-    return { path: tempPath };
-  }, [latitude, longitude, photos, realm, timeObservedAt] );
+  // Build a local copy of a photo we can hand to the share sheet. This is the
+  // slow part (copy/download + EXIF write), so it runs ahead of time (see the
+  // pre-warm effect below) rather than blocking the share button.
+  const buildSharePhoto = useCallback( async ( photoUri: string ): Promise<SharePhotoFile> => {
+    // Share the untouched original from the device library when there is one,
+    // rather than iNaturalist's resized, metadata-stripped copy. Looked up
+    // before any await, while the Realm objects are valid.
+    const photo = photos.find(
+      item => Photo.displayLocalOrRemoteOriginalPhoto( item ) === photoUri,
+    );
+    const found = photo
+      ? findObservationPhoto( realm, {
+        uri: Photo.getLocalPhotoUri( photo.localFilePath ),
+        url: photo.url,
+      } )
+      : null;
+    if ( found ) {
+      // The observation photo is cropped to the saved crop, the original isn't.
+      const uploadCrop = Photo.savedNormalizedCrop( found.obsPhoto.photo ) ?? undefined;
+      const original = await copyLibraryOriginal( found.library, newShareFileBase( ) );
+      if ( original ) return { path: original, uploadCrop };
+    }
+
+    return { path: await copyDisplayedPhoto( photoUri ) };
+  }, [copyDisplayedPhoto, photos, realm] );
 
   // Cache of the in-flight/prepared share file for a single photo uri so the
   // share button can present the sheet without waiting on file work.
@@ -386,9 +395,26 @@ const MediaViewer = ( {
   }, [currentShareUri, prepareSharePhoto] );
 
   const handleSharePhoto = useCallback( async ( photoUri: string, crop?: NormalizedCrop ) => {
+    let developedPath: string | null = null;
     let croppedPath: string | null = null;
     try {
-      const { path: tempPath, uploadCrop } = await prepareSharePhoto( photoUri );
+      let { path: tempPath, uploadCrop } = await prepareSharePhoto( photoUri );
+      // Few apps can develop a camera raw, and those that try get its colours
+      // wrong, so share a JPEG of it. Made here rather than ahead of time:
+      // developing every raw the user swipes past would waste battery.
+      if ( isCameraRawUri( tempPath ) ) {
+        developedPath = await decodeRawToJpeg(
+          tempPath,
+          FULL_SIZE,
+          `${newShareFileBase( )}.jpg`,
+        );
+        if ( !developedPath ) {
+          developedPath = await copyDisplayedPhoto( photoUri );
+          // Already cropped
+          uploadCrop = undefined;
+        }
+        tempPath = developedPath;
+      }
       // The on-screen crop is of the photo as displayed, i.e. as uploaded.
       croppedPath = await cropShareFile(
         tempPath,
@@ -402,9 +428,10 @@ const MediaViewer = ( {
     } catch ( _e ) {
       // Nothing to share if the file could not be prepared or shared
     } finally {
+      if ( developedPath ) unlink( developedPath ).catch( ( ) => undefined );
       if ( croppedPath ) unlink( croppedPath ).catch( ( ) => undefined );
     }
-  }, [prepareSharePhoto] );
+  }, [copyDisplayedPhoto, prepareSharePhoto] );
 
   // Like Photos, a tap on the photo hides everything drawn over it (header,
   // thumbnails and photo buttons) and another brings it back. The status bar

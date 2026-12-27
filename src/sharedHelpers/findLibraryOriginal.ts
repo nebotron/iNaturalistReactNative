@@ -3,6 +3,7 @@ import { CameraRoll } from "@react-native-camera-roll/camera-roll";
 import { NativeModules, Platform } from "react-native";
 import type Realm from "realm";
 import type { RealmObservation, RealmObservationPhotoPojo } from "realmModels/types";
+import { rawExtensionOfUti } from "sharedHelpers/cameraRaw";
 import { log } from "sharedHelpers/logger";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
 import { readCameraInfo } from "sharedHelpers/photoCameraInfo";
@@ -144,6 +145,8 @@ const extensionOf = ( path: string ) => {
 };
 
 const extensionOfUti = ( uti?: string ) => {
+  const rawExtension = rawExtensionOfUti( uti );
+  if ( rawExtension ) return rawExtension;
   const type = uti?.split( "." ).pop( )?.toLowerCase( );
   if ( !type || type === "jpeg" ) return "jpg";
   return type;
