@@ -5,8 +5,13 @@ import {
   KeyboardAvoidingView, Modal, ScrollView, TextInput, View,
 } from "components/styledComponents";
 import type { TFunction } from "i18next";
-import React, { useState } from "react";
-import { Platform, Pressable } from "react-native";
+import React, { useRef, useState } from "react";
+import {
+  Platform, Pressable, StyleSheet, useWindowDimensions,
+} from "react-native";
+import Animated, {
+  Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "sharedHooks";
 import useKeyboardInfo from "sharedHooks/useKeyboardInfo";
@@ -38,6 +43,14 @@ const FIELDS: {
   { key: "hotspotBboxPaddingKm", label: t => t( "Hotspot-bbox-padding-km" ), min: 0 },
   { key: "hotspotRecentAddresses", label: t => t( "Hotspot-recent-addresses" ), min: 0 },
 ];
+
+const OPEN_TIMING = { duration: 300, easing: Easing.out( Easing.cubic ) };
+const CLOSE_TIMING = { duration: 200, easing: Easing.in( Easing.cubic ) };
+
+const styles = StyleSheet.create( {
+  // Lets the card shrink to fit above the keyboard
+  card: { flexShrink: 1 },
+} );
 
 type Field = typeof FIELDS[number];
 
@@ -106,12 +119,36 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
     setDrafts( prev => ( { ...prev, [key]: text } ) );
   };
 
-  const close = ( ) => {
+  // 0 when closed, 1 when open. Fades the backdrop in place while only the card
+  // slides; the modal's own slide animation would move the backdrop with it.
+  const openness = useSharedValue( 0 );
+  const { height: windowHeight } = useWindowDimensions( );
+  const cardHeight = useSharedValue( windowHeight );
+  const backdropStyle = useAnimatedStyle( ( ) => ( { opacity: openness.value } ) );
+  const cardStyle = useAnimatedStyle( ( ) => ( {
+    transform: [{ translateY: ( 1 - openness.value ) * cardHeight.value }],
+  } ) );
+  const closingRef = useRef( false );
+
+  const animateOpen = ( ) => {
+    if ( closingRef.current ) return;
+    openness.set( withTiming( 1, OPEN_TIMING ) );
+  };
+
+  const saveAndClose = ( ) => {
     FIELDS.forEach( field => {
       const next = parseField( field, drafts[field.key], saved[field.key] );
       if ( next !== saved[field.key] ) setHotspotSetting( field.key, next );
     } );
     onPressClose( );
+  };
+
+  const close = ( ) => {
+    if ( closingRef.current ) return;
+    closingRef.current = true;
+    openness.set( withTiming( 0, CLOSE_TIMING, ( ) => {
+      runOnJS( saveAndClose )( );
+    } ) );
   };
 
   // A plain modal rather than the shared bottom sheet: the sheet library
@@ -121,16 +158,20 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
   // the card fits between the status bar and the keyboard.
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={close}
+      onShow={animateOpen}
       transparent
       visible
     >
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
+        <View className="flex-1 bg-black/50" />
+      </Animated.View>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios"
           ? "padding"
           : undefined}
-        className="flex-1 justify-end bg-black/50"
+        className="flex-1 justify-end"
         style={{ paddingTop: top + 8 }}
       >
         <Pressable
@@ -139,44 +180,49 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
           className="absolute inset-0"
           onPress={close}
         />
-        <View
-          className="bg-white rounded-t-3xl overflow-hidden shrink"
-          // The home-indicator inset is only needed with the keyboard down
-          style={{ paddingBottom: bottomPadding }}
+        <Animated.View
+          onLayout={event => { cardHeight.set( event.nativeEvent.layout.height ); }}
+          style={[styles.card, cardStyle]}
         >
-          <View className="pt-7 pb-3 mx-12">
-            <Heading4 className="w-full text-center">
-              {t( "HOTSPOT-SETTINGS" )}
-            </Heading4>
-          </View>
-          <INatIconButton
-            icon="close"
-            onPress={close}
-            size={19}
-            className="absolute top-3.5 right-3"
-            accessibilityLabel={t( "Close" )}
-          />
-          <ScrollView
-            className="grow-0"
-            keyboardShouldPersistTaps="handled"
+          <View
+            className="bg-white rounded-t-3xl overflow-hidden shrink"
+            // The home-indicator inset is only needed with the keyboard down
+            style={{ paddingBottom: bottomPadding }}
           >
-            <View className="px-7 pt-2 pb-2">
-              {FIELDS.map( field => (
-                <HotspotSettingField
-                  key={field.key}
-                  field={field}
-                  text={drafts[field.key]}
-                  onChangeText={text => setDraft( field.key, text )}
-                  // Show the value that will be used, e.g. the minimum for one below it
-                  onBlur={( ) => setDraft(
-                    field.key,
-                    String( parseField( field, drafts[field.key], saved[field.key] ) ),
-                  )}
-                />
-              ) )}
+            <View className="pt-7 pb-3 mx-12">
+              <Heading4 className="w-full text-center">
+                {t( "HOTSPOT-SETTINGS" )}
+              </Heading4>
             </View>
-          </ScrollView>
-        </View>
+            <INatIconButton
+              icon="close"
+              onPress={close}
+              size={19}
+              className="absolute top-3.5 right-3"
+              accessibilityLabel={t( "Close" )}
+            />
+            <ScrollView
+              className="grow-0"
+              keyboardShouldPersistTaps="handled"
+            >
+              <View className="px-7 pt-2 pb-2">
+                {FIELDS.map( field => (
+                  <HotspotSettingField
+                    key={field.key}
+                    field={field}
+                    text={drafts[field.key]}
+                    onChangeText={text => setDraft( field.key, text )}
+                    // Show the value that will be used, e.g. the minimum for one below it
+                    onBlur={( ) => setDraft(
+                      field.key,
+                      String( parseField( field, drafts[field.key], saved[field.key] ) ),
+                    )}
+                  />
+                ) )}
+              </View>
+            </ScrollView>
+          </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
