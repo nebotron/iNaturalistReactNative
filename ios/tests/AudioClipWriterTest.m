@@ -156,6 +156,67 @@ static void testSavesWholeClip( void )
   checkClip( path, 15, "a 15 s clip" );
 }
 
+// A tone at any rate and channel count, as normalizeSound passes them
+static AVAudioPCMBuffer *toneBuffer( double seconds, double sampleRate,
+                                     AVAudioChannelCount channels )
+{
+  AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:sampleRate
+                                                                         channels:channels];
+  AVAudioFrameCount frames = (AVAudioFrameCount)( seconds * sampleRate );
+  AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format
+                                                          frameCapacity:frames];
+  buffer.frameLength = frames;
+  for ( AVAudioChannelCount c = 0; c < channels; c++ ) {
+    for ( AVAudioFrameCount i = 0; i < frames; i++ ) {
+      buffer.floatChannelData[c][i] = 0.5f * sinf( 2 * (float)M_PI * 440 * i / (float)sampleRate );
+    }
+  }
+  return buffer;
+}
+
+// Playback copies hold the whole sound at its own rate and channels: as AAC, far
+// smaller than 16-bit PCM, or as PCM where AAC can't hold it
+static void testPlaybackCopies( void )
+{
+  struct { double rate; AVAudioChannelCount channels; BOOL aac; } sounds[] = {
+    { 44100, 1, YES }, { 48000, 1, YES }, { 48000, 2, YES }, { 32000, 1, YES },
+    { 16000, 1, NO }, { 96000, 1, NO }, { 256000, 1, NO },
+  };
+  NSString *dir = tempDir( );
+  for ( size_t i = 0; i < sizeof( sounds ) / sizeof( sounds[0] ); i++ ) {
+    double rate = sounds[i].rate;
+    AVAudioChannelCount channels = sounds[i].channels;
+    NSString *label = [NSString stringWithFormat:@"%.0f Hz, %u channel(s)", rate, channels];
+    NSString *path = [dir stringByAppendingPathComponent:
+      [NSString stringWithFormat:@"copy-%zu.caf", i]];
+    NSError *error = nil;
+    BOOL ok = ABWritePlaybackCopy( path, toneBuffer( 10, rate, channels ), &error );
+    CHECK( ok, "%s: %s", label.UTF8String, error.localizedDescription.UTF8String ?: "no error" );
+    if ( !ok ) continue;
+    checkClip( path, 10, label.UTF8String );
+    AVAudioFile *file = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:path]
+                                                      error:nil];
+    CHECK( file.fileFormat.sampleRate == rate && file.fileFormat.channelCount == channels,
+           "%s: saved as %.0f Hz, %u channel(s)", label.UTF8String, file.fileFormat.sampleRate,
+           file.fileFormat.channelCount );
+    BOOL aac = [file.fileFormat.settings[AVFormatIDKey] unsignedIntValue] == kAudioFormatMPEG4AAC;
+    CHECK( aac == sounds[i].aac, "%s: AAC is %d", label.UTF8String, aac );
+    unsigned long long bytes = [[NSFileManager defaultManager] attributesOfItemAtPath:path
+                                                                               error:nil].fileSize;
+    double pcmBytes = 10 * rate * channels * 2;
+    printf( "  %s: %.0f%% of PCM\n", label.UTF8String, 100 * bytes / pcmBytes );
+    if ( aac ) CHECK( bytes < pcmBytes * 0.4, "%s: %llu bytes", label.UTF8String, bytes );
+  }
+}
+
+static void testUnopenablePlaybackCopyFails( void )
+{
+  NSError *error = nil;
+  BOOL ok = ABWritePlaybackCopy( @"/dev/null/not-a-dir/copy.caf", toneBuffer( 1, 44100, 1 ),
+                                 &error );
+  CHECK( !ok, "a playback copy at an unopenable path reported success" );
+}
+
 int main( void )
 {
   @autoreleasepool {
@@ -166,6 +227,8 @@ int main( void )
       { "saves every overlapping save on the clip queue", testOverlappingSavesOnClipQueue },
       { "doesn't crash on unserialized overlapping saves",
         testOverlappingSavesWithoutQueueDontCrash },
+      { "writes playback copies as AAC where it can hold them", testPlaybackCopies },
+      { "reports a playback copy it can't open", testUnopenablePlaybackCopyFails },
     };
     for ( size_t i = 0; i < sizeof( tests ) / sizeof( tests[0] ); i++ ) {
       int before = failures;

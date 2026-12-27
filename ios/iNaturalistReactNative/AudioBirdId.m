@@ -683,17 +683,10 @@ RCT_EXPORT_METHOD( normalizeSound:( NSString * )uri
     }
     ABNormalize( buffer );
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *tmpPath = [outPath stringByAppendingString:@".tmp"];
-    [fm removeItemAtPath:tmpPath error:nil];
-    AVAudioFile *out = [[AVAudioFile alloc]
-      initForWriting:[NSURL fileURLWithPath:tmpPath]
-            settings:@{ AVFormatIDKey: @( kAudioFormatLinearPCM ),
-                        AVSampleRateKey: @( buffer.format.sampleRate ),
-                        AVNumberOfChannelsKey: @( buffer.format.channelCount ),
-                        AVLinearPCMBitDepthKey: @16, AVLinearPCMIsFloatKey: @NO }
-        commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&error];
-    BOOL written = out && [out writeFromBuffer:buffer error:&error];
-    out = nil; // closes the file
+    // Named .caf too, as AVAudioFile picks the container by extension
+    NSString *tmpPath = [dir stringByAppendingPathComponent:
+      [name stringByAppendingString:@"-tmp.caf"]];
+    BOOL written = ABWritePlaybackCopy( tmpPath, buffer, &error );
     if ( !written || ![fm moveItemAtPath:tmpPath toPath:outPath error:&error] ) {
       [fm removeItemAtPath:tmpPath error:nil];
       reject( @"sound", error.localizedDescription ?: @"Could not write the sound", error );

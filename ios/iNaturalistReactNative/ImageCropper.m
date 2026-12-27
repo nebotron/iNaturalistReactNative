@@ -311,6 +311,11 @@ static void initYOLOSession( void )
     // own convolution runs the same model without them.
     OrtStatus *status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
     if ( status ) ort->ReleaseStatus( status );
+    // The arena keeps its peak working memory for good: about 65 MB in 5 of 8
+    // native_heap_profile reports (Dec 27). Without it the same model gave
+    // identical output about 1% slower in a server test.
+    status = ort->DisableCpuMemArena( opts );
+    if ( status ) ort->ReleaseStatus( status );
 
     status = ort->CreateSession( s_ortEnv, [path UTF8String], opts, &s_ortSession );
     ort->ReleaseSessionOptions( opts );

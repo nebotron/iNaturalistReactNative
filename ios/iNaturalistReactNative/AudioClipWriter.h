@@ -1,4 +1,4 @@
-// Writing Audio ID clips as AAC files. Header-only and free of React Native,
+// Writing Audio ID clips, and playback copies of other sounds. Header-only and free of React Native,
 // so ios/tests/AudioClipWriterTest.m can compile and run it on its own, on a
 // Mac, without building the app (see .github/workflows/native-tests-ios.yml).
 //
@@ -47,4 +47,37 @@ withIntermediateDirectories:YES attributes:nil error:nil];
   buffer.frameLength = frames;
   memcpy( buffer.floatChannelData[0], samples, frames * sizeof( float ) );
   return [file writeFromBuffer:buffer error:error];
+}
+
+static BOOL ABWriteBuffer( NSString *path, AVAudioPCMBuffer *buffer, NSDictionary *settings,
+                           NSError **error )
+{
+  [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+  AVAudioFile *file = [[AVAudioFile alloc]
+    initForWriting:[NSURL fileURLWithPath:path] settings:settings
+      commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
+  return file && [file writeFromBuffer:buffer error:error];
+}
+
+// Writes `buffer` (deinterleaved float) at `path`, a .caf file, for playback:
+// as AAC, about 1 MB a minute per channel, or as 16-bit PCM where AAC can't
+// hold the sound. AAC stops at 48 kHz, so it would drop the calls from a bat
+// detector's recording, and sounds below 32 kHz are small as they are. Returns
+// NO, with `error` set where AVFoundation gave one, when neither can be written.
+static BOOL ABWritePlaybackCopy( NSString *path, AVAudioPCMBuffer *buffer, NSError **error )
+{
+  double sampleRate = buffer.format.sampleRate;
+  AVAudioChannelCount channels = buffer.format.channelCount;
+  if ( sampleRate >= 32000 && sampleRate <= 48000 && channels <= 2 ) {
+    NSDictionary *aac = @{ AVFormatIDKey: @( kAudioFormatMPEG4AAC ),
+                           AVSampleRateKey: @( sampleRate ),
+                           AVNumberOfChannelsKey: @( channels ),
+                           AVEncoderBitRateKey: @( 128000 * channels ) };
+    if ( ABWriteBuffer( path, buffer, aac, nil ) ) return YES;
+  }
+  NSDictionary *pcm = @{ AVFormatIDKey: @( kAudioFormatLinearPCM ),
+                         AVSampleRateKey: @( sampleRate ),
+                         AVNumberOfChannelsKey: @( channels ),
+                         AVLinearPCMBitDepthKey: @16, AVLinearPCMIsFloatKey: @NO };
+  return ABWriteBuffer( path, buffer, pcm, error );
 }
