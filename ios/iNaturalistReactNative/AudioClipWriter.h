@@ -1,5 +1,5 @@
-// Writing Audio ID clips, and playback copies of other sounds. Header-only and free of React Native,
-// so ios/tests/AudioClipWriterTest.m can compile and run it on its own, on a
+// Writing Audio ID clips, and playback copies of other sounds. Header-only and
+// free of React Native, so ios/tests/AudioClipWriterTest.m can compile and run it on its own, on a
 // Mac, without building the app (see .github/workflows/native-tests-ios.yml).
 //
 // Clips are written one at a time on ABClipQueue( ): a clip is saved again
@@ -69,10 +69,12 @@ static BOOL ABWritePlaybackCopy( NSString *path, AVAudioPCMBuffer *buffer, NSErr
   double sampleRate = buffer.format.sampleRate;
   AVAudioChannelCount channels = buffer.format.channelCount;
   if ( sampleRate >= 32000 && sampleRate <= 48000 && channels <= 2 ) {
+    // The encoder refuses 128 kbps a channel at 32 kHz
+    int bitRate = sampleRate >= 44100 ? 128000 : 96000;
     NSDictionary *aac = @{ AVFormatIDKey: @( kAudioFormatMPEG4AAC ),
                            AVSampleRateKey: @( sampleRate ),
                            AVNumberOfChannelsKey: @( channels ),
-                           AVEncoderBitRateKey: @( 128000 * channels ) };
+                           AVEncoderBitRateKey: @( bitRate * channels ) };
     if ( ABWriteBuffer( path, buffer, aac, nil ) ) return YES;
   }
   NSDictionary *pcm = @{ AVFormatIDKey: @( kAudioFormatLinearPCM ),

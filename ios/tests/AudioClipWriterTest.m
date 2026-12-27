@@ -179,8 +179,8 @@ static AVAudioPCMBuffer *toneBuffer( double seconds, double sampleRate,
 static void testPlaybackCopies( void )
 {
   struct { double rate; AVAudioChannelCount channels; BOOL aac; } sounds[] = {
-    { 44100, 1, YES }, { 48000, 1, YES }, { 48000, 2, YES }, { 32000, 1, YES },
-    { 16000, 1, NO }, { 96000, 1, NO }, { 256000, 1, NO },
+    { 44100, 1, YES }, { 48000, 1, YES }, { 48000, 2, YES }, { 32000, 1, YES }, { 32000, 2, YES },
+    { 16000, 1, NO }, { 96000, 1, NO }, { 192000, 1, NO },
   };
   NSString *dir = tempDir( );
   for ( size_t i = 0; i < sizeof( sounds ) / sizeof( sounds[0] ); i++ ) {
