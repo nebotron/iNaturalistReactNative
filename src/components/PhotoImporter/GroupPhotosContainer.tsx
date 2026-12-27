@@ -62,6 +62,8 @@ import GroupPhotos from "./GroupPhotos";
 import flattenAndOrderSelectedPhotos, {
   sortGroupsByTime,
 } from "./helpers/groupPhotoHelpers";
+import type { VideoGifPhoto } from "./helpers/saveVideoGif";
+import VideoGifEditor from "./VideoGifEditor";
 
 const { useRealm } = RealmContext;
 
@@ -125,6 +127,8 @@ const GroupPhotosContainer = ( ) => {
   const [selectedIndices, setSelectedIndices] = useState<number[]>( [] );
   const [isDuplicatingPhotos, setIsDuplicatingPhotos] = useState( false );
   const [isCreatingObservations, setIsCreatingObservations] = useState( false );
+  const [gifToEdit, setGifToEdit] = useState<VideoGifPhoto | null>( null );
+  const closeGifEditor = useCallback( ( ) => setGifToEdit( null ), [] );
 
   const selectedObservations = useMemo(
     ( ) => selectedIndices
@@ -776,27 +780,37 @@ const GroupPhotosContainer = ( ) => {
   };
 
   return (
-    <GroupPhotos
-      canUndo={canUndo}
-      clearSelection={clearSelection}
-      combinePhotos={combinePhotos}
-      discardImport={discardImport}
-      duplicateItem={duplicateItem}
-      flashListRef={flashListRef}
-      groupedPhotos={groupedPhotos}
-      isCreatingObservations={isCreatingObservations}
-      isDuplicatingPhotos={isDuplicatingPhotos}
-      navBasedOnUserSettings={navBasedOnUserSettings}
-      onScroll={onScroll}
-      onViewableItemsChanged={onViewableItemsChanged}
-      pendingCount={pendingCount}
-      removeItem={removeItem}
-      selectAllPhotos={selectAllPhotos}
-      selectedObservations={selectedObservations}
-      separateItem={separateItem}
-      toggleSelected={toggleSelected}
-      undo={undo}
-    />
+    <>
+      <GroupPhotos
+        canUndo={canUndo}
+        clearSelection={clearSelection}
+        combinePhotos={combinePhotos}
+        discardImport={discardImport}
+        duplicateItem={duplicateItem}
+        editGif={setGifToEdit}
+        flashListRef={flashListRef}
+        groupedPhotos={groupedPhotos}
+        isCreatingObservations={isCreatingObservations}
+        isDuplicatingPhotos={isDuplicatingPhotos}
+        navBasedOnUserSettings={navBasedOnUserSettings}
+        onScroll={onScroll}
+        onViewableItemsChanged={onViewableItemsChanged}
+        pendingCount={pendingCount}
+        removeItem={removeItem}
+        selectAllPhotos={selectAllPhotos}
+        selectedObservations={selectedObservations}
+        separateItem={separateItem}
+        toggleSelected={toggleSelected}
+        undo={undo}
+      />
+      {gifToEdit && (
+        <VideoGifEditor
+          key={gifToEdit.image.uri}
+          photo={gifToEdit}
+          onClose={closeGifEditor}
+        />
+      )}
+    </>
   );
 };
 

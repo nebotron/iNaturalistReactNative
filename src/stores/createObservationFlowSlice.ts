@@ -1,5 +1,6 @@
 import { Realm } from "@realm/react";
 import type { ApiSuggestion } from "api/types";
+import type { VideoClip } from "components/PhotoImporter/helpers/videoImportHelpers";
 import cloneDeep from "lodash/cloneDeep";
 import isEmpty from "lodash/isEmpty";
 import isEqual from "lodash/isEqual";
@@ -54,6 +55,10 @@ export interface GroupedPhoto {
     // False for media the crop editor will never open -- a video, or a GIF.
     // See GroupedMediaPhotoItem in photoLibraryMediaHelpers.
     croppable?: boolean;
+    // On a GIF made from a video: the video, and the part of it the GIF shows
+    // (absent until the user changes it). See VideoGifEditor.
+    videoUri?: string;
+    videoClip?: VideoClip;
   }[];
   soundUri?: string;
   // What a sound-only item is sorted by, since it has no photo to read a

@@ -55,6 +55,7 @@ interface Props {
   combinePhotos: ( ) => void;
   discardImport: ( ) => void;
   duplicateItem: ( item: Item ) => void;
+  editGif?: ( photo: PhotoItem ) => void;
   flashListRef?: React.RefObject<FlashListRef<Item> | null>;
   groupedPhotos: Item[];
   isCreatingObservations?: boolean;
@@ -81,6 +82,7 @@ const GroupPhotos = ( {
   combinePhotos,
   discardImport,
   duplicateItem,
+  editGif,
   flashListRef,
   groupedPhotos,
   isCreatingObservations,
@@ -203,6 +205,7 @@ const GroupPhotos = ( {
   const renderItem: ListRenderItem<Item> = useCallback( ( { item } ) => (
     <GroupPhotoImage
       duplicateItem={duplicateItem}
+      editGif={editGif}
       isDuplicatingPhotos={isDuplicatingPhotos}
       isSelected={selectedObservations.includes( item )}
       item={item}
@@ -213,6 +216,7 @@ const GroupPhotos = ( {
     />
   ), [
     duplicateItem,
+    editGif,
     gridItemStyle,
     isDuplicatingPhotos,
     removeItem,

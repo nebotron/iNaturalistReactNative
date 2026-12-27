@@ -7,6 +7,8 @@ import type { GroupedPhotoCropMetadata } from "sharedHelpers/cropPhotoMetadata";
 import type { DevicePhotoLocation } from "sharedHelpers/devicePhotoLocation";
 import { firstDevicePhotoLocation } from "sharedHelpers/devicePhotoLocation";
 
+import type { VideoClip } from "./videoImportHelpers";
+
 // A photo picked from the device library, as the importer carries it: the
 // picker's asset, any crop framed before import, and the location Photos holds
 // for the asset (which the photo file itself may not carry).
@@ -30,6 +32,10 @@ export interface GroupedMediaPhotoItem {
   // as photos it is waiting for sits on a spinner through a transcode whose
   // output it never shows.
   croppable?: boolean;
+  // On a GIF made from a video: the video, and the part of it the GIF shows
+  // (absent until the user changes it). See VideoGifEditor.
+  videoUri?: string;
+  videoClip?: VideoClip;
 }
 
 export interface GroupedMediaItem {

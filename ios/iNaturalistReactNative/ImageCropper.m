@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include "onnxruntime_c_api.h"
+#import "GifClip.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
 #else
@@ -3854,9 +3855,30 @@ RCT_EXPORT_METHOD( extractAudioFromVideo
   } );
 }
 
+// Resolves with the length of a video in seconds.
+RCT_EXPORT_METHOD( videoDuration
+                  : ( NSString * )videoUri resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
+    Float64 seconds = asset ? CMTimeGetSeconds( asset.duration ) : 0;
+    if ( isfinite( seconds ) && seconds > 0 ) {
+      resolve( @( seconds ) );
+    } else {
+      reject( @"VIDEO_DURATION_FAILED",
+              error.localizedDescription ?: @"Could not read the video's length", error );
+    }
+  } );
+}
+
+// Options, all numbers and all optional: start and duration (seconds of the
+// video to use), fps, and maxDimension (longest side of the GIF in pixels).
+// See GifClip.h for the defaults and limits.
 RCT_EXPORT_METHOD( convertVideoToGif
                   : ( NSString * )videoUri destPath
-                  : ( NSString * )destPath resolver
+                  : ( NSString * )destPath options
+                  : ( NSDictionary * )options resolver
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
@@ -3871,16 +3893,12 @@ RCT_EXPORT_METHOD( convertVideoToGif
       return;
     }
 
-    Float64 durationSecs = CMTimeGetSeconds( asset.duration );
-    if ( durationSecs <= 0 ) durationSecs = 1.0;
-
-    // Cap at 10 seconds, 2 fps → max 20 frames
-    const int FPS = 2;
-    const int MAX_FRAMES = 20;
-    Float64 capped = MIN( durationSecs, 10.0 );
-    int numFrames = (int)( capped * FPS );
-    if ( numFrames < 1 ) numFrames = 1;
-    if ( numFrames > MAX_FRAMES ) numFrames = MAX_FRAMES;
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    InatGifClip clip = InatGifClipMake(
+      CMTimeGetSeconds( asset.duration ),
+      [options[@"start"] doubleValue],
+      [options[@"duration"] doubleValue],
+      [options[@"fps"] doubleValue] );
 
     AVAssetImageGenerator *gen = [[AVAssetImageGenerator alloc] initWithAsset:asset];
     gen.appliesPreferredTrackTransform = YES;
@@ -3889,13 +3907,21 @@ RCT_EXPORT_METHOD( convertVideoToGif
     // frames of 1080p is ~166MB of live pixels per cell that draws it, in a
     // grid that draws several. Bounded here rather than at display time
     // because nothing downstream can decode an animation partially.
-    gen.maximumSize = CGSizeMake( 640, 640 );
-    gen.requestedTimeToleranceBefore = CMTimeMakeWithSeconds( 0.5, 600 );
-    gen.requestedTimeToleranceAfter  = CMTimeMakeWithSeconds( 0.5, 600 );
+    double maxSide = InatGifClipMaxSide(
+      clip,
+      track ? track.naturalSize.width : 0,
+      track ? track.naturalSize.height : 0,
+      [options[@"maxDimension"] doubleValue] );
+    gen.maximumSize = CGSizeMake( maxSide, maxSide );
+    // Within half a frame, or neighbouring frames of a fast GIF would come out
+    // as the same frame of the video
+    CMTime tolerance = CMTimeMakeWithSeconds( 0.5 / clip.fps, 600 );
+    gen.requestedTimeToleranceBefore = tolerance;
+    gen.requestedTimeToleranceAfter = tolerance;
 
     NSURL *outputURL = [NSURL fileURLWithPath:outputPath];
     CGImageDestinationRef gifDest = CGImageDestinationCreateWithURL(
-      (__bridge CFURLRef)outputURL, CFSTR( "com.compuserve.gif" ), numFrames, nil );
+      (__bridge CFURLRef)outputURL, CFSTR( "com.compuserve.gif" ), clip.frames, nil );
     if ( !gifDest ) {
       reject( @"GIF_FAILED", @"Could not create GIF destination", nil );
       return;
@@ -3910,28 +3936,37 @@ RCT_EXPORT_METHOD( convertVideoToGif
 
     NSDictionary *frameProps = @{
       (__bridge NSString *)kCGImagePropertyGIFDictionary: @{
-        (__bridge NSString *)kCGImagePropertyGIFDelayTime: @( 1.0 / FPS ),
+        (__bridge NSString *)kCGImagePropertyGIFDelayTime: @( 1.0 / clip.fps ),
       },
     };
 
+    // Finalizing fails unless as many frames are added as were promised, so one
+    // that can't be read (the video track can end before the asset does) is
+    // filled in with the frame before it.
+    CGImageRef lastFrame = NULL;
     int framesAdded = 0;
-    for ( int i = 0; i < numFrames; i++ ) {
-      Float64 t = ( capped / numFrames ) * i;
-      CMTime requested = CMTimeMakeWithSeconds( t, 600 );
-      CMTime actual;
-      CGImageRef frame = [gen copyCGImageAtTime:requested actualTime:&actual error:nil];
+    for ( int i = 0; i < clip.frames; i++ ) {
+      CMTime requested = CMTimeMakeWithSeconds( InatGifClipFrameTime( clip, i ), 600 );
+      CGImageRef frame = [gen copyCGImageAtTime:requested actualTime:NULL error:nil];
       if ( frame ) {
-        CGImageDestinationAddImage( gifDest, frame, (__bridge CFDictionaryRef)frameProps );
-        CGImageRelease( frame );
+        CGImageRelease( lastFrame );
+        lastFrame = frame;
+      }
+      if ( lastFrame ) {
+        CGImageDestinationAddImage( gifDest, lastFrame, (__bridge CFDictionaryRef)frameProps );
         framesAdded++;
       }
     }
 
-    if ( framesAdded == 0 ) {
+    if ( !lastFrame ) {
       CFRelease( gifDest );
       reject( @"GIF_FAILED", @"No frames could be extracted", nil );
       return;
     }
+    for ( ; framesAdded < clip.frames; framesAdded++ ) {
+      CGImageDestinationAddImage( gifDest, lastFrame, (__bridge CFDictionaryRef)frameProps );
+    }
+    CGImageRelease( lastFrame );
 
     BOOL ok = CGImageDestinationFinalize( gifDest );
     CFRelease( gifDest );

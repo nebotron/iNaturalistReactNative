@@ -21,6 +21,7 @@ import {
   deviceVideoUriFromNode,
   extractVideoMedia,
   isVideoNode,
+  videoUriFromNode,
 } from "components/PhotoImporter/helpers/videoImportHelpers";
 import PhotoGallery from "components/PhotoImporter/PhotoGallery";
 import { ViewWrapper } from "components/SharedComponents";
@@ -136,6 +137,7 @@ const gifPhotoItem = ( node: PhotoNode, gifUri: string ): GroupedMediaPhotoItem 
   // The video in the library the GIF was made from. Removing the GIF in Group
   // Photos leaves that video alone (see isVideoDerivedPhoto).
   originalDevicePhotoUri: deviceVideoUriFromNode( node ),
+  videoUri: videoUriFromNode( node ),
   image: {
     uri: gifUri,
     type: "image/gif",
