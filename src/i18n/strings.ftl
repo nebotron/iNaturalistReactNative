@@ -935,6 +935,9 @@ EDIT-COMMENT = EDIT COMMENT
 # Menu item in the options menu of a comment in the observation activity list;
 # opens the edit comment sheet
 Edit-comment = Edit comment
+# Accessibility label for a button that trims a GIF made from a video, or changes
+# its frame rate
+Edit-GIF = Edit GIF
 # Label for button that edits an identification
 Edit-identification = Edit identification
 # All-caps button in Explore filters that opens the location picker; also the
@@ -1202,6 +1205,9 @@ For-spiders-try-a-head-on-shot-The-way-the-eyes-are-arranged-can-help-identify-t
 FORGET-USB-FOLDER = FORGET USB FOLDER
 # Forgot password link
 Forgot-Password = Forgot Password
+# Label for the frame rate choices when editing a GIF made from a video. Frames
+# per second
+Frames-per-second = Frames per second
 # Onboarding welcome screen: subtitle describing iNaturalist
 Free-non-profit-community-powered = Free, non-profit, community-powered.
 # Option in the observation editor's annotations list, under "Flowers
@@ -1239,6 +1245,10 @@ Get-the-mouth-eyes-and-any-markings-on-the-head = Get the mouth, eyes, and any m
 Get-your-identification-verified-by-real-people = Get your identification verified by real people in the iNaturalist community
 # Badge on an animated GIF in the photo picker
 GIF-badge = ▶ GIF
+# Label for a slider that sets where in a video a GIF ends
+GIF-end = End
+# Label for a slider that sets where in a video a GIF starts
+GIF-start = Start
 # Settings text explaining camera and lens nicknames
 Give-your-cameras-and-lenses-nicknames = Give your cameras and lenses nicknames of your own. Nicknames are shown everywhere the app names a camera or lens.
 # Label for button that returns to the previous screen
@@ -1879,6 +1889,11 @@ Most-recent-photo = Most recent photo
 Most-Species = Most Species
 # Onboarding Impact screen: title of a story about a moth rediscovered in New Zealand
 Moth-presumed-extinct-for-decades-rediscovered-by-tourist = Moth presumed extinct for decades rediscovered by tourist
+# Accessibility labels for buttons that adjust which part of a video a GIF shows
+Move-GIF-end-earlier = Move end earlier
+Move-GIF-end-later = Move end later
+Move-GIF-start-earlier = Move start earlier
+Move-GIF-start-later = Move start later
 must-be-captive-cultivated = must be captive / cultivated
 # Bulleted item in the list of observation requirements on a project's details
 # screen; lowercase fragment; means observation must have coordinates
@@ -2880,6 +2895,8 @@ Save-crop = Save crop
 SAVE-CROP = SAVE CROP
 Save-current-filters = Save current filters
 SAVE-FOR-LATER = SAVE FOR LATER
+# Accessibility label for a button that saves changes to a GIF made from a video
+Save-GIF = Save GIF
 # Audio ID button that keeps the last 15 seconds of sound as a clip, whether or not anything was identified in it
 SAVE-LAST-15-SECONDS = SAVE LAST 15 SECONDS
 # Button at the bottom of the location picker that confirms the chosen location

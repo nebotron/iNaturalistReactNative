@@ -1,6 +1,7 @@
 import DevicePhotoImage from "components/PhotoImporter/DevicePhotoImage";
 import groupedPhotoKey from "components/PhotoImporter/helpers/groupedPhotoKey";
 import { applyGroupPhotosPinchCrop } from "components/PhotoImporter/helpers/groupPhotoCrops";
+import { canEditVideoGif } from "components/PhotoImporter/helpers/videoImportHelpers";
 import {
   ActivityIndicator,
   Carousel,
@@ -38,6 +39,10 @@ export const groupPhotoStyles = StyleSheet.create( {
     columnGap: 8,
     zIndex: 20,
   },
+  // absolute top-2 left-2 z-20
+  editGifButton: {
+    position: "absolute", top: 8, left: 8, zIndex: 20,
+  },
   // absolute inset-0 border-4 border-inatGreen items-end p-1 z-10
   selectedOverlay: {
     position: "absolute",
@@ -65,6 +70,8 @@ interface PhotoItem {
   pending?: boolean;
   // False for media that is never cropped (a GIF), so never framed either
   croppable?: boolean;
+  // Set on a GIF made from a video
+  videoUri?: string;
 }
 
 interface Item {
@@ -74,6 +81,8 @@ interface Item {
 
 interface Props {
   duplicateItem: ( item: Item ) => void;
+  // Opens the trim and frame rate editor for a GIF made from a video
+  editGif?: ( photo: PhotoItem ) => void;
   isDuplicatingPhotos?: boolean;
   isSelected: boolean;
   item: Item;
@@ -162,6 +171,7 @@ const GroupPhotoCell = ( {
 
 const GroupPhotoImage = ( {
   duplicateItem,
+  editGif,
   isDuplicatingPhotos,
   isSelected,
   item,
@@ -255,6 +265,25 @@ const GroupPhotoImage = ( {
           : t( "Remove-Photos" )}
         onPress={( ) => removeItem( item, currentPhoto )}
         testID={`GroupPhotos.remove.${mediaUri}`}
+      />
+    </View>
+  );
+
+  // In a corner of its own: a small cell has no room for a fourth button in
+  // the row
+  const editGifButton = editGif && currentPhoto && canEditVideoGif( currentPhoto ) && (
+    <View cssInterop={false} style={groupPhotoStyles.editGifButton}>
+      <INatIconButton
+        icon="sliders"
+        mode="contained"
+        size={20}
+        width={44}
+        height={44}
+        color={colors.white}
+        backgroundColor={colors.darkGray}
+        accessibilityLabel={t( "Edit-GIF" )}
+        onPress={( ) => editGif( currentPhoto )}
+        testID={`GroupPhotos.editGif.${currentPhoto.image.uri}`}
       />
     </View>
   );
@@ -363,6 +392,7 @@ const GroupPhotoImage = ( {
         )
         : firstPhoto && renderPhoto( firstPhoto )}
       {selectedOverlay}
+      {editGifButton}
       {actionButtons}
     </View>
   );

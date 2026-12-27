@@ -8,6 +8,25 @@ import * as uuid from "uuid";
 
 type PhotoNode = PhotoIdentifier["node"];
 
+// The part of a video its GIF shows, and how many frames a second it plays
+export interface VideoClip {
+  // Seconds into the video
+  start: number;
+  end: number;
+  fps: number;
+}
+
+export const GIF_FRAME_RATES = [2, 5, 10, 15];
+// The longest GIF the native side makes (INAT_GIF_MAX_SECONDS in GifClip.h)
+export const MAX_GIF_SECONDS = 10;
+
+// The clip a video is imported with
+export const defaultVideoClip = ( videoSeconds: number ): VideoClip => ( {
+  start: 0,
+  end: Math.min( videoSeconds, MAX_GIF_SECONDS ),
+  fps: 2,
+} );
+
 const logger = log.extend( "videoImportHelpers" );
 
 // iOS CameraRoll returns "video" (not "video/mp4"); Android returns MIME types.
@@ -15,16 +34,23 @@ export const isVideoNode = ( node: PhotoNode ): boolean => Boolean(
   node.type?.startsWith( "video" ),
 );
 
-const { ImageCropper } = NativeModules as {
+interface NativeModulesWithVideo {
   ImageCropper?: {
     extractAudioFromVideo: ( uri: string, dest: string ) => Promise<string>;
-    convertVideoToGif: ( uri: string, dest: string ) => Promise<string>;
+    convertVideoToGif: (
+      uri: string,
+      dest: string,
+      options: { start?: number; duration?: number; fps?: number; maxDimension?: number },
+    ) => Promise<string>;
+    videoDuration?: ( uri: string ) => Promise<number>;
   };
-};
+}
+
+const imageCropper = ( ) => ( NativeModules as NativeModulesWithVideo ).ImageCropper;
 
 // Returns the URI to use for the video on each platform.
 // On iOS, CameraRoll gives a ph:// URI; on Android a content:// or file:// URI.
-function videoUriFromNode( node: PhotoNode ): string {
+export function videoUriFromNode( node: PhotoNode ): string {
   if ( Platform.OS === "android" ) {
     return node.image.filepath ?? node.image.uri;
   }
@@ -48,8 +74,18 @@ export function deviceVideoUriFromNode( node: PhotoNode ): string | null {
 // Removing one drops only the GIF (and its sound) from the import: the video
 // it came from stays in the library and in the picker, never staged for
 // deletion, since the user removed a derivative, not the video itself.
-export const isVideoDerivedPhoto = ( photo: { image?: { uri?: string } } ): boolean => Boolean(
-  photo.image?.uri?.includes( videoLibraryPath ),
+export const isVideoDerivedPhoto = (
+  photo: { image?: { uri?: string }; videoUri?: string },
+): boolean => Boolean(
+  // A duplicated GIF is stored elsewhere, but still knows its video
+  photo.videoUri || photo.image?.uri?.includes( videoLibraryPath ),
+);
+
+// Whether a GIF can be made again from the video it came from
+export const canEditVideoGif = (
+  photo: { pending?: boolean; videoUri?: string },
+): boolean => Boolean(
+  photo.videoUri && !photo.pending && imageCropper( )?.videoDuration,
 );
 
 // PhotoKit is asked for the video with network access allowed, so an asset
@@ -71,6 +107,7 @@ interface ExtractedVideoMedia {
 export async function extractVideoMedia(
   node: PhotoNode,
 ): Promise<ExtractedVideoMedia> {
+  const ImageCropper = imageCropper( );
   if ( !ImageCropper ) {
     throw new Error( "ImageCropper native module unavailable" );
   }
@@ -92,7 +129,7 @@ export async function extractVideoMedia(
       "extractAudioFromVideo",
     ).catch( () => null ),
     withTimeout(
-      ImageCropper.convertVideoToGif( videoUri, gifDest ),
+      ImageCropper.convertVideoToGif( videoUri, gifDest, {} ),
       VIDEO_EXTRACT_TIMEOUT_MS,
       "convertVideoToGif",
     ).catch( error => {
@@ -103,3 +140,48 @@ export async function extractVideoMedia(
 
   return { gifUri, audioUri };
 }
+
+// The length of a video in seconds
+export const videoDuration = async ( videoUri: string ): Promise<number> => {
+  const ImageCropper = imageCropper( );
+  if ( !ImageCropper?.videoDuration ) {
+    throw new Error( "ImageCropper.videoDuration is unavailable" );
+  }
+  return withTimeout(
+    ImageCropper.videoDuration( videoUri ),
+    VIDEO_EXTRACT_TIMEOUT_MS,
+    "videoDuration",
+  );
+};
+
+// Small enough to make quickly each time the clip is changed
+const PREVIEW_MAX_DIMENSION = 320;
+
+// Makes a GIF of part of a video, returning the uri of a new file. A preview is
+// smaller and goes in the cache, for the caller to delete.
+export const makeVideoGif = async (
+  videoUri: string,
+  clip: VideoClip,
+  { preview = false } = {},
+): Promise<string> => {
+  const ImageCropper = imageCropper( );
+  if ( !ImageCropper ) {
+    throw new Error( "ImageCropper native module unavailable" );
+  }
+  const dir = preview
+    ? CachesDirectoryPath
+    : videoLibraryPath;
+  await mkdir( dir ).catch( () => undefined );
+  return withTimeout(
+    ImageCropper.convertVideoToGif( videoUri, `${dir}/${uuid.v4()}.gif`, {
+      start: clip.start,
+      duration: clip.end - clip.start,
+      fps: clip.fps,
+      ...( preview
+        ? { maxDimension: PREVIEW_MAX_DIMENSION }
+        : {} ),
+    } ),
+    VIDEO_EXTRACT_TIMEOUT_MS,
+    "convertVideoToGif",
+  );
+};
