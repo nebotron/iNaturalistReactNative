@@ -97,6 +97,10 @@ const TaxonMedia = ( {
           testID="photo-scroll"
           data={photos}
           renderItem={CarouselSlide}
+          // Each slide decodes a full-size photo, so only the ones next to the
+          // visible one are mounted
+          initialNumToRender={1}
+          windowSize={3}
           onSlideScroll={setIndex}
         />
       )

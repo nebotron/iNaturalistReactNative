@@ -1,9 +1,11 @@
 import type * as StartupTaskTimes from "sharedHelpers/startupTaskTimes";
 
+const LAUNCHED_AT = 2_277_612_000;
 let mockNow = 0;
+let mockMarks: { startTime: number }[] = [];
 jest.mock( "react-native-performance", ( ) => ( {
   __esModule: true,
-  default: { now: ( ) => mockNow },
+  default: { now: ( ) => mockNow, getEntriesByName: ( ) => mockMarks },
 } ) );
 
 const mockInfoWithExtra = jest.fn( );
@@ -19,7 +21,8 @@ describe( "startupTaskTimes", ( ) => {
   let times: typeof StartupTaskTimes;
 
   beforeEach( ( ) => {
-    mockNow = 300;
+    mockNow = LAUNCHED_AT + 300;
+    mockMarks = [{ startTime: LAUNCHED_AT }];
     mockInfoWithExtra.mockClear( );
     jest.isolateModules( ( ) => {
       times = jest.requireActual( "sharedHelpers/startupTaskTimes" );
@@ -47,6 +50,16 @@ describe( "startupTaskTimes", ( ) => {
         { name: "quick", at: 300, blockedMs: 5 },
       ],
     } );
+  } );
+
+  it( "doesn't give a start time without the launch mark", ( ) => {
+    mockMarks = [];
+    times.timeStartupTask( "slow", ( ) => { mockNow += 80; } );
+    times.logStartupTaskTimes( );
+    expect( mockInfoWithExtra ).toHaveBeenCalledWith(
+      "perf_startup",
+      expect.objectContaining( { slowest: [{ name: "slow", at: "NA", blockedMs: 80 }] } ),
+    );
   } );
 
   it( "counts a task that throws, and lets the error through", ( ) => {

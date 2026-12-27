@@ -127,6 +127,20 @@ describe( "TaxonDetails", ( ) => {
       .toStrictEqual( Photo.displayMediumPhoto( mockTaxon.taxonPhotos[0].photo.url ) );
   } );
 
+  it( "mounts only the photos next to the visible one", async ( ) => {
+    const taxonPhotos = Array.from( { length: 10 }, ( ) => ( {
+      photo: factory( "RemotePhoto" ),
+    } ) );
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      data: { ...mockTaxon, taxonPhotos },
+      isLoading: false,
+      isError: false,
+    } ) );
+    renderTaxonDetails( );
+    await screen.findByTestId( `TaxonDetails.photo.${taxonPhotos[0].photo.id}` );
+    expect( screen.getAllByTestId( /^TaxonDetails\.photo\./ ).length ).toBeLessThanOrEqual( 2 );
+  } );
+
   // fails because of image carousel
   // test( "should not have accessibility errors", ( ) => {
   //   const taxonDetails = <TaxonDetails />;
