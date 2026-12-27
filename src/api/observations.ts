@@ -389,6 +389,34 @@ const fetchSpeciesCounts = async <T = ApiDefaultResult>(
   }
 };
 
+export interface ObservedTaxon {
+  id: number;
+  name?: string;
+  rank?: string;
+  rank_level?: number;
+  parent_id?: number | null;
+  direct_obs_count?: number;
+}
+
+// Every taxon that observations matching the params are of, along with all of their ancestors,
+// in one unpaginated response. It never includes common names, even when asked. It can run to
+// tens of thousands of taxa, so ask for only the fields needed.
+const fetchObservedTaxonomy = async (
+  params: ApiUntypedParams = {},
+  opts: ApiOpts = {},
+): Promise<ObservedTaxon[]> => {
+  try {
+    const response = await inatjs.observations.taxonomy( params, opts );
+    return response?.results || [];
+  } catch ( e ) {
+    await handleError(
+      e as ErrorWithResponse,
+      { context: { functionName: "fetchObservedTaxonomy", opts } },
+    );
+    return [];
+  }
+};
+
 const checkForDeletedObservations = async (
   params: ApiUntypedParams = {},
   opts: ApiOpts = {},
@@ -442,6 +470,7 @@ export {
   fetchIdentifiers,
   fetchMonthOfYearHistogram,
   fetchObservationUpdates,
+  fetchObservedTaxonomy,
   fetchObservers,
   fetchRemoteObservation,
   fetchRemoteObservations,

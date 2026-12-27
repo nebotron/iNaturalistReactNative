@@ -65,12 +65,16 @@ const stateWith = overrides => deriveMatchState( {
 } );
 
 // `similarSpecies` is the Loadable the module reads from the screen's data
-const showModule = ( similarSpecies, state = stateWith( { match: SPECIES } ) ) => {
+const showModule = (
+  similarSpecies,
+  state = stateWith( { match: SPECIES } ),
+  otherData = {},
+) => {
   const actions = { openTaxonDetails: jest.fn( ) };
   render(
     <MatchV2Provider
       state={state}
-      data={{ ...NO_MATCH_V2_DATA, similarSpecies }}
+      data={{ ...NO_MATCH_V2_DATA, similarSpecies, ...otherData }}
       observation={observation}
       actions={actions}
     >
@@ -117,6 +121,16 @@ describe( "Often mistaken for", ( ) => {
     expect( screen.getByText( "Bride's Bonnet" ) ).toBeVisible( );
     expect( screen.getByText( "35" ) ).toBeVisible( );
     expect( screen.getByText( "9" ) ).toBeVisible( );
+  } );
+
+  it( "says how closely a look-alike is related to the match, when known", ( ) => {
+    showModule(
+      { status: "success", data: LOOK_ALIKES },
+      undefined,
+      { sharedRanks: new Map( [[11, "genus"]] ) },
+    );
+    expect( screen.getAllByText( /^Same / ) ).toHaveLength( 1 );
+    expect( screen.getByText( "Same genus" ) ).toBeVisible( );
   } );
 
   it( "opens taxon details for a tapped look-alike", async ( ) => {

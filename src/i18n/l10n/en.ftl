@@ -585,6 +585,11 @@ COMMUNITY-GUIDELINES = COMMUNITY GUIDELINES
 # Heading on the Match screen above notes identifiers have written about how
 # to identify the species
 Community-Notes = Community Notes
+# Title of the screen showing how two taxa are related
+COMPARE-TAXA = COMPARE TAXA
+# Label for the button on a taxon's page, and on the screen comparing two taxa,
+# that picks another taxon to compare with
+COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
 # Label on match screen for how much confidence there is for a suggestion (i.e. 99% confidence)
 Confidence--label = Confidence
 # Button that confirms a choice the user has made
@@ -645,6 +650,8 @@ Couldnt-create-the-observation-error = Couldn't create the observation: { $error
 Couldnt-delete-observations = Couldn't delete observations
 # Shown above Explore results when fetching the latest ones failed; tapping it tries again
 Couldnt-load-the-latest-results-Tap-to-try-again = Couldn't load the latest results. Tap to try again.
+# Shown in a tree of taxa when a branch fails to load; tapping it retries
+Couldnt-load-these-taxa-Tap-to-try-again = Couldn't load these taxa. Tap to try again.
 # Shown when saving the last 15 seconds of Audio ID listening fails
 Couldnt-save-the-clip-error = Couldn't save the clip: { $error }
 # Button on the last sign-up screen that creates the user's iNaturalist account
@@ -1300,6 +1307,8 @@ Hide = Hide
 Hide-gear = Hide gear
 # Accessibility label for the photo picker button that hides photos already saved or deleted
 Hide-saved-photos = Hide saved photos
+# Accessibility label for the button closing a branch in a tree of taxa
+Hide-taxa-in-taxon = Hide what's in { $taxon }
 # Label in Explore filters for the dropdown selecting the highest taxonomic rank
 # to include
 Highest = Highest
@@ -2043,6 +2052,8 @@ No-Camera-Available = No Camera Available
 # Shown when a list or view has no matching results
 # Shown in Audio ID history when a species has no saved clips
 No-clips-saved-yet = No clips saved yet.
+# How two taxa are related when they aren't even in the same kingdom
+No-close-relationship = No close relationship
 No-crop-log-entries-yet = No crop log entries yet
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-date--skipped-upload = no date
@@ -2072,6 +2083,8 @@ No-matching-camera-pairs = No matching pairs among photos with camera info saved
 No-Media = No Media
 # As in a machine learning model that powers automated suggestions
 No-model-found = No model found
+# Shown in a tree of taxa when the Nearby filter leaves nothing in a branch
+No-others-found-nearby = No others found nearby
 # Shown on the tunable parameters settings screen when no parameter matches the search
 No-parameters-match-search = No parameters match this search.
 # One of the reasons listed in "Not uploaded: no ID, no date"
@@ -2773,6 +2786,8 @@ Recording-stopped-Tap-to-play-the-current-recording = Recording stopped. Tap to 
 # Button on the Explore map that repeats the search for the area currently
 # visible on the map; all caps as a button style
 REDO-SEARCH-IN-MAP-AREA = REDO SEARCH IN MAP AREA
+# Note under a comparison of two taxa
+Relationships-come-from-classification = This is how the two are classified. It doesn't say how long ago they split.
 # Label for a button that removes a vote of agreement
 Remove-agreement = Remove agreement
 # Traditional project leave: remove all observations from project, showing a count of how many obs will be removed
@@ -2878,6 +2893,30 @@ Route-stop-count =
         [one] { $count } stop
        *[other] { $count } stops
     }
+# How two taxa are related: the smallest main group they share is a class
+Same-class = Same class
+# On an ID suggestion that shares a class with the top suggestion
+Same-class-as-top-suggestion = Same class as top suggestion
+# How two taxa are related: the smallest main group they share is a family
+Same-family = Same family
+# On an ID suggestion that shares a family with the top suggestion
+Same-family-as-top-suggestion = Same family as top suggestion
+# How two taxa are related: the smallest main group they share is a genus
+Same-genus = Same genus
+# On an ID suggestion that shares a genus with the top suggestion
+Same-genus-as-top-suggestion = Same genus as top suggestion
+# How two taxa are related: the smallest main group they share is a kingdom
+Same-kingdom = Same kingdom
+# On an ID suggestion that shares a kingdom with the top suggestion
+Same-kingdom-as-top-suggestion = Same kingdom as top suggestion
+# How two taxa are related: the smallest main group they share is a order
+Same-order = Same order
+# On an ID suggestion that shares a order with the top suggestion
+Same-order-as-top-suggestion = Same order as top suggestion
+# How two taxa are related: the smallest main group they share is a phylum
+Same-phylum = Same phylum
+# On an ID suggestion that shares a phylum with the top suggestion
+Same-phylum-as-top-suggestion = Same phylum as top suggestion
 # Label for the satellite map type
 Satellite--map-type = Satellite
 # Label for a button that persists something
@@ -2994,6 +3033,9 @@ See-observations-of-this-taxon-in-explore = See observations of this taxon in ex
 See-project-members = See project members
 # Accessibility label for Species button on UserProfile screen
 See-species-observed-by-this-user-in-Explore = See species observed by this user in Explore
+# Filter in the tree of taxa on a taxon's page, and the accessibility label of
+# the checkmark on a taxon there that the user has observed
+Seen-by-you = Seen by you
 # Accessibility label for the date/time field in the observation editor that
 # opens a date and time picker
 Select-a-date-and-time-for-observation = Select a date and time for observation
@@ -3065,9 +3107,14 @@ Shell-from-several-angles = Shell from several angles
 SHOP-INATURALIST-MERCH = SHOP INATURALIST MERCH
 # Accessibility label for the photo picker button that shows photos already saved or deleted
 Show-all-photos = Show all photos
+# Button in the taxonomy section of a taxon's page that hides taxa like tribes
+# and infraorders
+Show-main-ranks-only = Show main ranks only
 # Accessibility hint for the kebab (three-dot) menu button in the header of
 # observation details
 Show-observation-options = Show observation options.
+# Accessibility label for the button opening a branch in a tree of taxa
+Show-taxa-in-taxon = Show what's in { $taxon }
 # Body of the camera tip "Top and side views" for insects
 Show-the-body-shape-and-wing-patterns-For-butterflies-try-to-get-the-underside-of-the-wings-too = Show the body shape and wing patterns. For butterflies, try to get the underside of the wings too.
 # Body of the camera tip "Top of the cap" for fungi
@@ -3078,8 +3125,21 @@ Show-the-full-shape-and-colors-For-sea-stars-include-every-arm = Show the full s
 Show-the-very-base-even-if-its-partly-buried-and-whether-its-growing-on-wood-soil-or-leaves = Show the very base, even if it's partly buried, and whether it's growing on wood, soil, or leaves.
 # Body of the camera tip "Claws and legs" for crustaceans
 Show-their-size-color-and-shape-Similar-crabs-often-differ-here = Show their size, color, and shape. Similar crabs often differ here.
+# Button that shows more of the taxa in a branch of a tree
+Show-X-more = Show { $count } more
+# Button in the taxonomy section of a taxon's page that shows taxa like tribes and
+# infraorders, which are hidden at first
+Show-X-more-ranks =
+    { $count ->
+        [one] Show { $count } more rank
+       *[other] Show { $count } more ranks
+    }
+# Note above the tree of the user's species when it couldn't be downloaded
+Showing-only-observations-on-this-device = Showing only the observations on this device
 # Accessibility hint for a selected camera pairs preference bar; tapping it clears the filter
 Shows-all-pairs = Shows all pairs.
+# Accessibility hint for a taxon in the search for one to compare with
+Shows-how-the-two-are-related = Shows how the two are related.
 # Label for button that shows identification suggestions
 Shows-identification-suggestions = Shows identification suggestions
 # Accessibility hint for the new community member duckling badge
@@ -3196,6 +3256,8 @@ Species-game-no-misidentification-data = No misidentification data was found nea
 Species-game-score = { $score }/{ $total }
 # Species game score, e.g. "7/10 (70% accuracy)"
 Species-game-score-with-accuracy = { $score }/{ $total } ({ $percent }% accuracy)
+# Title of the screen showing the user's species as a tree
+SPECIES-TREE = SPECIES TREE
 Species-View = Species View
 # Description of a life list sort order
 Species-with-the-fewest-observations-on-iNaturalist-appear-first = Species with the fewest observations on iNaturalist appear first
@@ -3312,6 +3374,14 @@ Tap-to-try-loading-again = Tap to try loading again
 Taxa = Taxa
 # Section header in Explore advanced search for the taxon filter
 TAXON = TAXON
+# Names the two taxa being compared
+Taxon-and-taxon = { $taxon1 } and { $taxon2 }
+# How two taxa are related, e.g. Red-tailed Hawk and Cooper's Hawk: Same family.
+# The relationship is one of the Same-genus, Same-family, ... strings
+Taxon-and-taxon-relationship = { $taxon1 } and { $taxon2 }: { $relationship }
+# Shown when one of two taxa being compared contains the other, e.g. Red-tailed
+# Hawk is part of Birds
+Taxon-is-part-of-taxon = { $taxon } is part of { $group }
 # Settings screen
 TAXON-NAMES-DISPLAY = TAXON NAMES DISPLAY
 # Sort option: species in taxonomic order, i.e. sorted by their full scientific classification
@@ -3782,9 +3852,6 @@ VIEW-ALL-X-TAXA = VIEW ALL { $count } TAXA
 # Button in project requirements that expands the list of user rules; { $count }
 # is the total number of users
 VIEW-ALL-X-USERS = VIEW ALL { $count } USERS
-# Button in the taxonomy section of the taxon details screen that shows the
-# taxon's child taxa
-VIEW-CHILDREN-TAXA = VIEW CHILDREN TAXA
 # Button on the Details tab of the observation detail screen that opens the Data
 # Quality Assessment
 VIEW-DATA-QUALITY-ASSESSMENT = VIEW DATA QUALITY ASSESSMENT
@@ -3834,6 +3901,9 @@ View-X-observations-of-taxon-in-Explore =
         [one] View { $count } observation of { $taxon } in Explore
        *[other] View { $count } observations of { $taxon } in Explore
     }
+# Accessibility label for the button on the species tab of My Observations that
+# shows the species as a tree
+View-your-species-as-a-tree = View your species as a tree
 Viewing-offline-suggestions = Viewing offline suggestions
 # Title of the USB import banner while the phone is out of storage
 Waiting-for-space = Waiting for space…
@@ -3867,6 +3937,8 @@ What = What
 What-group-is-this-in = What group is this in?
 # Section heading on the About screen; all caps is a header style
 WHAT-IS-INATURALIST = WHAT IS INATURALIST?
+# Header above the taxa that both of the two compared are in
+WHAT-THEY-SHARE = WHAT THEY SHARE
 # Heading in the camera tips sheet above the tips for each group of organisms
 What-to-take-a-picture-of = What to take a picture of
 Whats-more-by-recording = What's more, by recording and sharing your observations, you'll create research-quality data for scientists working to better understand and protect nature. So if you like recording your findings from the outdoors, or if you just like learning about life, join us!
@@ -3885,6 +3957,8 @@ Where = Where
 # Heading on the Match screen above a map of where the identified species or
 # group has been observed and a chart of when in the year it's seen
 Where-and-when-its-seen = Where & when it’s seen
+# Header above where the lineages of the two compared taxa part
+WHERE-THEY-SPLIT = WHERE THEY SPLIT
 # Onboarding welcome screen: tagline below the iNaturalist logo
 Where-your-curiosity-contributes-to-science = Where your curiosity contributes to science.
 # Onboarding observation story screen: label for the row showing who made the
@@ -4226,6 +4300,8 @@ You-havent-joined-any-projects-yet = You haven’t joined any projects yet!
 You-havent-joined-any-Traditional-Projects-yet = You haven’t joined any Traditional Projects yet!
 # Empty-state message on the species view of My Observations
 You-havent-observed-any-species-yet = You haven't observed any species yet.
+# Shown in a tree of taxa when the Seen by you filter leaves nothing in a branch
+You-havent-seen-any-others-here = You haven't seen any others here
 # Text on the match screen above the suggested taxon when the AI is fairly
 # confident at a rank above species
 You-likely-observed-a-species-in-this-group = You likely observed a species in this group
@@ -4263,6 +4339,8 @@ Your-donation-to-iNaturalist = Your donation to iNaturalist supports the improve
 # Confirmation message shown above the login form after the user confirms their
 # email
 Your-email-is-confirmed = Your email is confirmed! Please log in to continue.
+# Shown when the Nearby filter in a tree of taxa can't be used
+Your-location-is-needed-to-show-whats-nearby = Your location is needed to show what's nearby. Showing everything instead.
 # Text in the Location Too Imprecise sheet in the observation editor; { $x } is
 # the maximum allowed uncertainty in kilometers
 Your-location-uncertainty-is-over-x-km = Your location uncertainty is over { $x } km, which is too high to be helpful to identifiers. Edit the location and zoom in until the accuracy circle turns green and is centered on where you observed the organism.

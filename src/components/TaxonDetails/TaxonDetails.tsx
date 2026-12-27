@@ -88,10 +88,11 @@ const { useRealm } = RealmContext;
 const isTablet = DeviceInfo.isTablet();
 
 // Screens that can make up a chain of taxon browsing (suggestions, taxon
-// search, and drilling into the taxonomy) pushed from the screen where the
+// search, drilling into the taxonomy, and comparing taxa) pushed from the screen where the
 // identification actually started, e.g. ObsEdit
 const isBulkChainScreen = ( name: string ): boolean => name === "Suggestions"
   || name === "TaxonDetails"
+  || name === "CompareTaxa"
   || name.includes( "TaxonSearch" );
 
 const TaxonDetails = ( ) => {

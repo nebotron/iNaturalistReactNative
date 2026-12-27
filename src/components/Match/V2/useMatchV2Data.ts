@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import useAuthenticatedQuery from "sharedHooks/useAuthenticatedQuery";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
+import useSharedRanks from "sharedHooks/useSharedRanks";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 
 import { showsSeasonality } from "./modules/visibility";
@@ -22,6 +23,7 @@ const { useRealm } = RealmContext;
 export const NO_MATCH_V2_DATA: MatchV2Data = {
   taxon: { status: "idle" },
   similarSpecies: { status: "idle" },
+  sharedRanks: new Map( ),
   monthCounts: { status: "idle" },
   hasUserObservedTaxon: { status: "idle" },
   exemplarIdentifications: { status: "idle" },
@@ -96,6 +98,12 @@ const useMatchV2Data = ( state: MatchV2State | undefined ) => {
     { ...MATCH_QUERY_OPTIONS, enabled: similarSpeciesEnabled },
   );
 
+  // How closely each is related to the match: some look-alikes are only distant relatives
+  const sharedRanks = useSharedRanks(
+    state?.taxon,
+    ( ( similarSpeciesEnabled && similarSpeciesQuery.data ) || [] ).map( ( { taxon } ) => taxon ),
+  );
+
   // Monthly counts for When it's seen, from the same verifiable observations as
   // the map in Where it's seen
   const monthCountsEnabled = online && showsSeasonality( state ) && !!taxonId;
@@ -152,6 +160,7 @@ const useMatchV2Data = ( state: MatchV2State | undefined ) => {
   const data: MatchV2Data = {
     taxon: toLoadable( taxonEnabled, taxonQuery ),
     similarSpecies: toLoadable( similarSpeciesEnabled, similarSpeciesQuery ),
+    sharedRanks,
     monthCounts: toLoadable( monthCountsEnabled, monthCountsQuery ),
     hasUserObservedTaxon: toLoadable( hasUserObservedTaxonEnabled, hasUserObservedTaxonQuery ),
     exemplarIdentifications: toLoadable(

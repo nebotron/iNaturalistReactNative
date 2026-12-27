@@ -28,6 +28,7 @@ import CustomFlashList from "components/SharedComponents/FlashList/CustomFlashLi
 import { ObservationsStatTab, SpeciesStatTab } from "components/SharedComponents/StatTab";
 import UsbImportProgress from "components/SharedComponents/UsbImportProgress";
 import { View } from "components/styledComponents";
+import type { TabStackScreenProps } from "navigation/types";
 import {
   MY_OBSERVATIONS_ACTION,
   useMyObservations,
@@ -225,7 +226,7 @@ const MyObservationsSimple = ( {
   }
   const speciesSortLabels = useSpeciesSortLabels( );
   const observationsSortLabels = useObservationsSortLabels( );
-  const navigation = useNavigation( );
+  const navigation = useNavigation<TabStackScreenProps<"ObsList">["navigation"]>( );
   const route = useRoute( );
   const {
     flashListStyle: taxaFlashListStyleBase,
@@ -707,6 +708,16 @@ const MyObservationsSimple = ( {
             <SortButton
               onPress={() => setOpenSheet( ACTIVE_SHEET.SORT )}
               accessibilityLabel={t( "Change-species-sort-order" )}
+            />
+            <INatIconButton
+              icon="arrow-turn-down-right"
+              size={20}
+              className="bg-white rounded-full h-[46px] w-[46px] border-[1px] border-lightGray
+                absolute bottom-[76px] z-10 right-5"
+              accessibilityLabel={t( "View-your-species-as-a-tree" )}
+              onPress={( ) => navigation.navigate( "SpeciesTree" )}
+              style={DROP_SHADOW}
+              testID="MyObservations.speciesTree"
             />
           </>
         )}

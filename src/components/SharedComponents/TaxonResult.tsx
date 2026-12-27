@@ -39,6 +39,8 @@ interface TaxonResultBaseProps {
   lastScreen?: "Suggestions";
   onPressInfo?: ( taxon: RealmTaxon | ApiTaxon ) => void;
   onSelectGenus?: () => void;
+  // Shown under the name, e.g. how the taxon relates to another one on screen
+  relationshipLabel?: string;
   retryQuery?: boolean;
   showCheckmark?: boolean;
   showEditButton?: boolean;
@@ -123,6 +125,7 @@ const TaxonResult = ( {
   lastScreen,
   onPressInfo,
   onSelectGenus,
+  relationshipLabel,
   retryQuery = true,
   showCheckmark = false,
   showEditButton = false,
@@ -296,6 +299,7 @@ const TaxonResult = ( {
             scientificNameFirst={currentUser?.prefers_scientific_name_first}
             prefersCommonNames={currentUser?.prefers_common_names}
           />
+          {!!relationshipLabel && <Body3 className="mt-1">{relationshipLabel}</Body3>}
           {!!( ( confidence || confidencePercentage ) && confidencePosition === "text" ) && (
             <View className="mt-1 w-[62px]">
               {confidencePercentage
