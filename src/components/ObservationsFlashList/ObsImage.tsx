@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { PixelRatio, StyleSheet } from "react-native";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import photoUriForPixelSize from "sharedHelpers/photoUriForPixelSize";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
@@ -179,10 +180,15 @@ const ObsImage = ( {
     !showZoomable
     || ( plainShownUri === displayUri && zoomLoadedUri !== displayUri )
   );
+  // The user's own GIF keeps playing once it's uploaded and drawn from its
+  // remote copy, which CachedImage draws as a still when given a maxPixelSize.
+  // Other people's (the tiles that detect a subject) stay stills, since playing
+  // one downloads and decodes the whole animation.
+  const playGif = !autoDetectSubject && isAnimatedImageUri( displayUri );
   // A tile of known size only needs the photo at the size it's drawn at:
   // download the smallest iNaturalist variant that covers it and decode no
   // more pixels than it shows (see ObsImageZoomable)
-  const tilePx = containerSize && !cropControlled
+  const tilePx = containerSize && !cropControlled && !playGif
     ? Math.ceil( containerSize * PixelRatio.get( ) )
     : null;
   const plainUri = displayUri && tilePx
@@ -242,6 +248,7 @@ const ObsImage = ( {
           uri={displayUri}
           // Group Photos frames the file itself, so it's drawn at full resolution
           fullResolution={cropControlled}
+          playGif={playGif}
           logUri={cropControlled
             ? undefined
             : displayUri}

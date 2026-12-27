@@ -33,4 +33,13 @@ describe( "GroupPhotoImage", ( ) => {
     expect( screen.UNSAFE_getByType( Image ).props.source ).toEqual( { uri } );
     expect( screen.UNSAFE_queryByType( FasterImageView ) ).toBeNull( );
   } );
+
+  // Its cell once copied out of the library no longer says it isn't croppable
+  it( "plays a GIF picked from the library", ( ) => {
+    const uri = "file:///galleryPhotos/IMG_1.GIF";
+    renderCell( { image: { uri } } );
+
+    expect( screen.UNSAFE_getByType( Image ).props.source ).toEqual( { uri } );
+    expect( screen.UNSAFE_queryByType( FasterImageView ) ).toBeNull( );
+  } );
 } );
