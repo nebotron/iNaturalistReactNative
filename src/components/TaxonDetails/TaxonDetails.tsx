@@ -600,6 +600,11 @@ const TaxonDetails = ( ) => {
             }
             hasTitle={fromMatch}
             headerRightType={headerRightType}
+            onPressCompare={( ) => navigation.push( "CompareTaxa", {
+              taxonIds: [Number( id )],
+              hideNavButtons,
+              selectableForExplore,
+            } )}
             onPressSearch={
               fromMatch
                 ? ( ) => navigation.navigate( "MatchTaxonSearchScreen" )

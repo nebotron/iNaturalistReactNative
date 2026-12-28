@@ -1,4 +1,6 @@
-import { NavigationContainer, useNavigationState, useRoute } from "@react-navigation/native";
+import {
+  NavigationContainer, useNavigation, useNavigationState, useRoute,
+} from "@react-navigation/native";
 import {
   fireEvent, render, screen, waitFor,
 } from "@testing-library/react-native";
@@ -108,6 +110,7 @@ describe( "TaxonDetails", ( ) => {
   } );
 
   beforeEach( ( ) => {
+    useNavigation.mockReset( );
     useAuthenticatedQuery.mockImplementation( ( ) => ( {
       data: mockTaxon,
       isLoading: false,
@@ -147,6 +150,18 @@ describe( "TaxonDetails", ( ) => {
     } ) );
     renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+  } );
+
+  it( "opens the compare screen from the menu", async ( ) => {
+    const push = jest.fn( );
+    useNavigation.mockImplementation( ( ) => ( { canGoBack: jest.fn( ), push } ) );
+    renderTaxonDetails( );
+    fireEvent.press( screen.getByTestId( "KebabMenu.Button" ) );
+    fireEvent.press( await screen.findByTestId( "MenuItem.CompareTaxa" ) );
+    expect( push ).toHaveBeenCalledWith(
+      "CompareTaxa",
+      expect.objectContaining( { taxonIds: [mockTaxon.id] } ),
+    );
   } );
 
   it( "mounts only the photos next to the visible one", async ( ) => {

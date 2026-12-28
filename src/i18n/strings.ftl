@@ -592,6 +592,9 @@ COMPARE-TAXA = COMPARE TAXA
 # Label for the button on the screen comparing taxa that picks another taxon
 # to compare with
 COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
+# Item in the menu on a taxon's page that opens a screen for picking another
+# taxon to compare with
+Compare-with-another-taxon = Compare with another taxon
 # Label on match screen for how much confidence there is for a suggestion (i.e. 99% confidence)
 Confidence--label = Confidence
 # Button that confirms a choice the user has made

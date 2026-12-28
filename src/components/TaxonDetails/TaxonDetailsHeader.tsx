@@ -33,6 +33,7 @@ interface Props {
   taxon: ApiTaxon | RealmTaxon;
   hasTitle?: boolean;
   headerRightType?: typeof OPTIONS | typeof SEARCH;
+  onPressCompare: ( ) => void;
   // By default this navigates to SuggestionsTaxonSearch
   onPressSearch?: ( ) => void;
 }
@@ -42,6 +43,7 @@ const TaxonDetailsHeader = ( {
   taxon,
   hasTitle,
   headerRightType,
+  onPressCompare,
   onPressSearch,
 }: Props ) => {
   const [kebabMenuVisible, setKebabMenuVisible] = useState( false );
@@ -92,6 +94,14 @@ const TaxonDetailsHeader = ( {
             }
           }}
           title={t( "Share" )}
+        />
+        <KebabMenu.Item
+          testID="MenuItem.CompareTaxa"
+          onPress={( ) => {
+            setKebabMenuVisible( false );
+            onPressCompare( );
+          }}
+          title={t( "Compare-with-another-taxon" )}
         />
       </KebabMenu>
     );
