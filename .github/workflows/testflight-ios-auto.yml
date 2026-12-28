@@ -1,5 +1,5 @@
 ##
-# Deploy main to TestFlight once it has gone 10 minutes without a push.
+# Deploy main to TestFlight once it has gone 2 minutes without a push.
 #
 # Every push to main starts a run that waits; a newer push cancels it, so only
 # the last push of a burst dispatches testflight-ios.yml. Dispatching (rather
@@ -27,8 +27,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Wait for 10 minutes without a push
-        run: sleep 600
+      - name: Wait for 2 minutes without a push
+        run: sleep 120
 
       # Skip a commit that a manual deploy already built or is building.
       - name: Check this commit isn't already deployed
