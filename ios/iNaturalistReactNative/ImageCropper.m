@@ -81,7 +81,8 @@ RCT_EXPORT_MODULE( );
 // of live malloc was allocated by MlasConv under detectSubjectBoundsForImage
 // (native_heap_profile). See also initYOLOSession, which turns KleidiAI off.
 #define YOLO_NUM_VIEWS   3
-#define YOLO_FUSION_IOU  0.40f
+#define YOLO_FUSION_IOU  0.55f
+#define YOLO_REFINE_IOU  0.80f
 typedef struct {
   BOOL  flip;
   float drawnLongEdge;  // the photo's longer edge on the canvas, in px
@@ -356,10 +357,28 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
     if ( fused[c].conf > fused[best].conf ) best = c;
   }
 
-  float x = MAX( 0.0f, MIN( 1.0f, fused[best].x1 ) );
-  float y = MAX( 0.0f, MIN( 1.0f, fused[best].y1 ) );
-  float w = MAX( 0.01f, MIN( 1.0f - x, fused[best].x2 - fused[best].x1 ) );
-  float h = MAX( 0.01f, MIN( 1.0f - y, fused[best].y2 - fused[best].y1 ) );
+  // Average the subject again from only the boxes that overlap it closely: the
+  // looser ones helped it win, but they blur its edges.
+  YOLOBox subject = fused[best];
+  YOLOBox tight = { 0, 0, 0, 0, 0 };
+  for ( int i = 0; i < nBoxes; i++ ) {
+    YOLOBox b = boxes[i];
+    if ( boxIOU( fused[best], b ) < YOLO_REFINE_IOU ) continue;
+    tight.x1   += b.x1 * b.conf;
+    tight.y1   += b.y1 * b.conf;
+    tight.x2   += b.x2 * b.conf;
+    tight.y2   += b.y2 * b.conf;
+    tight.conf += b.conf;
+  }
+  if ( tight.conf > 0 ) {
+    subject = (YOLOBox){ tight.x1 / tight.conf, tight.y1 / tight.conf,
+                         tight.x2 / tight.conf, tight.y2 / tight.conf, subject.conf };
+  }
+
+  float x = MAX( 0.0f, MIN( 1.0f, subject.x1 ) );
+  float y = MAX( 0.0f, MIN( 1.0f, subject.y1 ) );
+  float w = MAX( 0.01f, MIN( 1.0f - x, subject.x2 - subject.x1 ) );
+  float h = MAX( 0.01f, MIN( 1.0f - y, subject.y2 - subject.y1 ) );
 
   // The fused box's confidence, as the tuning scripts score it: the cluster's
   // confidence sum over the number of views (cache_detections.py fuse_views).

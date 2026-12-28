@@ -52,7 +52,10 @@ MAX_DETS = 16
 # fused by weighted box fusion, so a box found in only one view keeps a third
 # of its confidence.
 VIEWS = ( "h640sq640", "o914sq576", "o320sq384" )
-FUSION_IOU = 0.40
+FUSION_IOU = 0.55
+# The winning box is then averaged again from only the boxes that overlap it this
+# closely, so looser members help it win but don't blur its edges.
+REFINE_IOU = 0.80
 
 _sess = None
 _model_path = None
@@ -148,7 +151,8 @@ def fuse_views( views: list ) -> np.ndarray:
     """Weighted box fusion: boxes taken in descending confidence join the first
     cluster whose fused box they overlap by FUSION_IOU; a cluster's box is the
     confidence-weighted mean of its members, its confidence their sum over the
-    number of views. Returns (x, y, w, h, conf) rows, best first."""
+    number of views. The best box is then re-averaged over the boxes that overlap
+    it by REFINE_IOU. Returns (x, y, w, h, conf) rows, best first."""
     boxes = sorted( ( b for v in views for b in v ), key=lambda b: -b[4] )
     clusters = []  # [fused box (4,), weighted sum (4,), conf sum]
     for b in boxes:
@@ -162,7 +166,12 @@ def fuse_views( views: list ) -> np.ndarray:
             clusters.append( [b[:4].astype( np.float64 ), b[:4] * b[4], float( b[4] )] )
     rows = [( *c[0], c[2] / len( views ) ) for c in clusters]
     rows.sort( key=lambda r: r[4], reverse=True )
-    return np.array( rows, dtype=np.float32 ).reshape( -1, 5 )
+    out = np.array( rows, dtype=np.float32 ).reshape( -1, 5 )
+    if len( out ):
+        close = np.array( [b for b in boxes if _box_iou( out[0], b ) >= REFINE_IOU] )
+        if len( close ):
+            out[0, :4] = np.average( close[:, :4], axis=0, weights=close[:, 4] )
+    return out
 
 
 def _detect_array( img_arr: np.ndarray, orig_w: int, orig_h: int ) -> np.ndarray:
