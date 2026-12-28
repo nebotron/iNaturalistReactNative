@@ -4,7 +4,7 @@ import {
 } from "@react-native-firebase/analytics";
 import { NavigationContainerRefContext } from "@react-navigation/native";
 import {
-  act, fireEvent, screen, userEvent, waitFor, within,
+  act, cleanupAsync, fireEvent, screen, userEvent, waitFor, within,
 } from "@testing-library/react-native";
 import {
   authenticateUser,
@@ -103,7 +103,11 @@ describe( "Onboarding", ( ) => {
     logEvent.mockClear( );
   } );
 
-  afterEach( ( ) => {
+  afterEach( async ( ) => {
+    // Unmount before switching back to real timers. Unmounting later hands fake
+    // setImmediate handles to Node's real clearImmediate, which miscounts its
+    // pending immediates and stops running them, hanging the next test.
+    await cleanupAsync( );
     jest.useRealTimers( );
   } );
 
@@ -364,7 +368,9 @@ describe( "Onboarding with OnboardingV2Enabled", ( ) => {
     } );
   } );
 
-  afterEach( ( ) => {
+  afterEach( async ( ) => {
+    // Before real timers, as above
+    await cleanupAsync( );
     BottomSheetModal.prototype.present.mockRestore( );
     BottomSheetModal.prototype.dismiss.mockRestore( );
     jest.useRealTimers( );

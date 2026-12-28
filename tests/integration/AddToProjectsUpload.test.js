@@ -131,6 +131,12 @@ afterEach( async ( ) => {
   await signOut( { realm: realm( ) } );
 } );
 
+// Saving an edit returns to the ObsDetails it was opened from
+const goBackToMyObservations = async uuid => {
+  await actor.press( await screen.findByTestId( "header-back-button" ) );
+  await screen.findByTestId( `MyObservations.obsGridItem.${uuid}` );
+};
+
 const displayItemByText = text => {
   const item = screen.getByText( text );
   expect( item ).toBeVisible( );
@@ -251,7 +257,7 @@ describe( "deselecting a synced project observation", ( ) => {
     // Offline, ObsEdit only offers a plain save
     await deselectProjectAndSave( "ObsEdit.saveButton" );
 
-    await screen.findByTestId( `MyObservations.obsGridItem.${remoteObservationWithPo.uuid}` );
+    await goBackToMyObservations( remoteObservationWithPo.uuid );
     expect( inatjs.observations.update ).not.toHaveBeenCalled( );
     expect( inatjs.project_observations.delete ).not.toHaveBeenCalled( );
     expect( localObservation( ).projectObservations ).toHaveLength( 1 );
@@ -351,7 +357,7 @@ describe( "editing a field of a synced project observation", ( ) => {
     await actor.press( screen.getByTestId( "AddToProjects.saveButton" ) );
     // Offline, ObsEdit only offers a plain save, so nothing is uploaded
     await actor.press( await screen.findByTestId( "ObsEdit.saveButton" ) );
-    await screen.findByTestId( `MyObservations.obsGridItem.${remoteObservation.uuid}` );
+    await goBackToMyObservations( remoteObservation.uuid );
 
     expect( inatjs.observation_field_values.update ).not.toHaveBeenCalled( );
     expect( localObservation( ).projectObservations ).toHaveLength( 1 );
