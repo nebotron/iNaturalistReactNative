@@ -1,6 +1,9 @@
-import { INatIcon } from "components/SharedComponents";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { INatIconButton, Tabs } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
 import { Text, View } from "components/styledComponents";
+import type { TabStackParamList } from "navigation/types";
 import React, {
   useCallback,
   useEffect,
@@ -10,19 +13,28 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
-  Pressable,
   StyleSheet,
   useWindowDimensions,
 } from "react-native";
 import {
-  deleteAnimalCrop,
+  getAnimalCrop,
   getAnimalCropLogAsArray,
+  saveAnimalCrop,
+  subscribeAnimalCropLog,
 } from "sharedHelpers/animalCropLog";
-import detectSubjectInImage from "sharedHelpers/detectSubjectInImage";
-import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
+import type { CropLogDetection } from "sharedHelpers/cropLogReview";
+import {
+  canRankCropLog,
+  detectForCropLog,
+  getCropLogDetection,
+  removeCropLogEntry,
+  visibleCrop,
+} from "sharedHelpers/cropLogReview";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
+
+import type { CropLogEntry } from "./useCropLogRanking";
+import useCropLogRanking from "./useCropLogRanking";
 
 const LABEL_COLOR = "#22c55e";
 const DETECTOR_COLOR = "#eab308";
@@ -32,8 +44,10 @@ const styles = StyleSheet.create( {
     borderWidth: 2,
     position: "absolute",
   },
-  deleteButton: {
+  buttons: {
     bottom: 8,
+    flexDirection: "row",
+    gap: 6,
     position: "absolute",
     right: 8,
   },
@@ -44,77 +58,58 @@ const styles = StyleSheet.create( {
     width: 10,
   },
   spinner: {
-    bottom: 8,
+    bottom: 18,
+    left: 18,
     position: "absolute",
-    right: 44,
   },
 } );
 
-interface Entry {
-  url: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+const BUTTON_BACKGROUND = "rgba(0, 0, 0, 0.6)";
+
+type SortMode = "recent" | "leastLikely";
 
 interface RowProps {
-  entry: Entry;
-  onDelete: () => void;
+  entry: CropLogEntry;
+  onDelete: ( url: string ) => void;
+  onEdit: ( url: string ) => void;
+  // Only while ranking, where it takes the label out of the list
+  onKeep?: ( entry: CropLogEntry ) => void;
+  onUseDetected: ( url: string, crop: NormalizedCrop ) => void;
 }
 
-const Row = ( { entry, onDelete }: RowProps ) => {
+const Row = ( {
+  entry, onDelete, onEdit, onKeep, onUseDetected,
+}: RowProps ) => {
   const { t } = useTranslation( );
   const { width: screenWidth } = useWindowDimensions();
-  const [detectorCrop, setDetectorCrop] = useState<NormalizedCrop | null>( null );
-  const [detecting, setDetecting] = useState( true );
-  const [imgDims, setImgDims] = useState<{ w: number; h: number } | null>( null );
+  const [detection, setDetection] = useState<CropLogDetection | null>(
+    ( ) => getCropLogDetection( entry.url ),
+  );
+  const [detecting, setDetecting] = useState( !detection );
 
   useEffect( ( ) => {
     let cancelled = false;
-    setDetectorCrop( null );
-    setDetecting( true );
-
-    ( async ( ) => {
-      try {
-        const localUri = await ensureLocalImageForCrop( entry.url );
-        const dims = await new Promise<{ w: number; h: number }>( ( resolve, reject ) => {
-          Image.getSize( localUri, ( iw, ih ) => resolve( { w: iw, h: ih } ), reject );
-        } );
-        if ( !cancelled ) setImgDims( dims );
-        const crop = await detectSubjectInImage( localUri, dims.w, dims.h );
-        if ( !cancelled ) setDetectorCrop( crop );
-      } catch {
-        // detection failed — leave detectorCrop null
-      } finally {
-        if ( !cancelled ) setDetecting( false );
-      }
-    } )( );
-
+    detectForCropLog( entry.url )
+      .then( result => { if ( !cancelled ) setDetection( result ); } )
+      .catch( ( ) => undefined )
+      .finally( ( ) => { if ( !cancelled ) setDetecting( false ); } );
     return ( ) => { cancelled = true; };
   }, [entry.url] );
 
   const displayWidth = screenWidth;
-  const displayHeight = imgDims
-    ? ( imgDims.h / imgDims.w ) * screenWidth
+  const displayHeight = detection
+    ? ( detection.height / detection.width ) * screenWidth
     : screenWidth;
 
-  const clampRect = ( x: number, y: number, w: number, h: number ) => {
-    const left = Math.min( Math.max( x, 0 ), 1 );
-    const top = Math.min( Math.max( y, 0 ), 1 );
-    const right = Math.min( Math.max( x + w, 0 ), 1 );
-    const bottom = Math.min( Math.max( y + h, 0 ), 1 );
+  const toRect = ( crop: NormalizedCrop ) => {
+    const visible = visibleCrop( crop );
     return {
-      height: ( bottom - top ) * displayHeight,
-      left: left * displayWidth,
-      top: top * displayHeight,
-      width: ( right - left ) * displayWidth,
+      height: visible.h * displayHeight,
+      left: visible.x * displayWidth,
+      top: visible.y * displayHeight,
+      width: visible.w * displayWidth,
     };
   };
-
-  const labelRect = clampRect( entry.x, entry.y, entry.w, entry.h );
-  const detectorRect = detectorCrop
-    && clampRect( detectorCrop.x, detectorCrop.y, detectorCrop.w, detectorCrop.h );
 
   return (
     <View style={{ height: displayHeight, width: displayWidth }}>
@@ -125,36 +120,81 @@ const Row = ( { entry, onDelete }: RowProps ) => {
       />
       <View
         pointerEvents="none"
-        style={[styles.cropBox, { borderColor: LABEL_COLOR }, labelRect]}
+        style={[styles.cropBox, { borderColor: LABEL_COLOR }, toRect( entry )]}
       />
-      {detectorRect && (
+      {detection && (
         <View
           pointerEvents="none"
-          style={[styles.cropBox, { borderColor: DETECTOR_COLOR }, detectorRect]}
+          style={[styles.cropBox, { borderColor: DETECTOR_COLOR }, toRect( detection.crop )]}
         />
       )}
       {detecting && (
         <ActivityIndicator size="small" style={styles.spinner} />
       )}
-      <Pressable
-        onPress={onDelete}
-        className="p-2"
-        style={styles.deleteButton}
-        accessibilityLabel={t( "Delete-entry" )}
-      >
-        <INatIcon name="trash-outline" size={22} color="red" />
-      </Pressable>
+      <View style={styles.buttons}>
+        {onKeep && (
+          <INatIconButton
+            accessibilityLabel={t( "Keep-label" )}
+            backgroundColor={BUTTON_BACKGROUND}
+            color="white"
+            icon="checkmark-circle"
+            mode="contained"
+            onPress={( ) => onKeep( entry )}
+            size={22}
+          />
+        )}
+        {detection && detection.confidence > 0 && (
+          <INatIconButton
+            accessibilityLabel={t( "Use-AI-crop" )}
+            backgroundColor={BUTTON_BACKGROUND}
+            color="white"
+            icon="sparkly-label"
+            mode="contained"
+            onPress={( ) => onUseDetected( entry.url, detection.crop )}
+            size={22}
+          />
+        )}
+        <INatIconButton
+          accessibilityLabel={t( "Crop-photo" )}
+          backgroundColor={BUTTON_BACKGROUND}
+          color="white"
+          icon="crop"
+          mode="contained"
+          onPress={( ) => onEdit( entry.url )}
+          size={22}
+        />
+        <INatIconButton
+          accessibilityLabel={t( "Delete-entry" )}
+          backgroundColor={BUTTON_BACKGROUND}
+          color="red"
+          icon="trash-outline"
+          mode="contained"
+          onPress={( ) => onDelete( entry.url )}
+          size={22}
+        />
+      </View>
     </View>
   );
 };
 
-const ListHeader = ( { count }: { count: number } ) => {
+interface ListHeaderProps {
+  count: number;
+  // Labels checked so far, while there are more to check
+  checked?: number;
+}
+
+const ListHeader = ( { count, checked }: ListHeaderProps ) => {
   const { t } = useTranslation( );
   return (
     <View className="p-4 border-b border-lightGray">
       <Text className="text-sm font-bold mb-2">
         {t( "X-entries", { count } )}
       </Text>
+      {checked !== undefined && (
+        <Text className="text-xs text-gray-500 mb-2">
+          {t( "Checked-X-of-Y-labels", { checked, total: count } )}
+        </Text>
+      )}
       <View className="flex-row items-center">
         <View style={[styles.legendBox, { borderColor: LABEL_COLOR }]} />
         <Text className="text-xs text-gray-500 mr-4">{t( "Ground-truth" )}</Text>
@@ -176,10 +216,20 @@ const ListEmpty = ( ) => {
 
 const CropLogViewer = ( ) => {
   const { t } = useTranslation( );
+  const navigation = useNavigation<NativeStackNavigationProp<TabStackParamList>>( );
+  const isFocused = useIsFocused( );
   // The app never reads the remote log back (write-only sync), so the viewer
   // shows this device's local log — the same entries it synced up.
-  const [entries, setEntries] = useState<Entry[]>( ( ) => getAnimalCropLogAsArray( ) );
-  const loading = false;
+  const [entries, setEntries] = useState<CropLogEntry[]>( ( ) => getAnimalCropLogAsArray( ) );
+  const [sortMode, setSortMode] = useState<SortMode>( "recent" );
+  const ranking = sortMode === "leastLikely";
+  const {
+    checked, confirm, onScroll, ranked, restart,
+  } = useCropLogRanking( entries, ranking && isFocused );
+
+  useEffect( ( ) => subscribeAnimalCropLog(
+    ( ) => setEntries( getAnimalCropLogAsArray( ) ),
+  ), [] );
 
   const handleDelete = useCallback( ( url: string ) => {
     Alert.alert(
@@ -188,10 +238,7 @@ const CropLogViewer = ( ) => {
       [
         { style: "cancel", text: t( "Cancel" ) },
         {
-          onPress: ( ) => {
-            deleteAnimalCrop( url );
-            setEntries( prev => prev.filter( e => e.url !== url ) );
-          },
+          onPress: ( ) => removeCropLogEntry( url ),
           style: "destructive",
           text: t( "Delete" ),
         },
@@ -199,24 +246,89 @@ const CropLogViewer = ( ) => {
     );
   }, [t] );
 
-  if ( loading ) {
-    return (
-      <View className="flex-1 items-center justify-center">
-        <ActivityIndicator size="large" />
-      </View>
-    );
-  }
+  const relabel = useCallback( ( url: string, crop: NormalizedCrop, notForGrid?: boolean ) => {
+    const label = visibleCrop( crop );
+    saveAnimalCrop( url, label, { notForGrid } );
+    confirm( url, label );
+  }, [confirm] );
+
+  const handleUseDetected = useCallback( ( url: string, crop: NormalizedCrop ) => (
+    relabel( url, crop, getAnimalCrop( url )?.notForGrid )
+  ), [relabel] );
+
+  const handleEdit = useCallback( ( url: string ) => {
+    const notForGrid = getAnimalCrop( url )?.notForGrid;
+    navigation.navigate( "ImageCropEditor", {
+      imageUri: url,
+      context: "observationEdit",
+      cvOnly: true,
+      onCropSaved: ( ) => {
+        // The editor marks its crops as not for the grid, but correcting a
+        // label doesn't change where it's used
+        const saved = getAnimalCrop( url );
+        if ( saved ) relabel( url, saved, notForGrid );
+      },
+    } );
+  }, [navigation, relabel] );
+
+  const handleKeep = useCallback(
+    ( entry: CropLogEntry ) => confirm( entry.url, entry ),
+    [confirm],
+  );
+
+  const tabs = [
+    {
+      id: "recent",
+      text: t( "Recent--crop-log-sort" ),
+      onPress: ( ) => setSortMode( "recent" ),
+    },
+    {
+      id: "leastLikely",
+      text: t( "Least-likely--crop-log-sort" ),
+      onPress: ( ) => {
+        restart( );
+        setSortMode( "leastLikely" );
+      },
+    },
+  ];
 
   return (
-    <FlatList
-      data={entries}
-      keyExtractor={item => item.url}
-      renderItem={( { item } ) => (
-        <Row entry={item} onDelete={( ) => handleDelete( item.url )} />
-      )}
-      ListHeaderComponent={<ListHeader count={entries.length} />}
-      ListEmptyComponent={ListEmpty}
-    />
+    <View className="flex-1">
+      {canRankCropLog( ) && <Tabs activeId={sortMode} tabs={tabs} />}
+      <FlatList
+        // Each order keeps its own place, starting from the top
+        key={sortMode}
+        data={ranking
+          ? ranked
+          : entries}
+        keyExtractor={item => item.url}
+        onScroll={ranking
+          ? onScroll
+          : undefined}
+        renderItem={( { item } ) => (
+          <Row
+            entry={item}
+            onDelete={handleDelete}
+            onEdit={handleEdit}
+            onKeep={ranking
+              ? handleKeep
+              : undefined}
+            onUseDetected={handleUseDetected}
+          />
+        )}
+        ListHeaderComponent={(
+          <ListHeader
+            checked={ranking && checked < entries.length
+              ? checked
+              : undefined}
+            count={entries.length}
+          />
+        )}
+        ListEmptyComponent={entries.length === 0
+          ? ListEmpty
+          : null}
+      />
+    </View>
   );
 };
 

@@ -13,13 +13,6 @@ const logger = log.extend( "cropImageFile" );
 
 interface CropResult {
   path: string;
-  // Mean level (0-255) of what was written.
-  outputLevel: number;
-  // Decodes it took, and how long each ran; a raw that failed is tried again.
-  attempts: number;
-  attemptMs: number[];
-  // A raw's free memory at each try.
-  attemptFreeMB?: number[];
 }
 
 interface ImageCropperModule {
@@ -39,9 +32,6 @@ interface ImageCropperModule {
     maxPixel: number,
   ) => Promise<CropResult>;
 }
-
-// Below this, a written crop is dark enough to be worth a line in the log.
-const DARK_OUTPUT_LEVEL = 24;
 
 const { ImageCropper } = NativeModules as {
   ImageCropper?: ImageCropperModule;
@@ -91,19 +81,6 @@ const cropImageFile = async (
       maxSide,
     ) );
     const croppedPath = result.path;
-    // A crop that turned out black reached the grid with no error behind it.
-    if (
-      result.outputLevel < DARK_OUTPUT_LEVEL
-      || result.attempts > 1
-    ) {
-      logger.warnWithExtra( "crop_output_check", {
-        source: imageUri,
-        outputLevel: result.outputLevel,
-        attempts: result.attempts,
-        attemptMs: result.attemptMs,
-        attemptFreeMB: result.attemptFreeMB,
-      } );
-    }
     // Native ImageCropper copies EXIF/metadata from the source image into the
     // cropped JPEG and updates dimension/orientation tags for the new size.
     return croppedPath.startsWith( "file://" )
@@ -123,9 +100,6 @@ const cropImageFile = async (
       error: error instanceof Error
         ? error.message
         : String( error ),
-      // Why a raw decode drew nothing (see rawDecodeFailureDiagnostics).
-      diagnostics: ( error as { userInfo?: { diagnostics?: unknown } } )
-        ?.userInfo?.diagnostics,
     } );
     throw error;
   }

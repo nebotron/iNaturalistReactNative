@@ -82,14 +82,7 @@ describe( "httpCache's file store", ( ) => {
     expect( fs.writeFile ).not.toHaveBeenCalled( );
     expect( fs.readFile ).not.toHaveBeenCalled( );
 
-    const stats = module.takeHttpCacheStats( );
-    expect( stats ).toMatchObject( {
-      native: true,
-      write: { n: 1, chars: BODY.length },
-      read: { n: 1, chars: BODY.length },
-      failures: 0,
-    } );
-    expect( module.takeHttpCacheStats( ) ).toMatchObject( { read: { n: 0 }, write: { n: 0 } } );
+    expect( module.httpCacheWrittenChars( ) ).toBe( BODY.length );
   } );
 
   it( "falls back to react-native-fs without TextFile", async ( ) => {
@@ -102,24 +95,15 @@ describe( "httpCache's file store", ( ) => {
       "utf8",
     );
     expect( fs.readFile ).toHaveBeenCalledWith( expect.any( String ), "utf8" );
-    expect( module.takeHttpCacheStats( ) ).toMatchObject( {
-      native: false, write: { n: 1 }, read: { n: 1 },
-    } );
   } );
 
-  it( "counts a failed read and tells the listener", async ( ) => {
-    const listener = jest.fn( );
+  it( "fails the request when the stored body can't be read", async ( ) => {
     ( NativeModules as { TextFile?: unknown } ).TextFile = {
       writeUtf8: jest.fn( async ( ) => undefined ),
       readUtf8: jest.fn( async ( ) => { throw new Error( "ENOENT" ); } ),
     };
     const { module } = loadHttpCache( );
-    module.setHttpCacheStatsListener( listener );
 
     await expect( cacheAndServe( module ) ).rejects.toThrow( "Network request failed" );
-    expect( module.takeHttpCacheStats( ) ).toMatchObject( {
-      write: { n: 1 }, read: { n: 0 }, failures: 1,
-    } );
-    expect( listener ).toHaveBeenCalledTimes( 2 );
   } );
 } );

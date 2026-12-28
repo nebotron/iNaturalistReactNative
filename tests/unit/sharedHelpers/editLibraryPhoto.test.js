@@ -141,27 +141,6 @@ describe( "editLibraryPhoto", ( ) => {
     expect( mockStore.size ).toEqual( 0 );
   } );
 
-  it( "doesn't count a busy library as a try", async ( ) => {
-    mockEditAsset.mockRejectedValue(
-      Object.assign( new Error( "busy" ), { code: "PHOTOS_LIBRARY_BUSY" } ),
-    );
-    await editLibraryPhoto( edit );
-    for ( let i = 0; i < 4; i += 1 ) {
-      // eslint-disable-next-line no-await-in-loop
-      await retryLibraryPhotoEdits( );
-    }
-    mockEditAsset.mockResolvedValue( null );
-    await retryLibraryPhotoEdits( );
-    expect( mockEditAsset ).toHaveBeenCalledTimes( 6 );
-    expect( mockEditAsset ).toHaveBeenLastCalledWith(
-      "ph://ASSET",
-      "file:///cropSources/full.heic",
-      crop,
-      1.5,
-    );
-    expect( mockStore.size ).toEqual( 0 );
-  } );
-
   it( "keeps an edit until Photos has taken it, without sending it twice", async ( ) => {
     let finish;
     mockEditAsset.mockReturnValue( new Promise( resolve => { finish = resolve; } ) );

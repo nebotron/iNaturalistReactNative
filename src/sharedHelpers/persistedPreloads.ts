@@ -37,8 +37,6 @@ export const writePersistedPreload = ( imageUri: string, preload: PersistedPrelo
 
 export const deletePersistedPreload = ( imageUri: string ) => store.delete( imageUri );
 
-export const clearPersistedPreloads = ( ) => store.clearAll( );
-
 // Names of the files the kept preloads use, which the crop-source sweep at
 // launch must leave in place.
 export const persistedPreloadFileNames = ( ): Set<string> => new Set(

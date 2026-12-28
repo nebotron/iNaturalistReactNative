@@ -18,8 +18,8 @@ const emptyCounts = ( ) => ( {
   repeated: 0,
   shownPicker: 0,
   shownQueue: 0,
-  // Deleted without being shown: with every other one when an import
-  // finished, or alone
+  // Deleted without being shown: when an import finished, with every other one
+  // the picker won't open on next, or alone
   clearedPicker: 0,
   clearedQueue: 0,
   released: 0,
@@ -64,12 +64,13 @@ export const noteCropPrepareReleased = ( uri: string ) => {
   if ( waiting.delete( uri ) ) counts.released += 1;
 };
 
-export const noteCropPreparesCleared = ( ) => {
-  waiting.forEach( source => {
+export const noteCropPreparesCleared = ( keep: Set<string> = new Set( ) ) => {
+  waiting.forEach( ( source, uri ) => {
+    if ( keep.has( uri ) ) return;
+    waiting.delete( uri );
     if ( source === "picker" ) counts.clearedPicker += 1;
     else counts.clearedQueue += 1;
   } );
-  waiting.clear( );
   flush( );
 };
 

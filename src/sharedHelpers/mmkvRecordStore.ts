@@ -8,18 +8,21 @@ export const AUDIO_ID_HEARD_MMKV_ID = "audio-id-heard";
 export const AUDIO_ID_UNSYNCED_LABELS_MMKV_ID = "audio-id-unsynced-labels";
 // Device photo records restored from iCloud, waiting for their observation
 export const CLOUD_PHOTO_RESTORE_MMKV_ID = "cloud-photo-restore";
+export const CROP_LOG_REVIEW_MMKV_ID = "crop-log-review";
 // Where the photo picker resumes (galleryResume.ts). Cleared because signing
 // out empties Realm, so every saved photo shows in the picker again.
 export const GALLERY_RESUME_MMKV_ID = "photo-gallery-resume";
 // Instances holding user data outside the default one, which sign-out clears
-// along with it. Audio ID clips stay on the device. The last two are the
-// local copies of the Firebase crop and brightness logs (urlKeyedFirebaseLog).
+// along with it. Audio ID clips stay on the device. The last three are the
+// local copies of the Firebase crop and brightness logs (urlKeyedFirebaseLog)
+// and what the crop log viewer has checked of the first (cropLogReview.ts).
 const instanceIds = [
   USER_OBSERVATIONS_MMKV_ID,
   CLOUD_PHOTO_RESTORE_MMKV_ID,
   GALLERY_RESUME_MMKV_ID,
   "animalCropLog",
   "brightnessLog",
+  CROP_LOG_REVIEW_MMKV_ID,
 ];
 export const clearMmkvUserData = ( ) => instanceIds
   .forEach( id => new MMKV( { id } ).clearAll( ) );

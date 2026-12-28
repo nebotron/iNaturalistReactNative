@@ -8,11 +8,13 @@ import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTrans
 import {
   normalizedCropToImageZoomTransform,
 } from "sharedHelpers/normalizedCropToImageZoomTransform";
-import { defaultSquareCrop } from "sharedHelpers/normalizedCropTypes";
 
 describe( "computeCropPanTranslateLimits", ( ) => {
   const imageWidth = 2000;
   const imageHeight = 1000;
+  const centeredSquare = {
+    x: 0.25, y: 0, w: 0.5, h: 1,
+  };
   const viewport = 300;
   const cropSize = viewport * 0.91;
   const context = {
@@ -31,7 +33,7 @@ describe( "computeCropPanTranslateLimits", ( ) => {
   );
 
   it( "allows panning to each image edge for a landscape photo", ( ) => {
-    const crop = defaultSquareCrop( imageWidth, imageHeight );
+    const crop = centeredSquare;
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
       imageHeight,
@@ -84,7 +86,7 @@ describe( "computeCropPanTranslateLimits", ( ) => {
   } );
 
   it( "permits wider pan range than the generic zoom viewport limits", ( ) => {
-    const crop = defaultSquareCrop( imageWidth, imageHeight );
+    const crop = centeredSquare;
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
       imageHeight,
@@ -127,7 +129,7 @@ describe( "computeCropPanTranslateLimits", ( ) => {
   } );
 
   it( "includes each edge transform at the corresponding pan limit", ( ) => {
-    const crop = defaultSquareCrop( imageWidth, imageHeight );
+    const crop = centeredSquare;
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
       imageHeight,

@@ -10,7 +10,7 @@ import {
   getPreviouslyUploadedDevicePhotoUrisSet,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
-import { PRELOAD_LOOKAHEAD } from "sharedHelpers/imageCropPreload";
+import { clearCropSources, PRELOAD_LOOKAHEAD } from "sharedHelpers/imageCropPreload";
 import { log } from "sharedHelpers/logger";
 import {
   canPreloadPickerPhoto,
@@ -44,13 +44,10 @@ export const isPickerPreloadable = ( node: PhotoNode ) => !isVideoNode( node )
   && !( node.image.filename ?? "" ).toLowerCase( ).endsWith( ".gif" )
   && canPreloadPickerPhoto( node.image.uri );
 
-// Prepares the photos the picker will open on -- its newest, minus the ones it
-// hides as already imported -- before it is opened: after a USB import lands
-// photos in it, and after a Group Photos import takes the last batch out of it.
-// The picker keeps preparing whatever is on top once it is open; these are the
-// same photos, so they are prepared once (see pickerCropPreload).
-export async function preloadNewestPickerPhotos( realm: Realm ): Promise<void> {
-  if ( Platform.OS !== "ios" || PRELOAD_LOOKAHEAD <= 0 || realm.isClosed ) return;
+// The photos the picker will open on: its newest, minus the ones it hides as
+// already imported.
+const newestPickerPhotos = async ( realm: Realm ): Promise<PhotoNode[]> => {
+  if ( Platform.OS !== "ios" || PRELOAD_LOOKAHEAD <= 0 || realm.isClosed ) return [];
   try {
     // Checked, never requested: this runs without the user asking for Photos.
     const status = await iosReadGalleryPermission( "readWrite" );
@@ -62,7 +59,7 @@ export async function preloadNewestPickerPhotos( realm: Realm ): Promise<void> {
       } ) ).edges.map( edge => edge.node )
       : [];
     const staged = await listStagedPhotoNodes( );
-    if ( realm.isClosed ) return;
+    if ( realm.isClosed ) return [];
     const hidden = new Set( [
       ...getPreviouslyUploadedDevicePhotoUrisSet( realm ),
       ...getRemovedGroupPhotoUris( ),
@@ -71,12 +68,41 @@ export async function preloadNewestPickerPhotos( realm: Realm ): Promise<void> {
       const uri = getDeviceUriFromNode( node );
       return !!uri && hidden.has( devicePhotoKey( uri ) );
     };
-    [...library, ...staged]
+    return [...library, ...staged]
       .sort( ( a, b ) => b.timestamp - a.timestamp )
       .filter( node => isPickerPreloadable( node ) && !isHidden( node ) )
-      .slice( 0, PRELOAD_LOOKAHEAD )
-      .forEach( node => preloadPickerPhoto( node.image.uri, node.image.filename ) );
+      .slice( 0, PRELOAD_LOOKAHEAD );
   } catch ( error ) {
     logger.error( "Could not preload the newest photos for the picker", error );
+    return [];
   }
+};
+
+const prepare = ( nodes: PhotoNode[] ) => nodes
+  .forEach( node => preloadPickerPhoto( node.image.uri, node.image.filename ) );
+
+// Prepares the photos the picker will open on before it is opened, as a USB
+// import lands photos in it. The picker keeps preparing whatever is on top once
+// it is open; these are the same photos, so they are prepared once (see
+// pickerCropPreload).
+export async function preloadNewestPickerPhotos( realm: Realm ): Promise<void> {
+  prepare( await newestPickerPhotos( realm ) );
+}
+
+// After a Group Photos import: deletes the crop sources, which have served
+// their purpose, but for photos the picker will open on next, and prepares any
+// of those that aren't yet. Deleting them all prepared 180 of 716 photos twice
+// (Dec 26-28). isImporting: whether another import is under way, whose cropper
+// may be drawing from them; then nothing is deleted.
+export async function preparePickerAfterImport(
+  realm: Realm,
+  isImporting: ( ) => boolean,
+): Promise<void> {
+  const nodes = await newestPickerPhotos( realm );
+  if ( !isImporting( ) ) {
+    await clearCropSources( nodes.map( node => node.image.uri ) ).catch( error => {
+      logger.error( "Could not delete crop sources after an import", error );
+    } );
+  }
+  prepare( nodes );
 }

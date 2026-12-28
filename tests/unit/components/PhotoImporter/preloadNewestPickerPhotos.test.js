@@ -1,11 +1,14 @@
 import { CameraRoll, iosReadGalleryPermission } from "@react-native-camera-roll/camera-roll";
 import {
   preloadNewestPickerPhotos,
+  preparePickerAfterImport,
 } from "components/PhotoImporter/helpers/preloadNewestPickerPhotos";
 import { Platform } from "react-native";
 
 const mockPreload = jest.fn( );
+const mockClear = jest.fn( async ( ) => undefined );
 jest.mock( "sharedHelpers/imageCropPreload", ( ) => ( {
+  clearCropSources: ( ...args ) => mockClear( ...args ),
   PRELOAD_LOOKAHEAD: 2,
 } ) );
 jest.mock( "sharedHelpers/pickerCropPreload", ( ) => ( {
@@ -53,6 +56,7 @@ describe( "preloadNewestPickerPhotos", ( ) => {
 
   beforeEach( ( ) => {
     mockPreload.mockClear( );
+    mockClear.mockClear( );
     CameraRoll.getPhotos.mockReset( );
     mockUploaded.clear( );
     mockRemoved.length = 0;
@@ -99,5 +103,27 @@ describe( "preloadNewestPickerPhotos", ( ) => {
     await preloadNewestPickerPhotos( realm );
     expect( CameraRoll.getPhotos ).not.toHaveBeenCalled( );
     expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) ).toEqual( ["file:///usb/B.JPG"] );
+  } );
+
+  it( "keeps what it's about to prepare when it clears up after an import", async ( ) => {
+    mockUploaded.add( "ph://UPLOADED" );
+    await preparePickerAfterImport( realm, ( ) => false );
+    expect( mockClear ).toHaveBeenCalledWith( ["ph://NEWEST", "ph://OLDER"] );
+    expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) )
+      .toEqual( ["ph://NEWEST", "ph://OLDER"] );
+    expect( mockClear.mock.invocationCallOrder[0] )
+      .toBeLessThan( mockPreload.mock.invocationCallOrder[0] );
+  } );
+
+  it( "clears nothing while another import is under way", async ( ) => {
+    await preparePickerAfterImport( realm, ( ) => true );
+    expect( mockClear ).not.toHaveBeenCalled( );
+    expect( mockPreload ).toHaveBeenCalledTimes( 2 );
+  } );
+
+  it( "still clears up when the photo library can't be read", async ( ) => {
+    CameraRoll.getPhotos.mockRejectedValue( new Error( "no library" ) );
+    await preparePickerAfterImport( realm, ( ) => false );
+    expect( mockClear ).toHaveBeenCalledWith( [] );
   } );
 } );

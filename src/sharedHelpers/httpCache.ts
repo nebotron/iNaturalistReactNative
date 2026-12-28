@@ -113,99 +113,25 @@ const { TextFile } = NativeModules as {
   };
 };
 
-// Bodies read and written since the last takeHttpCacheStats, for the
-// http_cache_summary log line (httpCacheStats.ts). Lengths are in characters.
-// unchanged counts responses identical to the cached copy, which aren't
-// written again.
-interface Tally { n: number; chars: number; ms: number; maxMs: number }
-interface HttpCacheStats {
-  native: boolean;
-  read: Tally;
-  write: Tally;
-  unchanged: Tally;
-  // The unchanged responses by endpoint, to say which queries could go longer
-  // between fetches: 8,134 of 12,122 were identical to the cached copy Dec 22-24
-  unchangedByEndpoint: Record<string, { n: number; chars: number }>;
-  failures: number;
-}
-
-const emptyTally = ( ): Tally => ( {
-  n: 0, chars: 0, ms: 0, maxMs: 0,
-} );
-const emptyStats = ( ): HttpCacheStats => ( {
-  native: !!TextFile,
-  read: emptyTally( ),
-  write: emptyTally( ),
-  unchanged: emptyTally( ),
-  unchangedByEndpoint: {},
-  failures: 0,
-} );
-
-let stats = emptyStats( );
-let statsListener: ( ( ) => void ) | undefined;
 // Characters of bodies written since launch, for perf_disk (diskWriteStats.ts),
 // which sets them against the bytes the process wrote
 let writtenCharsTotal = 0;
 export const httpCacheWrittenChars = ( ) => writtenCharsTotal;
 
-export const takeHttpCacheStats = ( ): HttpCacheStats => {
-  const taken = stats;
-  stats = emptyStats( );
-  return taken;
-};
-
-// Called after every body read or written, so the summary can be logged
-// without a timer. Set by httpCacheStats.ts, since this module can't import
-// the logger.
-export const setHttpCacheStatsListener = ( listener: ( ) => void ) => {
-  statsListener = listener;
-};
-
-const timed = async <T>(
-  kind: "read" | "write",
-  operation: ( ) => Promise<T>,
-  chars: ( result: T ) => number,
-): Promise<T> => {
-  const start = Date.now( );
-  try {
-    const result = await operation( );
-    const ms = Date.now( ) - start;
-    const tally = stats[kind];
-    tally.n += 1;
-    tally.chars += chars( result );
-    tally.ms += ms;
-    tally.maxMs = Math.max( tally.maxMs, ms );
-    if ( kind === "write" ) writtenCharsTotal += chars( result );
-    return result;
-  } catch ( error ) {
-    stats.failures += 1;
-    throw error;
-  } finally {
-    statsListener?.( );
-  }
-};
-
 const fileStore: HttpCacheStore = {
-  read: file => timed(
-    "read",
-    ( ) => ( TextFile
-      ? TextFile.readUtf8( `${HTTP_CACHE_PATH}/${file}` )
-      : readFile( `${HTTP_CACHE_PATH}/${file}`, "utf8" ) ),
-    body => body.length,
-  ),
-  write: ( file, body ) => timed(
-    "write",
-    async ( ) => {
-      if ( TextFile ) {
-        // Creates the directory itself
-        await TextFile.writeUtf8( `${HTTP_CACHE_PATH}/${file}`, body );
-      } else {
-        await mkdir( HTTP_CACHE_PATH );
-        await writeFile( `${HTTP_CACHE_PATH}/${file}`, body, "utf8" );
-      }
-    },
-    ( ) => body.length,
-  ),
+  read: file => ( TextFile
+    ? TextFile.readUtf8( `${HTTP_CACHE_PATH}/${file}` )
+    : readFile( `${HTTP_CACHE_PATH}/${file}`, "utf8" ) ),
+  write: async ( file, body ) => {
+    if ( TextFile ) {
+      // Creates the directory itself
+      await TextFile.writeUtf8( `${HTTP_CACHE_PATH}/${file}`, body );
+    } else {
+      await mkdir( HTTP_CACHE_PATH );
+      await writeFile( `${HTTP_CACHE_PATH}/${file}`, body, "utf8" );
+    }
+    writtenCharsTotal += body.length;
+  },
   remove: async file => {
     await unlink( `${HTTP_CACHE_PATH}/${file}` ).catch( ( ) => undefined );
   },
@@ -284,18 +210,6 @@ const describeRequest = (
   if ( body != null && typeof body !== "string" ) return null;
   const requester = requesterOf( getHeader( headers, "Authorization" ) );
   return [requester, url, body].filter( Boolean ).join( " " );
-};
-
-// A key's host and path with anything that could be an ID or a username taken
-// out, for the log
-export const endpointOf = ( key: string ): string => {
-  const [, host = "", path = ""] = key.split( " " )[1]?.match( /^https?:\/\/([^/?]+)([^?#]*)/ ) ?? [];
-  const segments = path.split( "/" ).map( ( segment, i, all ) => (
-    /^(v\d+|[a-z_]*)$/.test( segment ) && ( !/^(users|people)$/.test( all[i - 1] ) || segment === "me" )
-      ? segment
-      : ":id"
-  ) );
-  return `${host}${segments.join( "/" )}`;
 };
 
 const ANONYMOUS_PREFIX = `${requesterOf( null )} `;
@@ -444,14 +358,6 @@ export const createHttpCache = ( {
       const now = Date.now( );
       existing.fetchedAt = now;
       existing.usedAt = now;
-      stats.unchanged.n += 1;
-      stats.unchanged.chars += body.length;
-      const endpoint = endpointOf( key );
-      const byEndpoint = stats.unchangedByEndpoint[endpoint] ?? { n: 0, chars: 0 };
-      byEndpoint.n += 1;
-      byEndpoint.chars += body.length;
-      stats.unchangedByEndpoint[endpoint] = byEndpoint;
-      statsListener?.( );
       scheduleEntryWrite( key );
       return;
     }

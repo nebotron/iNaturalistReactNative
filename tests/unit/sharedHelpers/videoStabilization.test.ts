@@ -4,7 +4,6 @@ import type {
   VideoAnalysis,
 } from "sharedHelpers/videoStabilization";
 import {
-  applyAffine,
   applyHomography,
   compose,
   fittedTilePath,
@@ -53,9 +52,13 @@ describe( "affine helpers", ( ) => {
     const m = {
       a: 1.1, b: 0.2, c: -0.3, d: 0.9, e: 12, f: -40,
     };
-    const p = applyAffine( compose( invert( m ), m ), { x: 123, y: 45 } );
-    expect( p.x ).toBeCloseTo( 123 );
-    expect( p.y ).toBeCloseTo( 45 );
+    const identity = compose( invert( m ), m );
+    expect( identity.a ).toBeCloseTo( 1 );
+    expect( identity.b ).toBeCloseTo( 0 );
+    expect( identity.c ).toBeCloseTo( 0 );
+    expect( identity.d ).toBeCloseTo( 1 );
+    expect( identity.e ).toBeCloseTo( 0 );
+    expect( identity.f ).toBeCloseTo( 0 );
   } );
 } );
 

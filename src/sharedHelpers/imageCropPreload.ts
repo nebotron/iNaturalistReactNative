@@ -10,7 +10,6 @@ import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import {
-  clearPersistedPreloads,
   deletePersistedPreload,
   readPersistedPreloads,
   writePersistedPreload,
@@ -76,11 +75,6 @@ class PersistedPreloadCache extends Map<string, PreloadResult> {
   delete( imageUri: string ) {
     deletePersistedPreload( imageUri );
     return super.delete( imageUri );
-  }
-
-  clear( ) {
-    clearPersistedPreloads( );
-    super.clear( );
   }
 
   // Back into memory without writing it again
@@ -395,19 +389,26 @@ export function releaseCropSource( imageUri: string, uris: ( string | null )[] )
     .forEach( path => { unlink( path ).catch( ( ) => {} ); } );
 }
 
-// Every export and display file, kept or queued: nothing in cropSourcesPath
-// is an original, so once an import has finished the next crop just prepares
-// its photo again. Only for when no crop is under way, since a cropper open on
-// one of these files would lose it.
-export async function clearCropSources( ) {
+// Every export and display file but those of finished preloads of keepUris:
+// nothing in cropSourcesPath is an original, so once an import has finished the
+// next crop just prepares its photo again. Queued and running preloads are
+// dropped, keepUris' too, so none is writing files while they're deleted. Only
+// for when no crop is under way, since a cropper open on one of these files
+// would lose it.
+export async function clearCropSources( keepUris: string[] = [] ) {
   cropSourceGeneration += 1;
   preloadQueue.splice( 0 ).forEach( request => {
     preloadQueued.delete( request.imageUri );
     request.resolve( null );
   } );
-  preloadCache.clear( );
-  noteCropPreparesCleared( );
-  await removeAllFilesFromDirectory( cropSourcesPath );
+  const keep = new Set( keepUris );
+  [...preloadCache.keys( )].filter( uri => !keep.has( uri ) )
+    .forEach( uri => preloadCache.delete( uri ) );
+  noteCropPreparesCleared( keep );
+  const keptNames = new Set( [...preloadCache.values( )]
+    .flatMap( ( { localUri, displayUri } ) => [localUri, displayUri] )
+    .map( uri => uri.split( "/" ).pop( ) ) );
+  await removeAllFilesFromDirectory( cropSourcesPath, name => !keptNames.has( name ) );
 }
 
 // When the user asked for a bulk crop (Done in the photo picker, or crop in

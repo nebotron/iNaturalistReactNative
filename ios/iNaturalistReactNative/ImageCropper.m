@@ -7,7 +7,6 @@
 #import <ImageIO/ImageIO.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <Metal/Metal.h>
-#import <OSLog/OSLog.h>
 #import <Photos/Photos.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <React/RCTBridgeModule.h>
@@ -52,194 +51,6 @@ static void inatAfterDismissalSettles( void ( ^work )( void ) )
       ( int64_t )( kInatDismissalSettleSeconds * NSEC_PER_SEC ) ),
     dispatch_get_main_queue(),
     work );
-}
-
-// ─── Photos-library write gate ──────────────────────────────────────────────
-//
-// performChanges' completion handler can simply stop firing (iOS 26; Apple
-// Developer Forums 806349), and the transaction it opened stays open in
-// photolibraryd afterwards — giving up waiting for it does not cancel it. The
-// Aug 9 app log shows what happens next: a 47-asset
-// deletion that never called back, the watchdog rejecting it at 150s, and a
-// new deletion issued 13ms later that photoDeletionContext caught stacking on
-// the still-running one (still outstanding at 150649ms). That one hung too,
-// and so did a *one*-asset deletion two launches later: once the library stops
-// answering, transaction size stops mattering.
-//
-// So a write issued while the library is silent buys nothing and costs the user
-// 150s of waiting, on top of stacking transactions on a wedged photolibraryd —
-// the one thing this file already knows makes the wedge worse. Refuse it
-// instead, immediately, and say how long the library has been silent so JS can
-// tell the user something true.
-//
-// The gate is opened on the main queue but closed from performChanges'
-// completion handler, which PhotoKit runs on a queue of its own choosing, so
-// every access takes the lock.
-static NSUInteger inatPhotoWriteGeneration = 0;
-static NSString *inatOutstandingPhotoWriteLabel = nil;
-static NSDate *inatOutstandingPhotoWriteStartedAt = nil;
-static NSObject *inatPhotoWriteLock = nil;
-
-static NSObject *inatPhotoWriteGateLock( void )
-{
-  static dispatch_once_t once;
-  dispatch_once( &once, ^{ inatPhotoWriteLock = [NSObject new]; } );
-  return inatPhotoWriteLock;
-}
-
-static NSUInteger inatPhotoWriteBegan( NSString *label )
-{
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    inatPhotoWriteGeneration += 1;
-    inatOutstandingPhotoWriteLabel = label;
-    inatOutstandingPhotoWriteStartedAt = [NSDate date];
-    return inatPhotoWriteGeneration;
-  }
-}
-
-// Only the write that is still outstanding can open the gate again. A
-// completion handler that fires long after the change observer already answered
-// for its transaction would otherwise clear a *later* write's gate and let a
-// second transaction stack behind it — the exact thing the gate exists to stop.
-static void inatPhotoWriteEnded( NSUInteger generation )
-{
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    if ( generation != inatPhotoWriteGeneration ) { return; }
-    inatOutstandingPhotoWriteLabel = nil;
-    inatOutstandingPhotoWriteStartedAt = nil;
-  }
-}
-
-// Nil when the library is free to write to; otherwise why this write wasn't
-// issued, in words JS can pass on.
-static NSString *inatOutstandingPhotoWrite( void )
-{
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    if ( !inatOutstandingPhotoWriteLabel ) { return nil; }
-    return [NSString stringWithFormat:
-      @"Photos has not answered %@ for %.0fs; it stops answering every write "
-      @"after that, so this one was not issued",
-      inatOutstandingPhotoWriteLabel,
-      [[NSDate date] timeIntervalSinceDate:
-        ( inatOutstandingPhotoWriteStartedAt ?: [NSDate date] )]];
-  }
-}
-
-// How long the outstanding write has to have been silent before the gate stops
-// taking its own word for it. Comfortably past JS's 120s timeout, so a write
-// that is merely slow is never re-tested out from under itself: by then JS has
-// given up on it and the only question left is whether the *library* is still
-// stuck.
-static const NSTimeInterval kInatGateRetestAfterSeconds = 165;
-// A healthy library answers a no-op transaction in ~20ms (the Sep 2 and Sep 4
-// probes of one were 18ms and 21ms), so anything near this is stuck.
-// Kept under promptDeleteOriginalDevicePhotos' hang report so a re-test that
-// ends in a refusal doesn't also log itself as a hang.
-static const NSTimeInterval kInatGateRetestTimeoutSeconds = 3;
-// A stuck library shouldn't be poked once per write; a transaction issued at a
-// wedged photolibraryd is the one thing known to make the wedge worse.
-static const NSTimeInterval kInatGateRetestMinIntervalSeconds = 60;
-static BOOL inatGateRetestInFlight = NO;
-static NSDate *inatGateRetestLastFinishedAt = nil;
-
-// Whether it's worth asking the library directly instead of refusing on the
-// strength of a callback that stopped coming.
-static BOOL inatGateIsWorthRetesting( void )
-{
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    if ( !inatOutstandingPhotoWriteLabel ) { return NO; }
-    if ( inatGateRetestInFlight ) { return NO; }
-    if ( !inatOutstandingPhotoWriteStartedAt ) { return NO; }
-    if ( [[NSDate date] timeIntervalSinceDate:inatOutstandingPhotoWriteStartedAt]
-        < kInatGateRetestAfterSeconds ) {
-      return NO;
-    }
-    if ( inatGateRetestLastFinishedAt
-        && [[NSDate date] timeIntervalSinceDate:inatGateRetestLastFinishedAt]
-            < kInatGateRetestMinIntervalSeconds ) {
-      return NO;
-    }
-    inatGateRetestInFlight = YES;
-    return YES;
-  }
-}
-
-// Answers whether the library is free to write to: nil to go ahead, otherwise
-// the reason this write was refused, in words JS can pass on. Called on the
-// main queue and answers there.
-//
-// The gate used to be a latch. Nothing ever reopened it but a callback from the
-// very write that shut it, so a deletion whose completion handler never fired
-// refused every Photos write for the rest of the process — the Sep 5 app log
-// has a one-asset deletion, issued 40ms before an ErrorBoundary reload tore the
-// UI out from under its confirmation, shutting the gate for 8.8 hours: seven
-// location writes and a 370-photo cleanup refused in milliseconds, with the
-// library never asked once whether it was still stuck. It wasn't, as the writes
-// straight after the next launch show. So once the outstanding write is past
-// that point — JS has abandoned it, and only the library's own state is still
-// in question — put a no-op transaction to PhotoKit and let the answer decide.
-static void inatWhenClearToWrite( void ( ^answer )( NSString *refusal ) )
-{
-  NSString *busy = inatOutstandingPhotoWrite( );
-  if ( !busy ) {
-    answer( nil );
-    return;
-  }
-  if ( !inatGateIsWorthRetesting( ) ) {
-    answer( busy );
-    return;
-  }
-
-  // Only this write may reopen the gate. If a newer one began while the probe
-  // was out, inatPhotoWriteEnded leaves that one's gate alone.
-  NSUInteger stuckGeneration;
-  @synchronized( inatPhotoWriteGateLock( ) ) {
-    stuckGeneration = inatPhotoWriteGeneration;
-  }
-
-  PHFetchOptions *options = [[PHFetchOptions alloc] init];
-  options.fetchLimit = 1;
-  PHAsset *probeAsset = [PHAsset fetchAssetsWithOptions:options].firstObject;
-  if ( !probeAsset ) {
-    @synchronized( inatPhotoWriteGateLock( ) ) { inatGateRetestInFlight = NO; }
-    answer( busy );
-    return;
-  }
-
-  __block BOOL answered = NO;
-  void ( ^finishRetest )( NSString * ) = ^( NSString *refusal ) {
-    if ( answered ) { return; }
-    answered = YES;
-    @synchronized( inatPhotoWriteGateLock( ) ) {
-      inatGateRetestInFlight = NO;
-      inatGateRetestLastFinishedAt = [NSDate date];
-    }
-    answer( refusal );
-  };
-
-  NSDate *probeStartedAt = [NSDate date];
-  // Its own value written back: a transaction that changes nothing and asks the
-  // user for nothing, so all it can measure is whether PhotoKit still answers.
-  [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-    PHAssetChangeRequest *request =
-      [PHAssetChangeRequest changeRequestForAsset:probeAsset];
-    request.favorite = probeAsset.isFavorite;
-  } completionHandler:^( BOOL success, NSError *error ) {
-    // Answering at all is the result. A no-op transaction that comes back
-    // rejected still came back, which is what the gate is shut over.
-    inatPhotoWriteEnded( stuckGeneration );
-    dispatch_async( dispatch_get_main_queue(), ^{ finishRetest( nil ); } );
-  }];
-
-  dispatch_after(
-    dispatch_time( DISPATCH_TIME_NOW,
-      ( int64_t )( kInatGateRetestTimeoutSeconds * NSEC_PER_SEC ) ),
-    dispatch_get_main_queue(),
-    ^{
-      finishRetest( [NSString stringWithFormat:
-        @"%@; a no-op transaction issued %.0fs in went unanswered too",
-        busy, [[NSDate date] timeIntervalSinceDate:probeStartedAt]] );
-    } );
 }
 
 @implementation ImageCropper
@@ -869,10 +680,8 @@ static CGImageRef downscaledImage( CGImageRef image, CGFloat maxPixel )
 
 // Defined further down, with the thumbnail encode they were written for.
 static BOOL     jpegDataIsDecodable( NSData *data );
-static BOOL     jpegDataIsBlack( NSData *data );
-static CGFloat  jpegDataMeanLevel( NSData *data );
 static UIImage *rasterizedImage( UIImage *image );
-static UIImage *drawnOverSentinel(
+static UIImage *drawnImage(
   UIImage *image, size_t width, size_t height, CGRect drawRect );
 
 // ─── Raw decodes ──────────────────────────────────────────────────────────────
@@ -906,19 +715,14 @@ static BOOL isHeifFile( NSString *path )
     || [uti conformsToType:UTTypeHEIC] || [uti conformsToType:UTTypeHEIF];
 }
 
-// iOS's raw decoder fails intermittently -- it draws nothing, or a frame of
-// solid black, for the embedded preview as well as the photo -- and the same
-// file decodes fine moments later, which is why re-cropping a black photo fixed
-// it. The cropper, its preload and the Group Photos grid each decode on their
-// own queue, so several 27MB CR3s were being decoded at once. Decode raws one
-// at a time, and try a failed one again.
+// iOS's raw decoder fails intermittently, and the same file decodes fine
+// moments later. The cropper, its preload and the Group Photos grid each decode
+// on their own queue, so several 27MB CR3s were being decoded at once. Decode
+// raws one at a time, and try one that gave no image again. A decode that gives
+// an image without drawing anything into it isn't detected.
 static const int        kRawDecodeAttempts     = 3;
 static const useconds_t kRawDecodeRetryDelayUs = 300 * 1000;
-// Anything else gets one more try. On Dec 5 the cropper refused 14 Canon JPEGs
-// in one minute with "Decode drew no pixels" (one draw took 4ms, so nothing
-// was decoded at all), with 1-2GB still free, and showed "This photo could not
-// be opened" for each, while the same bulk crop prepared hundreds of others.
-// The retry only runs where the first try already failed.
+// Anything else gets one more try.
 static const int        kDecodeAttempts        = 2;
 
 // Waiting for memory before each try didn't help: on Oct 22 a decode refused
@@ -960,11 +764,8 @@ static NSLock *rawDecodeLock( void )
 
 // Runs attempt until it returns YES -- up to kDecodeAttempts tries for anything
 // but a raw, which gets up to kRawDecodeAttempts, each holding the raw decode
-// lock. Returns how many tries it took. When passed, attemptMs gets how long
-// each one ran, and attemptFreeMB the memory it started with.
-static int withRawDecodeRetries(
-  NSString *path, NSMutableArray<NSNumber *> *attemptMs,
-  NSMutableArray<NSNumber *> *attemptFreeMB, BOOL ( ^attempt )( void ) )
+// lock. Returns how many tries it took.
+static int withRawDecodeRetries( NSString *path, BOOL ( ^attempt )( void ) )
 {
   BOOL raw      = isCameraRawFile( path );
   int  attempts = 0;
@@ -972,185 +773,13 @@ static int withRawDecodeRetries(
   while ( !done && attempts < ( raw ? kRawDecodeAttempts : kDecodeAttempts ) ) {
     if ( attempts > 0 ) usleep( kRawDecodeRetryDelayUs );
     attempts += 1;
-    if ( raw ) {
-      [rawDecodeLock( ) lock];
-      [attemptFreeMB addObject:@( freeMB( ) )];
-    }
-    NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
+    if ( raw ) [rawDecodeLock( ) lock];
     @autoreleasepool {
       done = attempt( );
     }
-    [attemptMs addObject:@( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) )];
     if ( raw ) [rawDecodeLock( ) unlock];
   }
   return attempts;
-}
-
-static size_t primaryImageIndex( CGImageSourceRef src );
-
-// Messages iOS's own image frameworks logged in this process since `since`.
-// The raw decoder refuses without returning an error, so whatever it logged
-// on the way out is the only account of why.
-static NSArray<NSString *> *imageFrameworkLogSince( NSDate *since )
-{
-  NSError    *error = nil;
-  OSLogStore *store = [OSLogStore storeWithScope:OSLogStoreCurrentProcessIdentifier error:&error];
-  if ( !store ) return @[[NSString stringWithFormat:@"no log store: %@", error.localizedDescription]];
-  OSLogEnumerator *entries = [store entriesEnumeratorWithOptions:0
-                                                        position:[store positionWithDate:since]
-                                                       predicate:nil
-                                                           error:&error];
-  if ( !entries ) return @[[NSString stringWithFormat:@"no log entries: %@", error.localizedDescription]];
-  NSRegularExpression *frameworks = [NSRegularExpression
-    regularExpressionWithPattern:@"ImageIO|RawCamera|CoreImage|JPEG|Metal|AGX|IOSurface|CoreGraphics|CMPhoto|VideoToolbox"
-                         options:NSRegularExpressionCaseInsensitive error:nil];
-  NSMutableArray<NSString *> *lines = [NSMutableArray array];
-  for ( OSLogEntry *entry in entries ) {
-    if ( ![entry isKindOfClass:[OSLogEntryLog class]] ) continue;
-    OSLogEntryLog *log = (OSLogEntryLog *)entry;
-    NSString *who = [NSString stringWithFormat:@"%@ %@ %@",
-      log.sender ?: @"", log.subsystem ?: @"", log.category ?: @""];
-    if ( ![frameworks firstMatchInString:who options:0 range:NSMakeRange( 0, who.length )] ) continue;
-    NSString *line = [NSString stringWithFormat:@"%@/%@: %@",
-      log.sender, log.category, log.composedMessage];
-    [lines addObject:line.length > 300 ? [line substringToIndex:300] : line];
-    if ( lines.count > 40 ) [lines removeObjectAtIndex:0];
-  }
-  return lines;
-}
-
-// The same file decoded straight through ImageIO, without UIImage: "null" is
-// ImageIO refusing to create the image at all, "blank" an image that came back
-// and drew nothing.
-static NSDictionary *imageIOProbe( NSString *path )
-{
-  NSTimeInterval   started = [NSDate timeIntervalSinceReferenceDate];
-  CGImageSourceRef src     =
-    CGImageSourceCreateWithURL( (__bridge CFURLRef)[NSURL fileURLWithPath:path], nil );
-  if ( !src ) return @{ @"result": @"no source" };
-  CGImageRef cg = CGImageSourceCreateImageAtIndex( src, primaryImageIndex( src ),
-    (__bridge CFDictionaryRef)@{ (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES } );
-  NSString *result = @"null";
-  if ( cg ) {
-    result = drawnOverSentinel( [UIImage imageWithCGImage:cg], 256, 256, CGRectMake( 0, 0, 256, 256 ) )
-      ? @"drew"
-      : @"blank";
-    CGImageRelease( cg );
-  }
-  CFRelease( src );
-  return @{
-    @"result": result,
-    @"ms":     @( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) ),
-  };
-}
-
-// The same file through Core Image's raw pipeline, small. If this draws while
-// ImageIO refuses, the refusal is ImageIO's; if it fails too, it is the raw
-// engine underneath both.
-static NSDictionary *coreImageRawProbe( NSString *path )
-{
-  NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
-  CIRAWFilter   *raw     = [CIRAWFilter filterWithImageURL:[NSURL fileURLWithPath:path]];
-  NSString      *result  = @"no filter";
-  if ( raw ) {
-    raw.scaleFactor = 0.1;
-    CIImage *image = raw.outputImage;
-    result = @"no output";
-    if ( image && !CGRectIsEmpty( image.extent ) ) {
-      CGImageRef cg = [[CIContext contextWithOptions:nil] createCGImage:image fromRect:image.extent];
-      result = cg ? @"drew" : @"render failed";
-      if ( cg ) CGImageRelease( cg );
-    }
-  }
-  return @{
-    @"result": result,
-    @"ms":     @( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) ),
-  };
-}
-
-// What is on disk: its size, the type and pixel size its header declares, and
-// whether a JPEG ends in its end-of-image marker -- a copy still being written,
-// or one cut short, is a whole header in front of missing pixels.
-static NSDictionary *imageFileIntegrity( NSString *path )
-{
-  NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  d[@"bytes"] = @( [[[NSFileManager defaultManager]
-    attributesOfItemAtPath:path error:nil] fileSize] );
-  CGImageSourceRef src =
-    CGImageSourceCreateWithURL( (__bridge CFURLRef)[NSURL fileURLWithPath:path], nil );
-  if ( src ) {
-    NSString *type = (__bridge NSString *)CGImageSourceGetType( src );
-    if ( type ) d[@"type"] = type;
-    d[@"status"] = @( CGImageSourceGetStatus( src ) );
-    NSDictionary *props =
-      CFBridgingRelease( CGImageSourceCopyPropertiesAtIndex( src, 0, NULL ) );
-    id w = props[(__bridge NSString *)kCGImagePropertyPixelWidth];
-    id h = props[(__bridge NSString *)kCGImagePropertyPixelHeight];
-    if ( w && h ) d[@"declared"] = [NSString stringWithFormat:@"%@x%@", w, h];
-    CFRelease( src );
-  }
-  NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
-  if ( handle ) {
-    unsigned long long end = [handle seekToEndOfFile];
-    if ( end >= 2 ) {
-      [handle seekToFileOffset:end - 2];
-      NSData *tail = [handle readDataOfLength:2];
-      const uint8_t *b = tail.bytes;
-      if ( tail.length == 2 ) d[@"jpegEOI"] = @( b[0] == 0xFF && b[1] == 0xD9 );
-    }
-    [handle closeFile];
-  }
-  return d;
-}
-
-// What the process looked like when a decode drew nothing: how long each
-// attempt ran (a refusal returns in tens of ms, a demosaic that ran takes on
-// the order of a second), the memory each started with, and the footprint now
-// and at its peak. GPU, thermal, low-power and ImageIO status were dropped
-// after the Oct 17 failures showed the same values every time. Then, under the
-// raw decode lock while the refusal is likely still in effect, the file again
-// through ImageIO directly and through Core Image, the GPU memory this process
-// holds, and what the image frameworks logged since the first attempt.
-static NSDictionary *rawDecodeFailureDiagnostics(
-  NSString *path, NSDate *since,
-  NSArray<NSNumber *> *attemptMs, NSArray<NSNumber *> *attemptFreeMB )
-{
-  NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  d[@"attemptMs"]     = attemptMs ?: @[];
-  d[@"attemptFreeMB"] = attemptFreeMB ?: @[];
-  d[@"freeMB"]        = @( freeMB( ) );
-  task_vm_info_data_t    vm;
-  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-  if ( task_info( mach_task_self( ), TASK_VM_INFO, (task_info_t)&vm, &count ) == KERN_SUCCESS ) {
-    d[@"footprintMB"]     = @( vm.phys_footprint >> 20 );
-    d[@"footprintPeakMB"] = @( vm.ledger_phys_footprint_peak >> 20 );
-  }
-  if ( !isCameraRawFile( path ) ) {
-    // Nothing said why a JPEG or HEIC drew nothing: whether the file is whole,
-    // whether ImageIO alone can draw it, and what the image frameworks logged.
-    d[@"file"] = imageFileIntegrity( path );
-    @autoreleasepool {
-      d[@"imageIO"]      = imageIOProbe( path );
-      d[@"frameworkLog"] = imageFrameworkLogSince( since );
-    }
-    return d;
-  }
-  [rawDecodeLock( ) lock];
-  @autoreleasepool {
-    d[@"imageIO"]   = imageIOProbe( path );
-    d[@"coreImage"] = coreImageRawProbe( path );
-    id<MTLDevice> gpu = MTLCreateSystemDefaultDevice( );
-    d[@"gpuAllocatedMB"] = @( gpu.currentAllocatedSize >> 20 );
-    d[@"frameworkLog"]   = imageFrameworkLogSince( since );
-  }
-  [rawDecodeLock( ) unlock];
-  return d;
-}
-
-static NSError *diagnosticsError( NSDictionary *diagnostics )
-{
-  return [NSError errorWithDomain:@"ImageCropper" code:1
-                         userInfo:@{ @"diagnostics": diagnostics }];
 }
 
 static NSData *encodedJpegWithMetadata( CGImageRef imageRef, NSDictionary *metadata )
@@ -1180,21 +809,14 @@ static NSData *jpegDataFromCroppedImage(
   metadata[(NSString *)kCGImageDestinationLossyCompressionQuality] = @( 1.0 );
 
   NSData *data = encodedJpegWithMetadata( croppedRef, metadata );
-  if ( jpegDataIsDecodable( data ) && !jpegDataIsBlack( data ) ) return data;
+  if ( jpegDataIsDecodable( data ) ) return data;
 
   // A CGImage whose pixels never materialized -- a lazy decode of the original
   // that turned into a no-op -- still encodes: ImageIO writes the container and
   // the metadata copied from the source and finalizes, so the result is a file
-  // of a few kilobytes that no decoder can open, or one that opens as a frame
-  // of solid black. Neither is the photo, and this data is written over the
-  // photo it replaces (a crop replaces what the grid shows; a chromatic
-  // aberration correction replaces the imported file), which is what left a
-  // photo showing as a black square or a leaf placeholder everywhere it
-  // appeared from then on -- in the picker, in the cropper, in Group Photos --
-  // and what made the upload resizer fail on it with "Error decoding image
-  // data". Rasterizing draws over a colour no photograph is uniformly made of,
-  // which forces the decode to happen now and tells a photo that really is
-  // black from a draw that put nothing there.
+  // of a few kilobytes that no decoder can open. This data is written over the
+  // photo it replaces, which made the upload resizer fail on it with "Error
+  // decoding image data". Rasterizing forces the decode to happen now.
   UIImage *rasterized = rasterizedImage( [UIImage imageWithCGImage:croppedRef] );
   if ( !rasterized.CGImage ) return nil;
   // Rasterizing caps its longest side, so the dimensions can come back smaller
@@ -1203,9 +825,7 @@ static NSData *jpegDataFromCroppedImage(
     (NSInteger)CGImageGetWidth( rasterized.CGImage ),
     (NSInteger)CGImageGetHeight( rasterized.CGImage ) );
   data = encodedJpegWithMetadata( rasterized.CGImage, metadata );
-  // Still black once really drawn: a raw decode that drew black pixels rather
-  // than none, which the sentinel can't catch. Not the photo either.
-  return jpegDataIsDecodable( data ) && !jpegDataIsBlack( data ) ? data : nil;
+  return jpegDataIsDecodable( data ) ? data : nil;
 }
 
 // An 8-bit copy of image with exposure gain k applied (exposureFilteredImage),
@@ -1243,9 +863,7 @@ static NSData *croppedJpegData( UIImage *image, CGRect cropRect, NSDictionary *s
     // the crop-sized region: drawInRect applies the orientation, and offsetting
     // the full image by -origin lands the wanted region in the small context.
     // Integer offsets at 1:1 scale, so the pixels match a full redraw + crop.
-    // Over the sentinel colour, so a decode that put no pixels there comes
-    // back nil and this crop is refused rather than written as a black frame.
-    UIImage *croppedImage = drawnOverSentinel(
+    UIImage *croppedImage = drawnImage(
       image,
       (size_t)cropRect.size.width,
       (size_t)cropRect.size.height,
@@ -1259,8 +877,6 @@ static NSData *croppedJpegData( UIImage *image, CGRect cropRect, NSDictionary *s
     croppedRef = scaled;
   }
   if ( croppedRef && brightness != 1.0f ) {
-    // A lazy decode that put no pixels there draws as black here, which the
-    // encode below refuses like any other black frame.
     CGImageRef adjusted = brightenedImage( croppedRef, brightness );
     CGImageRelease( croppedRef );
     croppedRef = adjusted;
@@ -1405,11 +1021,7 @@ RCT_EXPORT_METHOD( cropImage
                                   [width integerValue],   [height integerValue] );
     __block UIImage  *image        = nil;
     __block NSData   *data         = nil;
-    NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
-    NSDate *decodeStarted = [NSDate date];
-    int attempts = withRawDecodeRetries(
-      input, attemptMs, attemptFreeMB, ^BOOL {
+    int attempts = withRawDecodeRetries( input, ^BOOL {
     image = [UIImage imageWithContentsOfFile:input];
     if ( !image ) return YES;
     data = croppedJpegData( image, cropRect, srcMeta, [brightness floatValue],
@@ -1444,9 +1056,7 @@ RCT_EXPORT_METHOD( cropImage
         ( long )orientation,
         cropRect.origin.x, cropRect.origin.y,
         cropRect.size.width, cropRect.size.height, attempts,
-        os_proc_available_memory( ) >> 20],
-        diagnosticsError(
-          rawDecodeFailureDiagnostics( input, decodeStarted, attemptMs, attemptFreeMB ) ) );
+        os_proc_available_memory( ) >> 20], nil );
       return;
     }
 
@@ -1461,11 +1071,7 @@ RCT_EXPORT_METHOD( cropImage
       return;
     }
     resolve( @{
-      @"path":          output,
-      @"outputLevel":   @( jpegDataMeanLevel( data ) ),
-      @"attempts":      @( attempts ),
-      @"attemptMs":     attemptMs,
-      @"attemptFreeMB": attemptFreeMB,
+      @"path": output,
     } );
   } );
 }
@@ -1691,12 +1297,6 @@ RCT_EXPORT_METHOD( updateAssetLocation
       ? [phUri substringFromIndex:5]
       : phUri;
 
-    inatWhenClearToWrite( ^( NSString *busy ) {
-    if ( busy ) {
-      reject( @"PHOTOS_LIBRARY_BUSY", busy, nil );
-      return;
-    }
-
     PHFetchResult<PHAsset *> *result =
       [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier] options:nil];
     PHAsset *asset = result.firstObject;
@@ -1714,12 +1314,10 @@ RCT_EXPORT_METHOD( updateAssetLocation
                                                        longitude:[longitude doubleValue]];
 
     void ( ^doUpdate )( void ) = ^{
-      NSUInteger writeToken = inatPhotoWriteBegan( @"updateAssetLocation(1)" );
       [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
         PHAssetChangeRequest *changeRequest = [PHAssetChangeRequest changeRequestForAsset:asset];
         changeRequest.location = location;
       } completionHandler:^( BOOL success, NSError *error ) {
-        inatPhotoWriteEnded( writeToken );
         if ( success ) {
           resolve( @YES );
         } else {
@@ -1737,7 +1335,6 @@ RCT_EXPORT_METHOD( updateAssetLocation
     } else {
       doUpdate();
     }
-    } );
   } );
 }
 
@@ -1752,12 +1349,6 @@ RCT_EXPORT_METHOD( updateAssetLocations
                   : ( RCTPromiseRejectBlock )reject )
 {
   dispatch_async( dispatch_get_main_queue(), ^{
-    inatWhenClearToWrite( ^( NSString *busy ) {
-    if ( busy ) {
-      reject( @"PHOTOS_LIBRARY_BUSY", busy, nil );
-      return;
-    }
-
     NSMutableArray<NSString *> *ids = [NSMutableArray array];
     for ( NSDictionary *update in updates ) {
       NSString *phUri = update[@"phUri"];
@@ -1805,9 +1396,6 @@ RCT_EXPORT_METHOD( updateAssetLocations
     }
 
     void ( ^doUpdate )( void ) = ^{
-      NSUInteger writeToken = inatPhotoWriteBegan(
-        [NSString stringWithFormat:@"updateAssetLocations(%lu)",
-          ( unsigned long )targets.count] );
       [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
         [targets enumerateObjectsUsingBlock:^( PHAsset *asset, NSUInteger idx, BOOL *stop ) {
           PHAssetChangeRequest *changeRequest =
@@ -1815,7 +1403,6 @@ RCT_EXPORT_METHOD( updateAssetLocations
           changeRequest.location = locations[idx];
         }];
       } completionHandler:^( BOOL success, NSError *error ) {
-        inatPhotoWriteEnded( writeToken );
         if ( success ) {
           resolve( @{ @"updated": @( targets.count ), @"requested": @( updates.count ) } );
         } else {
@@ -1833,7 +1420,6 @@ RCT_EXPORT_METHOD( updateAssetLocations
     } else {
       doUpdate();
     }
-    } );
   } );
 }
 
@@ -1857,12 +1443,6 @@ RCT_EXPORT_METHOD( addAssetsToAlbum
                   : ( RCTPromiseRejectBlock )reject )
 {
   dispatch_async( dispatch_get_main_queue(), ^{
-    inatWhenClearToWrite( ^( NSString *busy ) {
-    if ( busy ) {
-      reject( @"PHOTOS_LIBRARY_BUSY", busy, nil );
-      return;
-    }
-
     NSMutableArray<NSString *> *ids = [NSMutableArray array];
     for ( NSString *u in ( phUris ?: @[] ) ) {
       [ids addObject:( [u hasPrefix:@"ph://"] ? [u substringFromIndex:5] : u )];
@@ -1916,8 +1496,6 @@ RCT_EXPORT_METHOD( addAssetsToAlbum
     }
     if ( albums.count == 0 ) { toAddCount = fetched.count; alreadyIn = 0; }
 
-    NSUInteger writeToken = inatPhotoWriteBegan(
-      [NSString stringWithFormat:@"addAssetsToAlbum(%lu)", ( unsigned long )toAddCount] );
     NSDate *startedAt = [NSDate date];
     [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
       if ( albums.count == 0 ) {
@@ -1930,7 +1508,6 @@ RCT_EXPORT_METHOD( addAssetsToAlbum
           addAssets:missing[idx]];
       }];
     } completionHandler:^( BOOL success, NSError *error ) {
-      inatPhotoWriteEnded( writeToken );
       NSInteger ms = ( NSInteger )( [[NSDate date] timeIntervalSinceDate:startedAt] * 1000 );
       if ( success ) {
         // Read back, rather than report what was asked for: success has been
@@ -1964,7 +1541,6 @@ RCT_EXPORT_METHOD( addAssetsToAlbum
           error );
       }
     }];
-    } );
   } );
 }
 
@@ -1978,12 +1554,6 @@ RCT_EXPORT_METHOD( removeAssetsFromAlbum
                   : ( RCTPromiseRejectBlock )reject )
 {
   dispatch_async( dispatch_get_main_queue(), ^{
-    inatWhenClearToWrite( ^( NSString *busy ) {
-    if ( busy ) {
-      reject( @"PHOTOS_LIBRARY_BUSY", busy, nil );
-      return;
-    }
-
     NSMutableSet<NSString *> *ids = [NSMutableSet set];
     for ( NSString *u in ( phUris ?: @[] ) ) {
       [ids addObject:( [u hasPrefix:@"ph://"] ? [u substringFromIndex:5] : u )];
@@ -2014,15 +1584,12 @@ RCT_EXPORT_METHOD( removeAssetsFromAlbum
       return;
     }
 
-    NSUInteger writeToken = inatPhotoWriteBegan(
-      [NSString stringWithFormat:@"removeAssetsFromAlbum(%lu)", ( unsigned long )removeCount] );
     [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
       [targets enumerateObjectsUsingBlock:^( PHAssetCollection *album, NSUInteger idx, BOOL *stop ) {
         [[PHAssetCollectionChangeRequest changeRequestForAssetCollection:album]
           removeAssets:present[idx]];
       }];
     } completionHandler:^( BOOL success, NSError *error ) {
-      inatPhotoWriteEnded( writeToken );
       if ( success ) {
         resolve( @{ @"removed": @( removeCount ), @"requested": @( ids.count ) } );
       } else {
@@ -2032,7 +1599,6 @@ RCT_EXPORT_METHOD( removeAssetsFromAlbum
           error );
       }
     }];
-    } );
   } );
 }
 
@@ -2091,9 +1657,6 @@ static UIImage *clampToMaxPixel( UIImage *image, CGFloat maxPixel )
     [image drawInRect:CGRectMake( 0, 0, newSize.width, newSize.height )];
   }];
 }
-
-// Defined with the other silent-failure counters, further down.
-static void notePreviewServed( CGSize declared, CGSize produced, CGFloat maxPixel );
 
 // EXIF orientation of an image source, as a UIImageOrientation.
 // CGImageSourceCreateImageAtIndex hands back the pixels exactly as they are
@@ -2193,13 +1756,6 @@ static UIImage *downscaledImageAtPath(
   // Copied, not borrowed: the source is released before these are used below.
   NSString *sourceType = [(__bridge NSString *)CGImageSourceGetType( src ) copy];
   size_t    imageCount = CGImageSourceGetCount( src );
-  // Read before the source is released, so whatever comes back can be compared
-  // against the size the file says its photo is.
-  CGSize    declared   = declaredImageSize( src, primaryImageIndex( src ) );
-
-  CGSize ( ^pixelSize )( UIImage * ) = ^( UIImage *img ) {
-    return CGSizeMake( img.size.width * img.scale, img.size.height * img.scale );
-  };
 
   if ( maxPixel >= kFileHighQualityMinPixel ) {
     // Decode now rather than on first draw. Without this the CGImage that
@@ -2223,8 +1779,7 @@ static UIImage *downscaledImageAtPath(
     // to ignore, so draw the image here to actually materialize its pixels --
     // and do it while the image source is still alive, since releasing it
     // while the decode was still deferred is what left that decode with no
-    // source. rasterizedImage returns nil when the draw put nothing there,
-    // rather than the frame of solid black it would otherwise encode.
+    // source.
     UIImage *decoded = image
       ? rasterizedImage( image )
       : nil;
@@ -2237,7 +1792,6 @@ static UIImage *downscaledImageAtPath(
       }
       return nil;
     }
-    notePreviewServed( declared, pixelSize( decoded ), maxPixel );
     return clampToMaxPixel( decoded, maxPixel );
   }
 
@@ -2248,7 +1802,6 @@ static UIImage *downscaledImageAtPath(
       @"thumbnail decode produced no image (type=%@, images=%zu)",
       sourceType ?: @"unknown", imageCount];
   }
-  if ( image ) notePreviewServed( declared, pixelSize( image ), maxPixel );
   return image;
 }
 
@@ -2323,191 +1876,31 @@ static BOOL jpegDataIsDecodable( NSData *data )
   return decoded != nil && decoded.size.width > 0 && decoded.size.height > 0;
 }
 
-// Longest side the encoded thumbnail is decoded back down to for the check
-// below. ImageIO downsamples a JPEG through its DCT rather than decoding it
-// whole, so this costs a fraction of the encode that produced the data, and at
-// this size any real subject still leaves pixels that aren't black.
-static const size_t kBlackProbePixel = 32;
-
-// Highest channel value still counted as black. A buffer that was cleared and
-// never drawn over encodes as exact zeros; JPEG quantization and chroma
-// subsampling move that by a hair, not by this much.
-static const uint8_t kBlackProbeThreshold = 6;
-
-// Whether encoded JPEG data holds nothing but black pixels. Decodable is not
-// the same as a picture of the photo: encoding a UIImage whose CGImage decodes
-// lazily can hand back the decoder's own cleared buffer when that decode turns
-// into a no-op, and that is a perfectly openable JPEG of the right dimensions
-// that is entirely black -- which jpegDataIsDecodable cannot tell from a
-// photograph of the night sky. Cached on disk under the photo's key and served
-// to every cell from then on, that file is what left Group Photos cells stuck
-// as black squares with no load error anywhere to explain them.
-// Mean and brightest channel levels of image, drawn into a width x height probe.
-static BOOL cgImageLevels(
-  CGImageRef image, size_t width, size_t height, CGFloat *meanOut, uint8_t *maxOut )
-{
-  if ( !image || width == 0 || height == 0 ) return NO;
-  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB( );
-  // Same layout as the rasterization buffer: no alpha, so every pixel is the
-  // four bytes stepped through below.
-  CGContextRef ctx = CGBitmapContextCreate(
-    NULL, width, height, 8, 0, space,
-    kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little
-  );
-  CGColorSpaceRelease( space );
-  if ( !ctx ) return NO;
-  CGContextDrawImage( ctx, CGRectMake( 0, 0, width, height ), image );
-
-  const uint8_t *pixels      = CGBitmapContextGetData( ctx );
-  size_t         bytesPerRow = CGBitmapContextGetBytesPerRow( ctx );
-  if ( !pixels ) { CGContextRelease( ctx ); return NO; }
-  double  sum      = 0;
-  uint8_t maxLevel = 0;
-  for ( size_t y = 0; y < height; y += 1 ) {
-    const uint8_t *row = pixels + ( y * bytesPerRow );
-    for ( size_t x = 0; x < width; x += 1 ) {
-      // BGRX in memory: the colour channels are bytes 0-2.
-      const uint8_t *px = row + ( x * 4 );
-      sum += px[0] + px[1] + px[2];
-      maxLevel = MAX( maxLevel, MAX( px[0], MAX( px[1], px[2] ) ) );
-    }
-  }
-  CGContextRelease( ctx );
-  if ( meanOut ) *meanOut = sum / ( (double)width * height * 3 );
-  if ( maxOut )  *maxOut  = maxLevel;
-  return YES;
-}
-
-// Mean channel level (0-255) of encoded JPEG data, and its brightest channel
-// value, read off the same small probe decode. NO when the data won't decode.
-static BOOL jpegDataLevels( NSData *data, CGFloat *meanOut, uint8_t *maxOut )
-{
-  if ( data.length == 0 ) return NO;
-  CGImageSourceRef source = CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL );
-  if ( !source ) return NO;
-  NSDictionary *opts = @{
-    (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-    (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:          @( kBlackProbePixel ),
-  };
-  CGImageRef probe =
-    CGImageSourceCreateThumbnailAtIndex( source, 0, (__bridge CFDictionaryRef)opts );
-  CFRelease( source );
-  if ( !probe ) return NO;
-  BOOL ok = cgImageLevels(
-    probe, CGImageGetWidth( probe ), CGImageGetHeight( probe ), meanOut, maxOut );
-  CGImageRelease( probe );
-  return ok;
-}
-
-// Mean level of a decoded image, read off a kBlackProbePixel probe of it, or
-// -1 when it has no bitmap to read.
-static CGFloat imageMeanLevel( UIImage *image )
-{
-  CGImageRef cg = image.CGImage;
-  if ( !cg ) return -1;
-  size_t  w       = CGImageGetWidth( cg );
-  size_t  h       = CGImageGetHeight( cg );
-  CGFloat longest = MAX( w, h );
-  if ( longest <= 0 ) return -1;
-  CGFloat scale = MIN( 1, kBlackProbePixel / longest );
-  CGFloat mean  = -1;
-  return cgImageLevels( cg, MAX( 1, (size_t)( w * scale ) ), MAX( 1, (size_t)( h * scale ) ),
-    &mean, NULL ) ? mean : -1;
-}
-
-static BOOL jpegDataIsBlack( NSData *data )
-{
-  uint8_t maxLevel = 0;
-  return jpegDataLevels( data, NULL, &maxLevel ) && maxLevel <= kBlackProbeThreshold;
-}
-
-// Mean level of encoded JPEG data, or -1 when it won't decode.
-static CGFloat jpegDataMeanLevel( NSData *data )
-{
-  CGFloat mean = -1;
-  return jpegDataLevels( data, &mean, NULL ) ? mean : -1;
-}
-
 // Longest side a rasterization is allowed to allocate a bitmap for. Well above
 // any camera photo, and four bytes a pixel at this size is already 256MB, so a
 // pathological source (a stitched panorama, say) can't take the app down.
 static const CGFloat kMaxRasterizePixel = 8192;
 
-// Colour the rasterization buffer is cleared to before the image is drawn
-// over it. A CGImage whose pixels never materialized -- a RAW original whose
-// demosaic failed -- draws as a no-op, and over the opaque buffer this used to
-// allocate (cleared to black) that produced a perfectly decodable, entirely
-// black JPEG. Nothing downstream could tell that from a photo of the night
-// sky, so it was written to the cache under the photo's key and handed to
-// every Group Photos cell that asked for it from then on, with no load error
-// anywhere to say why the cell was a black square. Clearing to a colour no
-// photograph is uniformly made of makes a no-op draw something we can detect.
-// Magenta reads the same forwards and backwards, so the check below doesn't
-// care whether the buffer's channel order is RGB or BGR.
-static const uint8_t kRasterizeSentinel[3] = { 255, 0, 255 };
-
-// Points sampled per axis when checking whether anything was drawn. A partial
-// draw isn't a thing the decoder does -- either the pixels exist or they don't
-// -- so this only has to be dense enough to not land entirely on a magenta
-// subject by chance.
-static const size_t kBlankProbeSteps = 32;
-
-static BOOL bitmapIsBlank(
-  const uint8_t *pixels,
-  size_t         width,
-  size_t         height,
-  size_t         bytesPerRow
-)
-{
-  size_t stepX = MAX( (size_t)1, width / kBlankProbeSteps );
-  size_t stepY = MAX( (size_t)1, height / kBlankProbeSteps );
-  for ( size_t y = 0; y < height; y += stepY ) {
-    const uint8_t *row = pixels + ( y * bytesPerRow );
-    for ( size_t x = 0; x < width; x += stepX ) {
-      const uint8_t *px = row + ( x * 4 );
-      if ( px[0] != kRasterizeSentinel[0]
-        || px[1] != kRasterizeSentinel[1]
-        || px[2] != kRasterizeSentinel[2] ) return NO;
-    }
-  }
-  return YES;
-}
-
 // Draws the image into a fresh opaque RGB bitmap of the given size, forcing any
 // deferred decode to happen now (and against the source data, which is still
 // around) rather than inside the JPEG encoder. drawRect is in the bitmap's own
 // coordinates, so a caller wanting one region of the image can offset the whole
-// frame rather than materialize it and crop. Returns nil if the draw put
-// nothing there, so a failed decode can't be mistaken for a black photograph.
-static UIImage *drawnOverSentinel( UIImage *image, size_t width, size_t height, CGRect drawRect )
+// frame rather than materialize it and crop.
+static UIImage *drawnImage( UIImage *image, size_t width, size_t height, CGRect drawRect )
 {
   if ( width < 1 || height < 1 ) return nil;
 
   // The image's own colour space rather than device RGB, which clipped every
   // wide-gamut photo to sRGB on the way through.
   CGColorSpaceRef space = drawingColorSpaceFor( image.CGImage );
-  // No alpha channel, so the JPEG encoder gets an opaque bitmap and every
-  // pixel is the four bytes bitmapIsBlank steps through.
+  // No alpha channel, so the JPEG encoder gets an opaque bitmap.
   CGContextRef ctx = CGBitmapContextCreate(
     NULL, width, height, 8, 0, space,
     kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little
   );
-  // The sentinel is given in the bitmap's own space, so it lands as exactly
-  // the bytes bitmapIsBlank looks for whatever that space is; a device RGB
-  // colour would be converted on the way in.
-  const CGFloat sentinel[4] = {
-    kRasterizeSentinel[0] / 255.0,
-    kRasterizeSentinel[1] / 255.0,
-    kRasterizeSentinel[2] / 255.0,
-    1,
-  };
-  CGColorRef fill = ctx ? CGColorCreate( space, sentinel ) : NULL;
   CGColorSpaceRelease( space );
   if ( !ctx ) return nil;
 
-  CGContextSetFillColorWithColor( ctx, fill );
-  CGColorRelease( fill );
-  CGContextFillRect( ctx, CGRectMake( 0, 0, width, height ) );
   // drawInRect: is what bakes the image's EXIF orientation in, and it expects
   // UIKit's top-left origin rather than the bitmap context's bottom-left one.
   CGContextTranslateCTM( ctx, 0, height );
@@ -2516,17 +1909,12 @@ static UIImage *drawnOverSentinel( UIImage *image, size_t width, size_t height, 
   [image drawInRect:drawRect];
   UIGraphicsPopContext( );
 
-  const uint8_t *pixels = CGBitmapContextGetData( ctx );
-  BOOL blank = pixels
-    && bitmapIsBlank( pixels, width, height, CGBitmapContextGetBytesPerRow( ctx ) );
-  CGImageRef cg = blank
-    ? NULL
-    : CGBitmapContextCreateImage( ctx );
+  CGImageRef cg = CGBitmapContextCreateImage( ctx );
   CGContextRelease( ctx );
   if ( !cg ) return nil;
-  UIImage *rasterized = [UIImage imageWithCGImage:cg];
+  UIImage *drawn = [UIImage imageWithCGImage:cg];
   CGImageRelease( cg );
-  return rasterized;
+  return drawn;
 }
 
 // The whole image, drawn at its own size (capped so a pathological source
@@ -2540,103 +1928,25 @@ static UIImage *rasterizedImage( UIImage *image )
     size = CGSizeMake( size.width * scale, size.height * scale );
   }
   if ( size.width < 1 || size.height < 1 ) return nil;
-  return drawnOverSentinel(
+  return drawnImage(
     image, (size_t)size.width, (size_t)size.height,
     CGRectMake( 0, 0, (size_t)size.width, (size_t)size.height ) );
 }
 
 // JPEG data for a thumbnail, or nil if this image can't be encoded into one a
-// decoder will open and find the photo in. A thumbnail that isn't the photo is
-// worse than no thumbnail at all: it is cached on disk under the photo's key
-// and served to every cell that asks for it from then on, so the photo it
-// stands for can never be drawn — an unopenable one left Group Photos cells
-// showing an invisible crop overlay whose pinch gesture appeared dead and whose
-// subject detection appeared never to return, and an openable but empty one
-// left them as plain black squares.
-// How many encodes came back as a frame of solid black, and how many of those
-// the rasterization below then recovered a real photo from. Neither is an
-// error -- an all-black JPEG opens perfectly well -- so without a count of
-// them nothing anywhere says this is happening. Read once per launch by
-// thumbnailDiagnostics.
-static NSUInteger gBlackEncodes = 0;
-static NSUInteger gBlackEncodesRecovered = 0;
-
-// Decodes that came back materially smaller than the pixel dimensions the file
-// declares for its own primary image -- ImageIO serving an embedded preview
-// instead of the photo. Nothing else can tell that from a photo which is
-// simply that small, since a decode never upscales and so looks correct either
-// way. gPreviewSample keeps the last one in the file's own numbers.
-static NSUInteger gPreviewsServed = 0;
-static NSString  *gPreviewSample  = nil;
-
-// Below this fraction of what the file says it holds, a decode is a different
-// (smaller) image rather than a downscale of the right one.
-static const CGFloat kPreviewServedRatio = 0.9;
-
-static void notePreviewServed( CGSize declared, CGSize produced, CGFloat maxPixel )
-{
-  CGFloat declaredLong = MAX( declared.width, declared.height );
-  CGFloat producedLong  = MAX( produced.width, produced.height );
-  // Only when we asked for at least what the file claims to hold: a smaller
-  // request is supposed to come back smaller.
-  CGFloat wanted = MIN( maxPixel, declaredLong );
-  if ( declaredLong <= 0 || producedLong <= 0 ) return;
-  if ( producedLong >= wanted * kPreviewServedRatio ) return;
-  gPreviewsServed += 1;
-  gPreviewSample = [NSString stringWithFormat:@"declared %.0fx%.0f produced %.0fx%.0f asked %.0f",
-    declared.width, declared.height, produced.width, produced.height, maxPixel];
-}
-
+// decoder will open. An unopenable thumbnail is worse than none: it is cached
+// on disk under the photo's key and served to every cell that asks for it from
+// then on. It left Group Photos cells showing an invisible crop overlay whose
+// pinch gesture appeared dead and whose subject detection never returned.
 static NSData *encodedThumbnailData( UIImage *image, NSString **reason )
 {
   NSData *data = UIImageJPEGRepresentation( image, 0.8 );
-  // An all-black encode is treated exactly like an unopenable one, because it
-  // has the same cause -- a decode that never produced any pixels -- and only
-  // the rasterization below can tell that apart from a black photograph: it
-  // draws over a colour no photograph is uniformly made of, so a photo that
-  // really is black comes back drawn and is encoded as normal, while a no-op
-  // draw comes back nil and this photo gets no cached thumbnail at all.
-  BOOL decodable = jpegDataIsDecodable( data );
-  BOOL black      = decodable && jpegDataIsBlack( data );
-  if ( decodable && !black ) return data;
-  if ( black ) gBlackEncodes += 1;
+  if ( jpegDataIsDecodable( data ) ) return data;
   UIImage *rasterized = rasterizedImage( image );
   data = rasterized ? UIImageJPEGRepresentation( rasterized, 0.8 ) : nil;
-  // Still black once really drawn is a raw decode that drew black pixels rather
-  // than none -- what the cropper drew, as its whole display, on Oct 4.
-  BOOL stillBlack = black && jpegDataIsDecodable( data ) && jpegDataIsBlack( data );
-  if ( jpegDataIsDecodable( data ) && !stillBlack ) {
-    if ( black ) gBlackEncodesRecovered += 1;
-    return data;
-  }
-  if ( reason ) {
-    *reason = stillBlack
-      ? @"Decode came back black"
-      : rasterized
-        ? @"Could not encode thumbnail"
-        : @"Thumbnail decode produced no pixels";
-  }
+  if ( jpegDataIsDecodable( data ) ) return data;
+  if ( reason ) *reason = @"Could not encode thumbnail";
   return nil;
-}
-
-// Counts of the silent failures above, reset as they are read, so one line per
-// launch can say whether thumbnails are being generated black -- a photo that
-// renders from its original and then turns black when the cell swaps to its
-// generated thumbnail looks like nothing at all from JS.
-RCT_EXPORT_METHOD( thumbnailDiagnostics
-                  : ( RCTPromiseResolveBlock )resolve rejecter
-                  : ( RCTPromiseRejectBlock )reject )
-{
-  resolve( @{
-    @"blackEncodes":          @( gBlackEncodes ),
-    @"blackEncodesRecovered": @( gBlackEncodesRecovered ),
-    @"previewsServed":        @( gPreviewsServed ),
-    @"previewSample":         gPreviewSample ?: @"",
-  } );
-  gBlackEncodes          = 0;
-  gBlackEncodesRecovered = 0;
-  gPreviewsServed        = 0;
-  gPreviewSample         = nil;
 }
 
 // Writes a downscaled JPEG thumbnail (maxPixel px on the longest side) of a
@@ -2761,7 +2071,7 @@ RCT_EXPORT_METHOD( createThumbnail
     __block NSString *encodeFailure = nil;
     __block UIImage  *image         = nil;
     __block NSData   *data          = nil;
-    int attempts = withRawDecodeRetries( input, nil, nil, ^BOOL {
+    int attempts = withRawDecodeRetries( input, ^BOOL {
       NSString *decodeFailure = nil;
       NSString *encodeError   = nil;
       image = downscaledImageAtPath( input, maxDim, &decodeFailure );
@@ -2904,8 +2214,8 @@ RCT_EXPORT_METHOD( prepareCropSource
     // are tuned to it, and what UIImage loads for them is the embedded preview.
     BOOL              raw           = isCameraRawFile( input );
     // A HEIC is drawn by the cropper as it is: the decode below only feeds
-    // detection and the darkness check, so it is drawn at detection size and
-    // no display file is encoded or written.
+    // detection, so it is drawn at detection size and no display file is
+    // encoded or written.
     BOOL              heif          = !raw && isHeifFile( input );
     // So is a JPEG, once its decode is known to be the picture UIImage loaded.
     // Its display file was a full-resolution re-encode at quality 0.8: a worse
@@ -2915,7 +2225,6 @@ RCT_EXPORT_METHOD( prepareCropSource
     BOOL              jpeg          = !raw && !heif
       && [imageFileType( input ) conformsToType:UTTypeJPEG];
     __block BOOL      drawsOriginal = heif;
-    __block CGFloat   originalLevel = -1;
     NSMutableDictionary *decodedInfo = [NSMutableDictionary dictionary];
     __block int       encodeMs      = 0;
     __block BOOL      loaded        = NO;
@@ -2924,11 +2233,7 @@ RCT_EXPORT_METHOD( prepareCropSource
     __block UIImage  *display       = nil;
     __block NSData   *data          = nil;
     __block NSString *encodeFailure = nil;
-    NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
-    NSDate *decodeStarted = [NSDate date];
-    int attempts = withRawDecodeRetries(
-      input, attemptMs, attemptFreeMB, ^BOOL {
+    int attempts = withRawDecodeRetries( input, ^BOOL {
     if ( !lockedAt ) lockedAt = [NSDate timeIntervalSinceReferenceDate];
     // Lazy: this reads the header, and the draw below is what reads the pixels.
     UIImage *image = [UIImage imageWithContentsOfFile:input];
@@ -2966,8 +2271,7 @@ RCT_EXPORT_METHOD( prepareCropSource
       convertMs = (int)( ( encodeStarted - convertStarted ) * 1000 );
     }
     if ( drawsOriginal ) {
-      originalLevel = display ? imageMeanLevel( display ) : -1;
-      encodeFailure = display ? nil : @"Decode drew no pixels";
+      encodeFailure = display ? nil : @"Could not draw image";
       return display != nil;
     }
     NSString *decodeEncodeFailure = nil;
@@ -2975,7 +2279,7 @@ RCT_EXPORT_METHOD( prepareCropSource
       ? encodedThumbnailData( display, &decodeEncodeFailure )
       : nil;
     encodeMs = (int)( ( [NSDate timeIntervalSinceReferenceDate] - encodeStarted ) * 1000 );
-    encodeFailure = display ? decodeEncodeFailure : @"Decode drew no pixels";
+    encodeFailure = display ? decodeEncodeFailure : @"Could not draw image";
     return data != nil;
     } );
     if ( !loaded ) {
@@ -2989,13 +2293,8 @@ RCT_EXPORT_METHOD( prepareCropSource
       return;
     }
     if ( !data && !( drawsOriginal && display ) ) {
-      NSMutableDictionary *diagnostics = [rawDecodeFailureDiagnostics(
-        input, decodeStarted, attemptMs, attemptFreeMB ) mutableCopy];
-      // Whether the eager decode came back, and what it decoded to: without it
-      // the lazy image was drawn instead.
-      diagnostics[@"decoded"] = decodedInfo;
       reject( @"PREPARE_FAILED", [NSString stringWithFormat:@"%@; attempts: %d",
-        encodeFailure ?: @"unknown", attempts], diagnosticsError( diagnostics ) );
+        encodeFailure ?: @"unknown", attempts], nil );
       return;
     }
     [[NSFileManager defaultManager]
@@ -3036,7 +2335,6 @@ RCT_EXPORT_METHOD( prepareCropSource
 
     // Free the full-resolution pixels and their JPEG as soon as they're on disk,
     // keeping only what detection needs, so the next raw decode has room.
-    CGFloat displayLevel = drawsOriginal ? originalLevel : jpegDataMeanLevel( data );
     data = nil;
     // Scaling the decoded bitmap already in hand, rather than reading the file
     // again at detection size: the bounds stay the ones the detector was tuned
@@ -3054,10 +2352,6 @@ RCT_EXPORT_METHOD( prepareCropSource
       @"width":      @( width ),
       @"height":     @( height ),
       @"bounds":     bounds ?: [NSNull null],
-      @"displayLevel":  @( displayLevel ),
-      @"attempts":      @( attempts ),
-      @"attemptMs":     attemptMs,
-      @"attemptFreeMB": attemptFreeMB,
       @"source":        source,
       @"stageMs": @{
         @"queue":  @( (int)( ( startedAt - calledAt ) * 1000 ) ),
@@ -3602,7 +2896,7 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
     if ( !convert ) { resolve( @{ @"converted": @NO } ); return; }
 
     __block NSData *data = nil;
-    withRawDecodeRetries( input, nil, nil, ^BOOL {
+    withRawDecodeRetries( input, ^BOOL {
       @autoreleasepool {
         CGImageSourceRef source = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
         if ( !source ) return NO;
@@ -3837,7 +3131,7 @@ RCT_EXPORT_METHOD( resizeForUpload
     __block NSData   *data      = nil;
     __block NSInteger outWidth  = 0;
     __block NSInteger outHeight = 0;
-    int attempts = withRawDecodeRetries( input, nil, nil, ^BOOL {
+    int attempts = withRawDecodeRetries( input, ^BOOL {
       @autoreleasepool {
         CGImageSourceRef source = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
         if ( !source ) return NO;
@@ -4396,9 +3690,7 @@ static NSURL *renderedPhotoEdit( NSString *input, NSDictionary *crop, NSNumber *
     // USB imports are often camera raws, whose decode needs the same lock and
     // retries cropImage gives it; a bare decode that came back empty refused
     // the save, which stopped the sweep at this photo on every run.
-    NSMutableArray<NSNumber *> *attemptMs     = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *attemptFreeMB = [NSMutableArray array];
-    attempts = withRawDecodeRetries( input, attemptMs, attemptFreeMB, ^BOOL {
+    attempts = withRawDecodeRetries( input, ^BOOL {
       @autoreleasepool {
         UIImage *image = [UIImage imageWithContentsOfFile:input];
         if ( !image ) return NO;
@@ -4469,41 +3761,32 @@ RCT_EXPORT_METHOD( saveCroppedAsset
     }
 
     dispatch_async( dispatch_get_main_queue(), ^{
-      inatWhenClearToWrite( ^( NSString *busy ) {
-        if ( busy ) {
-          [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
-          reject( @"PHOTOS_LIBRARY_BUSY", busy, nil );
-          return;
+      __block NSString *localId = nil;
+      __block NSError *copyError = nil;
+      [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+        PHAssetCreationRequest *request = [PHAssetCreationRequest creationRequestForAsset];
+        [request addResourceWithType:PHAssetResourceTypePhoto fileURL:inputURL options:nil];
+        PHContentEditingOutput *output = [[PHContentEditingOutput alloc]
+          initWithPlaceholderForCreatedAsset:request.placeholderForCreatedAsset];
+        output.adjustmentData = adjustmentData;
+        if ( [[NSFileManager defaultManager] copyItemAtURL:rendered
+                                                     toURL:output.renderedContentURL
+                                                     error:&copyError] ) {
+          request.contentEditingOutput = output;
         }
-        __block NSString *localId = nil;
-        __block NSError *copyError = nil;
-        NSUInteger writeToken = inatPhotoWriteBegan( @"saveCroppedAsset" );
-        [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-          PHAssetCreationRequest *request = [PHAssetCreationRequest creationRequestForAsset];
-          [request addResourceWithType:PHAssetResourceTypePhoto fileURL:inputURL options:nil];
-          PHContentEditingOutput *output = [[PHContentEditingOutput alloc]
-            initWithPlaceholderForCreatedAsset:request.placeholderForCreatedAsset];
-          output.adjustmentData = adjustmentData;
-          if ( [[NSFileManager defaultManager] copyItemAtURL:rendered
-                                                       toURL:output.renderedContentURL
-                                                       error:&copyError] ) {
-            request.contentEditingOutput = output;
-          }
-          localId = request.placeholderForCreatedAsset.localIdentifier;
-        } completionHandler:^( BOOL success, NSError *error ) {
-          inatPhotoWriteEnded( writeToken );
-          [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
-          if ( success && localId ) {
-            resolve( @{
-              @"uri": [@"ph://" stringByAppendingString:localId],
-              @"cropped": @( copyError == nil ),
-              @"losslessSkipped": losslessSkipped ?: [NSNull null],
-            } );
-          } else {
-            reject( @"SAVE_FAILED", error.localizedDescription ?: @"unknown", error );
-          }
-        }];
-      } );
+        localId = request.placeholderForCreatedAsset.localIdentifier;
+      } completionHandler:^( BOOL success, NSError *error ) {
+        [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
+        if ( success && localId ) {
+          resolve( @{
+            @"uri": [@"ph://" stringByAppendingString:localId],
+            @"cropped": @( copyError == nil ),
+            @"losslessSkipped": losslessSkipped ?: [NSNull null],
+          } );
+        } else {
+          reject( @"SAVE_FAILED", error.localizedDescription ?: @"unknown", error );
+        }
+      }];
     } );
   } );
 }
@@ -4609,27 +3892,19 @@ RCT_EXPORT_METHOD( editAsset
           fail( @"EDIT_FAILED", copyError.localizedDescription ?: @"Could not write edit", copyError );
           return;
         }
-        inatWhenClearToWrite( ^( NSString *busy ) {
-          if ( busy ) {
-            fail( @"PHOTOS_LIBRARY_BUSY", busy, nil );
+        [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+          [PHAssetChangeRequest changeRequestForAsset:asset].contentEditingOutput = output;
+        } completionHandler:^( BOOL success, NSError *error ) {
+          if ( success ) {
+            [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
+            resolve( nil );
             return;
           }
-          NSUInteger writeToken = inatPhotoWriteBegan( @"editAsset" );
-          [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-            [PHAssetChangeRequest changeRequestForAsset:asset].contentEditingOutput = output;
-          } completionHandler:^( BOOL success, NSError *error ) {
-            inatPhotoWriteEnded( writeToken );
-            if ( success ) {
-              [[NSFileManager defaultManager] removeItemAtURL:rendered error:nil];
-              resolve( nil );
-              return;
-            }
-            BOOL declined = [error.domain isEqualToString:PHPhotosErrorDomain]
-              && error.code == PHPhotosErrorUserCancelled;
-            fail( declined ? @"EDIT_DECLINED" : @"EDIT_FAILED",
-                  error.localizedDescription ?: @"unknown", error );
-          }];
-        } );
+          BOOL declined = [error.domain isEqualToString:PHPhotosErrorDomain]
+            && error.code == PHPhotosErrorUserCancelled;
+          fail( declined ? @"EDIT_DECLINED" : @"EDIT_FAILED",
+                error.localizedDescription ?: @"unknown", error );
+        }];
       };
 
       PHContentEditingInputRequestOptions *options =

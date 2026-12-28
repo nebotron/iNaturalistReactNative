@@ -99,11 +99,6 @@ export const invert = ( m: Affine ): Affine => {
   };
 };
 
-export const applyAffine = ( m: Affine, p: Point ): Point => ( {
-  x: m.a * p.x + m.c * p.y + m.e,
-  y: m.b * p.x + m.d * p.y + m.f,
-} );
-
 export const translation = ( x: number, y: number ): Affine => ( { ...IDENTITY, e: x, f: y } );
 
 const scaling = ( s: number ): Affine => ( { ...IDENTITY, a: s, d: s } );

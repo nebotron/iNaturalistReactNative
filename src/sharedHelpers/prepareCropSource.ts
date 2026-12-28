@@ -75,15 +75,8 @@ interface ImageCropperModule {
     width: number;
     height: number;
     bounds: DetectedBounds | null;
-    // Mean level (0-255) of the display file.
-    displayLevel: number;
-    // Decodes it took, and how long each ran; a raw that failed is tried again.
-    attempts: number;
-    attemptMs: number[];
     stageMs?: Record<string, number>;
     source?: PreparedSourceFile;
-    // A raw's free memory at each try.
-    attemptFreeMB?: number[];
   }>;
 }
 
@@ -120,29 +113,13 @@ const prepareCropSource = async (
       DISPLAY_MAX_PIXEL,
       displayPathFor( sourceUri ),
       !knownCrop,
-    ) ).catch( ( error: Error & { userInfo?: { diagnostics?: unknown } } ) => {
+    ) ).catch( ( error: Error ) => {
       logger.errorWithExtra( "crop_source_prepare_failed", {
         source: sourceUri,
         error: error?.message ?? String( error ),
-        // Why a decode drew nothing (see rawDecodeFailureDiagnostics).
-        diagnostics: error?.userInfo?.diagnostics,
       } );
       return null;
     } );
-    if ( prepared && (
-      prepared.displayLevel < 24
-      || prepared.attempts > 1
-    ) ) {
-      // The cropper is about to draw a near-black frame, or a raw needed
-      // another decode to come out at all.
-      logger.warnWithExtra( "crop_source_dark", {
-        source: sourceUri,
-        displayLevel: prepared.displayLevel,
-        attempts: prepared.attempts,
-        attemptMs: prepared.attemptMs,
-        attemptFreeMB: prepared.attemptFreeMB,
-      } );
-    }
     if ( !prepared || prepared.width <= 0 || prepared.height <= 0 ) {
       return null;
     }
