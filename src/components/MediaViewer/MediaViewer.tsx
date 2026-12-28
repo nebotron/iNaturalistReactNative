@@ -31,6 +31,7 @@ import cropImageFile from "sharedHelpers/cropImageFile";
 import { copyLibraryOriginal, findObservationPhoto } from "sharedHelpers/findLibraryOriginal";
 import type { CropRectangle } from "sharedHelpers/getCropRectangle";
 import imageFileSize from "sharedHelpers/imageFileSize";
+import logSharedPhoto from "sharedHelpers/logSharedPhoto";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { openExternalWebBrowser } from "sharedHelpers/util";
@@ -82,6 +83,8 @@ const cropWithin = ( outer: NormalizedCrop, inner?: NormalizedCrop ): Normalized
 interface SharePhotoFile {
   path: string;
   uploadCrop?: NormalizedCrop;
+  // The library photo it is a copy of, if it isn't the uploaded copy
+  libraryUri?: string | null;
 }
 
 // No limit on the size a raw is developed at for sharing
@@ -354,7 +357,9 @@ const MediaViewer = ( {
       // The observation photo is cropped to the saved crop, the original isn't.
       const uploadCrop = Photo.savedNormalizedCrop( found.obsPhoto.photo ) ?? undefined;
       const original = await copyLibraryOriginal( found.library, newShareFileBase( ) );
-      if ( original ) return { path: original, uploadCrop };
+      if ( original ) {
+        return { path: original, uploadCrop, libraryUri: found.library.deviceUri };
+      }
     }
 
     return { path: await copyDisplayedPhoto( photoUri ) };
@@ -400,7 +405,8 @@ const MediaViewer = ( {
     let convertedPath: string | null = null;
     let croppedPath: string | null = null;
     try {
-      let { path: tempPath, uploadCrop } = await prepareSharePhoto( photoUri );
+      const prepared = await prepareSharePhoto( photoUri );
+      let { path: tempPath, uploadCrop } = prepared;
       // Few apps can develop a camera raw, and those that try get its colours
       // wrong, so share a JPEG of it. Made here rather than ahead of time:
       // developing every raw the user swipes past would waste battery.
@@ -427,6 +433,14 @@ const MediaViewer = ( {
           ? cropWithin( uploadCrop, crop )
           : crop,
       );
+      logSharedPhoto( {
+        libraryUri: prepared.libraryUri,
+        sourcePath: prepared.path,
+        sentPath: croppedPath ?? tempPath,
+        developed: !!developedPath,
+        converted: !!convertedPath,
+        cropped: !!croppedPath,
+      } );
       // Await so a share failure (e.g. Save Image failing) is actually
       // caught here instead of becoming an unhandled rejection.
       await Share.share( { url: `file://${croppedPath ?? tempPath}` } );

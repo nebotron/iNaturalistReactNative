@@ -1,5 +1,4 @@
 import { NativeModules } from "react-native";
-import { fileExtension } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 
 const logger = log.extend( "convertToSRGBForSharing" );
@@ -8,10 +7,6 @@ interface NativeModulesWithConvert {
   ImageCropper?: {
     convertToSRGBForSharing?: ( inputPath: string, outputPath: string ) => Promise<{
       converted: boolean;
-      type?: string;
-      profile?: string;
-      depth?: number;
-      exifColorSpace?: number;
     }>;
   };
 }
@@ -28,14 +23,12 @@ const convertToSRGBForSharing = async (
     .ImageCropper?.convertToSRGBForSharing;
   if ( !convert ) return null;
   try {
-    const result = await convert( path, outputPath );
-    // The only record of what kind of file a share sent
-    logger.infoWithExtra( "share_photo_color", { file: fileExtension( path ), ...result } );
-    return result.converted
+    const { converted } = await convert( path, outputPath );
+    return converted
       ? outputPath
       : null;
   } catch ( error ) {
-    logger.error( "share_photo_color failed", error );
+    logger.error( "share_photo_convert_failed", error );
     return null;
   }
 };

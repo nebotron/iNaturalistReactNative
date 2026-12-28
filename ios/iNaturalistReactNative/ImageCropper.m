@@ -3493,11 +3493,81 @@ static NSDictionary *metadataForColorSpace( NSDictionary *props, BOOL sRGB )
   return metadata;
 }
 
+// What decides how an app shows an image file's colours, for the log: its type,
+// colour profile, bit depth and Exif colour space, whether it carries an HDR
+// gain map, and the size and colour space of the thumbnail embedded in it, if
+// any, which a preview may show in place of the photo.
+RCT_EXPORT_METHOD( imageColorInfo
+                  : ( NSString * )inputPath resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    NSString *input = [inputPath stringByReplacingOccurrencesOfString:@"file://" withString:@""];
+    CGImageSourceRef src = CGImageSourceCreateWithURL(
+      (__bridge CFURLRef)[NSURL fileURLWithPath:input], nil );
+    if ( !src ) { reject( @"IMAGE_INFO_FAILED", @"No image source for file", nil ); return; }
+    size_t        index = primaryImageIndex( src );
+    NSDictionary *props = (__bridge_transfer NSDictionary *)
+      CGImageSourceCopyPropertiesAtIndex( src, index, NULL );
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    info[@"type"]           = [(__bridge NSString *)CGImageSourceGetType( src ) copy];
+    info[@"profile"]        = props[(__bridge NSString *)kCGImagePropertyProfileName];
+    info[@"depth"]          = props[(__bridge NSString *)kCGImagePropertyDepth];
+    info[@"width"]          = props[(__bridge NSString *)kCGImagePropertyPixelWidth];
+    info[@"height"]         = props[(__bridge NSString *)kCGImagePropertyPixelHeight];
+    info[@"exifColorSpace"] = props[(__bridge NSString *)kCGImagePropertyExifDictionary]
+      [(__bridge NSString *)kCGImagePropertyExifColorSpace];
+
+    NSDictionary *gainMap = (__bridge_transfer NSDictionary *)
+      CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+        src, index, kCGImageAuxiliaryDataTypeHDRGainMap );
+    info[@"gainMap"] = @( gainMap != nil );
+
+    // With neither "create" option, only a thumbnail already in the file
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex( src, index, NULL );
+    if ( thumbnail ) {
+      info[@"thumbnail"] = [NSString stringWithFormat:@"%zux%zu",
+        CGImageGetWidth( thumbnail ), CGImageGetHeight( thumbnail )];
+      CGColorSpaceRef space = CGImageGetColorSpace( thumbnail );
+      info[@"thumbnailSpace"] = space
+        ? (__bridge_transfer NSString *)CGColorSpaceCopyName( space )
+        : nil;
+      CGImageRelease( thumbnail );
+    }
+    CFRelease( src );
+    resolve( info );
+  } );
+}
+
+// The files Photos keeps for an asset, each as its PHAssetResourceType and
+// uniform type, e.g. "1:com.canon.cr3-raw-image 5:public.jpeg" for an edited
+// raw. 1 is the photo, 4 an alternate (the raw of a raw + JPEG pair), 5 the
+// edited version.
+RCT_EXPORT_METHOD( photoAssetFormats
+                  : ( NSString * )phUri resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    NSString *localIdentifier = [phUri hasPrefix:@"ph://"] ? [phUri substringFromIndex:5] : phUri;
+    PHAsset  *asset = [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier]
+                                                       options:nil].firstObject;
+    if ( !asset ) { resolve( @"not found" ); return; }
+    NSMutableArray<NSString *> *formats = [NSMutableArray array];
+    for ( PHAssetResource *resource in [PHAssetResource assetResourcesForAsset:asset] ) {
+      [formats addObject:[NSString stringWithFormat:@"%ld:%@",
+        (long)resource.type, resource.uniformTypeIdentifier]];
+    }
+    resolve( [formats componentsJoinedByString:@" "] );
+  } );
+}
+
 // Writes a full-size sRGB JPEG of a photo about to be shared, when its colours
 // would look wrong to an app that ignores its colour profile: HDR (Canon's
 // .HIF), more than 8 bits, or a JPEG that isn't sRGB. An 8-bit Display P3 HEIC
 // (every iPhone photo) is left alone, as is a GIF, which would lose its
-// animation. Resolves { converted, type, profile, depth, exifColorSpace }.
+// animation. Resolves { converted }.
 RCT_EXPORT_METHOD( convertToSRGBForSharing
                   : ( NSString * )inputPath outputPath
                   : ( NSString * )outputPath resolver
@@ -3519,8 +3589,6 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
 
     NSString *profile = props[(__bridge NSString *)kCGImagePropertyProfileName];
     int       depth   = [props[(__bridge NSString *)kCGImagePropertyDepth] intValue];
-    NSNumber *exifColorSpace = props[(__bridge NSString *)kCGImagePropertyExifDictionary]
-      [(__bridge NSString *)kCGImagePropertyExifColorSpace];
     CGFloat   longest = MAX(
       [props[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue],
       [props[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue] );
@@ -3531,11 +3599,7 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
     BOOL convert  = ![type isEqualToString:@"com.compuserve.gif"] && longest > 0
       && ( depth > 8 || !standard );
 
-    NSMutableDictionary *result = [@{ @"converted": @( convert ), @"depth": @( depth ) } mutableCopy];
-    result[@"type"]           = type;
-    result[@"profile"]        = profile;
-    result[@"exifColorSpace"] = exifColorSpace;
-    if ( !convert ) { resolve( result ); return; }
+    if ( !convert ) { resolve( @{ @"converted": @NO } ); return; }
 
     __block NSData *data = nil;
     withRawDecodeRetries( input, nil, nil, ^BOOL {
@@ -3584,7 +3648,7 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
         @"Could not convert the photo (type=%@, profile=%@, depth=%d)", type, profile, depth], nil );
       return;
     }
-    resolve( result );
+    resolve( @{ @"converted": @YES } );
   } );
 }
 
