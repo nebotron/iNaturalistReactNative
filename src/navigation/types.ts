@@ -252,11 +252,11 @@ export type SharedStackParamList = {
   SpeciesGame: {
     taxonId: number;
   };
-  // From Taxonomy, and from itself once the other taxon is picked
+  // From Taxonomy with one taxon, and from itself to pick another
   CompareTaxa: {
-    taxonId: number;
-    // Missing until it's picked
-    otherTaxonId?: number;
+    taxonIds: number[];
+    // The CompareTaxa screen that gets the taxon picked here. Missing when it's this one
+    addToRouteKey?: string;
     // Passed on to any TaxonDetails opened from here
     hideNavButtons?: boolean;
     selectableForExplore?: boolean;

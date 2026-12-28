@@ -3,43 +3,44 @@ import {
   ActivityIndicator,
   Body1,
   Body2,
-  Heading4,
   OfflineNotice,
   ScrollViewWrapper,
 } from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
 import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
-import TaxonTreeRow from "components/TaxonDetails/TaxonTreeRow";
 import type { PropsWithChildren } from "react";
 import React from "react";
+import { taxonLineageIds } from "sharedHelpers/taxonomicSort";
 import { closestSharedRank, sharedRankLabel } from "sharedHelpers/taxonRelationship";
 import { isMinorRank } from "sharedHelpers/taxonTree";
 import { useAuthenticatedQuery, useCurrentUser, useTranslation } from "sharedHooks";
 import useTaxonNameParams from "sharedHooks/useTaxonNameParams";
 
+import { growBranch, layOutCladogram } from "./cladogram";
+import CladogramRow from "./CladogramRow";
 import fetchComparison from "./fetchComparison";
 
 interface Props extends PropsWithChildren {
   navigateToTaxonDetails: ( taxonId: number ) => void;
-  otherTaxonId: number;
-  taxonId: number;
+  // Missing when there are too few left to take one away
+  onRemove?: ( taxonId: number ) => void;
+  taxonIds: number[];
 }
 
-// The last step always stays: it's the closest shared group, or the taxon being compared
-const mainRanks = ( taxa: TreeTaxon[] ) => taxa.filter(
-  ( taxon, index ) => index === taxa.length - 1 || !isMinorRank( taxon ),
-);
+const MAX_STEP = 24;
+// However many splits there are, names keep more than half of a small phone's width
+const MAX_TREE_WIDTH = 120;
 
 const TaxaComparison = ( {
-  children, navigateToTaxonDetails, otherTaxonId, taxonId,
+  children, navigateToTaxonDetails, onRemove, taxonIds,
 }: Props ) => {
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const currentUser = useCurrentUser( );
   const nameParams = useTaxonNameParams( );
   const { data: comparison, isError, refetch } = useAuthenticatedQuery(
-    ["fetchComparison", taxonId, otherTaxonId, nameParams],
-    optsWithAuth => fetchComparison( taxonId, otherTaxonId, nameParams, optsWithAuth ),
+    ["fetchComparison", taxonIds, nameParams],
+    optsWithAuth => fetchComparison( taxonIds, nameParams, optsWithAuth ),
   );
 
   if ( !comparison ) {
@@ -63,72 +64,69 @@ const TaxaComparison = ( {
     );
   }
 
-  const {
-    taxon, otherTaxon, shared, branch, otherBranch,
-  } = comparison;
+  const { taxa, taxaById } = comparison;
   const nameOf = ( { name, preferred_common_name: commonName }: TreeTaxon ) => (
     ( currentUser?.prefers_common_names !== false && commonName ) || name || ""
   );
-  const rankLevels = new Map( shared.map( step => [step.id, step.rank_level] ) );
-  const sharedRank = closestSharedRank( taxon, otherTaxon, id => rankLevels.get( id ) );
+  const root = growBranch( taxa.map( taxonLineageIds ) );
+  const rows = layOutCladogram( root );
 
-  // With nothing left of its own lineage, one of them contains the other
-  let headline: string;
-  if ( branch.length === 0 ) {
-    headline = t( "Taxon-is-part-of-taxon", {
-      taxon: nameOf( otherTaxon ), group: nameOf( taxon ),
-    } );
-  } else if ( otherBranch.length === 0 ) {
-    headline = t( "Taxon-is-part-of-taxon", {
-      taxon: nameOf( taxon ), group: nameOf( otherTaxon ),
-    } );
-  } else {
-    headline = sharedRank
+  const relationship = ( ) => {
+    if ( root.isCompared ) {
+      // One of them contains all the others, which only needs saying when there's one other
+      const group = taxa.find( ( { id } ) => id === root.id );
+      const others = taxa.filter( taxon => taxon !== group );
+      return group && others.length === 1
+        ? t( "Taxon-is-part-of-taxon", { taxon: nameOf( others[0] ), group: nameOf( group ) } )
+        : null;
+    }
+    // Any two on different branches of the first split share only what all of them do
+    const compared = rows.filter( ( { branch } ) => branch.isCompared );
+    const [first, last] = [compared[0], compared[compared.length - 1]]
+      .map( ( { branch } ) => taxa.find( ( { id } ) => id === branch.id ) );
+    const sharedRank = first && last
+      && closestSharedRank( first, last, id => taxaById.get( id )?.rank_level );
+    return sharedRank
       ? sharedRankLabel( sharedRank, t )
       : t( "No-close-relationship" );
-  }
+  };
+  const headline = relationship( );
 
-  const sharedSteps = mainRanks( shared );
-  const closestShared = sharedSteps[sharedSteps.length - 1];
-  const renderStep = ( step: TreeTaxon, depth: number ) => (
-    <TaxonTreeRow
-      key={step.id}
-      currentUser={currentUser}
-      depth={depth}
-      navigateToTaxonDetails={navigateToTaxonDetails}
-      taxon={step}
-    />
-  );
-  const branches = [mainRanks( branch ), mainRanks( otherBranch )]
-    .filter( steps => steps.length > 0 );
+  // One step before the first split, one after each, up to where the names start
+  const stepCount = Math.max(
+    ...rows.filter( ( { branch } ) => branch.children.length > 0 ).map( ( { depth } ) => depth ),
+  ) + 2;
+  const step = Math.min( MAX_STEP, MAX_TREE_WIDTH / stepCount );
+  const passedNames = ( ids: number[] ) => ids
+    .map( id => taxaById.get( id ) )
+    .filter( ( taxon ): taxon is TreeTaxon => !!taxon && !isMinorRank( taxon ) )
+    .map( nameOf )
+    .join( " › " );
 
   return (
     <ScrollViewWrapper>
       <View className="px-4 pt-4 pb-10" testID="TaxaComparison">
-        <Body1 className="text-center">
-          {t( "Taxon-and-taxon", { taxon1: nameOf( taxon ), taxon2: nameOf( otherTaxon ) } )}
-        </Body1>
-        <Body1 className="text-center text-inatGreen mt-2" testID="TaxaComparison.headline">
-          {headline}
-        </Body1>
-        {closestShared && (
-          <>
-            <Heading4 className="mt-6 mb-2">{t( "WHAT-THEY-SHARE" )}</Heading4>
-            {sharedSteps.map( ( step, index ) => renderStep( step, index ) )}
-          </>
+        {!!headline && (
+          <Body1 className="text-center text-inatGreen mb-4" testID="TaxaComparison.headline">
+            {headline}
+          </Body1>
         )}
-        {branches.length > 0 && (
-          <Heading4 className="mt-6 mb-2">{t( "WHERE-THEY-SPLIT" )}</Heading4>
-        )}
-        {branches.map( steps => (
-          <View
-            key={steps[steps.length - 1].id}
-            className="mb-3 border-l-2 border-inatGreen"
-          >
-            {steps.map( ( step, index ) => renderStep( step, index ) )}
-          </View>
+        {rows.map( row => (
+          <CladogramRow
+            key={row.branch.id ?? "root"}
+            currentUser={currentUser}
+            navigateToTaxonDetails={navigateToTaxonDetails}
+            onRemove={onRemove}
+            passedNames={passedNames( row.branch.passedIds )}
+            row={row}
+            step={step}
+            taxon={row.branch.id === null
+              ? undefined
+              : taxaById.get( row.branch.id )}
+            treeWidth={stepCount * step}
+          />
         ) )}
-        <Body2 className="mt-3">{t( "Relationships-come-from-classification" )}</Body2>
+        <Body2 className="mt-5">{t( "Tree-comes-from-classification" )}</Body2>
         {children}
       </View>
     </ScrollViewWrapper>
