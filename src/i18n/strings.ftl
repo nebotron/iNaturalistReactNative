@@ -478,6 +478,8 @@ Change-view-options = Change view options
 Change-zoom = Change zoom
 # Notification that appears after pressing the reset password button
 CHECK-YOUR-EMAIL = CHECK YOUR EMAIL!
+# Progress of checking crop log labels against what the AI detects
+Checked-X-of-Y-labels = Checked { $checked } of { $total } labels
 # Placeholder for a date-type project field on the Add to Projects screen
 Choose-a-date = Choose a date
 # Placeholder for a date-and-time project field on the Add to Projects screen
@@ -1624,6 +1626,8 @@ Keep-in-mind-that-project-curators = Keep in mind that project curators will sti
 Keep-it-sharp = Keep it sharp
 # Title of a camera tip about echinoderms
 Keep-it-underwater = Keep it underwater
+# Accessibility label for the button that marks a crop log label as correct
+Keep-label = Keep label
 # Settings option to keep imported photos on the USB drive or SD card
 Keep-on-drive = Keep on Drive
 # Display name for the iconic taxa category chromista
@@ -1663,6 +1667,8 @@ LEARN-MORE-ABOUT-THIS-GROUP = LEARN MORE ABOUT THIS GROUP
 # Button on the match screen and saved observation that opens details for the
 # identified species
 LEARN-MORE-ABOUT-THIS-SPECIES = LEARN MORE ABOUT THIS SPECIES
+# Crop log sort option: labels most likely to be wrong first
+Least-likely--crop-log-sort = Least likely
 # Label for species sort order
 Least-Observed = Least Observed
 # Confirm button (verb) in sheets for leaving a project, or leaving the
@@ -2765,6 +2771,8 @@ Read-more-on-Wikipedia = Read more on Wikipedia
 # Onboarding community identification screen: headline. The word "identify" is
 # underlined for emphasis
 Real-people-will-identify-your-observation = <0>Real people will </0><1>identify</1><0> your observation.</0>
+# Crop log sort option: most recently labeled first
+Recent--crop-log-sort = Recent
 # Storage usage screen: tab that lists the most recently used files first
 RECENT--storage = RECENT
 # Help text for the button that opens the sound recorder
@@ -3781,6 +3789,9 @@ USB-imports--storage = USB imports
 USB-imports--storage-description = Originals copied off a USB drive, kept until faved or expired
 # Section header in settings for photo import from a USB drive
 USB-PHOTO-IMPORT = USB PHOTO IMPORT
+# Accessibility label for the button that replaces a crop log label with the
+# crop the AI detected
+Use-AI-crop = Use AI crop
 # Large intro text on the empty My Observations screen; tapping it opens the
 # camera
 Use-iNaturalist-to-identify-any-living-thing = Use iNaturalist to identify any living thing
