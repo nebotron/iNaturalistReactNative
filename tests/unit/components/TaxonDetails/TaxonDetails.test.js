@@ -131,15 +131,13 @@ describe( "TaxonDetails", ( ) => {
     const taxonTree = {
       taxon: { id: mockTaxon.id, name: "Amanita", rank: "genus" },
       ancestors: [{ id: 1, name: "Amanitaceae", rank: "family" }],
-      filter: "all",
-      showAllRanks: false,
       rowPositions: {},
     };
     useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id, taxonTree } } ) );
     useAuthenticatedQuery.mockImplementation( ( ) => ( { isLoading: true } ) );
     const { unmount } = renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
-    expect( screen.getByTestId( `TaxonTreeRow.${mockTaxon.id}` ) ).toBeVisible( );
+    expect( screen.getByTestId( `TaxonomyTaxon.${mockTaxon.id}` ) ).toBeVisible( );
     unmount( );
 
     useAuthenticatedQuery.mockImplementation( ( ) => ( {
@@ -149,7 +147,6 @@ describe( "TaxonDetails", ( ) => {
     } ) );
     renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
-    expect( screen.getByText( /Couldn.?t.load.these.taxa/ ) ).toBeVisible( );
   } );
 
   it( "mounts only the photos next to the visible one", async ( ) => {

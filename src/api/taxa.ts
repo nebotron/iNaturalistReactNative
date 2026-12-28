@@ -8,19 +8,11 @@ import type {
 } from "./types";
 
 const ANCESTOR_FIELDS = {
-  default_photo: {
-    url: true,
-  },
   id: true,
   name: true,
   preferred_common_name: true,
   rank: true,
   rank_level: true,
-};
-
-const CHILD_FIELDS = {
-  ...ANCESTOR_FIELDS,
-  observations_count: true,
 };
 
 // These fields should work with all /taxa endpoints
@@ -40,22 +32,6 @@ const FIELDS = {
 const PARAMS = {
   fields: FIELDS,
 };
-
-export interface TaxonChild {
-  id: number;
-  name: string;
-  preferred_common_name?: string;
-  rank: string;
-  rank_level: number;
-  default_photo?: { url?: string | null } | null;
-  observations_count?: number;
-}
-
-export const sortTaxonChildren = <T extends Pick<TaxonChild, "observations_count">>(
-  children: T[],
-): T[] => [...children].sort(
-    ( a, b ) => ( b.observations_count ?? 0 ) - ( a.observations_count ?? 0 ),
-  );
 
 interface RemoteTaxonWithPhotos {
   taxonPhotos?: ApiPhotoWithLicense[];
@@ -86,7 +62,7 @@ async function fetchTaxon(
       fields: {
         ...FIELDS,
         ancestors: ANCESTOR_FIELDS,
-        children: CHILD_FIELDS,
+        children: ANCESTOR_FIELDS,
         establishment_means: {
           establishment_means: true,
           id: true,

@@ -3,8 +3,6 @@ import { scrollYForTree } from "components/TaxonDetails/useTreePosition";
 const makeTree = ( ancestorIds: number[], rowPositions: Record<number, number> ) => ( {
   taxon: { id: 9 },
   ancestors: ancestorIds.map( id => ( { id } ) ),
-  filter: "all" as const,
-  showAllRanks: false,
   rowPositions,
 } );
 

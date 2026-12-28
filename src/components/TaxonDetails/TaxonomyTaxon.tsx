@@ -1,4 +1,6 @@
+import classnames from "classnames";
 import {
+  INatIcon,
   PressableWithDebounce,
 } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
@@ -14,9 +16,11 @@ import TaxonomyScientificName from "./TaxonomyScientificName";
 
 interface Props {
   currentUser: UserPojo | null;
+  isChild?: boolean;
   isCurrentTaxon?: boolean;
   navigateToTaxonDetails: ( _taxonId: number ) => void;
   scientificNameFirst?: boolean;
+  showPhoto?: boolean;
   t: TFunction;
   taxon: {
     id: number;
@@ -35,9 +39,11 @@ const PHOTO_STYLE = { width: PHOTO_SIZE, height: PHOTO_SIZE };
 
 const TaxonomyTaxon = ( {
   currentUser,
+  isChild,
   isCurrentTaxon,
   navigateToTaxonDetails,
   scientificNameFirst,
+  showPhoto,
   t,
   taxon,
 }: Props ) => {
@@ -68,7 +74,12 @@ const TaxonomyTaxon = ( {
   return (
     <PressableWithDebounce
       accessibilityRole="link"
-      className="flex-row items-center py-1.5 shrink grow min-h-[44px]"
+      className={classnames(
+        "flex-row",
+        showPhoto
+          ? "items-center py-1.5 shrink grow min-h-[44px]"
+          : "py-2",
+      )}
       key={taxon.id}
       disabled={isCurrentTaxon}
       onPress={() => navigateToTaxonDetails( taxon.id )}
@@ -78,18 +89,25 @@ const TaxonomyTaxon = ( {
       }}
       testID={`TaxonomyTaxon.${taxon.id}`}
     >
-      <View
-        className="mr-2 rounded-md overflow-hidden bg-lightGray"
-        style={PHOTO_STYLE}
-      >
-        {!!photoUrl && (
-          <CachedImage
-            source={{ uri: photoUrl }}
-            style={PHOTO_STYLE}
-            maxPixelSize={PixelRatio.getPixelSizeForLayoutSize( PHOTO_SIZE )}
-          />
-        )}
-      </View>
+      {isChild && (
+        <View className="mt-[2px] ml-2 mr-1">
+          <INatIcon name="arrow-turn-down-right" size={11} />
+        </View>
+      )}
+      {showPhoto && (
+        <View
+          className="mr-2 rounded-md overflow-hidden bg-lightGray"
+          style={PHOTO_STYLE}
+        >
+          {!!photoUrl && (
+            <CachedImage
+              source={{ uri: photoUrl }}
+              style={PHOTO_STYLE}
+              maxPixelSize={PixelRatio.getPixelSizeForLayoutSize( PHOTO_SIZE )}
+            />
+          )}
+        </View>
+      )}
       <View className="flex-row flex-wrap shrink">
         <Text>
           {

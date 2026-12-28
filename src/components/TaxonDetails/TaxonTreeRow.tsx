@@ -1,15 +1,12 @@
 import {
   Body3,
-  INatIcon,
   INatIconButton,
 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
-import React, { useCallback } from "react";
-import type { View as RNView } from "react-native";
+import React from "react";
 import type { UserPojo } from "realmModels/User";
 import { accessibleTaxonName } from "sharedHelpers/taxon";
 import { useTranslation } from "sharedHooks";
-import colors from "styles/tailwindColors";
 
 import TaxonomyTaxon from "./TaxonomyTaxon";
 
@@ -31,16 +28,11 @@ export interface TreeTaxon {
 interface Props {
   countLabel?: string;
   currentUser: UserPojo | null;
-  // How far in to draw it. Left out, the row sits flush left
-  depth?: number;
+  depth: number;
   expandable?: boolean;
   expanded?: boolean;
-  isCurrentTaxon?: boolean;
   onPressTaxon: ( taxonId: number ) => void;
-  // Left out where no row opens, which also leaves out the room for the arrows
   onToggle?: ( taxonId: number ) => void;
-  seen?: boolean;
-  setRowRef?: ( taxonId: number, row: RNView | null ) => void;
   taxon: TreeTaxon;
 }
 
@@ -49,28 +41,18 @@ interface Props {
 const TaxonTreeRow = ( {
   countLabel,
   currentUser,
-  depth = 0,
+  depth,
   expandable = false,
   expanded = false,
-  isCurrentTaxon,
   onPressTaxon,
   onToggle,
-  seen,
-  setRowRef,
   taxon,
 }: Props ) => {
   const { t } = useTranslation( );
   const accessibleName = accessibleTaxonName( taxon, currentUser, t );
 
-  const { id } = taxon;
-  const ref = useCallback(
-    ( row: RNView | null ) => setRowRef?.( id, row ),
-    [id, setRowRef],
-  );
-
   return (
     <View
-      ref={ref}
       className="flex-row items-center"
       style={{ paddingLeft: treeIndent( depth ) }}
       testID={`TaxonTreeRow.${taxon.id}`}
@@ -96,20 +78,15 @@ const TaxonTreeRow = ( {
             />
           </View>
         )
-        : !!onToggle && <View className="w-[30px]" />}
+        : <View className="w-[30px]" />}
       <TaxonomyTaxon
         currentUser={currentUser}
-        isCurrentTaxon={isCurrentTaxon}
         navigateToTaxonDetails={onPressTaxon}
         scientificNameFirst={currentUser?.prefers_scientific_name_first}
+        showPhoto
         t={t}
         taxon={taxon}
       />
-      {seen && (
-        <View className="ml-2" accessible accessibilityLabel={t( "Seen-by-you" )}>
-          <INatIcon name="checkmark-circle" size={16} color={colors.inatGreen} />
-        </View>
-      )}
       {!!countLabel && <Body3 className="ml-2">{countLabel}</Body3>}
     </View>
   );

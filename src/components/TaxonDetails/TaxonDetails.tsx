@@ -418,13 +418,8 @@ const TaxonDetails = ( ) => {
           taxon={taxonForTree}
           hideNavButtons={hideNavButtons}
           selectableForExplore={selectableForExplore}
-          tree={taxonTree}
           getRowPositions={treePosition.getRowPositions}
-          isLoading={isLoading}
           onLayout={treePosition.keepPosition}
-          onRetry={isNetworkError
-            ? refetch
-            : undefined}
           setRowRef={treePosition.setRowRef}
         />
         {hasFullTaxon && (
