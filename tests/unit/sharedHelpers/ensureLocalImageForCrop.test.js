@@ -4,10 +4,11 @@ import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 const mockFiles = new Set( );
 const mockCopyAssets = jest.fn( async ( _uri, path ) => { mockFiles.add( path ); } );
 const mockCopyFile = jest.fn( async ( _uri, path ) => { mockFiles.add( path ); } );
+const mockDownload = jest.fn( );
 jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
   copyAssetsFileIOS: ( ...args ) => mockCopyAssets( ...args ),
   copyFile: ( ...args ) => mockCopyFile( ...args ),
-  downloadFile: jest.fn( ),
+  downloadFile: ( ...args ) => mockDownload( ...args ),
   exists: async path => mockFiles.has( path ),
   mkdir: async ( ) => {},
   moveFile: async ( from, to ) => {
@@ -19,6 +20,25 @@ jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
 } ) );
 
 const mockExport = jest.fn( );
+
+describe( "ensureLocalImageForCrop with a remote photo", ( ) => {
+  it( "fails rather than waiting forever on a download that broke off", async ( ) => {
+    // As iOS does with one it could resume: the promise never settles
+    mockDownload.mockImplementation( ( { resumable } ) => {
+      setTimeout( ( ) => resumable?.( { jobId: 1 } ), 0 );
+      return { jobId: 1, promise: new Promise( ( ) => {} ) };
+    } );
+    const url = "https://static.inaturalist.org/photos/1/large.jpg";
+    await expect( ensureLocalImageForCrop( url ) ).rejects.toThrow( "Download interrupted" );
+
+    // And the photo can be tried again
+    mockDownload.mockImplementation( ( { toFile } ) => {
+      mockFiles.add( toFile );
+      return { jobId: 2, promise: Promise.resolve( { statusCode: 200 } ) };
+    } );
+    await expect( ensureLocalImageForCrop( url ) ).resolves.toMatch( /^file:.*\.jpg$/ );
+  } );
+} );
 
 describe( "ensureLocalImageForCrop with a Photos library asset", ( ) => {
   const originalOS = Platform.OS;

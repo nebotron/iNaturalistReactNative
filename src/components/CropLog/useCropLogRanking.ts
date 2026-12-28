@@ -16,10 +16,11 @@ export interface CropLogEntry extends NormalizedCrop {
   url: string;
 }
 
-// The detection queue runs two at a time anyway
-const WORKERS = 2;
-// Entries checked between updates of the list
-const BATCH = 20;
+// Mostly downloads; the detection queue limits how many are scored at once
+const WORKERS = 6;
+const PROGRESS_MS = 1000;
+// Ranking reads every entry, so it follows the progress less closely
+const RANK_EVERY = 5;
 
 const rank = ( entries: CropLogEntry[] ): string[] => entries
   .flatMap( entry => {
@@ -72,14 +73,29 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
         // eslint-disable-next-line no-await-in-loop
         await detectForCropLog( entry.url, { inAdvance: true } ).catch( ( ) => null );
         done += 1;
-        if ( !stopped && ( done % BATCH === 0 || done === entries.length ) ) {
+        if ( !stopped && done === entries.length ) {
           setChecked( done );
           refreshAtTop( );
         }
       }
     };
     for ( let i = 0; i < WORKERS; i += 1 ) void work( );
-    return ( ) => { stopped = true; };
+    let ticks = 0;
+    let rankedAt = done;
+    const timer = setInterval( ( ) => {
+      setChecked( done );
+      if ( done === entries.length ) {
+        clearInterval( timer );
+      } else if ( ticks % RANK_EVERY === 0 && done > rankedAt ) {
+        rankedAt = done;
+        refreshAtTop( );
+      }
+      ticks += 1;
+    }, PROGRESS_MS );
+    return ( ) => {
+      stopped = true;
+      clearInterval( timer );
+    };
   }, [enabled, entries, refreshAtTop] );
 
   // Marks a label as right, which takes it out of the ranking
