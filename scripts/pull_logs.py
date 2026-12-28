@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +38,30 @@ def merge_by_url( existing: list, incoming: list ) -> list:
     return list( by_url.values() )
 
 
+PHOTO_RE = re.compile( r"/photos/(\d+)/(\w+)\." )
+
+
+def oldest_photo_first( entries: list ) -> list:
+    """One entry per photo, in photo id order (ids rise with upload date).
+
+    The database keys the log by URL, so it arrives sorted by host and then id,
+    and its last N entries are not its newest ones. The tuning scripts hold out
+    the end of this file as photos no shipped model can have trained on. A photo
+    logged under several URLs keeps the large one, the key the app now saves
+    under. Entries that aren't iNaturalist photos (device paths) come first.
+    """
+    others, by_id = [], {}
+    for entry in entries:
+        match = PHOTO_RE.search( entry["url"] )
+        if not match or entry["url"].startswith( "file" ):
+            others.append( entry )
+            continue
+        photo_id, size = int( match.group( 1 ) ), match.group( 2 )
+        if photo_id not in by_id or size == "large" or "/large." not in by_id[photo_id]["url"]:
+            by_id[photo_id] = entry
+    return others + [by_id[i] for i in sorted( by_id )]
+
+
 def pull_crop_log( base_url: str ) -> bool:
     print( "Fetching crop log …" )
     data = fetch( base_url, "crop_log.json" )
@@ -57,7 +82,7 @@ def pull_crop_log( base_url: str ) -> bool:
             pass
 
     before = len( existing )
-    merged = merge_by_url( existing, incoming )
+    merged = oldest_photo_first( merge_by_url( existing, incoming ) )
     CROP_LOG_PATH.write_text( json.dumps( merged, indent=2 ) + "\n" )
     print( f"  crop_training.json: {before} → {len(merged)} entries." )
     return len( merged ) != before
