@@ -35,14 +35,14 @@ interface Props {
   expandable?: boolean;
   expanded?: boolean;
   isCurrentTaxon?: boolean;
-  navigateToTaxonDetails: ( taxonId: number ) => void;
+  onPressTaxon: ( taxonId: number ) => void;
   onToggle?: ( taxonId: number ) => void;
   seen?: boolean;
   taxon: TreeTaxon;
 }
 
 // One taxon in a tree: an arrow that opens what's in it right there, and its photo and name,
-// which go to its own page
+// which go wherever onPressTaxon takes them
 const TaxonTreeRow = ( {
   countLabel,
   currentUser,
@@ -50,7 +50,7 @@ const TaxonTreeRow = ( {
   expandable = false,
   expanded = false,
   isCurrentTaxon,
-  navigateToTaxonDetails,
+  onPressTaxon,
   onToggle,
   seen,
   taxon,
@@ -89,7 +89,7 @@ const TaxonTreeRow = ( {
       <TaxonomyTaxon
         currentUser={currentUser}
         isCurrentTaxon={isCurrentTaxon}
-        navigateToTaxonDetails={navigateToTaxonDetails}
+        navigateToTaxonDetails={onPressTaxon}
         scientificNameFirst={currentUser?.prefers_scientific_name_first}
         t={t}
         taxon={taxon}

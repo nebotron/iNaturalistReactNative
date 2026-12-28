@@ -329,6 +329,14 @@ const MyObservationsResults = ( ) => {
   const numOfUserSpecies = zustandStorage.getItem( "numOfUserSpecies" );
   const [activeTab, setActiveTab] = useState( OBSERVATIONS_TAB );
 
+  // A search opened from the species tree, which covers the species tab, shows its observations
+  const { previousTaxonSearch } = myObsState;
+  const [lastPreviousSearch, setLastPreviousSearch] = useState( previousTaxonSearch );
+  if ( previousTaxonSearch !== lastPreviousSearch ) {
+    setLastPreviousSearch( previousTaxonSearch );
+    if ( previousTaxonSearch ) setActiveTab( OBSERVATIONS_TAB );
+  }
+
   const { leafTaxonIds, numTotalTaxaLocal } = useMemo<{
     leafTaxonIds: number[];
     numTotalTaxaLocal: number | undefined;
