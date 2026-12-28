@@ -32,6 +32,7 @@ import {
 import useIconicTaxaObservationCounts from "./hooks/useIconicTaxaObservationCounts";
 import useIconicTaxaSectionObservations from "./hooks/useIconicTaxaSectionObservations";
 import usePinnedObservationsByIconicTaxon from "./hooks/usePinnedObservationsByIconicTaxon";
+import useScrollToSkippedUploads from "./hooks/useScrollToSkippedUploads";
 import SmallGridObsItemContainer from "./SmallGridObsItemContainer";
 
 function iconicTaxaGroupTitles( t: TFunction ): Record<ICONIC_TAXA_GROUP, string> {
@@ -106,7 +107,12 @@ const MyObservationsGroupedByIconicTaxaView = ( {
     sortBy: observationsSort,
   } );
 
-  const { unsyncedByCategory, uploadsByCategory } = usePinnedObservationsByIconicTaxon( );
+  const { unsyncedByCategory, uploadsByCategory } = usePinnedObservationsByIconicTaxon(
+    observationsSort,
+  );
+
+  const skippedUploadUuids = useStore( store => store.skippedUploadUuids );
+  useScrollToSkippedUploads( listRef );
 
   // Loaded tiles have hydrated into Realm, so held uploads are placed by reading where each
   // falls in the server's order from there
@@ -130,6 +136,7 @@ const MyObservationsGroupedByIconicTaxaView = ( {
       collapsedCategories,
       orderedCounts: counts,
       sections,
+      skippedUuids: skippedUploadUuids,
       unsyncedByCategory,
       uploadsByCategory,
       sort: observationsSort,
@@ -141,6 +148,7 @@ const MyObservationsGroupedByIconicTaxaView = ( {
     observationsSort,
     getObservationByUuid,
     sections,
+    skippedUploadUuids,
     unsyncedByCategory,
     uploadsByCategory,
   ] );

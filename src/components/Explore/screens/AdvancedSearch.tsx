@@ -5,30 +5,38 @@ import DateFilterSection
   from "components/Explore/components/DateFilterSection";
 import RadioGroupSection
   from "components/Explore/components/RadioGroupSection";
-import SavedSearches from "components/Explore/components/SavedSearches";
+import SavedSearches, { SavedSearchSheets }
+  from "components/Explore/components/SavedSearches";
 import SelectedFilterRow
   from "components/Explore/components/SelectedFilterRow";
+import ExploreTaxonFiltersSection from "components/Explore/ExploreTaxonFiltersSection";
 import {
   getDateObservedValues,
   getDateUploadedValues,
   getEstablishmentValues,
+  getEvidenceTypeValues,
   getMediaValues,
   getMonthValues,
   getPhotoLicenseValues,
   getReviewedValues,
-  getSortByValues,
   getTaxonomicRankValues,
   getWildValues,
 } from "components/Explore/helpers/advancedSearchOptions";
-import type { SubjectTaxon }
-  from "components/Explore/helpers/advancedSearchReducer";
 import {
   advancedSearchReducer,
   defaultAdvancedSearchDraft,
   draftFromV2State,
+  searchTaxonFilters,
 } from "components/Explore/helpers/advancedSearchReducer";
 import locationLabel from "components/Explore/helpers/locationLabel";
-import useApplySavedSearch from "components/Explore/hooks/useApplySavedSearch";
+import type { ExploreTaxonFilter } from "components/Explore/helpers/taxonFilters";
+import { toggleTaxonFilter } from "components/Explore/helpers/taxonFilters";
+import useApplySavedSearch, {
+  useReplaceHotspotExplore,
+} from "components/Explore/hooks/useApplySavedSearch";
+import {
+  useExploreGridOverlays, useExploreLayoutKey,
+} from "components/Explore/hooks/useExploreDisplaySettings";
 import ExploreLocationSearchModal from "components/Explore/Modals/ExploreLocationSearchModal";
 import ExploreProjectSearchModal from "components/Explore/Modals/ExploreProjectSearchModal";
 import ExploreTaxonSearchModal from "components/Explore/Modals/ExploreTaxonSearchModal";
@@ -42,19 +50,17 @@ import {
   Button,
   ButtonBar,
   Checkbox,
-  DisplayTaxon,
   Heading4,
   IconicTaxonChooser,
   INatIcon,
   PickerSheet,
   RadioButtonSheet,
 } from "components/SharedComponents";
+import AfterFirstDraw from "components/SharedComponents/AfterFirstDraw";
 import SearchHeader from "components/SharedComponents/SearchHeader";
-import BottomSheetV2 from "components/SharedComponents/Sheets/BottomSheetV2";
 import WarningSheet from "components/SharedComponents/Sheets/WarningSheet";
-import Body1 from "components/SharedComponents/Typography/Body1";
 import { SharedStackViewWrapper } from "components/SharedComponents/ViewWrapper";
-import { ScrollView, View } from "components/styledComponents";
+import { NestableScrollContainer, View } from "components/styledComponents";
 import UserListItem from "components/UserList/UserListItem";
 import isEqual from "lodash/isEqual";
 import type { ExploreStackScreenProps } from "navigation/types";
@@ -62,22 +68,23 @@ import {
   DATE_OBSERVED,
   DATE_UPLOADED,
   EXPLORE_ACTION,
+  EXPLORE_PLACE_MODE,
   useExplore,
 } from "providers/ExploreContext";
 import React, { useMemo, useReducer, useState } from "react";
-import Taxon from "realmModels/Taxon";
-import { formatObsFieldDate } from "sharedHelpers/dateAndTime";
+import { formatObsFieldDate, getMonthsAroundDate } from "sharedHelpers/dateAndTime";
+import { DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM } from "sharedHelpers/nearbyRadius";
+import { useExploreObservationsSortOptions } from "sharedHelpers/observationsSort";
 import { useCurrentUser, useTranslation } from "sharedHooks";
 import useIconicTaxa from "sharedHooks/useIconicTaxa";
+import useStoredLayout from "sharedHooks/useStoredLayout";
+import type { SavedSearch } from "stores/createExploreSearchesSlice";
+import { findSavedSearchByName } from "stores/createExploreSearchesSlice";
 import useStore from "stores/useStore";
 
-type SheetName = "sortBy" | "hrank" | "lrank" | "photoLicense";
+type SheetName = "sort" | "hrank" | "lrank" | "photoLicense" | "excludeSavedSearch";
 
 type PickerKind = "taxon" | "user" | "project" | "location";
-
-type ExitTarget = "back" | "standardSearch";
-
-const ALL_MONTHS = new Array( 12 ).fill( 0 ).map( ( _, i ) => i + 1 );
 
 const isoToday = ( ) => formatObsFieldDate( new Date( ) );
 
@@ -89,43 +96,60 @@ const AdvancedSearch = ( ) => {
   const currentUser = useCurrentUser();
 
   const { state: v2State, dispatch: dispatchV2 } = useExplore();
-  const setAdvancedSearchMode = useStore(
-    state => state.exploreAdvancedSearch.setAdvancedSearchMode,
-  );
-  const savedSearchCount = useStore( state => state.exploreSavedSearches.searches.length );
   const applySavedSearch = useApplySavedSearch( );
+  const replaceHotspotExplore = useReplaceHotspotExplore( );
   const [initialDraft] = useState( ( ) => draftFromV2State( v2State ) );
   const [draft, dispatch] = useReducer( advancedSearchReducer, initialDraft );
   const {
     subject, location, sortBy, filters,
   } = draft;
 
+  const {
+    layout: observationsLayout,
+    writeLayoutToStorage: writeObservationsLayout,
+  } = useStoredLayout( useExploreLayoutKey( ) );
+  const showingObservationsMap = v2State.activeTab === OBSERVATIONS_TAB
+    && observationsLayout === "map";
+  // Reset also returns Explore to the observations map, once the search is run
+  const [viewReset, setViewReset] = useState( false );
+  const pendingViewChange = viewReset && !showingObservationsMap;
+
   const differsFromInitial = useMemo(
-    ( ) => !isEqual( draft, initialDraft ),
-    [draft, initialDraft],
+    ( ) => pendingViewChange || !isEqual( draft, initialDraft ),
+    [pendingViewChange, draft, initialDraft],
   );
 
   const resetDisabled = useMemo(
-    ( ) => isEqual( draft, defaultAdvancedSearchDraft ),
-    [draft],
+    ( ) => isEqual( draft, defaultAdvancedSearchDraft )
+      && ( viewReset || showingObservationsMap ),
+    [draft, viewReset, showingObservationsMap],
   );
 
-  const [pendingExit, setPendingExit] = useState<ExitTarget | null>( null );
-  const [showSavedSearches, setShowSavedSearches] = useState( false );
-  const savedSearchesOpen = showSavedSearches && savedSearchCount > 0;
-  const exit = ( target: ExitTarget ) => {
-    if ( target === "standardSearch" ) {
-      navigation.replace( "UniversalSearch" );
-    } else {
-      navigation.goBack( );
-    }
+  const reset = ( ) => {
+    dispatch( { type: "RESET" } );
+    setViewReset( true );
   };
-  const requestExit = ( target: ExitTarget ) => {
+  const { overlays: gridOverlays } = useExploreGridOverlays( );
+  const savedSearches = useStore( state => state.exploreSavedSearches.searches );
+  const [pendingExit, setPendingExit] = useState( false );
+  const [showSaveSheet, setShowSaveSheet] = useState( false );
+  const [searchToDelete, setSearchToDelete] = useState<SavedSearch | null>( null );
+  const currentSearch = {
+    subject, location, sortBy, speciesSortBy: v2State.speciesSortBy, filters,
+  };
+  // Saved searches also remember the view they were saved from
+  const currentSavedSearch = {
+    ...currentSearch,
+    activeTab: v2State.activeTab,
+    observationsLayout: observationsLayout ?? undefined,
+    gridOverlays,
+  };
+  const requestExit = ( ) => {
     if ( differsFromInitial ) {
-      setPendingExit( target );
+      setPendingExit( true );
       return;
     }
-    exit( target );
+    navigation.goBack( );
   };
 
   // Which in-screen search picker (taxon/user/project/location) is open.
@@ -133,9 +157,9 @@ const AdvancedSearch = ( ) => {
   const [openSheet, setOpenSheet] = useState<SheetName | null>( null );
   const closeSheet = ( ) => setOpenSheet( null );
 
-  const updateTaxon = ( taxon: SubjectTaxon | null ) => dispatch( {
-    type: "SET_TAXON",
-    taxon,
+  const updateTaxonFilters = ( taxonFilters: ExploreTaxonFilter[] ) => dispatch( {
+    type: "SET_TAXON_FILTERS",
+    taxonFilters,
   } );
 
   const filterByIconicTaxonUnknown = () => dispatch( {
@@ -147,16 +171,10 @@ const AdvancedSearch = ( ) => {
     user: selectedUser,
   } );
 
-  const updateUnobservedByUser = ( selectedUser: ExploreSearchUser ) => dispatch( {
-    type: "SET_UNOBSERVED_BY_USER",
-    user: {
-      id: selectedUser.id,
-      login: selectedUser.login,
-      icon_url: selectedUser.icon_url,
-    },
+  const updateExcludeSpeciesInSavedSearch = ( name: string | null ) => dispatch( {
+    type: "SET_EXCLUDE_SPECIES_IN_SAVED_SEARCH",
+    name,
   } );
-
-  const clearUserFilters = ( ) => dispatch( { type: "SET_USER", user: null } );
 
   const updateProject = ( selectedProject: ApiProjectSummary | null ) => dispatch( {
     type: "SET_PROJECT",
@@ -177,15 +195,34 @@ const AdvancedSearch = ( ) => {
 
   const closePicker = ( ) => setOpenPicker( null );
 
+  const isNearby = location.placeMode === EXPLORE_PLACE_MODE.NEARBY;
+  const nearbyRadiusKm = ( isNearby && location.radius ) || DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM;
+  const setNearby = ( radius = nearbyRadiusKm ) => dispatch( {
+    type: "SET_LOCATION_NEARBY",
+    radius,
+  } );
+
   const handleSearch = () => {
+    // A reset search from a hotspot's Explore replaces the Hotspots view
+    // underneath it too, rather than leaving a way back to the hotspot
+    if ( viewReset && replaceHotspotExplore( {
+      ...currentSearch,
+      activeTab: OBSERVATIONS_TAB,
+      observationsLayout: "map",
+      key: "",
+      savedAt: Date.now( ),
+    } ) ) {
+      return;
+    }
+    if ( viewReset ) {
+      writeObservationsLayout( "map" );
+    }
     dispatchV2( {
       type: EXPLORE_ACTION.APPLY_SEARCH,
-      search: {
-        subject, location, sortBy, speciesSortBy: v2State.speciesSortBy, filters,
-      },
+      search: viewReset
+        ? { ...currentSearch, activeTab: OBSERVATIONS_TAB }
+        : currentSearch,
     } );
-    dispatchV2( { type: EXPLORE_ACTION.SET_ACTIVE_TAB, tab: OBSERVATIONS_TAB } );
-    setAdvancedSearchMode( true );
     navigation.popTo( "ExploreResults" );
   };
 
@@ -199,6 +236,7 @@ const AdvancedSearch = ( ) => {
     dateObserved,
     dateUploaded,
     establishmentMean,
+    evidenceTypes,
     hrank,
     lrank,
     media,
@@ -206,27 +244,37 @@ const AdvancedSearch = ( ) => {
     needsID,
     observed_on: observedOn,
     photoLicense,
+    favedByMe,
+    superFavedByMe,
     project,
     researchGrade,
     reviewedFilter,
-    unobservedByUser,
+    excludeSpeciesInSavedSearch,
     user,
     wildStatus,
   } = filters;
 
-  const taxon = subject?.type === "taxon"
-    ? subject.taxon
-    : null;
+  // Saved searches are referenced by name, so only named ones can be picked
+  const namedSavedSearches = savedSearches.filter( saved => !!saved.name?.trim( ) );
+  const excludedSavedSearchMissing = !!excludeSpeciesInSavedSearch
+    && !findSavedSearchByName( savedSearches, excludeSpeciesInSavedSearch );
+  const excludeSavedSearchValues = Object.fromEntries( namedSavedSearches.map( saved => [
+    saved.key,
+    { label: saved.name as string, value: saved.name as string },
+  ] ) );
+
+  const taxonFilters = searchTaxonFilters( subject, filters );
   const taxonUnknown = subject?.type === "unknown";
-  const chosenIconicTaxa = ( ) => {
-    if ( taxonUnknown ) { return ["unknown"]; }
-    if ( taxon?.name ) { return [taxon.name.toLowerCase()]; }
-    return [];
-  };
+  const chosenIconicTaxa = taxonUnknown
+    ? ["unknown"]
+    : taxonFilters
+      .filter( filter => !filter.exclude )
+      .map( filter => filter.taxon.name?.toLowerCase( ) )
+      .filter( ( name ): name is string => !!name );
 
   const displayProject = project;
 
-  const sortByValues = getSortByValues( t );
+  const sortOptions = useExploreObservationsSortOptions( );
   const taxonomicRankValues = getTaxonomicRankValues( t );
   const dateObservedValues = getDateObservedValues( t );
   const dateUploadedValues = getDateUploadedValues( t );
@@ -256,7 +304,7 @@ const AdvancedSearch = ( ) => {
     } else if ( newDateObserved === DATE_OBSERVED.MONTHS ) {
       dispatch( {
         type: "SET_DATE_OBSERVED_MONTHS",
-        months: newMonths || ALL_MONTHS,
+        months: newMonths || getMonthsAroundDate( ),
       } );
     }
   };
@@ -298,89 +346,95 @@ const AdvancedSearch = ( ) => {
   // silently run an unfiltered search; block Search until a month is selected.
   const noMonthsSelected = dateObserved === DATE_OBSERVED.MONTHS
     && ( months || [] ).length === 0;
-  const hasError = observedEndBeforeStart || uploadedEndBeforeStart || noMonthsSelected;
+  const hasError = observedEndBeforeStart || uploadedEndBeforeStart || noMonthsSelected
+    || excludedSavedSearchMissing;
 
   return (
     <SharedStackViewWrapper testID="AdvancedSearch">
       <SearchHeader
-        headerText={t( "ADVANCED-SEARCH" )}
-        onClose={( ) => requestExit( "back" )}
-        onReset={() => dispatch( { type: "RESET" } )}
+        headerText={t( "SEARCH" )}
+        onClose={requestExit}
+        onReset={reset}
         resetDisabled={resetDisabled}
         testID="AdvancedSearch.back"
       />
 
-      <ScrollView className="py-4">
-        <View className="px-4 mb-7">
-          <Button
-            text={t( "RETURN-TO-STANDARD-SEARCH" )}
-            onPress={( ) => requestExit( "standardSearch" )}
-            testID="AdvancedSearch.returnToStandardSearch"
-          />
-        </View>
-        {savedSearchCount > 0 && (
-          <View className="mb-7">
-            <Heading4 className="px-4 mb-5">{t( "SAVED-SEARCHES" )}</Heading4>
-            <View className="px-4">
-              <Button
-                text={t( "CHOOSE-A-SAVED-SEARCH" )}
-                onPress={( ) => setShowSavedSearches( true )}
-                testID="AdvancedSearch.savedSearchesButton"
-              />
-            </View>
-          </View>
-        )}
+      {/* Nestable so the saved searches list can be dragged to reorder inside it */}
+      <NestableScrollContainer className="py-4">
+        <SavedSearches
+          currentSearch={currentSavedSearch}
+          onDelete={setSearchToDelete}
+          onSave={( ) => setShowSaveSheet( true )}
+          onSelect={applySavedSearch}
+        />
 
         {/* Taxon Section */}
+        <ExploreTaxonFiltersSection
+          iconicTaxonNames={taxonUnknown
+            ? ["unknown"]
+            : []}
+          onOpenTaxonSearch={() => setOpenPicker( "taxon" )}
+          taxonFilters={taxonFilters}
+          updateTaxonFilters={updateTaxonFilters}
+        />
         <View className="mb-7">
-          <Heading4 className="px-4 mb-5">{t( "TAXON" )}</Heading4>
-          <View className="px-4 mb-5">
-            {( taxon || taxonUnknown )
-              ? (
-                <SelectedFilterRow
-                  accessibilityLabel={t( "Change-taxon" )}
-                  onEdit={() => setOpenPicker( "taxon" )}
-                  onRemove={() => updateTaxon( null )}
-                  removeAccessibilityLabel={t( "Remove-taxon-filter" )}
-                >
-                  <DisplayTaxon
-                    handlePress={() => setOpenPicker( "taxon" )}
-                    taxon={taxon || "unknown"}
-                  />
-                </SelectedFilterRow>
-              )
-              : (
-                <Button
-                  text={t( "SEARCH-FOR-A-TAXON" )}
-                  onPress={() => {
-                    setOpenPicker( "taxon" );
-                  }}
-                  accessibilityLabel={t( "Search" )}
-                />
-              )}
-          </View>
           <IconicTaxonChooser
-            before
-            chosen={chosenIconicTaxa()}
+            chosen={chosenIconicTaxa}
             onTaxonChosen={( taxonName: string ) => {
               if ( taxonName === "unknown" ) {
                 if ( taxonUnknown ) {
-                  updateTaxon( null );
+                  updateTaxonFilters( [] );
                 } else {
                   filterByIconicTaxonUnknown();
                 }
-              } else if ( taxon?.name?.toLowerCase() === taxonName ) {
-                updateTaxon( null );
-              } else {
-                const selectedTaxon = iconicTaxa
-                  ?.filtered( "name ==[c] $0", taxonName );
-                const iconicTaxon = selectedTaxon && selectedTaxon.length > 0
-                  ? Taxon.mapRealmToPojo( selectedTaxon[0] )
-                  : null;
-                updateTaxon( iconicTaxon );
+                return;
+              }
+              const selectedTaxon = iconicTaxa
+                ?.filtered( "name ==[c] $0", taxonName );
+              if ( selectedTaxon && selectedTaxon.length > 0 ) {
+                updateTaxonFilters(
+                  toggleTaxonFilter( taxonFilters, selectedTaxon[0], false ),
+                );
               }
             }}
           />
+          <View className="px-4 mt-5" testID="AdvancedSearch.excludeSavedSearch">
+            {excludeSpeciesInSavedSearch
+              ? (
+                <>
+                  <SelectedFilterRow
+                    accessibilityLabel={t( "Change-saved-search-to-exclude" )}
+                    onEdit={() => setOpenSheet( "excludeSavedSearch" )}
+                    onRemove={() => updateExcludeSpeciesInSavedSearch( null )}
+                    removeAccessibilityLabel={t( "Stop-excluding-saved-search" )}
+                  >
+                    <Body3 className="flex-1">
+                      {t( "Excluding-species-in-saved-search", {
+                        name: excludeSpeciesInSavedSearch,
+                      } )}
+                    </Body3>
+                  </SelectedFilterRow>
+                  {excludedSavedSearchMissing && (
+                    <Body3
+                      className="mt-2 text-warningRed"
+                      testID="AdvancedSearch.excludeSavedSearchMissing"
+                    >
+                      {t( "Excluded-saved-search-not-found", {
+                        name: excludeSpeciesInSavedSearch,
+                      } )}
+                    </Body3>
+                  )}
+                </>
+              )
+              : namedSavedSearches.length > 0 && (
+                <Button
+                  level="neutral"
+                  text={t( "EXCLUDE-SPECIES-IN-A-SAVED-SEARCH" )}
+                  onPress={() => setOpenSheet( "excludeSavedSearch" )}
+                  accessibilityLabel={t( "Exclude-species-in-a-saved-search" )}
+                />
+              )}
+          </View>
         </View>
         <View className="px-4 pb-4">
           {/* Location Section */}
@@ -403,286 +457,311 @@ const AdvancedSearch = ( ) => {
             </View>
           </View>
 
-          {/* Sort-By Section */}
+          {/* Sort section */}
           <View className="mb-7">
-            <Heading4 className="mb-5">{t( "SORT-BY" )}</Heading4>
-            <View className="mb-5">
-              <Button
-                text={sortByValues[sortBy]?.labelCaps}
-                className="shrink"
-                dropdown
-                onPress={() => {
-                  setOpenSheet( "sortBy" );
-                }}
-                accessibilityLabel={t( "Sort-by" )}
-              />
-            </View>
+            <Heading4 className="mb-5">{t( "SORT-OBSERVATIONS" )}</Heading4>
+            <Button
+              text={sortOptions[sortBy]?.label}
+              className="shrink"
+              dropdown
+              onPress={() => setOpenSheet( "sort" )}
+              accessibilityLabel={t( "Change-observations-sort-order" )}
+            />
           </View>
 
-          {/* Quality Grade Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "QUALITY-GRADE" )}</Heading4>
-            <View className="mb-5">
-              <Checkbox
-                text={t( "Research-Grade--quality-grade" )}
-                isChecked={researchGrade}
-                onPress={() => dispatch( { type: "TOGGLE_RESEARCH_GRADE" } )}
-              />
-              <View className="mb-4" />
-              <Checkbox
-                text={t( "Needs-ID--quality-grade" )}
-                isChecked={needsID}
-                onPress={() => dispatch( { type: "TOGGLE_NEEDS_ID" } )}
-              />
-              <View className="mb-4" />
-              <Checkbox
-                text={t( "Casual--quality-grade" )}
-                isChecked={casual}
-                onPress={() => dispatch( { type: "TOGGLE_CASUAL" } )}
-              />
-            </View>
-          </View>
-
-          {/* User Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "USER" )}</Heading4>
-            <View className="mb-5">
-              {unobservedByUser && (
-                <SelectedFilterRow
-                  accessibilityLabel={t( "Change-user" )}
-                  onEdit={() => setOpenPicker( "user" )}
-                  onRemove={clearUserFilters}
-                  removeAccessibilityLabel={t( "Remove-user-filter" )}
-                >
-                  <Body1>{t( "Species-I-havent-observed" )}</Body1>
-                </SelectedFilterRow>
-              )}
-              {user && (
-                <SelectedFilterRow
-                  accessibilityLabel={t( "Change-user" )}
-                  justify="justify-around"
-                  onEdit={() => setOpenPicker( "user" )}
-                  onRemove={clearUserFilters}
-                  removeAccessibilityLabel={t( "Remove-user-filter" )}
-                >
-                  <UserListItem
-                    item={{ user }}
-                    countText={t( "X-Observations", { count: user.observations_count } )}
-                    pressable={false}
-                  />
-                </SelectedFilterRow>
-              )}
-              {!user && !unobservedByUser && (
-                <Button
-                  text={t( "FILTER-BY-A-USER" )}
-                  onPress={() => {
-                    setOpenPicker( "user" );
-                  }}
-                  accessibilityLabel={t( "Filter" )}
+          {/* Building the whole form at once took 1.9 s (median of the slow
+              openings, Dec 23-25), nearly all of it out of sight */}
+          <AfterFirstDraw>
+            {/* Quality Grade Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "QUALITY-GRADE" )}</Heading4>
+              <View className="mb-5">
+                <Checkbox
+                  text={t( "Research-Grade--quality-grade" )}
+                  isChecked={researchGrade}
+                  onPress={() => dispatch( { type: "TOGGLE_RESEARCH_GRADE" } )}
                 />
-              )}
+                <View className="mb-4" />
+                <Checkbox
+                  text={t( "Needs-ID--quality-grade" )}
+                  isChecked={needsID}
+                  onPress={() => dispatch( { type: "TOGGLE_NEEDS_ID" } )}
+                />
+                <View className="mb-4" />
+                <Checkbox
+                  text={t( "Casual--quality-grade" )}
+                  isChecked={casual}
+                  onPress={() => dispatch( { type: "TOGGLE_CASUAL" } )}
+                />
+              </View>
             </View>
-          </View>
 
-          {/* Project Section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "PROJECT" )}</Heading4>
-            <View className="mb-5">
-              {displayProject
-                ? (
+            {/* User Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "USER" )}</Heading4>
+              <View className="mb-5">
+                {user && (
                   <SelectedFilterRow
-                    accessibilityLabel={t( "Change-project" )}
-                    onEdit={() => setOpenPicker( "project" )}
-                    onRemove={() => updateProject( null )}
-                    removeAccessibilityLabel={t( "Remove-project-filter" )}
+                    accessibilityLabel={t( "Change-user" )}
+                    justify="justify-around"
+                    onEdit={() => setOpenPicker( "user" )}
+                    onRemove={() => updateUser( null )}
+                    removeAccessibilityLabel={t( "Remove-user-filter" )}
                   >
-                    <ProjectListItem item={displayProject} />
+                    <UserListItem
+                      item={{ user }}
+                      countText={t( "X-Observations", { count: user.observations_count } )}
+                      pressable={false}
+                    />
                   </SelectedFilterRow>
-                )
-                : (
+                )}
+                {!user && (
                   <Button
-                    text={t( "FILTER-BY-A-PROJECT" )}
+                    text={t( "FILTER-BY-A-USER" )}
                     onPress={() => {
-                      setOpenPicker( "project" );
+                      setOpenPicker( "user" );
                     }}
                     accessibilityLabel={t( "Filter" )}
                   />
                 )}
-            </View>
-          </View>
-
-          {/* Taxonomic Ranks section */}
-          <View className="mb-7">
-            <Heading4 className="mb-5">{t( "TAXONOMIC-RANKS" )}</Heading4>
-            <Body2 className="ml-1 mb-3">{t( "Highest" )}</Body2>
-            <Button
-              text={hrank
-                ? taxonomicRankValues[hrank]?.label
-                : t( "ALL" )}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "hrank" );
-              }}
-              accessibilityLabel={t( "Highest" )}
-            />
-            <Body2 className="ml-1 mb-3">{t( "Lowest" )}</Body2>
-            <Button
-              text={lrank
-                ? taxonomicRankValues[lrank]?.label
-                : t( "ALL" )}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "lrank" );
-              }}
-              accessibilityLabel={t( "Lowest" )}
-            />
-          </View>
-
-          {/* Date observed section */}
-          <DateFilterSection
-            headerText={t( "DATE-OBSERVED" )}
-            accessibilityLabel={t( "Date-observed" )}
-            modeValues={dateObservedValues}
-            mode={dateObserved}
-            onChangeMode={newDateObserved => updateDateObserved( {
-              // Carry existing dates through the mode switch so flipping modes
-              // (e.g. Exact -> Range -> Exact) doesn't reset them to today.
-              newDateObserved,
-              newObservedOn: observedOn,
-              newD1: d1,
-              newD2: d2,
-              newMonths: months,
-            } )}
-            exactMode={DATE_OBSERVED.EXACT_DATE}
-            exactDate={observedOn}
-            onChangeExactDate={newObservedOn => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.EXACT_DATE,
-              newObservedOn,
-            } )}
-            rangeMode={DATE_OBSERVED.DATE_RANGE}
-            rangeStart={d1}
-            rangeEnd={d2}
-            rangeEndBeforeStart={observedEndBeforeStart}
-            onChangeRangeStart={newD1 => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.DATE_RANGE,
-              newD1,
-              newD2: d2,
-            } )}
-            onChangeRangeEnd={newD2 => updateDateObserved( {
-              newDateObserved: DATE_OBSERVED.DATE_RANGE,
-              newD1: d1,
-              newD2,
-            } )}
-          >
-            {dateObserved === DATE_OBSERVED.MONTHS
-            && Object.keys( monthValues ).map( monthKey => (
-              <View key={monthKey} className="flex-row items-center mb-5">
-                <Checkbox
-                  text={monthValues[monthKey].label}
-                  isChecked={( months || [] ).includes( monthValues[monthKey].value )}
-                  onPress={() => updateObservedMonths( monthValues[monthKey].value )}
-                />
               </View>
-            ) )}
-          </DateFilterSection>
+              {currentUser && (
+                <>
+                  <Checkbox
+                    text={t( "Faved-by-me-observations-filter" )}
+                    isChecked={!!favedByMe}
+                    onPress={() => dispatch( { type: "TOGGLE_FAVED_BY_ME" } )}
+                  />
+                  {favedByMe && (
+                    <View className="ml-8 mt-3">
+                      <Checkbox
+                        text={t( "Only-super-faves-observations-filter" )}
+                        isChecked={!!superFavedByMe}
+                        onPress={() => dispatch( { type: "TOGGLE_SUPER_FAVED_BY_ME" } )}
+                      />
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
 
-          {/* Date uploaded section */}
-          <DateFilterSection
-            headerText={t( "DATE-UPLOADED" )}
-            accessibilityLabel={t( "Date-uploaded" )}
-            modeValues={dateUploadedValues}
-            mode={dateUploaded}
-            onChangeMode={newDateUploaded => updateDateUploaded( {
-              // Carry existing dates through the mode switch so flipping modes
-              // doesn't reset them to today
-              newDateUploaded,
-              newD1: newDateUploaded === DATE_UPLOADED.EXACT_DATE
-                ? createdOn
-                : createdD1,
-              newD2: createdD2,
-            } )}
-            exactMode={DATE_UPLOADED.EXACT_DATE}
-            exactDate={createdOn}
-            onChangeExactDate={newD1 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.EXACT_DATE,
-              newD1,
-            } )}
-            rangeMode={DATE_UPLOADED.DATE_RANGE}
-            rangeStart={createdD1}
-            rangeEnd={createdD2}
-            rangeEndBeforeStart={uploadedEndBeforeStart}
-            onChangeRangeStart={newD1 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.DATE_RANGE,
-              newD1,
-              newD2: createdD2,
-            } )}
-            onChangeRangeEnd={newD2 => updateDateUploaded( {
-              newDateUploaded: DATE_UPLOADED.DATE_RANGE,
-              newD1: createdD1,
-              newD2,
-            } )}
-          />
+            {/* Project Section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "PROJECT" )}</Heading4>
+              <View className="mb-5">
+                {displayProject
+                  ? (
+                    <SelectedFilterRow
+                      accessibilityLabel={t( "Change-project" )}
+                      onEdit={() => setOpenPicker( "project" )}
+                      onRemove={() => updateProject( null )}
+                      removeAccessibilityLabel={t( "Remove-project-filter" )}
+                    >
+                      <ProjectListItem item={displayProject} />
+                    </SelectedFilterRow>
+                  )
+                  : (
+                    <Button
+                      text={t( "FILTER-BY-A-PROJECT" )}
+                      onPress={() => {
+                        setOpenPicker( "project" );
+                      }}
+                      accessibilityLabel={t( "Filter" )}
+                    />
+                  )}
+              </View>
+            </View>
 
-          {/* Media section */}
-          <RadioGroupSection
-            headerText={t( "MEDIA" )}
-            values={getMediaValues( t )}
-            selectedValue={media}
-            onChange={newMedia => dispatch( { type: "SET_MEDIA", media: newMedia } )}
-          />
+            {/* Taxonomic Ranks section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "TAXONOMIC-RANKS" )}</Heading4>
+              <Body2 className="ml-1 mb-3">{t( "Highest" )}</Body2>
+              <Button
+                text={hrank
+                  ? taxonomicRankValues[hrank]?.label
+                  : t( "ALL" )}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "hrank" );
+                }}
+                accessibilityLabel={t( "Highest" )}
+              />
+              <Body2 className="ml-1 mb-3">{t( "Lowest" )}</Body2>
+              <Button
+                text={lrank
+                  ? taxonomicRankValues[lrank]?.label
+                  : t( "ALL" )}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "lrank" );
+                }}
+                accessibilityLabel={t( "Lowest" )}
+              />
+            </View>
 
-          {/* Establishment Means section */}
-          <RadioGroupSection
-            headerText={t( "ESTABLISHMENT-MEANS" )}
-            values={getEstablishmentValues( t )}
-            selectedValue={establishmentMean}
-            onChange={newEstablishmentMean => dispatch( {
-              type: "SET_ESTABLISHMENT_MEAN",
-              establishmentMean: newEstablishmentMean,
-            } )}
-          />
+            {/* Date observed section */}
+            <DateFilterSection
+              headerText={t( "DATE-OBSERVED" )}
+              accessibilityLabel={t( "Date-observed" )}
+              modeValues={dateObservedValues}
+              mode={dateObserved}
+              onChangeMode={newDateObserved => updateDateObserved( {
+                // Carry existing dates through the mode switch so flipping modes
+                // (e.g. Exact -> Range -> Exact) doesn't reset them to today.
+                newDateObserved,
+                newObservedOn: observedOn,
+                newD1: d1,
+                newD2: d2,
+                newMonths: months,
+              } )}
+              exactMode={DATE_OBSERVED.EXACT_DATE}
+              exactDate={observedOn}
+              onChangeExactDate={newObservedOn => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.EXACT_DATE,
+                newObservedOn,
+              } )}
+              rangeMode={DATE_OBSERVED.DATE_RANGE}
+              rangeStart={d1}
+              rangeEnd={d2}
+              rangeEndBeforeStart={observedEndBeforeStart}
+              onChangeRangeStart={newD1 => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newD1,
+                newD2: d2,
+              } )}
+              onChangeRangeEnd={newD2 => updateDateObserved( {
+                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newD1: d1,
+                newD2,
+              } )}
+            >
+              {dateObserved === DATE_OBSERVED.MONTHS
+              && Object.keys( monthValues ).map( monthKey => (
+                <View key={monthKey} className="flex-row items-center mb-5">
+                  <Checkbox
+                    text={monthValues[monthKey].label}
+                    isChecked={( months || [] ).includes( monthValues[monthKey].value )}
+                    onPress={() => updateObservedMonths( monthValues[monthKey].value )}
+                  />
+                </View>
+              ) )}
+            </DateFilterSection>
 
-          {/* Wild Status section */}
-          <RadioGroupSection
-            headerText={t( "WILD-STATUS" )}
-            values={getWildValues( t )}
-            selectedValue={wildStatus}
-            onChange={newWildStatus => dispatch( {
-              type: "SET_WILD_STATUS",
-              wildStatus: newWildStatus,
-            } )}
-          />
-
-          {/* Reviewed section */}
-          {currentUser && (
-            <RadioGroupSection
-              headerText={t( "REVIEWED" )}
-              values={getReviewedValues( t )}
-              selectedValue={reviewedFilter}
-              onChange={newReviewedFilter => dispatch( {
-                type: "SET_REVIEWED",
-                reviewedFilter: newReviewedFilter,
+            {/* Date uploaded section */}
+            <DateFilterSection
+              headerText={t( "DATE-UPLOADED" )}
+              accessibilityLabel={t( "Date-uploaded" )}
+              modeValues={dateUploadedValues}
+              mode={dateUploaded}
+              onChangeMode={newDateUploaded => updateDateUploaded( {
+                // Carry existing dates through the mode switch so flipping modes
+                // doesn't reset them to today
+                newDateUploaded,
+                newD1: newDateUploaded === DATE_UPLOADED.EXACT_DATE
+                  ? createdOn
+                  : createdD1,
+                newD2: createdD2,
+              } )}
+              exactMode={DATE_UPLOADED.EXACT_DATE}
+              exactDate={createdOn}
+              onChangeExactDate={newD1 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.EXACT_DATE,
+                newD1,
+              } )}
+              rangeMode={DATE_UPLOADED.DATE_RANGE}
+              rangeStart={createdD1}
+              rangeEnd={createdD2}
+              rangeEndBeforeStart={uploadedEndBeforeStart}
+              onChangeRangeStart={newD1 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.DATE_RANGE,
+                newD1,
+                newD2: createdD2,
+              } )}
+              onChangeRangeEnd={newD2 => updateDateUploaded( {
+                newDateUploaded: DATE_UPLOADED.DATE_RANGE,
+                newD1: createdD1,
+                newD2,
               } )}
             />
-          )}
 
-          {/* Photo licensing section */}
-          <View>
-            <Heading4 className="mb-5">{t( "PHOTO-LICENSING" )}</Heading4>
-            <Button
-              text={photoLicenseValues[photoLicense]?.label}
-              className="shrink mb-7"
-              dropdown
-              onPress={() => {
-                setOpenSheet( "photoLicense" );
-              }}
-              accessibilityLabel={t( "View-photo-licensing-info" )}
+            {/* Media section */}
+            <RadioGroupSection
+              headerText={t( "MEDIA" )}
+              values={getMediaValues( t )}
+              selectedValue={media}
+              onChange={newMedia => dispatch( { type: "SET_MEDIA", media: newMedia } )}
             />
-          </View>
+
+            {/* Establishment Means section */}
+            <RadioGroupSection
+              headerText={t( "ESTABLISHMENT-MEANS" )}
+              values={getEstablishmentValues( t )}
+              selectedValue={establishmentMean}
+              onChange={newEstablishmentMean => dispatch( {
+                type: "SET_ESTABLISHMENT_MEAN",
+                establishmentMean: newEstablishmentMean,
+              } )}
+            />
+
+            {/* Wild Status section */}
+            <RadioGroupSection
+              headerText={t( "WILD-STATUS" )}
+              values={getWildValues( t )}
+              selectedValue={wildStatus}
+              onChange={newWildStatus => dispatch( {
+                type: "SET_WILD_STATUS",
+                wildStatus: newWildStatus,
+              } )}
+            />
+
+            {/* Evidence Type section */}
+            <View className="mb-7">
+              <Heading4 className="mb-5">{t( "EVIDENCE-TYPE" )}</Heading4>
+              {Object.values( getEvidenceTypeValues( t ) ).map( ( { label, value } ) => (
+                <View key={value} className="mb-4">
+                  <Checkbox
+                    text={label}
+                    isChecked={!!evidenceTypes?.includes( value )}
+                    onPress={() => dispatch( {
+                      type: "TOGGLE_EVIDENCE_TYPE",
+                      evidenceType: value,
+                    } )}
+                  />
+                </View>
+              ) )}
+            </View>
+
+            {/* Reviewed section */}
+            {currentUser && (
+              <RadioGroupSection
+                headerText={t( "REVIEWED" )}
+                values={getReviewedValues( t )}
+                selectedValue={reviewedFilter}
+                onChange={newReviewedFilter => dispatch( {
+                  type: "SET_REVIEWED",
+                  reviewedFilter: newReviewedFilter,
+                } )}
+              />
+            )}
+
+            {/* Photo licensing section */}
+            <View>
+              <Heading4 className="mb-5">{t( "PHOTO-LICENSING" )}</Heading4>
+              <Button
+                text={photoLicenseValues[photoLicense]?.label}
+                className="shrink mb-7"
+                dropdown
+                onPress={() => {
+                  setOpenSheet( "photoLicense" );
+                }}
+                accessibilityLabel={t( "View-photo-licensing-info" )}
+              />
+            </View>
+          </AfterFirstDraw>
         </View>
-      </ScrollView>
+      </NestableScrollContainer>
       <ButtonBar containerClass="bg-white border-t border-lightGray">
         <Button
           disabled={hasError}
@@ -698,18 +777,16 @@ const AdvancedSearch = ( ) => {
       </ButtonBar>
 
       {/* BottomSheets */}
-      {openSheet === "sortBy" && (
+      {openSheet === "sort" && (
         <RadioButtonSheet
-          headerText={t( "SORT-BY" )}
+          headerText={t( "SORT-OBSERVATIONS" )}
+          immediate
           confirm={newSortBy => {
-            dispatch( {
-              type: "SET_SORT",
-              sortBy: newSortBy,
-            } );
+            dispatch( { type: "SET_SORT", sortBy: newSortBy } );
             closeSheet();
           }}
           onPressClose={closeSheet}
-          radioValues={sortByValues}
+          radioValues={sortOptions}
           selectedValue={sortBy}
         />
       )}
@@ -758,15 +835,25 @@ const AdvancedSearch = ( ) => {
           selectedValue={photoLicense}
         />
       )}
+      {openSheet === "excludeSavedSearch" && (
+        <RadioButtonSheet
+          headerText={t( "EXCLUDE-SPECIES-IN-A-SAVED-SEARCH" )}
+          confirm={( name: string ) => {
+            updateExcludeSpeciesInSavedSearch( name );
+            closeSheet();
+          }}
+          onPressClose={closeSheet}
+          radioValues={excludeSavedSearchValues}
+          selectedValue={excludeSpeciesInSavedSearch ?? ""}
+        />
+      )}
       {openPicker === "taxon" && (
         <ExploreTaxonSearchModal
           showModal
           closeModal={closePicker}
-          updateTaxon={realmTaxon => updateTaxon(
-            realmTaxon
-              ? Taxon.mapRealmToPojo( realmTaxon )
-              : null,
-          )}
+          onSelectUnknown={filterByIconicTaxonUnknown}
+          taxonFilters={taxonFilters}
+          updateTaxonFilters={updateTaxonFilters}
         />
       )}
       {openPicker === "user" && (
@@ -774,7 +861,7 @@ const AdvancedSearch = ( ) => {
           showModal
           closeModal={closePicker}
           updateUser={updateUser}
-          onSelectUnobserved={updateUnobservedByUser}
+          defaultToCurrentUser
         />
       )}
       {openPicker === "project" && (
@@ -788,30 +875,34 @@ const AdvancedSearch = ( ) => {
         <ExploreLocationSearchModal
           showModal
           closeModal={closePicker}
-          onSelectNearby={() => dispatch( { type: "SET_LOCATION_NEARBY" } )}
+          nearbyRadius={{
+            selected: isNearby,
+            radiusKm: nearbyRadiusKm,
+            defaultRadiusKm: DEFAULT_EXPLORE_V2_NEARBY_RADIUS_KM,
+            onChange: setNearby,
+          }}
+          onSelectNearby={() => setNearby( )}
           updateLocation={updateLocation}
         />
       )}
-      {savedSearchesOpen && (
-        <BottomSheetV2
-          enableSwipeToClose={false}
-          headerText={t( "SAVED-SEARCHES" )}
-          onPressClose={( ) => setShowSavedSearches( false )}
-        >
-          <SavedSearches hideHeader onSelect={applySavedSearch} />
-        </BottomSheetV2>
-      )}
+      <SavedSearchSheets
+        currentSearch={currentSavedSearch}
+        onCloseDelete={( ) => setSearchToDelete( null )}
+        onCloseSave={( ) => setShowSaveSheet( false )}
+        searchToDelete={searchToDelete}
+        showSaveSheet={showSaveSheet}
+      />
       {pendingExit && (
         <WarningSheet
-          onPressClose={( ) => setPendingExit( null )}
+          onPressClose={( ) => setPendingExit( false )}
           confirm={( ) => {
-            setPendingExit( null );
-            exit( pendingExit );
+            setPendingExit( false );
+            navigation.goBack( );
           }}
           headerText={t( "DISCARD-FILTER-CHANGES" )}
           text={t( "You-changed-filters-will-be-discarded" )}
           buttonText={t( "DISCARD-CHANGES" )}
-          handleSecondButtonPress={( ) => setPendingExit( null )}
+          handleSecondButtonPress={( ) => setPendingExit( false )}
           secondButtonText={t( "CANCEL" )}
           loading={false}
         />

@@ -2,9 +2,10 @@ import classnames from "classnames";
 import {
   ActivityIndicator, Body2, Body4, INatIcon, OfflineNotice,
 } from "components/SharedComponents";
-import { Image, Pressable, View } from "components/styledComponents";
+import CachedImage from "components/SharedComponents/CachedImage";
+import { Pressable, View } from "components/styledComponents";
 import React, { useState } from "react";
-import type { ImageStyle, StyleProp } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import Photo from "realmModels/Photo";
 import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
@@ -20,7 +21,7 @@ export interface MediaPhotoItem {
 interface Props {
   photo: MediaPhotoItem;
   onPress: () => void;
-  style?: StyleProp<ImageStyle>;
+  style?: StyleProp<ViewStyle>;
 }
 
 const PhotoContainer = ( { photo, onPress, style }: Props ) => {
@@ -41,38 +42,19 @@ const PhotoContainer = ( { photo, onPress, style }: Props ) => {
     );
   }
 
-  const imageSources = [];
-  if ( photo.localFilePath ) {
-    imageSources.push( { uri: Photo.getLocalPhotoUri( photo.localFilePath ) } );
-  }
-  if ( photo.url ) {
-    imageSources.push( {
-      uri: photo.url,
-      width: 75,
-      height: 75,
-    } );
-    imageSources.push( {
-      uri: photo.url.replace( "square", "small" ),
-      width: 240,
-      height: 240,
-    } );
-    imageSources.push( {
-      uri: photo.url.replace( "square", "medium" ),
-      width: 500,
-      height: 500,
-    } );
-    imageSources.push( {
-      uri: photo.url.replace( "square", "large" ),
-      width: 1024,
-      height: 1024,
-    } );
-  }
+  // Through CachedImage, so the photo comes from the disk cache the
+  // observation grids fill and still shows offline. A local file comes first
+  // when there is one; otherwise the large size, with CachedImage drawing any
+  // smaller cached size meanwhile (or instead, when offline).
+  const uri = Photo.getLocalPhotoUri( photo.localFilePath )
+    || Photo.displayLargePhoto( photo.url );
 
   const image = (
-    <Image
+    <CachedImage
       testID="ObsMedia.photo"
-      source={imageSources}
-      progressiveRenderingEnabled
+      source={uri
+        ? { uri }
+        : null}
       className={classnames(
         "h-72",
         "w-screen",
@@ -84,8 +66,8 @@ const PhotoContainer = ( { photo, onPress, style }: Props ) => {
       onLoad={( ) => {
         setLoadSuccess( true );
       }}
-      onError={( ) => {
-        setLoadSuccess( false );
+      onError={( { placeholderShown } ) => {
+        setLoadSuccess( placeholderShown );
       }}
     />
   );

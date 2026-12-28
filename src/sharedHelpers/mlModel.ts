@@ -7,6 +7,7 @@ import {
 import i18next from "i18next";
 import { Alert, Platform } from "react-native";
 import Config from "react-native-config";
+import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import type { Location } from "vision-camera-plugin-inatvision";
 import {
   COMMON_ANCESTOR_RANK_TYPE,
@@ -46,7 +47,7 @@ export const geomodelPath: string = Platform.select( {
 
 export const modelVersion = Config.CV_MODEL_VERSION;
 
-export const predictImage = ( uri: string, location?: Location ) => {
+export const predictImage = async ( uri: string, location?: Location ) => {
   if ( !uri ) {
     return null;
   }
@@ -65,9 +66,14 @@ export const predictImage = ( uri: string, location?: Location ) => {
   if ( !url ) {
     throw new Error( `predictImage received invalid URI: ${uri}` );
   }
+  // The plugin only opens local files and treats a web URL as a file path, so a
+  // photo on the server has to be downloaded first
+  const localUri = /^https?:$/.test( url.protocol )
+    ? await ensureLocalImageForCrop( uri )
+    : url.toString();
   const hasLocation = location?.latitude != null && location?.longitude != null;
   return getPredictionsForImage( {
-    uri: url.toString(),
+    uri: localUri,
     modelPath,
     taxonomyPath,
     version: modelVersion,

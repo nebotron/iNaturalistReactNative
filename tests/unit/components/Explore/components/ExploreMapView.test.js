@@ -1,9 +1,12 @@
-import { act, screen, userEvent } from "@testing-library/react-native";
+import {
+  act, screen, userEvent, waitFor,
+} from "@testing-library/react-native";
 import ExploreMapView from "components/Explore/components/ExploreMapView";
 import i18next from "i18next";
 import { EXPLORE_PLACE_MODE } from "providers/ExploreContext";
 import React from "react";
 import { animateToRegion } from "react-native-maps";
+import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
 // Map asks for location permission on mount. Without this the real hook
@@ -18,6 +21,25 @@ jest.mock( "sharedHooks/useLocationPermission", ( ) => ( {
     requestPermissions: jest.fn( ),
   } ),
 } ) );
+
+const mockFetchPlace = jest.fn( );
+jest.mock( "api/places", ( ) => ( {
+  __esModule: true,
+  default: ( ...args ) => mockFetchPlace( ...args ),
+} ) );
+
+const mockLogError = jest.fn( );
+jest.mock( "sharedHelpers/logger", ( ) => {
+  const makeLogger = ( ) => ( {
+    debug: jest.fn( ),
+    info: jest.fn( ),
+    warn: jest.fn( ),
+    error: ( ...args ) => mockLogError( ...args ),
+    extend: ( ) => makeLogger( ),
+  } );
+  const log = makeLogger( );
+  return { log, logWithoutRemote: log };
+} );
 
 const mockQueryParams = {
   per_page: 20,
@@ -96,7 +118,23 @@ describe( "ExploreMapView", ( ) => {
     const { initialRegion } = mapProps( );
     expect( initialRegion.latitude ).toBe( 37.5 );
     expect( initialRegion.longitude ).toBe( -122.1 );
-    expect( initialRegion.latitudeDelta ).toBe( 0.02 );
+    // just the default 1 km radius circle: 2 km tall and wide
+    expect( initialRegion.latitudeDelta ).toBeCloseTo( 2000 / 110996, 4 );
+    expect( initialRegion.longitudeDelta ).toBeCloseTo( 2000 / 88412, 4 );
+  } );
+
+  it( "fits the map to the nearby search radius", ( ) => {
+    renderMapView( {
+      placeMode: EXPLORE_PLACE_MODE.NEARBY,
+      nearbyCoords: { lat: 0, lng: 0 },
+      queryParams: {
+        ...mockQueryParams, lat: 0, lng: 0, radius: 50,
+      },
+    } );
+
+    const { initialRegion } = mapProps( );
+    expect( initialRegion.latitudeDelta ).toBeCloseTo( 100000 / 110574, 3 );
+    expect( initialRegion.longitudeDelta ).toBeCloseTo( 100000 / 111320, 3 );
   } );
 
   it( "ignores the result bounds when the search is nearby", ( ) => {
@@ -120,6 +158,48 @@ describe( "ExploreMapView", ( ) => {
     expect( initialRegion.longitude ).toBe( 30 );
     expect( initialRegion.latitudeDelta ).toBe( 28 );
     expect( initialRegion.longitudeDelta ).toBe( 28 );
+  } );
+
+  it( "frames a place search on the place's bounding box, not the results", async ( ) => {
+    mockFetchPlace.mockResolvedValue( {
+      id: 1,
+      bounding_box_geojson: {
+        coordinates: [[[-10, 40], [10, 40], [10, 60], [-10, 60], [-10, 40]]],
+      },
+    } );
+    renderMapView( {
+      placeMode: EXPLORE_PLACE_MODE.PLACE,
+      placeId: 1,
+      totalBounds: mockTotalBounds,
+    } );
+
+    await waitFor( ( ) => expect( mapProps( ).initialRegion.latitude ).toBe( 50 ) );
+    expect( mockFetchPlace ).toHaveBeenCalledWith( 1, expect.anything( ) );
+    const { initialRegion } = mapProps( );
+    expect( initialRegion.longitude ).toBe( 0 );
+    // exactly the place's bounding box, with no padding around it
+    expect( initialRegion.latitudeDelta ).toBe( 20 );
+    expect( initialRegion.longitudeDelta ).toBe( 20 );
+  } );
+
+  it( "shows the whole world and logs an error when a place has no bounding box", async ( ) => {
+    mockLogError.mockClear( );
+    mockFetchPlace.mockResolvedValue( { id: 2 } );
+    renderMapView( {
+      placeMode: EXPLORE_PLACE_MODE.PLACE,
+      placeId: 2,
+      totalBounds: mockTotalBounds,
+    } );
+
+    await waitFor( ( ) => expect( mockLogError ).toHaveBeenCalledWith(
+      expect.stringContaining( "No bounding box for Explore place 2" ),
+    ) );
+    expect( animateToRegion ).toHaveBeenCalledWith( expect.objectContaining( {
+      latitude: 0,
+      longitude: 0,
+      latitudeDelta: 180,
+      longitudeDelta: 180,
+    } ) );
   } );
 
   it( "keeps the map up at world scale until a place's bounds load", ( ) => {
@@ -337,12 +417,11 @@ describe( "ExploreMapView", ( ) => {
         nearbyCoords,
       }, rerender );
 
-      expect( animateToRegion ).toHaveBeenCalledWith( {
+      expect( animateToRegion ).toHaveBeenCalledWith( expect.objectContaining( {
         latitude: 37.5,
         longitude: -122.1,
-        latitudeDelta: 0.02,
-        longitudeDelta: 0.02,
-      } );
+        latitudeDelta: expect.closeTo( 2000 / 110996, 4 ),
+      } ) );
     } );
   } );
 
@@ -507,6 +586,88 @@ describe( "ExploreMapView", ( ) => {
       }, rerender );
 
       expect( redoSearchButton( ) ).toBeNull( );
+    } );
+  } );
+
+  describe( "returning to the Explore tab", ( ) => {
+    const pannedRegion = {
+      latitude: 46,
+      longitude: -93,
+      latitudeDelta: 6,
+      longitudeDelta: 8,
+    };
+    const placeSearch = {
+      placeMode: EXPLORE_PLACE_MODE.PLACE,
+      totalBounds: mockTotalBounds,
+      restoreView: true,
+    };
+    const redoSearchButton = ( ) => screen.queryByText(
+      i18next.t( "REDO-SEARCH-IN-MAP-AREA" ),
+    );
+
+    // The user pans the map and leaves the tab, which unmounts it
+    const panAndLeave = async ( props = placeSearch ) => {
+      const { unmount } = renderMapView( props );
+      act( ( ) => mapProps( ).onPanDrag( ) );
+      await act( async ( ) => mapProps( ).onRegionChangeComplete( pannedRegion, {} ) );
+      unmount( );
+      animateToRegion.mockClear( );
+    };
+
+    beforeEach( ( ) => {
+      useStore.setState( { exploreMapView: null } );
+    } );
+
+    it( "puts the map back where the user left it", async ( ) => {
+      await panAndLeave( );
+
+      renderMapView( placeSearch );
+
+      expect( mapProps( ).initialRegion ).toEqual( pannedRegion );
+      expect( animateToRegion ).not.toHaveBeenCalled( );
+    } );
+
+    it( "shows the redo button again if the user had panned away", async ( ) => {
+      await panAndLeave( );
+
+      renderMapView( placeSearch );
+
+      expect( redoSearchButton( ) ).toBeVisible( );
+    } );
+
+    it( "still frames a new search after coming back", async ( ) => {
+      await panAndLeave( );
+      const { rerender } = renderMapView( placeSearch );
+
+      renderMapView( {
+        ...placeSearch,
+        queryParams: { ...mockQueryParams, taxon_id: 7 },
+        totalBounds: {
+          swlat: 43, swlng: -97, nelat: 49, nelng: -89,
+        },
+      }, rerender );
+
+      expect( animateToRegion ).toHaveBeenCalled( );
+      expect( redoSearchButton( ) ).toBeNull( );
+    } );
+
+    it( "frames the search if it changed while the map was away", async ( ) => {
+      await panAndLeave( );
+
+      renderMapView( {
+        ...placeSearch,
+        queryParams: { ...mockQueryParams, taxon_id: 7 },
+      } );
+
+      expect( animateToRegion ).toHaveBeenCalled( );
+    } );
+
+    it( "does not restore the map for an Explore opened from elsewhere", async ( ) => {
+      await panAndLeave( );
+
+      renderMapView( { ...placeSearch, restoreView: false } );
+
+      expect( mapProps( ).initialRegion ).not.toEqual( pannedRegion );
     } );
   } );
 } );

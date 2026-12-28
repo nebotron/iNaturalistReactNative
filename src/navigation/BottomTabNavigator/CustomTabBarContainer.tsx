@@ -50,6 +50,20 @@ const getActiveTab = ( activeTabName: TabName ): ScreenName => {
   }
 };
 
+// Whether a tab's stack shows only its first screen, including any stack nested in that
+// screen (My Observations pushes its search screen onto one, Explore
+// its advanced search). A tab that has never been
+// opened has no state yet, and opens on its first screen anyway
+const isStackAtRoot = (
+  tabRoute: Partial<NavigationRoute<ParamListBase, string>> | undefined,
+  screenName: ScreenName,
+): boolean => {
+  const stack = tabRoute?.state;
+  if ( !stack ) return true;
+  if ( stack.routes.length !== 1 || stack.routes[0].name !== screenName ) return false;
+  return !stack.routes[0].state?.index;
+};
+
 const CustomTabBarContainer: React.FC<Props> = ( { navigation, state } ) => {
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
@@ -81,8 +95,24 @@ const CustomTabBarContainer: React.FC<Props> = ( { navigation, state } ) => {
       }
     }
 
-    // If pressing the currently active tab, reset its stack
-    if ( targetTabName === activeTabName ) {
+    // Pressing the Me or Explore tab while it's active scrolls its list to the top
+    // (see useActiveTabPress), and only resets its stack when something sits above
+    // the list: a reset mounts a fresh list, which takes a second or two with a full
+    // library, and Explore puts a fresh list back where it was scrolled to.
+    // The Me tab always opens the observation list, even from another tab; an import
+    // left in its stack resumes from +. Other tabs reset whenever pressed while active.
+    const isActiveTab = targetTabName === activeTabName;
+    const targetRoute = navState.routes.find( r => r.name === targetTabName );
+    const targetAtRoot = isStackAtRoot( targetRoute, targetScreenName );
+    const scrollsToTop = targetTabName === "ObservationsTab" || targetTabName === "ExploreTab";
+    if ( isActiveTab && scrollsToTop && targetAtRoot ) {
+      navigation.emit( { type: "tabPress", target: targetRoute?.key, canPreventDefault: true } );
+      return;
+    }
+    const resetTarget = targetTabName === "ObservationsTab"
+      ? !targetAtRoot
+      : isActiveTab;
+    if ( resetTarget ) {
       const idx = newStacks.findIndex( r => r.name === targetTabName );
       newStacks.splice( idx, 1, {
         name: targetTabName,

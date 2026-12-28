@@ -8,6 +8,7 @@ import {
 import { getPerformance } from "@react-native-firebase/perf";
 import type { AnalyticsEventName, AnalyticsEvents } from "sharedHelpers/analyticsEvents";
 import { getAnalyticsUserProperties } from "sharedHelpers/analyticsState";
+import { isFirebaseConfigured } from "sharedHelpers/firebaseApp";
 import { log } from "sharedHelpers/logger";
 
 const logger = log.extend( "tracking.ts" );
@@ -16,6 +17,7 @@ export const logFirebaseEvent = <EventName extends AnalyticsEventName>(
   eventName: EventName,
   parameters: AnalyticsEvents[EventName],
 ) => {
+  if ( !isFirebaseConfigured( ) ) return;
   try {
     const analytics = getAnalytics();
     // Widened to string so Firebase's custom-event overload applies; its typed
@@ -31,6 +33,7 @@ export const logFirebaseEvent = <EventName extends AnalyticsEventName>(
 // Firebase attaches user properties to every later event, and setting them
 // again is harmless
 export const syncFirebaseUserProperties = ( ) => {
+  if ( !isFirebaseConfigured( ) ) return;
   try {
     setUserProperties( getAnalytics( ), getAnalyticsUserProperties( ) ).catch( error => {
       logger.error( "Error setting firebase user properties", JSON.stringify( error ) );
@@ -41,6 +44,7 @@ export const syncFirebaseUserProperties = ( ) => {
 };
 
 export const setFirebaseDataCollectionEnabled = async ( enabled: boolean ) => {
+  if ( !isFirebaseConfigured( ) ) return;
   try {
     await setAnalyticsCollectionEnabled( getAnalytics(), enabled );
     // This looks unusual but is actually the preferred solution
@@ -55,6 +59,7 @@ export const setFirebaseDataCollectionEnabled = async ( enabled: boolean ) => {
 export const logFirebaseScreenView = (
   screenName: string,
 ) => {
+  if ( !isFirebaseConfigured( ) ) return;
   try {
     const analytics = getAnalytics();
     logScreenView( analytics, {

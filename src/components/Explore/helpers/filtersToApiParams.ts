@@ -1,3 +1,5 @@
+import type { EvidenceTypeApiParams } from "components/Explore/helpers/evidenceTypes";
+import { evidenceTypesToApiParams } from "components/Explore/helpers/evidenceTypes";
 import type { ExploreFilters } from "providers/ExploreContext";
 import {
   ESTABLISHMENT_MEAN,
@@ -8,7 +10,7 @@ import {
 } from "providers/ExploreContext";
 
 // Maps the typed AdvancedSearch filters to iNat API query params.
-export interface FilterApiParams {
+export interface FilterApiParams extends EvidenceTypeApiParams {
   quality_grade?: string[];
   hrank?: string;
   lrank?: string;
@@ -31,6 +33,12 @@ export interface FilterApiParams {
   user_id?: number;
   unobserved_by_user_id?: number;
   project_id?: number;
+  popular?: boolean;
+  id?: number[];
+  // Not an API param: the API has no filter for who faved an observation and
+  // ignores it. Explore's observation search narrows to popular (faved by
+  // anyone) and keeps only this user's faves on device.
+  faved_by?: number;
 }
 
 const PHOTO_LICENSE_PARAMS: Partial<Record<PHOTO_LICENSE, string>> = {
@@ -43,9 +51,15 @@ const PHOTO_LICENSE_PARAMS: Partial<Record<PHOTO_LICENSE, string>> = {
   [PHOTO_LICENSE.CCBYNCND]: "cc-by-nc-nd",
 };
 
+// The most super-faves a search asks for by id, to keep the URL a sane length.
+// Super-faves are meant to be few; past this, the most recent ones are searched.
+export const MAX_SUPER_FAVE_IDS = 500;
+
 const filtersToApiParams = (
   filters: ExploreFilters,
   viewerId?: number | null,
+  // Server ids of the observations super-faved on this device
+  superFavedIds: number[] = [],
 ): FilterApiParams => {
   const params: FilterApiParams = {};
 
@@ -101,6 +115,22 @@ const filtersToApiParams = (
   if ( filters.photoLicense !== PHOTO_LICENSE.ALL ) {
     const license = PHOTO_LICENSE_PARAMS[filters.photoLicense];
     if ( license ) { params.photo_license = license; }
+  }
+
+  Object.assign( params, evidenceTypesToApiParams( filters.evidenceTypes ) );
+
+  if ( ( filters.favedByMe || filters.superFavedByMe ) && viewerId ) {
+    params.popular = true;
+    params.faved_by = viewerId;
+  }
+
+  // Super-faves are only on this device, so the search asks for them by id.
+  // faved_by above still applies, so one unfaved elsewhere drops out. With none,
+  // id 0 matches nothing rather than leaving the search unfiltered.
+  if ( filters.superFavedByMe && viewerId ) {
+    params.id = superFavedIds.length > 0
+      ? superFavedIds.slice( -MAX_SUPER_FAVE_IDS )
+      : [0];
   }
 
   if ( filters.user?.id ) { params.user_id = filters.user.id; }

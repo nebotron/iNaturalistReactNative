@@ -1,8 +1,8 @@
 import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import MasonryLayout from "components/ObsDetails/MasonryLayout";
-import { ActivityIndicator, Carousel } from "components/SharedComponents";
+import { ActivityIndicator, CachedImage, Carousel } from "components/SharedComponents";
 import {
-  Image, Pressable, View,
+  Pressable, View,
 } from "components/styledComponents";
 import React, {
   useCallback,
@@ -58,16 +58,15 @@ const TaxonMedia = ( {
           colors={["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.5) 100%)"]}
           className="absolute w-full h-full z-10"
         />
-        <Image
+        <CachedImage
           testID={`TaxonDetails.photo.${item.id}`}
           className="w-full h-full"
           source={{
             // TODO replace this entire image component to one that supports
-            // progressive sizes and fallbacks if the large photo isn't
+            // progressive sizes and fallbacks if the original photo isn't
             // available
-            uri: Photo.displayLargePhoto( item.url ),
+            uri: Photo.displayOriginalPhoto( item.url ),
           }}
-          accessibilityIgnoresInvertColors
         />
       </Pressable>
     ),
@@ -98,6 +97,10 @@ const TaxonMedia = ( {
           testID="photo-scroll"
           data={photos}
           renderItem={CarouselSlide}
+          // Each slide decodes a full-size photo, so only the ones next to the
+          // visible one are mounted
+          initialNumToRender={1}
+          windowSize={3}
           onSlideScroll={setIndex}
         />
       )
@@ -121,6 +124,7 @@ const TaxonMedia = ( {
         ? renderPhone( )
         : renderTablet( )}
       <MediaViewerModal
+        autoDetectSubject
         showModal={mediaViewerVisible}
         onClose={( ) => setMediaViewerVisible( false )}
         uri={currentPhotoUrl}

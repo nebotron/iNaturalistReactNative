@@ -22,8 +22,11 @@ const { useRealm } = RealmContext;
 
 const MatchTaxonSearchScreen = ( ) => {
   const [taxonQuery, setTaxonQuery] = useState( "" );
-  const [selectedTaxon, setSelectedTaxon] = useState<ApiTaxon | null>( null );
-  const { taxa, isLoading, isLocal } = useTaxonSearch( taxonQuery );
+  // null until a choice is made; a choice of Unknown has no taxon
+  const [selection, setSelection] = useState<{ taxon?: ApiTaxon } | null>( null );
+  const {
+    taxa, isLoading, addRecentTaxon,
+  } = useTaxonSearch( taxonQuery );
   const { t } = useTranslation( );
   const realm = useRealm( );
   const navigation = useNavigation<
@@ -39,8 +42,10 @@ const MatchTaxonSearchScreen = ( ) => {
   // This effect is largely lifted from useNavigateWithTaxonSelected, which
   // seems fairly specific to Suggestions
   useEffect( ( ) => {
-    if ( selectedTaxon === null ) { return; }
-    saveObservation( getCurrentObservation(), cameraRollUris, realm )
+    if ( selection === null ) { return; }
+    saveObservation( getCurrentObservation(), cameraRollUris, realm, {
+      locationInBackground: true,
+    } )
       .then( ( ) => navigation.navigate( "TabNavigator", {
         screen: "ObservationsTab",
         params: {
@@ -48,29 +53,30 @@ const MatchTaxonSearchScreen = ( ) => {
         },
       } ) );
 
-    setSelectedTaxon( null );
+    setSelection( null );
   }, [
     cameraRollUris,
     getCurrentObservation,
     navigation,
     realm,
-    selectedTaxon,
+    selection,
   ] );
 
   // Match V2 shows the person's pick before they save it
   const chooseTaxon = useCallback( ( taxon: ApiTaxon ) => {
+    addRecentTaxon( taxon );
     updateObservationKeys( {
       owners_identification_from_vision: false,
       taxon,
     } );
     if ( !matchV2Enabled ) {
-      setSelectedTaxon( taxon );
+      setSelection( { taxon } );
       return;
     }
     // Android can leave the keyboard covering the screen it returns to
     Keyboard.dismiss( );
     navigation.popTo( "Match", undefined, { merge: true } );
-  }, [matchV2Enabled, navigation, updateObservationKeys] );
+  }, [addRecentTaxon, matchV2Enabled, navigation, updateObservationKeys] );
 
   const renderTaxonResult = useCallback(
     // no-unused-prop-types failing for components defined at runtime seems to
@@ -90,11 +96,20 @@ const MatchTaxonSearchScreen = ( ) => {
     [chooseTaxon, t],
   );
 
+  // There's no pick for Match V2 to show, so this saves right away there too
+  const chooseUnknown = useCallback( ( ) => {
+    updateObservationKeys( {
+      owners_identification_from_vision: false,
+      taxon: undefined,
+    } );
+    setSelection( {} );
+  }, [updateObservationKeys] );
+
   return (
     <TaxonSearch
       focusAfterTransition
       isLoading={isLoading}
-      isLocal={isLocal}
+      onSelectUnknown={chooseUnknown}
       query={taxonQuery}
       renderItem={renderTaxonResult}
       setQuery={setTaxonQuery}

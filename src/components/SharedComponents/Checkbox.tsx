@@ -6,6 +6,7 @@ import colors from "styles/tailwindColors";
 interface Props {
   transparent?: boolean;
   accessibilityLabel: string;
+  disabled?: boolean;
   isChecked: boolean;
   onPress: ( _checked: boolean ) => void;
   text?: string;
@@ -14,6 +15,7 @@ interface Props {
 const Checkbox = ( {
   transparent = false,
   accessibilityLabel,
+  disabled = false,
   isChecked = false,
   onPress,
   text,
@@ -46,10 +48,16 @@ const Checkbox = ( {
       : uncheckedBorderColor,
   };
 
+  const disabledStyle = { opacity: 0.5 };
+
   const iconStyle = { borderRadius: 6 };
 
   return (
     <BouncyCheckbox
+      disabled={disabled}
+      style={disabled
+        ? disabledStyle
+        : undefined}
       size={25}
       fillColor={colors.inatGreen}
       unfillColor={transparent
@@ -66,6 +74,7 @@ const Checkbox = ( {
       accessibilityRole="checkbox"
       accessibilityState={{
         checked: isChecked,
+        disabled,
       }}
     />
   );

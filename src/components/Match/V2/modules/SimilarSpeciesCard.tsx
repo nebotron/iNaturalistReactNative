@@ -7,6 +7,8 @@ import {
 import { Image, Pressable, View } from "components/styledComponents";
 import React from "react";
 import Photo from "realmModels/Photo";
+import type { SharedRank } from "sharedHelpers/taxonRelationship";
+import { sharedRankLabel } from "sharedHelpers/taxonRelationship";
 import { useCurrentUser, useTranslation } from "sharedHooks";
 
 const PHOTO_SIZE = 90;
@@ -16,9 +18,11 @@ const CARD_WIDTH = PHOTO_SIZE + 2 * 10 + 2 * 1;
 interface CardProps {
   similarSpecies: ApiSimilarSpecies;
   onPress: ( taxonId: number ) => void;
+  // The finest rank it shares with the matched taxon, when known
+  sharedRank?: SharedRank;
 }
 
-const SimilarSpeciesCard = ( { similarSpecies, onPress }: CardProps ) => {
+const SimilarSpeciesCard = ( { similarSpecies, onPress, sharedRank }: CardProps ) => {
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
   const { taxon, count } = similarSpecies;
@@ -59,6 +63,9 @@ const SimilarSpeciesCard = ( { similarSpecies, onPress }: CardProps ) => {
         layout="vertical"
         small
       />
+      {sharedRank && (
+        <Body4 className="text-inatGreen">{sharedRankLabel( sharedRank, t )}</Body4>
+      )}
     </Pressable>
   );
 };

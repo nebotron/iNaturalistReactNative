@@ -2,7 +2,6 @@ import {
   useNetInfo,
 } from "@react-native-community/netinfo";
 import { useFocusEffect } from "@react-navigation/native";
-import type { ApiObservationsUpdatesParams } from "api/types";
 import NotificationsList from "components/Notifications/NotificationsList";
 import React, { useCallback, useState } from "react";
 import type { UserPojo } from "realmModels/User";
@@ -12,13 +11,11 @@ import {
 
 interface Props {
   currentUser: UserPojo | null;
-  notificationParams: ApiObservationsUpdatesParams;
   onRefresh?: ( ) => void;
 }
 
 const NotificationsContainer = ( {
   currentUser,
-  notificationParams,
   onRefresh: onRefreshProp,
 }: Props ) => {
   const { isConnected } = useNetInfo( );
@@ -27,12 +24,12 @@ const NotificationsContainer = ( {
   const {
     fetchNextPage,
     isError,
-    isFetching,
+    isFetchingNextPage,
     isInitialLoading,
     showStillLoadingMessage,
     notifications,
     refetch,
-  } = useInfiniteNotificationsScroll( notificationParams );
+  } = useInfiniteNotificationsScroll( );
 
   useFocusEffect(
     useCallback( ( ) => {
@@ -51,15 +48,14 @@ const NotificationsContainer = ( {
     }
   };
 
-  const followingTabIsActive = notificationParams.observations_by === "following";
-
   return (
     <NotificationsList
       currentUser={currentUser}
       data={notifications}
-      followingTabIsActive={followingTabIsActive}
       isError={isError}
-      isFetching={isFetching}
+      // Only the next page: the refetch on focus runs behind the cached list
+      // and shouldn't look like it's still loading
+      isFetching={isFetchingNextPage}
       isInitialLoading={isInitialLoading}
       isConnected={isConnected}
       showStillLoadingMessage={showStillLoadingMessage}

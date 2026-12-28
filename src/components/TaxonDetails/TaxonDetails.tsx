@@ -8,8 +8,11 @@ import {
 import { SPECIES_COUNTS_SUMMARY_FIELDS } from "api/fields";
 import { fetchSpeciesCounts } from "api/observations";
 import type { ApiSpeciesCountSummary } from "api/types";
+import AudioIdSoundsLink from "components/AudioId/AudioIdSoundsLink";
 import MatchSaveDiscardButtons from "components/Match/SaveDiscardButtons";
 import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
+import { UPLOAD } from "components/ObsEdit/BottomButtons";
+import useMultiObsSaveAndAdvance from "components/ObsEdit/hooks/useMultiObsSaveAndAdvance";
 import {
   ActivityIndicator,
   Body1,
@@ -29,16 +32,25 @@ import compact from "lodash/compact";
 import find from "lodash/find";
 import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
 import { RealmContext } from "providers/contexts";
-import React, { useCallback, useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   ScrollView,
   StatusBar,
+  useWindowDimensions,
 } from "react-native";
 import DeviceInfo from "react-native-device-info";
 import Observation from "realmModels/Observation";
 import fetchTaxonAndSave from "sharedHelpers/fetchTaxonAndSave";
 import { log } from "sharedHelpers/logger";
+import { getAncestorsFromTaxonomyFile } from "sharedHelpers/offlineTaxonomy";
 import saveObservation from "sharedHelpers/saveObservation";
+import shouldPromptDeleteOriginalPhotos from "sharedHelpers/shouldPromptDeleteOriginalPhotos";
 import {
   useAuthenticatedQuery,
   useCurrentUser,
@@ -54,6 +66,7 @@ import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 
 import EstablishmentMeans from "./EstablishmentMeans";
+import IdentificationTips from "./IdentificationTips";
 import TaxonDetailsHeader, {
   OPTIONS as TAXON_DETAILS_HEADER_RIGHT_OPTIONS,
   SEARCH as TAXON_DETAILS_HEADER_RIGHT_SEARCH,
@@ -63,6 +76,7 @@ import TaxonDetailsTitle from "./TaxonDetailsTitle";
 import TaxonMapPreview from "./TaxonMapPreview";
 import TaxonMedia from "./TaxonMedia";
 import Taxonomy from "./Taxonomy";
+import useTreePosition from "./useTreePosition";
 import Wikipedia from "./Wikipedia";
 
 const SCROLL_VIEW_STYLE = {
@@ -76,6 +90,14 @@ const { useRealm } = RealmContext;
 
 const isTablet = DeviceInfo.isTablet();
 
+// Screens that can make up a chain of taxon browsing (suggestions, taxon
+// search, drilling into the taxonomy, and comparing taxa) pushed from the screen where the
+// identification actually started, e.g. ObsEdit
+const isBulkChainScreen = ( name: string ): boolean => name === "Suggestions"
+  || name === "TaxonDetails"
+  || name === "CompareTaxa"
+  || name.includes( "TaxonSearch" );
+
 const TaxonDetails = ( ) => {
   // Local state
   const [invertToWhiteBackground, setInvertToWhiteBackground] = useState( false );
@@ -86,6 +108,9 @@ const TaxonDetails = ( ) => {
   // Plug into global state
   const updateObservationKeys = useStore( state => state.updateObservationKeys );
   const currentEditingObservation = useStore( state => state.currentObservation );
+  const observations = useStore( state => state.observations );
+  const savedOrUploadedMultiObsFlow = useStore( state => state.savedOrUploadedMultiObsFlow );
+  const bulkUploadMode = useStore( state => state.bulkUploadMode );
   const getCurrentObservation = useStore( state => state.getCurrentObservation );
   const cameraRollUris = useStore( state => state.cameraRollUris );
   const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
@@ -101,8 +126,12 @@ const TaxonDetails = ( ) => {
     TabStackScreenProps<"TaxonDetails">["route"]
   >( );
   const {
-    id, hideNavButtons, firstPhotoID, representativePhoto,
+    id, hideNavButtons, firstPhotoID, representativePhoto, rankLevel, selectableForExplore,
+    fromAudioId, taxonTree,
   } = params;
+  const treePosition = useTreePosition( { id: Number( id ), tree: taxonTree } );
+  const { initialScrollY } = treePosition;
+  const { height: windowHeight } = useWindowDimensions( );
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const { remoteUser } = useUserMe( );
@@ -123,15 +152,59 @@ const TaxonDetails = ( ) => {
     history.lastIndexOf( "RootExplore" ),
   );
   const usableHistory = history.slice( usableStackIndex, history.length );
-  const fromObsDetails = usableHistory.includes( "ObsDetails" );
   const fromSuggestions = usableHistory.includes( "Suggestions" );
-  const fromObsEdit = usableHistory.includes( "ObsEdit" );
   const fromMatch = usableHistory.includes( "Match" );
   const usableRoutes = navState?.routes.slice( usableStackIndex, history.length ) || [];
 
+  // Find the Suggestions/SuggestionsTaxonSearch screen this TaxonDetails (or
+  // chain of ancestor TaxonDetails screens) was pushed from, so we can tell
+  // whether we're in the ObsEdit bulk identification flow, even after
+  // drilling into one or more ancestor taxa.
+  const bulkFlowRoute = find(
+    usableRoutes.slice().reverse(),
+    r => r.name === "Suggestions" || r.name === "SuggestionsTaxonSearch",
+  );
+  // Walk back past this chain of suggestions/taxon search/taxonomy screens to
+  // find what preceded it. Checking whether "ObsEdit" or "ObsDetails" appears
+  // *anywhere* in the tab's history is unreliable: an unrelated visit to
+  // either earlier in the session (e.g. from a deep link or notification that
+  // pushed a screen without resetting the stack) can linger further back in
+  // the same stack and get mistaken for this chain having come from there,
+  // which then pops the bulk ID flow into that stale screen instead of
+  // advancing to the next observation.
+  const bulkChainStartIndex = ( ( ) => {
+    let index = usableRoutes.length - 1;
+    while ( index >= 0 && isBulkChainScreen( usableRoutes[index].name ) ) {
+      index -= 1;
+    }
+    return index;
+  } )( );
+  const bulkChainStartRoute = usableRoutes[bulkChainStartIndex];
+  const fromObsEdit = bulkChainStartRoute?.name === "ObsEdit";
+  const fromObsDetails = bulkChainStartRoute?.name === "ObsDetails";
+  const { entryScreen: bulkEntryScreen, lastScreen: bulkLastScreen } = bulkFlowRoute?.params || {};
+  // bulkUploadMode means the user entered the bulk ID flow from My
+  // Observations, which is a multi-obs flow even when only one observation
+  // needs an ID. That flow can't be recognized by the Suggestions route's
+  // params, because popping back to it replaces them, so after the first ID
+  // made from here there'd be nothing left to recognize it by and the next ID
+  // would pop to ObsEdit -- a screen this stack doesn't even contain, since
+  // the flow starts at Suggestions. Suggesting an ID from ObsDetails is never
+  // this flow, even if an abandoned bulk flow left the flag set.
+  const isBulkIdFlow = bulkUploadMode
+    && bulkEntryScreen !== "ObsDetails"
+    && bulkLastScreen !== "ObsDetails";
+  const isMultiObsCreateFlow = isBulkIdFlow || (
+    ( observations.length > 1 || savedOrUploadedMultiObsFlow )
+    && bulkEntryScreen === "ObsEdit" && bulkLastScreen === "ObsEdit"
+  );
+  const { saveAndAdvance } = useMultiObsSaveAndAdvance( {
+    transitionAnimation: ( ) => undefined,
+  } );
+
   // previous ObsDetails observation uuid
   const obsUuid = fromObsDetails
-    ? find( usableRoutes.slice().reverse(), r => r.name === "ObsDetails" ).params.uuid
+    ? bulkChainStartRoute?.params?.uuid
     : null;
   const { localObservation } = useLocalObservation( obsUuid );
   const { remoteObservation } = useRemoteObservation(
@@ -145,7 +218,7 @@ const TaxonDetails = ( ) => {
     mappableObservation = Observation.mapApiToRealm( remoteObservation );
   }
 
-  const showSelectButton = fromSuggestions || fromObsEdit;
+  const showSelectButton = fromSuggestions || fromObsEdit || !!selectableForExplore;
 
   // Determine if this taxon was automatically suggested or if the user chose
   // it themselves. If the user reached TaxonDetails from Match or
@@ -181,6 +254,33 @@ const TaxonDetails = ( ) => {
   );
 
   const taxon = remoteTaxon || localTaxon;
+
+  const [offlineAncestors, setOfflineAncestors] = useState( null );
+
+  const isNetworkError = !!error?.message?.match( /Network request failed/ );
+
+  useEffect( ( ) => {
+    const ancestorIds = localTaxon?.ancestor_ids;
+    if ( ancestorIds?.length > 0 && !offlineAncestors ) {
+      getAncestorsFromTaxonomyFile( Array.from( ancestorIds ) )
+        .then( ancestors => setOfflineAncestors( ancestors ) )
+        .catch( err => logger.error( "Failed to load offline ancestors", err ) );
+    }
+  }, [localTaxon, offlineAncestors] );
+
+  const taxonForDisplay = useMemo( ( ) => {
+    if ( taxon && !taxon.ancestors && offlineAncestors ) {
+      return { ...taxon, ancestors: offlineAncestors };
+    }
+    return taxon;
+  }, [taxon, offlineAncestors] );
+
+  // What the page this was opened from knew about it, until there's more
+  const taxonForTree = useMemo( ( ) => (
+    taxonTree && !remoteTaxon
+      ? { ...taxonTree.taxon, ancestors: taxonTree.ancestors }
+      : taxonForDisplay
+  ), [remoteTaxon, taxonForDisplay, taxonTree] );
 
   const { data: seenByCurrentUser } = useQuery(
     ["fetchSpeciesCounts", taxon?.id],
@@ -238,7 +338,9 @@ const TaxonDetails = ( ) => {
     // We need the updated currentObservation immediately to pass to saveObservation
     const currentObservation = getCurrentObservation( );
     const isNewObs = !currentObservation?._created_at;
-    await saveObservation( currentObservation, cameraRollUris, realm );
+    await saveObservation( currentObservation, cameraRollUris, realm, {
+      locationInBackground: true,
+    } );
     // If we are saving a new observations, reset the stored my obs offset to
     // restore b/c we want MyObs rendered in its default state with this new
     // observation visible at the top
@@ -255,7 +357,9 @@ const TaxonDetails = ( ) => {
 
   const saveForLater = useCallback( async ( ) => {
     await saveObservationFromSheet( );
-    exitObservationFlow( );
+    exitObservationFlow( {
+      promptDeleteOriginalPhotos: shouldPromptDeleteOriginalPhotos( ),
+    } );
   }, [
     exitObservationFlow,
     saveObservationFromSheet,
@@ -265,11 +369,13 @@ const TaxonDetails = ( ) => {
     await saveObservationFromSheet( );
     exitObservationFlow( {
       navigate: ( ) => navigation.navigate( "LoginStackNavigator" ),
+      promptDeleteOriginalPhotos: shouldPromptDeleteOriginalPhotos( ),
     } );
   }, [exitObservationFlow, navigation, saveObservationFromSheet] );
 
-  const renderHeader = useCallback( ( { onClose } ) => (
+  const renderHeader = useCallback( ( { onClose, actions } ) => (
     <TaxonDetailsMediaViewerHeader
+      actions={actions}
       showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
       taxon={taxon}
       onClose={onClose}
@@ -277,11 +383,11 @@ const TaxonDetails = ( ) => {
   ), [taxon, currentUserHasSeenTaxon] );
 
   const displayTaxonDetails = ( ) => {
-    if ( isLoading ) {
+    if ( isLoading && !taxonForTree?.ancestors?.length && !taxonTree ) {
       return <View className="m-3 flex-1 h-full justify-center"><ActivityIndicator /></View>;
     }
 
-    if ( error?.message?.match( /Network request failed/ ) ) {
+    if ( isNetworkError && !taxonForTree ) {
       return (
         <View className="py-[93px]">
           <OfflineNotice
@@ -294,22 +400,41 @@ const TaxonDetails = ( ) => {
       );
     }
 
-    if ( error ) {
+    if ( error && !isNetworkError ) {
       return <Body1 className="mx-3">{ t( "Something-went-wrong" ) }</Body1>;
     }
 
-    if ( !taxon ) return null;
+    if ( !taxonForTree ) return null;
+
+    // Everything else needs the full taxon. The tree stays mounted as that comes in
+    const hasFullTaxon = !!taxon && !isLoading && !isNetworkError;
 
     return (
       <View className="mx-3">
-        <EstablishmentMeans taxon={taxon} />
-        <Wikipedia taxon={taxon} />
-        <Taxonomy taxon={taxon} hideNavButtons={hideNavButtons} />
-        <TaxonMapPreview
-          observation={mappableObservation}
-          taxon={taxon}
-          showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
+        {hasFullTaxon && fromAudioId && <AudioIdSoundsLink taxon={taxon} />}
+        {hasFullTaxon && <EstablishmentMeans taxon={taxon} />}
+        {hasFullTaxon && <Wikipedia taxon={taxon} />}
+        <Taxonomy
+          taxon={taxonForTree}
+          hideNavButtons={hideNavButtons}
+          selectableForExplore={selectableForExplore}
+          tree={taxonTree}
+          getRowPositions={treePosition.getRowPositions}
+          isLoading={isLoading}
+          onLayout={treePosition.keepPosition}
+          onRetry={isNetworkError
+            ? refetch
+            : undefined}
+          setRowRef={treePosition.setRowRef}
         />
+        {hasFullTaxon && (
+          <TaxonMapPreview
+            observation={mappableObservation}
+            taxon={taxon}
+            showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
+          />
+        )}
+        {hasFullTaxon && taxon.rank_level <= 10 && <IdentificationTips taxon={taxon} />}
       </View>
     );
   };
@@ -318,7 +443,15 @@ const TaxonDetails = ( ) => {
     <CarouselDots length={photos.length} index={mediaIndex} />
   );
 
-  const showExploreButton = !hideNavButtons && isConnected && !fromMatch;
+  // Rank level from taxon data, or from a hint passed by callers (e.g. SpeciesGame) that
+  // know the rank before taxon data has loaded from the API.
+  const effectiveRankLevel = taxon?.rank_level ?? rankLevel;
+  const showExploreButton = !hideNavButtons && isConnected && !fromMatch && taxon != null;
+  // The game button should remain available on the species page even in flows that
+  // hide the other nav buttons (e.g. "add an id" / Suggestions), so it is intentionally
+  // not gated on hideNavButtons. It is still hidden in the match flow.
+  const showGameButton = isConnected !== false && !fromMatch
+    && effectiveRankLevel != null && effectiveRankLevel <= 10;
 
   const displayTaxonTitle = useCallback( ( ) => (
     <View
@@ -345,11 +478,28 @@ const TaxonDetails = ( ) => {
           />
         </View>
       )}
+      {showGameButton && (
+        <View className="ml-2">
+          <INatIconButton
+            icon="play"
+            onPress={( ) => navigation.navigate( "SpeciesGame", { taxonId: taxon?.id ?? id } )}
+            accessibilityLabel={t( "Play-species-identification-game" )}
+            size={20}
+            color={colors.white}
+            className="bg-inatGreen rounded-full"
+            mode="contained"
+            preventTransparency
+          />
+        </View>
+      )}
     </View>
   ), [
     currentUserHasSeenTaxon,
+    id,
     showExploreButton,
     navigateToExplore,
+    navigation,
+    showGameButton,
     t,
     taxon,
   ] );
@@ -381,8 +531,14 @@ const TaxonDetails = ( ) => {
     t( "Share-your-observation-where-it-can-help-scientists" ),
   ];
 
+  // Opened partway down, nothing scrolls to turn the header white
+  useLayoutEffect( ( ) => {
+    if ( initialScrollY !== undefined ) setInvertToWhiteBackground( initialScrollY > 150 );
+  }, [initialScrollY] );
+
   const handleScroll = e => {
     const scrollY = e.nativeEvent.contentOffset.y;
+    treePosition.onScroll( scrollY );
     const shouldInvert = !!( scrollY > 150 );
     if ( shouldInvert !== invertToWhiteBackground ) {
       setInvertToWhiteBackground( shouldInvert );
@@ -404,10 +560,20 @@ const TaxonDetails = ( ) => {
         <ScrollView
           testID={`TaxonDetails.${taxon?.id}`}
           onScroll={handleScroll}
-          contentContainerStyle={SCROLL_VIEW_STYLE}
+          ref={treePosition.scrollRef}
+          onContentSizeChange={treePosition.onContentSizeChange}
+          onScrollBeginDrag={treePosition.onScrollBeginDrag}
+          contentOffset={initialScrollY === undefined
+            ? undefined
+            : { x: 0, y: initialScrollY }}
+          contentContainerStyle={[
+            SCROLL_VIEW_STYLE,
+            // A short page still has to scroll far enough to put the tree in its place
+            !!initialScrollY && { minHeight: initialScrollY + windowHeight },
+          ]}
           scrollEventThrottle={16}
         >
-          <View className="flex flex-1 flex-grow bg-black">
+          <View ref={treePosition.contentRef} className="flex flex-1 flex-grow bg-black">
             <View className="w-full h-[420px] shrink-1">
               {displayTaxonMedia()}
               <View
@@ -415,7 +581,7 @@ const TaxonDetails = ( ) => {
                 pointerEvents="box-none"
               >
                 {isConnected && !isTablet && photos.length > 1 && displayScrollDots()}
-                {taxon && displayTaxonTitle()}
+                {( taxon || showGameButton ) && displayTaxonTitle()}
               </View>
             </View>
             <View className="bg-white py-5 h-full flex-1">
@@ -423,6 +589,7 @@ const TaxonDetails = ( ) => {
             </View>
           </View>
           <MediaViewerModal
+            autoDetectSubject
             showModal={mediaViewerVisible}
             onClose={( ) => setMediaViewerVisible( false )}
             photos={photos}
@@ -453,7 +620,10 @@ const TaxonDetails = ( ) => {
             if ( action === "save" ) {
               await saveObservationFromSheet( );
             }
-            exitObservationFlow( );
+            exitObservationFlow( {
+              promptDeleteOriginalPhotos: action === "save"
+                && shouldPromptDeleteOriginalPhotos( ),
+            } );
           }}
         />
       )}
@@ -464,8 +634,15 @@ const TaxonDetails = ( ) => {
             className="max-w-[500px] w-full"
             level="focus"
             text={t( "SELECT-THIS-TAXON" )}
-            onPress={( ) => {
-              if ( fromSuggestions && !currentUser ) {
+            onPress={async ( ) => {
+              if ( selectableForExplore ) {
+                const exploreRouteName = history.includes( "RootExplore" )
+                  ? "RootExplore"
+                  : "Explore";
+                navigation.dispatch(
+                  StackActions.popTo( exploreRouteName, { selectedTaxonForFilter: taxon } ),
+                );
+              } else if ( fromSuggestions && !currentUser ) {
                 setSheetVisible( true );
               } else {
                 updateTaxon( );
@@ -477,6 +654,25 @@ const TaxonDetails = ( ) => {
                       identAt: Date.now(),
                     } ),
                   );
+                } else if ( isMultiObsCreateFlow ) {
+                  const numObservations = useStore.getState( ).observations.length;
+                  await saveAndAdvance( bulkUploadMode
+                    ? UPLOAD
+                    : "save" );
+                  if ( numObservations > 1 ) {
+                    // In the bulk ID flow the user enters Suggestions directly
+                    // from My Observations, so there is no ObsEdit screen to
+                    // pop back to; popping to ObsEdit would drop them into the
+                    // editor instead of advancing. Return to Suggestions (now
+                    // showing the next observation), matching what choosing a
+                    // suggestion directly does, and merge so that screen keeps
+                    // the params identifying the flow -- popTo replaces them
+                    // otherwise, and the next ID would leave the flow. The
+                    // regular multi-obs create flow still returns to ObsEdit.
+                    navigation.dispatch( fromObsEdit && !isBulkIdFlow
+                      ? StackActions.popTo( "ObsEdit" )
+                      : StackActions.popTo( "Suggestions", undefined, { merge: true } ) );
+                  }
                 } else {
                   navigation.dispatch( StackActions.popTo( "ObsEdit" ) );
                 }

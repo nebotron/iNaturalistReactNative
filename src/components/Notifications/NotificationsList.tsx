@@ -24,7 +24,6 @@ const contentContainerStyle = { flexGrow: 1 };
 interface Props {
   currentUser: UserPojo | null;
   data: Notification[];
-  followingTabIsActive: boolean;
   isError?: boolean;
   isFetching?: boolean;
   isInitialLoading?: boolean;
@@ -45,7 +44,6 @@ interface RenderItemProps {
 const NotificationsList = ( {
   currentUser,
   data,
-  followingTabIsActive,
   isError,
   isFetching,
   isInitialLoading,
@@ -96,11 +94,7 @@ const NotificationsList = ( {
     }
 
     // Empty/error state
-    let msg = followingTabIsActive
-      ? t(
-        "You-have-no-notifications-you-will-see-updates-to-obs-you-have-left-IDs-or-comments-on",
-      )
-      : t( "You-have-no-notifications-get-started-by-creating-your-own-observations" );
+    let msg = t( "You-have-no-notifications-get-started-by-creating-your-own-observations" );
     let msg2 = null;
     if ( !currentUser ) {
       msg = t( "Once-you-create-and-upload-observations" );
@@ -115,7 +109,6 @@ const NotificationsList = ( {
     );
   }, [
     currentUser,
-    followingTabIsActive,
     isError,
     isInitialLoading,
     isConnected,

@@ -2,6 +2,8 @@ import { Realm } from "@realm/react";
 
 import Photo from "./Photo";
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 class Taxon extends Realm.Object {
   static STATEOFMATTER_LEVEL = 100;
 
@@ -73,13 +75,21 @@ class Taxon extends Realm.Object {
 
   static INFRAHYBRID_LEVEL = 5;
 
+  // Strips whitespace and hyphens (and any other non-alphanumeric
+  // characters) so search is agnostic to them: "Ring-billed Gull" is stored
+  // as "RingbilledGull", matching a query of "ring-billed", "ring billed",
+  // or "ringbilled" cleaned the same way in validateRealmSearch.
   static compileSearchableName( taxon ) {
     const names = [
       taxon.name,
       taxon.preferred_common_name,
       taxon.preferredCommonName,
+      ...Array.from( taxon.birdCodes || [] ),
     ];
-    return [...new Set( names )].filter( Boolean ).join( "; " );
+    return [...new Set( names )]
+      .filter( Boolean )
+      .join( ";" )
+      .replace( /[^a-zA-Z0-9;]/g, "" );
   }
 
   static forUpdate( taxon, extra = {} ) {
@@ -124,6 +134,34 @@ class Taxon extends Realm.Object {
     return mappedTaxon;
   }
 
+  // Whether writing this mapApiToRealm result would only move _synced_at, by
+  // less than a day. Suggestions return the same nearby species over and over,
+  // and each rewrite is a commit.
+  static isSavedUnchanged( mappedTaxon, realm ) {
+    const saved = realm.objectForPrimaryKey( "Taxon", mappedTaxon.id );
+    if ( !saved?._synced_at || Date.now( ) - saved._synced_at >= ONE_DAY_MS ) return false;
+    if ( mappedTaxon.taxonPhotos ) return false;
+    const same = key => mappedTaxon[key] === undefined || mappedTaxon[key] === saved[key];
+    const photo = mappedTaxon.default_photo;
+    const savedPhoto = saved.default_photo;
+    return same( "name" )
+      && same( "rank" )
+      && same( "rank_level" )
+      && same( "iconic_taxon_name" )
+      && same( "isIconic" )
+      && same( "preferred_common_name" )
+      && ( !mappedTaxon.ancestor_ids
+        || mappedTaxon.ancestor_ids.join( ) === Array.from( saved.ancestor_ids ).join( ) )
+      && ( photo !== null || !savedPhoto )
+      && ( !photo || (
+        !!savedPhoto
+        && ( photo.id === undefined || photo.id === savedPhoto.id )
+        && ( photo.url === undefined || photo.url === savedPhoto.url )
+        && ( photo.attribution === undefined || photo.attribution === savedPhoto.attribution )
+        && ( photo.license_code === undefined || photo.license_code === savedPhoto.license_code )
+      ) );
+  }
+
   /**
    * Inverse of mapApiToRealm: maps a live Realm Taxon into the plain,
    * snake_case ApiTaxon shape the API and most display/search code expect.
@@ -164,12 +202,13 @@ class Taxon extends Realm.Object {
       id: "int",
       _searchableName: {
         type: "string",
-        indexed: "full-text",
         optional: true,
       },
       _synced_at: "date?",
       _taxon_photos_synced_at: "date?",
       ancestor_ids: "int[]",
+      // Official 4-letter bird codes, e.g. "CANG", loaded by loadBirdCodes
+      birdCodes: "string[]",
       default_photo: {
         type: "object",
         objectType: "Photo",

@@ -1,6 +1,7 @@
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import AddToProjects from "components/AddToProjects/AddToProjects";
+import CompareTaxa from "components/CompareTaxa/CompareTaxa";
 import FullPageWebView from "components/FullPageWebView/FullPageWebView";
 import PostDetails from "components/Journal/PostDetails";
 import LocationPickerContainer from "components/LocationPicker/LocationPickerContainer";
@@ -9,6 +10,8 @@ import MatchTaxonSearchScreen from "components/Match/MatchTaxonSearchScreen";
 import ObsEdit from "components/ObsEdit/ObsEdit";
 import PhotoSharing from "components/PhotoSharing";
 import { Heading4 } from "components/SharedComponents";
+import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEditor";
+import SpeciesGame from "components/SpeciesGame/SpeciesGame";
 import SuggestionsContainer from "components/Suggestions/SuggestionsContainer";
 import SuggestionsTaxonSearch from "components/Suggestions/SuggestionsTaxonSearch";
 import TaxonDetails from "components/TaxonDetails/TaxonDetails";
@@ -17,6 +20,7 @@ import {
   blankHeaderTitle,
   fadeInComponent,
   hideHeader,
+  preventSwipeToGoBack,
   showHeader,
   showSimpleCustomHeader,
 } from "navigation/navigationOptions";
@@ -38,6 +42,11 @@ const addToProjectsTitle = () => (
     {t( "ADD-TO-PROJECTS" )}
   </Heading4>
 );
+const compareTaxaTitle = () => (
+  <Heading4 accessibilityRole="header" numberOfLines={1}>
+    {t( "COMPARE-TAXA" )}
+  </Heading4>
+);
 const postDetailsTitle = () => (
   <Heading4 accessibilityRole="header" numberOfLines={1}>
     {t( "JOURNAL-POST" )}
@@ -51,14 +60,24 @@ const Stack = createNativeStackNavigator<SharedStackParamList>( );
 const FadeInObsEdit = ( ) => fadeInComponent( <ObsEdit /> );
 const FadeInLocationPickerContainer = ( ) => fadeInComponent( <LocationPickerContainer /> );
 const FadeInPhotoSharing = ( ) => fadeInComponent( <PhotoSharing /> );
-const FadeInTaxonDetails = ( ) => fadeInComponent( <TaxonDetails /> );
+// Going from taxon to taxon in the tree looks like staying on one page, so nothing fades or slides
+const FadeInTaxonDetails = ( { route }: { route: { params?: { taxonTree?: object } } } ) => (
+  route.params?.taxonTree
+    ? <TaxonDetails />
+    : fadeInComponent( <TaxonDetails /> )
+);
 const FadeInSuggestionsContainer = ( ) => fadeInComponent( <SuggestionsContainer /> );
 const FadeInSuggestionsTaxonSearch = ( ) => fadeInComponent( <SuggestionsTaxonSearch /> );
 const FadeInMatchTaxonSearchScreen = ( ) => fadeInComponent( <MatchTaxonSearchScreen /> );
 const FadeInFullPageWebView = ( ) => fadeInComponent( <FullPageWebView /> );
-const FadeInMatchContainer = ( ) => fadeInComponent( <MatchContainer /> );
+const FadeInMatchContainer = ( ) => fadeInComponent(
+  <MatchContainer />,
+);
 const FadeInAddToProjects = ( ) => fadeInComponent( <AddToProjects /> );
+const FadeInCompareTaxa = ( ) => fadeInComponent( <CompareTaxa /> );
 const FadeInPostDetails = ( ) => fadeInComponent( <PostDetails /> );
+const FadeInImageCropEditor = ( ) => fadeInComponent( <ImageCropEditor /> );
+const FadeInSpeciesGame = ( ) => fadeInComponent( <SpeciesGame /> );
 
 const BASE_SCREEN_OPTIONS = {
   contentStyle: {
@@ -89,10 +108,17 @@ const SharedStackScreens = ( ) => (
       <Stack.Screen
         name="TaxonDetails"
         component={FadeInTaxonDetails}
+        options={( { route } ) => ( route.params?.taxonTree
+          ? { animation: "none" }
+          : {} )}
       />
       <Stack.Screen
         name="PhotoSharing"
         component={FadeInPhotoSharing}
+      />
+      <Stack.Screen
+        name="SpeciesGame"
+        component={FadeInSpeciesGame}
       />
     </Stack.Group>
     {/* Screens with centered header */}
@@ -145,10 +171,30 @@ const SharedStackScreens = ( ) => (
         }}
       />
       <Stack.Screen
+        name="CompareTaxa"
+        component={FadeInCompareTaxa}
+        options={{
+          headerTitle: compareTaxaTitle,
+        }}
+      />
+      <Stack.Screen
         name="PostDetails"
         component={FadeInPostDetails}
         options={{
           headerTitle: postDetailsTitle,
+        }}
+      />
+      <Stack.Screen
+        name="ImageCropEditor"
+        component={FadeInImageCropEditor}
+        options={{
+          ...hideHeader,
+          ...preventSwipeToGoBack,
+          headerTitleAlign: "center",
+          headerBackButtonDisplayMode: "minimal",
+          contentStyle: {
+            backgroundColor: "black",
+          },
         }}
       />
     </Stack.Group>

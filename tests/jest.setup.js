@@ -75,7 +75,7 @@ jest.mock( "react-native-worklets", () => require( "react-native-worklets/src/mo
 // undefined). FlatList stand-in is enough for evidence-list integration tests.
 jest.mock( "react-native-draggable-flatlist", () => {
   const React = jest.requireActual( "react" );
-  const { FlatList, View } = jest.requireActual( "react-native" );
+  const { FlatList, ScrollView, View } = jest.requireActual( "react-native" );
 
   const DraggableFlatList = React.forwardRef( ( props, ref ) => (
     React.createElement( FlatList, { ...props, ref } )
@@ -88,6 +88,8 @@ jest.mock( "react-native-draggable-flatlist", () => {
   return {
     __esModule: true,
     default: DraggableFlatList,
+    NestableDraggableFlatList: DraggableFlatList,
+    NestableScrollContainer: ScrollView,
     ScaleDecorator,
   };
 } );
@@ -115,6 +117,8 @@ inatjs.project_observations.delete.mockResolvedValue( undefined );
 inatjs.observation_field_values.create.mockResolvedValue( makeResponse( ) );
 inatjs.observation_field_values.update.mockResolvedValue( makeResponse( ) );
 inatjs.observation_field_values.delete.mockResolvedValue( undefined );
+inatjs.annotations.create.mockResolvedValue( makeResponse( ) );
+inatjs.annotations.delete.mockResolvedValue( undefined );
 inatjs.computervision.score_image.mockResolvedValue( makeResponse( ) );
 inatjs.feature_flags.get.mockResolvedValue( { flags: {}, experiments: {} } );
 
@@ -133,6 +137,14 @@ inatjs.observations.updates.mockResolvedValue( makeResponse( ) );
 
 // the following two mocks are both needed for react-native-keep-awake
 jest.mock( "@sayem314/react-native-keep-awake" );
+jest.mock( "react-native-background-actions", () => ( {
+  __esModule: true,
+  default: {
+    isRunning: jest.fn( () => false ),
+    start: jest.fn( () => Promise.resolve( ) ),
+    stop: jest.fn( () => Promise.resolve( ) ),
+  },
+} ) );
 jest.mock( "react-native/Libraries/TurboModule/TurboModuleRegistry", () => {
   const turboModuleRegistry = jest
     .requireActual( "react-native/Libraries/TurboModule/TurboModuleRegistry" );
@@ -151,6 +163,10 @@ jest.mock( "react-native/Libraries/TurboModule/TurboModuleRegistry", () => {
 
 jest.mock( "react-native-restart", ( ) => ( {
   restart: jest.fn( ),
+} ) );
+
+jest.mock( "@react-native-firebase/app", () => ( {
+  getApps: jest.fn( ( ) => [{}] ),
 } ) );
 
 jest.mock( "@react-native-firebase/analytics", () => ( {
@@ -228,6 +244,8 @@ jest.mock( "components/SharedComponents/Buttons/Button", () => {
   return jest.fn( props => actualButton( { ...props, debounceTime: 10 } ) );
 } );
 
+jest.mock( "components/ObsEdit/hooks/useMultiObsCreateFlowAutomation", ( ) => jest.fn( ) );
+
 jest.mock( "navigation/FadeInView", () => {
   // jest.requireActual instead of require: nativewind's babel plugin rewrites
   // React.createElement from a plain require("react") to reference a hoisted
@@ -250,7 +268,7 @@ jest.mock( "navigation/BottomTabNavigator/tabScreenOptions", () => ( {
   __esModule: true,
   default: {
     lazy: true,
-    freezeOnBlur: true,
+    freezeOnBlur: false,
     headerShown: false,
     animation: "none",
   },

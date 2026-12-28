@@ -3,6 +3,7 @@ import Notifications from "components/Notifications/Notifications";
 import inatjs from "inaturalistjs";
 import React from "react";
 import factory, { makeResponse } from "tests/factory";
+import cachedImageUri from "tests/helpers/cachedImageUri";
 import { queryClient, renderAppWithComponent } from "tests/helpers/render";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
 import { signIn, signOut } from "tests/helpers/user";
@@ -81,6 +82,7 @@ describe( "Notifications", () => {
 
   it( "should show a photo for an observation not in the local database", async ( ) => {
     const mockObservation = factory( "RemoteObservation", {
+      user: mockUser,
       observation_photos: [
         factory( "RemoteObservationPhoto" ),
       ],
@@ -104,7 +106,35 @@ describe( "Notifications", () => {
     expect( localObservationAfter ).toBeTruthy( );
     const image = await screen.findByTestId( "ObservationIcon.photo" );
     await waitFor( () => {
-      expect( image.props.source ).toStrictEqual( { uri: photoUrl } );
+      expect( cachedImageUri( image ) ).toStrictEqual( photoUrl );
     } );
+  } );
+
+  it( "should list activity on own and others' observations together", async ( ) => {
+    const ownObservation = factory( "RemoteObservation", { user: mockUser } );
+    const othersObservation = factory( "RemoteObservation" );
+    const [ownUpdate] = makeMockObsUpdatesResponse( ownObservation ).results;
+    const [othersUpdate] = makeMockObsUpdatesResponse( othersObservation ).results;
+    inatjs.observations.updates.mockResolvedValue(
+      makeResponse( [ownUpdate, { ...othersUpdate, id: 124 }] ),
+    );
+    inatjs.observations.fetch.mockResolvedValue(
+      makeResponse( [ownObservation, othersObservation] ),
+    );
+    renderAppWithComponent( <Notifications /> );
+    expect(
+      await screen.findByText( /added a comment to an observation by you/ ),
+    ).toBeVisible( );
+    expect(
+      screen.getByText( `an observation by ${othersObservation.user.login}`, { exact: false } ),
+    ).toBeVisible( );
+    expect( screen.getAllByRole( "tab" ) ).toHaveLength( 2 );
+    inatjs.observations.updates.mock.calls.forEach( ( [params] ) => {
+      expect( params ).not.toHaveProperty( "observations_by" );
+    } );
+    // Others' observations stay out of the local database
+    const realm = global.mockRealms[__filename];
+    expect( realm.objectForPrimaryKey( "Observation", ownObservation.uuid ) ).toBeTruthy( );
+    expect( realm.objectForPrimaryKey( "Observation", othersObservation.uuid ) ).toBeFalsy( );
   } );
 } );

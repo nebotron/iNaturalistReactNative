@@ -2,10 +2,15 @@ import { renderHook } from "@testing-library/react-native";
 import usePinnedObservationsByIconicTaxon
   from "components/MyObservations/hooks/usePinnedObservationsByIconicTaxon";
 import { ICONIC_TAXA_GROUP } from "sharedHelpers/iconicTaxaGroupOrder";
+import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import useStore from "stores/useStore";
 import factory from "tests/factory";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
+
+const renderPinned = ( sort = OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST ) => renderHook(
+  ( ) => usePinnedObservationsByIconicTaxon( sort ),
+);
 
 // UNIQUE REALM SETUP
 const mockRealmIdentifier = __filename;
@@ -73,7 +78,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     createObservation( bird );
     createObservation( plant );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) ).toEqual( [bird.uuid] );
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.PLANTAE ) ).toEqual( [plant.uuid] );
@@ -84,7 +89,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     const noTaxon = unsyncedObsWithIconicTaxon( null );
     createObservation( noTaxon );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.OTHER ) ).toEqual( [noTaxon.uuid] );
   } );
@@ -94,7 +99,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     const unrecognized = unsyncedObsWithIconicTaxon( "Bacteria" );
     createObservation( unrecognized );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.OTHER ) ).toEqual( [unrecognized.uuid] );
   } );
@@ -104,7 +109,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     const stillPinned = unsyncedObsWithIconicTaxon( "Aves" );
     createObservation( stillPinned );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) ).toEqual( [stillPinned.uuid] );
   } );
@@ -117,7 +122,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     const stillPinned = unsyncedObsWithIconicTaxon( "Aves" );
     createObservation( stillPinned );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) ).toEqual( [stillPinned.uuid] );
   } );
@@ -128,9 +133,27 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     createObservation( older );
     createObservation( newer );
 
-    const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+    const { result } = renderPinned( );
 
     expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) ).toEqual( [newer.uuid, older.uuid] );
+  } );
+
+  it( "orders a category's observations by the selected sort", ( ) => {
+    const observedLater = unsyncedObsWithIconicTaxon( "Aves", {
+      _created_at: new Date( "2026-01-01" ),
+      observed_on_string: "2025-12-01T12:00:00",
+    } );
+    const observedEarlier = unsyncedObsWithIconicTaxon( "Aves", {
+      _created_at: new Date( "2026-06-01" ),
+      observed_on_string: "2025-01-01T12:00:00",
+    } );
+    createObservation( observedLater );
+    createObservation( observedEarlier );
+
+    const { result } = renderPinned( OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST );
+
+    expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) )
+      .toEqual( [observedEarlier.uuid, observedLater.uuid] );
   } );
 
   describe( "after a first-time upload", ( ) => {
@@ -151,7 +174,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     it( "keeps it pinned, since the cached pages were fetched before it existed", ( ) => {
       const uploaded = uploadedObsWithIconicTaxon( "Aves" );
 
-      const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+      const { result } = renderPinned( );
 
       expect( heldIn( result, ICONIC_TAXA_GROUP.AVES ) ).toEqual( [uploaded.uuid] );
     } );
@@ -160,16 +183,14 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
       + "sort puts it", ( ) => {
       uploadedObsWithIconicTaxon( "Aves" );
 
-      const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+      const { result } = renderPinned( );
 
       expect( unsyncedIn( result, ICONIC_TAXA_GROUP.AVES ) ).toBeUndefined( );
     } );
 
     it( "moves it with a local taxon change rather than leaving it in its old section", ( ) => {
       const uploaded = uploadedObsWithIconicTaxon( "Aves" );
-      const { result, rerender } = renderHook(
-        ( ) => usePinnedObservationsByIconicTaxon( ),
-      );
+      const { result, rerender } = renderPinned( );
 
       createObservation( {
         uuid: uploaded.uuid,
@@ -184,7 +205,7 @@ describe( "usePinnedObservationsByIconicTaxon", ( ) => {
     it( "doesn't keep it pinned once the user deletes it", ( ) => {
       uploadedObsWithIconicTaxon( "Aves", { _deleted_at: new Date( ) } );
 
-      const { result } = renderHook( ( ) => usePinnedObservationsByIconicTaxon( ) );
+      const { result } = renderPinned( );
 
       expect( heldIn( result, ICONIC_TAXA_GROUP.AVES ) ).toBeUndefined( );
     } );

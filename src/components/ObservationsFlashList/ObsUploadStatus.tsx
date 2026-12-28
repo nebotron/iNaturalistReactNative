@@ -1,9 +1,12 @@
 import { ObsStatus, UploadStatus } from "components/SharedComponents";
 import type { ObsStatusObservation } from "components/SharedComponents/ObsStatus";
 import React from "react";
+import type { MissingBasicsField } from "realmModels/types";
 
 export interface ObsUploadStatusObservation extends ObsStatusObservation {
   missing_basics?: boolean;
+  missing_basics_fields?: MissingBasicsField[];
+  needs_sync?: boolean;
   uuid: string;
 }
 

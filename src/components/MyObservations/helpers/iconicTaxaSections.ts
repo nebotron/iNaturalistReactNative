@@ -56,16 +56,18 @@ function parsedTime( dateString?: string | null ): number | null {
     : time;
 }
 
+function isDateObservedSort( sort: OBSERVATIONS_SORT ): boolean {
+  return sort === OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST
+    || sort === OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST;
+}
+
 // The server orders the date-observed sorts by the moment observed, treating an observation
 // with only a date as the start of that day, then by id. A new upload has neither
 // time_observed_at nor observed_on until its server copy loads, so its local date string, read
 // in the device's time zone, stands in until then.
 function sortKey( sort: OBSERVATIONS_SORT, observation: SortableObservation | null ): SortKey {
   const id = observation?.id ?? 0;
-  if (
-    sort === OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST
-    || sort === OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST
-  ) {
+  if ( isDateObservedSort( sort ) ) {
     const observedAt = parsedTime( observation?.time_observed_at )
       ?? parsedTime( observation?.observed_on )
       ?? parsedTime( observation?.observed_on_string );
@@ -132,11 +134,41 @@ export function placeHeldUploads( {
   return placed;
 }
 
+interface PlaceUnsyncedAndUploadsParams extends PlaceHeldUploadsParams {
+  // not on the server yet, in the sort's local order
+  unsyncedUuids: string[];
+}
+
+// Unsynced observations have an observed date, so the date-observed sorts place each one among
+// the loaded tiles where the server would put it, like a held upload. Under the other sorts,
+// which order by server-only data (upload date, faves), and for one with no date yet, they're
+// pinned above the tiles.
+export function placeUnsyncedAndUploads( {
+  unsyncedUuids,
+  uploadUuids,
+  ...params
+}: PlaceUnsyncedAndUploadsParams ): string[] {
+  const { sort, getObservationByUuid } = params;
+  const placeable = new Set( isDateObservedSort( sort )
+    ? unsyncedUuids.filter( uuid => sortKey( sort, getObservationByUuid( uuid ) ).value !== null )
+    : [] );
+  return [
+    ...unsyncedUuids.filter( uuid => !placeable.has( uuid ) ),
+    ...placeHeldUploads( {
+      ...params,
+      uploadUuids: [...placeable, ...uploadUuids],
+    } ),
+  ];
+}
+
 interface BuildIconicTaxaRowsParams {
   collapsedCategories: Set<ICONIC_TAXA_GROUP>;
   // most-observed first; drives both section order and header counts
   orderedCounts: IconicTaxaGroupCount[];
   sections: Map<ICONIC_TAXA_GROUP, IconicTaxaSectionState>;
+  // left out of the last sync; shown above every section, since the one they belong to may be
+  // far down the list or collapsed
+  skippedUuids?: string[];
   unsyncedByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
   uploadsByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
   sort: OBSERVATIONS_SORT;
@@ -148,6 +180,7 @@ export function buildIconicTaxaRows( {
   collapsedCategories,
   orderedCounts,
   sections,
+  skippedUuids = [],
   unsyncedByCategory,
   uploadsByCategory,
   sort,
@@ -156,13 +189,19 @@ export function buildIconicTaxaRows( {
   // An observation whose taxon was changed locally belongs under its new category while the
   // server still returns it under the old one, so its server copy is dropped from every other
   // section to keep it from rendering twice. Unsynced ones are dropped from their own section
-  // too, since they're pinned above it.
+  // too, since placeUnsyncedAndUploads puts them back.
   const pinnedUuids = new Set( [...unsyncedByCategory.values( )].flat( ) );
+  const skipped = new Set( skippedUuids.filter( uuid => pinnedUuids.has( uuid ) ) );
+  const skippedRows: IconicTaxaRow[] = [...skipped].map( uuid => ( {
+    type: "tile",
+    key: uuid,
+    tile: uuid,
+  } ) );
   const uploadCategories = new Map( [...uploadsByCategory].flatMap(
     ( [category, uuids] ) => uuids.map( uuid => [uuid, category] as const ),
   ) );
 
-  return orderedCounts.flatMap( ( { category, count } ): IconicTaxaRow[] => {
+  const sectionRows = orderedCounts.flatMap( ( { category, count } ): IconicTaxaRow[] => {
     const isOpen = !collapsedCategories.has( category );
     const headerRow: IconicTaxaRow = {
       type: "header",
@@ -174,16 +213,15 @@ export function buildIconicTaxaRows( {
     const section = sections.get( category );
     const sectionUuids = ( section?.uuids ?? [] ).filter( uuid => !pinnedUuids.has( uuid )
       && ( uploadCategories.get( uuid ) ?? category ) === category );
-    const uuids = [
-      ...unsyncedByCategory.get( category ) ?? [],
-      ...placeHeldUploads( {
-        sort,
-        sectionUuids,
-        hasMore: section?.hasMore ?? count > 0,
-        uploadUuids: uploadsByCategory.get( category ) ?? [],
-        getObservationByUuid,
-      } ),
-    ];
+    const uuids = placeUnsyncedAndUploads( {
+      sort,
+      sectionUuids,
+      hasMore: section?.hasMore ?? count > 0,
+      unsyncedUuids: ( unsyncedByCategory.get( category ) ?? [] )
+        .filter( uuid => !skipped.has( uuid ) ),
+      uploadUuids: uploadsByCategory.get( category ) ?? [],
+      getObservationByUuid,
+    } );
     const tileRows: IconicTaxaRow[] = uuids.map( uuid => ( {
       type: "tile",
       key: uuid,
@@ -205,6 +243,7 @@ export function buildIconicTaxaRows( {
     };
     return [headerRow, ...tileRows, spanRow];
   } );
+  return [...skippedRows, ...sectionRows];
 }
 
 // Where each section starts and ends in the row list, so a caller can tell which section a

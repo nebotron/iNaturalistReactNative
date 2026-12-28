@@ -13,7 +13,7 @@ import {
   formatISO,
   fromUnixTime,
   getUnixTime,
-  getYear,
+  isToday,
   isValid as isValidDate,
   parse,
   parseISO,
@@ -80,7 +80,7 @@ import {
   zhCN,
   zhTW,
 } from "date-fns/locale";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import type { i18n as i18next } from "i18next";
 import { log } from "sharedHelpers/logger";
 
@@ -233,6 +233,14 @@ function formatISONoTimezone( date: Date | null ): string {
   return formattedISODate.substring( 0, 19 );
 }
 
+// "2022-12-31 11:59:59 PM"
+function formatISOTimestamp( ms: number ): string {
+  const date = new Date( ms );
+  return format( date, isToday( date )
+    ? "h:mm:ss a"
+    : "yyyy-MM-dd h:mm:ss a" );
+}
+
 // two options for observed_on_string in uploader are:
 // 2020-03-01 00:00 or 2021-03-24T14:40:25
 // this is using the second format
@@ -282,13 +290,7 @@ function formatDifferenceForHumans( date: Date | string, i18n: i18next ) {
     }
     return i18n.t( "datetime-difference-weeks", { count: Math.floor( days / 7 ) } );
   }
-  const formatOpts = { locale: dateFnsLocale( i18n.language ) };
-  if ( getYear( now ) !== getYear( d ) ) {
-    // Previous year(s)
-    return format( d, i18n.t( "date-format-short" ), formatOpts );
-  }
-  // Current year
-  return format( d, i18n.t( "date-format-month-day" ), formatOpts );
+  return format( d, "yyyy-MM-dd" );
 }
 
 const ZONE_ABBREVIATION_TOKEN = /z+/;
@@ -323,6 +325,8 @@ interface FormatDateStringOptions {
   missing?: string | null;
   // IANA time zone name
   timeZone?: string;
+  // Omit the time zone abbreviation from the formatted datetime
+  hideTimeZone?: boolean;
 }
 
 type DateString = string | null;
@@ -413,7 +417,7 @@ function formatMonthYearDate(
   i18n: i18next,
   options: FormatDateStringOptions = {},
 ) {
-  return formatDateString( dateString, i18n.t( "date-format-month-year" ), i18n, options );
+  return formatDateString( dateString, "yyyy-MM", i18n, options );
 }
 
 // A month's name on its own, with 0 for January
@@ -438,7 +442,7 @@ function formatLongDate(
   i18n: i18next,
   options: FormatDateStringOptions = {},
 ) {
-  return formatDateString( dateString, i18n.t( "date-format-long" ), i18n, options );
+  return formatDateString( dateString, "yyyy-MM-dd", i18n, options );
 }
 
 function formatLongDatetime(
@@ -447,8 +451,8 @@ function formatLongDatetime(
   options: FormatDateStringOptions = {},
 ) {
   const fmt = options.literalTime && !options.timeZone
-    ? i18n.t( "datetime-format-long" )
-    : i18n.t( "datetime-format-long-with-zone" );
+    ? "yyyy-MM-dd p"
+    : "yyyy-MM-dd p (zzz)";
   return formatDateString( dateString, fmt, i18n, options );
 }
 
@@ -461,16 +465,16 @@ function formatApiDatetime(
   if ( hasTime ) {
     return formatDateString(
       dateString,
-      options.literalTime && !options.timeZone
-        ? i18n.t( "datetime-format-short" )
-        : i18n.t( "datetime-format-short-with-zone" ),
+      options.hideTimeZone || ( options.literalTime && !options.timeZone )
+        ? "yyyy-MM-dd h:mm a"
+        : "yyyy-MM-dd h:mm a zzz",
       i18n,
       options,
     );
   }
   return formatDateString(
     dateString,
-    i18n.t( "date-format-short" ),
+    "yyyy-MM-dd",
     i18n,
     options,
   );
@@ -497,7 +501,7 @@ function formatProjectsApiDatetimeLong(
 
   const hasTime = String( dateString ).includes( "T" );
   if ( hasTime ) {
-    return formatDateString( dateString, i18n.t( "datetime-format-long" ), i18n, options );
+    return formatDateString( dateString, "yyyy-MM-dd p", i18n, options );
   }
   if ( dateString?.includes( "/" ) ) {
     // Convert from 2025/08/01 to 2025-08-01, so the date parsing function won't crash
@@ -508,7 +512,7 @@ function formatProjectsApiDatetimeLong(
     const dateWithoutOffset = dateString.split( " " )[0];
     return formatDateString(
       dateWithoutOffset,
-      i18n.t( "date-format-long" ),
+      "yyyy-MM-dd",
       i18n,
       options,
     );
@@ -524,13 +528,13 @@ function formatProjectsApiDatetimeLong(
 
     return formatDateString(
       formatISO( parsedDate ),
-      i18n.t( "date-format-long" ),
+      "yyyy-MM-dd",
       i18n,
       options,
     );
   }
 
-  return formatDateString( dateString, i18n.t( "date-format-long" ), i18n, options );
+  return formatDateString( dateString, "yyyy-MM-dd", i18n, options );
 }
 
 function formatObsFieldDate( date: Date ): string {
@@ -557,6 +561,45 @@ function formatObsFieldDatetime( date: Date ): string {
   );
 }
 
+// Turns a stored date/time string into the Date a picker should open on, so
+// the picker shows the value the user sees rather than today. Handles
+// "yyyy-MM-dd", "yyyy-MM-dd HH:mm", "HH:mm" and ISO 8601 strings. With a time
+// zone, a string carrying an offset is shown as wall time in that zone;
+// without one, any offset is dropped and the literal time is used, matching
+// how formatDateString displays it.
+function parseDateForPicker(
+  value?: string | null,
+  timeZone?: string | null,
+): Date | undefined {
+  let parsed: Date | undefined;
+  if ( !value ) return parsed;
+  const timeOnly = value.match( /^(\d{1,2}):(\d{2})/ );
+  if ( timeOnly ) {
+    const date = new Date( );
+    date.setHours( Number( timeOnly[1] ), Number( timeOnly[2] ), 0, 0 );
+    return date;
+  }
+  if ( timeZone ) {
+    try {
+      parsed = toZonedTime( parseISO( value ), timeZone );
+    } catch {
+      return parsed;
+    }
+  } else {
+    parsed = parseISO( value.replace( /([+-]\d\d:?\d\d|Z)$/, "" ) );
+  }
+  return parsed && isValidDate( parsed )
+    ? parsed
+    : undefined;
+}
+
+// The previous, current, and next month (1-12), wrapping around the year
+// boundary, e.g. January -> [12, 1, 2]
+function getMonthsAroundDate( date: Date = new Date( ) ): number[] {
+  const current = date.getMonth( ) + 1;
+  return [-1, 0, 1].map( offset => ( ( current - 1 + offset + 12 ) % 12 ) + 1 );
+}
+
 export {
   formatApiDatetime,
   formatDateString,
@@ -564,6 +607,7 @@ export {
   formatDifferenceForHumans,
   formatISONoSeconds,
   formatISONoTimezone,
+  formatISOTimestamp,
   formatLongDate,
   formatLongDatetime,
   formatMonthName,
@@ -572,5 +616,7 @@ export {
   formatObsFieldDatetime,
   formatObsFieldTime,
   formatProjectsApiDatetimeLong,
+  getMonthsAroundDate,
   getNowISO,
+  parseDateForPicker,
 };

@@ -54,6 +54,10 @@ yarn-error.log
 **/Pods/
 /vendor/bundle/
 
+# libjpeg-turbo, downloaded by ios/vendor/InatLosslessJpeg/fetch-libjpeg-turbo.sh
+/ios/vendor/InatLosslessJpeg/libjpeg-turbo/*
+!/ios/vendor/InatLosslessJpeg/libjpeg-turbo/config/
+
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*
 
@@ -119,11 +123,30 @@ artifacts/
 # Rubocop cache
 **/tmp/rubocop_cache
 
-# Claude Code local config except CLAUDE.md and shared skills
+# Claude Code local config except CLAUDE.md and the skills we track
 .claude/*
 !.claude/CLAUDE.md
 # Cursor local config
 .cursor/*
+!.claude/skills
+!.claude/settings.json
+!.claude/hooks
 
 # Compiled tailwind CSS for jest (tests/jest.globalSetup.js)
 tests/.cache/
+
+yolov8n.pt
+
+# Python
+__pycache__/
+*.pyc
+
+# Subject-detector training/eval artifacts (regenerable; not app assets)
+datasets/
+runs/
+*.eval.csv
+crop_training.json
+brightness_training.json
+
+# Generated at install/build time by scripts/writeAppCommit.js
+src/sharedHelpers/appCommit.ts

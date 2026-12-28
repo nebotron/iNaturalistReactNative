@@ -92,7 +92,7 @@ const renderMyObservations = (
   layout,
   showSearchEmptyState = false,
   currentUser = undefined,
-  showSearchOfflineNotice = false,
+  hasActiveSearch = false,
   isConnected = true,
 ) => renderComponent(
   <MyObservationsSimple
@@ -106,7 +106,7 @@ const renderMyObservations = (
     setShowLoginSheet={jest.fn( )}
     activeTab={OBSERVATIONS_TAB}
     showSearchEmptyState={showSearchEmptyState}
-    showSearchOfflineNotice={showSearchOfflineNotice}
+    hasActiveSearch={hasActiveSearch}
   />,
 );
 
@@ -164,22 +164,33 @@ describe( "MyObservationsSimple", () => {
     expect( screen.queryByTestId( "MyObservationsAnimatedList" ) ).toBeNull( );
   } );
 
-  it( "renders the offline notice instead of SearchEmptyState when a search is active "
-    + "while offline", ( ) => {
+  it( "shows the observations saved on the device when searching offline", ( ) => {
     renderMyObservations( "list", false, undefined, true, false );
 
-    expect( screen.getByText( "You are offline. Tap to try again." ) ).toBeTruthy( );
-    expect( screen.queryByTestId( "MyObservationsSearchEmptyState.reset" ) ).toBeNull( );
-    expect( screen.queryByTestId( "MyObservationsAnimatedList" ) ).toBeNull( );
+    expect( screen.getByTestId( "MyObservationsAnimatedList" ) ).toBeVisible( );
+    expect( screen.queryByText( "You are offline. Tap to try again." ) ).toBeNull( );
+  } );
+
+  it( "says only saved observations were searched when an offline search finds nothing", ( ) => {
+    renderMyObservations( "list", true, undefined, true, false );
+
+    expect( screen.getByText( /no observations saved on this device match/ ) ).toBeVisible( );
+    expect( screen.getByTestId( "MyObservationsSearchEmptyState.reset" ) ).toBeVisible( );
+  } );
+
+  it( "still needs the internet for the map when searching offline", ( ) => {
+    renderMyObservations( "map", false, undefined, true, false );
+
+    expect( screen.getByText( "You are offline. Tap to try again." ) ).toBeVisible( );
   } );
 
   describe( "grid view", ( ) => {
     describe( "portrait orientation", ( ) => {
       describe( "on a phone", ( ) => {
-        it( "should have 2 columns", async ( ) => {
+        it( "should have 1 full-width column", async ( ) => {
           renderMyObservations( "grid" );
           const list = screen.getByTestId( "MyObservationsAnimatedList" );
-          expect( list.props.numColumns ).toEqual( 2 );
+          expect( list.props.numColumns ).toEqual( 1 );
         } );
       } );
       // describe( "on a tablet", ( ) => {
@@ -196,11 +207,11 @@ describe( "MyObservationsSimple", () => {
     } );
     describe( "landscape orientation", ( ) => {
       describe( "on a phone", ( ) => {
-        it( "should have 2 columns", async ( ) => {
+        it( "should have 1 full-width column", async ( ) => {
           useDeviceOrientation.mockImplementation( ( ) => DEVICE_ORIENTATION_PHONE_LANDSCAPE );
           renderMyObservations( "grid" );
           const list = screen.getByTestId( "MyObservationsAnimatedList" );
-          expect( list.props.numColumns ).toEqual( 2 );
+          expect( list.props.numColumns ).toEqual( 1 );
         } );
       } );
       // describe( "on a tablet", ( ) => {

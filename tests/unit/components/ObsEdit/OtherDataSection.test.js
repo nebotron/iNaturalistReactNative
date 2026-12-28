@@ -105,6 +105,48 @@ describe( "OtherDataSection", () => {
     } );
   } );
 
+  describe( "annotations row", ( ) => {
+    it( "saves the chosen annotations", ( ) => {
+      renderOtherDataSection( );
+
+      fireEvent.press( screen.getByLabelText( "Select annotations" ) );
+      const choose = name => fireEvent.press( screen.getByRole( "checkbox", { name } ) );
+      choose( "Life stage: Adult" );
+      choose( "Sex: Cannot be determined" );
+      choose( /nest, web, burrow/ );
+      fireEvent.press( screen.getByRole( "button", { name: "CONFIRM" } ) );
+
+      const { annotations } = mockUpdateObservationKeys.mock.calls[0][0];
+      expect( annotations.map( a => [a.controlled_attribute_id, a.controlled_value_id] ) )
+        .toEqual( [[1, 2], [9, 20], [22, 35]] );
+    } );
+
+    it( "shows what's already marked", ( ) => {
+      renderOtherDataSection( {
+        currentObservation: factory( "LocalObservation", {
+          annotations: [
+            { uuid: "a", controlled_attribute_id: 22, controlled_value_id: 23 },
+            { uuid: "b", controlled_attribute_id: 22, controlled_value_id: 25 },
+            { uuid: "c", controlled_attribute_id: 17, controlled_value_id: 19 },
+          ],
+        } ),
+      } );
+
+      expect( screen.getByText( "Alive or dead: Dead; Evidence of presence: Feather, Scat" ) )
+        .toBeVisible( );
+    } );
+
+    it( "is hidden for humans, which can't be annotated", ( ) => {
+      renderOtherDataSection( {
+        currentObservation: factory( "LocalObservation", {
+          taxon: { id: 43584, ancestor_ids: [48460, 1, 2, 355675, 40151, 43583, 43584] },
+        } ),
+      } );
+
+      expect( screen.queryByLabelText( "Select annotations" ) ).toBeNull( );
+    } );
+  } );
+
   describe( "projects row", () => {
     it( "shows Add to Projects when no projects are selected", ( ) => {
       renderOtherDataSection( {

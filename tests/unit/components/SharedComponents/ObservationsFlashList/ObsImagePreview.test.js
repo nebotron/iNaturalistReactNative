@@ -18,7 +18,12 @@ describe( "ObsImagePreview", ( ) => {
   it( "keeps a taxon placeholder's border until the photo has loaded", ( ) => {
     renderTaxonPreview( );
     expect( screen.getByTestId( "ObsImagePreview.placeholderBorder" ) ).toBeVisible( );
-    fireEvent( screen.getByTestId( "ObsList.photo" ), "success" );
+    // CachedImage draws the photo inside the view that has the testID
+    fireEvent(
+      screen.getByTestId( "ObsList.photo" ).children[0],
+      "success",
+      { nativeEvent: { width: 75, height: 75 } },
+    );
     expect( screen.queryByTestId( "ObsImagePreview.placeholderBorder" ) ).toBeNull( );
   } );
 

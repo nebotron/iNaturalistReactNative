@@ -21,8 +21,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert } from "react-native";
-import Observation from "realmModels/Observation";
 import type { RealmObservation } from "realmModels/types";
 import type { MyObservationsSort } from "sharedHelpers/observationsSort";
 import type { SPECIES_SORT } from "sharedHelpers/speciesSort";
@@ -42,7 +40,6 @@ import {
   useNavigateToObsEdit,
   useObservationsUpdates,
   useStoredLayout,
-  useTranslation,
 } from "sharedHooks";
 import {
   markCurrentUserSpeciesCountStale,
@@ -53,13 +50,14 @@ import useObservationCounts from "sharedHooks/useObservationCounts";
 import { FeatureFlag, selectFeatureFlagsSettled } from "stores/createFeatureFlagSlice";
 import {
   UPLOAD_COMPLETE,
-  UPLOAD_PENDING,
+  UPLOAD_IN_PROGRESS,
 } from "stores/createUploadObservationsSlice";
 import useStore, { zustandStorage } from "stores/useStore";
 import type { SpeciesCount } from "types/sorting";
 
 import FullScreenActivityIndicator from "./FullScreenActivityIndicator";
 import useMyObservationsQuery from "./hooks/useMyObservationsQuery";
+import useScrollToSkippedUploads from "./hooks/useScrollToSkippedUploads";
 import useSyncObservations from "./hooks/useSyncObservations";
 import useUploadObservations from "./hooks/useUploadObservations";
 import MyObservationsEmptySimple from "./MyObservationsEmptySimple";
@@ -74,11 +72,11 @@ export enum ACTIVE_SHEET {
   NONE = "NONE",
   LOGIN = "LOGIN",
   SORT = "SORT",
+  VIEW_OPTIONS = "VIEW_OPTIONS",
 }
 
 const MyObservationsResults = ( ) => {
   const { isDefaultMode, loggedInWhileInDefaultMode } = useLayoutPrefs();
-  const { t } = useTranslation( );
   const realm = useRealm( );
   const navigation = useNavigation<
     MyObservationsStackScreenProps<"MyObservationsResults">["navigation"]
@@ -95,9 +93,10 @@ const MyObservationsResults = ( ) => {
   const addTotalToolbarIncrements = useStore( state => state.addTotalToolbarIncrements );
   const startManualSync = useStore( state => state.startManualSync );
   const startAutomaticSync = useStore( state => state.startAutomaticSync );
-  const myObsOffsetToRestore = useStore( state => state.myObsOffsetToRestore );
-  const setMyObsOffset = useStore( state => state.setMyObsOffset );
   const clearMyObservationsViewState = useStore( state => state.clearMyObservationsViewState );
+  const setMyObservationsClosedIconicTaxaCategories = useStore(
+    state => state.setMyObservationsClosedIconicTaxaCategories,
+  );
   const uploadStatus = useStore( state => state.uploadStatus );
   const justFinishedSignup: boolean = useStore( state => state.layout.justFinishedSignup );
   // As soon as we leave this screen, the user is no longer considered as just finished signup
@@ -124,14 +123,15 @@ const MyObservationsResults = ( ) => {
     totalResults: searchTotalResults,
   } = useMyObservationsQuery( );
   const hasActiveSearch = !!myObsState.searchedTaxon;
-  const showSearchOfflineNotice = hasActiveSearch && isConnected === false;
+  const isOfflineSearch = hasActiveSearch && isConnected === false;
   const showSearchEmptyState = hasActiveSearch
-    && isConnected !== false
     && !isLoadingFromQuery
     && observationIds.length === 0;
   const {
     numUnuploadedObservations,
     numObsMissingBasics,
+    numObsMissingLocationOrDate,
+    numUnuploadedObsNoTaxon,
   } = useObservationCounts( );
   const prevObservationsLength = useRef( observationIds.length );
   const { layout, writeLayoutToStorage } = useStoredLayout( "myObservationsLayout" );
@@ -167,11 +167,9 @@ const MyObservationsResults = ( ) => {
   const scrollToTopForNewRemoteObs = useCallback( ( ) => {
     if ( isServerAuthoritative ) { return; }
     listRef.current?.scrollToOffset( { offset: 0, animated: true } );
-    setMyObsOffset( 0 );
-  }, [
-    setMyObsOffset,
-    isServerAuthoritative,
-  ] );
+  }, [isServerAuthoritative] );
+
+  useScrollToSkippedUploads( listRef );
 
   const { startUploadObservations } = useUploadObservations( canUpload );
   const { syncManually } = useSyncObservations(
@@ -211,24 +209,16 @@ const MyObservationsResults = ( ) => {
   };
 
   const updateObservationsView = ( value: string ) => {
-    // Map position and closed/expanded taxa categories belong to the view the user was in.
-    // Returning to MyObs from elsewhere in the app should restore the view you left, but
-    // switching views should reset the view to its default state.
+    // Closed/expanded taxa categories belong to the view the user was in, so switching
+    // views resets them. The map viewport is kept: going grid -> map should put the
+    // user back where they left the map.
     if ( value !== layout ) {
-      clearMyObservationsViewState( );
+      setMyObservationsClosedIconicTaxaCategories( new Set( ) );
     }
     writeLayoutToStorage( value );
   };
 
-  const confirmInternetConnection = useCallback( ( ) => {
-    if ( !isConnected ) {
-      Alert.alert(
-        t( "Internet-Connection-Required" ),
-        t( "Please-try-again-when-you-are-connected-to-the-internet" ),
-      );
-    }
-    return isConnected;
-  }, [t, isConnected] );
+  const confirmInternetConnection = useCallback( ( ) => isConnected, [isConnected] );
 
   const confirmLoggedIn = useCallback( ( ) => {
     if ( !currentUser ) {
@@ -242,21 +232,11 @@ const MyObservationsResults = ( ) => {
     if ( !confirmInternetConnection( ) ) { return; }
 
     startManualSync( );
-    const syncOptions = isDefaultMode
-      ? {
-        skipSomeUploads: Observation
-          .filterUnsyncedObservations( realm )
-          .filter( ( obs: Observation ) => obs.missingBasics( ) )
-          .map( obs => obs.uuid ),
-      }
-      : { };
-    syncManually( syncOptions );
+    syncManually( {} );
   }, [
     confirmLoggedIn,
     confirmInternetConnection,
     startManualSync,
-    isDefaultMode,
-    realm,
     syncManually,
   ] );
 
@@ -272,7 +252,9 @@ const MyObservationsResults = ( ) => {
     if ( !confirmInternetConnection( ) ) return;
     addTotalToolbarIncrements( observation );
     addToUploadQueue( uuid );
-    if ( uploadStatus === UPLOAD_PENDING ) {
+    // Not only when pending: a finished batch stays "complete" for a few seconds, then clears the
+    // queue, dropping anything added to it without starting it
+    if ( uploadStatus !== UPLOAD_IN_PROGRESS ) {
       setStartUploadObservations( );
     }
   }, [
@@ -321,18 +303,6 @@ const MyObservationsResults = ( ) => {
     }
   }, [syncManually, refetchObservationsUpdates, isServerAuthoritative, refetchFromQuery] );
 
-  // Scroll the list to the offset we need to restore, e.g. when you are
-  // scrolled way down, edit an observation, and return. Entering ObsEdit
-  // takes you into a parallel stack navigator, which will destroy MyObs, so
-  // we need to keep track of the scroll offset manually
-  const restoreScrollOffset = useCallback( ( ) => {
-    if ( listRef.current && myObsOffsetToRestore ) {
-      listRef.current.scrollToOffset( { offset: myObsOffsetToRestore } );
-    }
-  }, [
-    myObsOffsetToRestore,
-  ] );
-
   // Scroll to the top whenever the active taxon search changes
   useEffect( ( ) => {
     if ( listRef.current ) {
@@ -355,19 +325,17 @@ const MyObservationsResults = ( ) => {
     || status !== "pending"
   );
 
-  // Keep track of the scroll offset so we can restore it when we mount
-  // this component again after returning from ObsEdit
-  const onScroll = ( scrollEvent: {
-    nativeEvent: {
-      contentOffset: {
-        y: number;
-      };
-    };
-  } ) => setMyObsOffset( scrollEvent.nativeEvent.contentOffset.y );
-
   const numOfUserObservations = zustandStorage.getItem( "numOfUserObservations" );
   const numOfUserSpecies = zustandStorage.getItem( "numOfUserSpecies" );
   const [activeTab, setActiveTab] = useState( OBSERVATIONS_TAB );
+
+  // A search opened from the species tree, which covers the species tab, shows its observations
+  const { previousTaxonSearch } = myObsState;
+  const [lastPreviousSearch, setLastPreviousSearch] = useState( previousTaxonSearch );
+  if ( previousTaxonSearch !== lastPreviousSearch ) {
+    setLastPreviousSearch( previousTaxonSearch );
+    if ( previousTaxonSearch ) setActiveTab( OBSERVATIONS_TAB );
+  }
 
   const { leafTaxonIds, numTotalTaxaLocal } = useMemo<{
     leafTaxonIds: number[];
@@ -383,16 +351,21 @@ const MyObservationsResults = ( ) => {
     const taxonIds: number[] = distinctTaxonObs
       .map( o => o.taxon?.id || 0 )
       .filter( Boolean );
-    const ancestorIds = distinctTaxonObs.map( o => {
+    // A Set, not an array: the leaf filter below asks "is this id an ancestor
+    // of anything?" once per distinct taxon, and Array.includes answers that by
+    // scanning. A library with a few hundred taxa has tens of thousands of
+    // ancestor ids between them, so the pair was quadratic and ran on the JS
+    // thread — this screen carries the app log's worst freeze, a 31s ui_hang.
+    const ancestorIds = new Set<number>( );
+    distinctTaxonObs.forEach( o => {
       // We're filtering b/c for taxa above species level, the taxon's own
       // ID is included in ancestor ids for some reason (this is a bug...
       // somewhere)
-      const taxonAncestorIds = (
-        o.taxon?.ancestor_ids || []
-      ).filter( id => Number( id ) !== Number( o.taxon?.id ) );
-      return taxonAncestorIds;
-    } ).flat( );
-    const leafTaxonIds = taxonIds.filter( taxonId => !ancestorIds.includes( taxonId ) );
+      ( o.taxon?.ancestor_ids || [] ).forEach( id => {
+        if ( Number( id ) !== Number( o.taxon?.id ) ) { ancestorIds.add( Number( id ) ); }
+      } );
+    } );
+    const leafTaxonIds = taxonIds.filter( taxonId => !ancestorIds.has( Number( taxonId ) ) );
 
     return {
       leafTaxonIds,
@@ -408,14 +381,40 @@ const MyObservationsResults = ( ) => {
     const localObs = realm.objects<RealmObservation>( "Observation" )
       .filtered( "taxon.id IN $0", leafTaxonIds );
 
-    return leafTaxonIds.map( id => {
-      const obs = localObs.filter( o => o.taxon.id === id );
-      return {
-        count: obs.length,
-        taxon: obs[0].taxon,
-        first_observed_on: earliestObservedOn( obs ),
-      };
+    // One pass over the observations, not one pass per taxon. This used to
+    // re-scan the whole collection for every leaf taxon, and each scan reads
+    // every object's taxon across the Realm boundary, so the cost was
+    // observations × taxa: a library with 1,400 observations and 500 leaf taxa
+    // meant 700,000 property reads in one synchronous go.
+    const countsByTaxonId = new Map<number, {
+      count: number;
+      taxon: RealmObservation["taxon"];
+      first_observed_on: string | null;
+    }>( );
+    localObs.forEach( o => {
+      const id = o.taxon?.id;
+      if ( id === undefined || id === null ) return;
+      const existing = countsByTaxonId.get( id );
+      if ( existing ) {
+        existing.count += 1;
+        existing.first_observed_on = earliestObservedOn( [
+          o,
+          { observed_on_string: existing.first_observed_on },
+        ] );
+      } else {
+        countsByTaxonId.set( id, {
+          count: 1,
+          taxon: o.taxon,
+          first_observed_on: earliestObservedOn( [o] ),
+        } );
+      }
     } );
+
+    // One entry per leaf taxon, in leafTaxonIds order, dropping any taxon the
+    // query returned nothing for.
+    return leafTaxonIds
+      .map( id => countsByTaxonId.get( id ) )
+      .filter( ( entry ): entry is NonNullable<typeof entry> => !!entry );
   }, [currentUser, activeTab, realm, leafTaxonIds] );
 
   // Count sorts use species_counts. Date sorts use taxa_observed, which can sort by first
@@ -485,7 +484,9 @@ const MyObservationsResults = ( ) => {
   // species counts. Otherwise show the fresh totals, falling back to the last stored totals
   // when we don't have fresh ones (e.g. offline or still loading)
   const displayedObservationsCount = hasActiveSearch
-    ? searchTotalResults
+    ? searchTotalResults ?? ( isServerAuthoritative
+      ? undefined
+      : observationIds.length )
     : freshObservationsCount ?? numOfUserObservations;
 
   const displayedSpeciesCount = hasActiveSearch
@@ -600,7 +601,8 @@ const MyObservationsResults = ( ) => {
 
   if ( !layout ) { return null; }
 
-  if ( observationIds.length === 0 && !totalResultsRemote ) {
+  // An offline search that finds nothing still needs its banner, to clear it
+  if ( observationIds.length === 0 && !totalResultsRemote && !isOfflineSearch ) {
     return showNoResults
       ? (
         <MyObservationsEmptySimple
@@ -637,11 +639,11 @@ const MyObservationsResults = ( ) => {
       numTotalTaxa={displayedSpeciesCount}
       numUnuploadedObservations={numUnuploadedObservations}
       numObsMissingBasics={numObsMissingBasics}
+      numObsMissingLocationOrDate={numObsMissingLocationOrDate}
+      numUnuploadedObsNoTaxon={numUnuploadedObsNoTaxon}
       observationIds={observationIds}
       observationsSortOptionId={myObsState.observationsSort}
       onEndReached={handleEndReached}
-      onListLayout={restoreScrollOffset}
-      onScroll={onScroll}
       openSheet={openSheet}
       refetchTaxa={refetchTaxa}
       setActiveTab={setActiveTab}
@@ -650,7 +652,6 @@ const MyObservationsResults = ( ) => {
       setSpeciesSortOptionId={setSpeciesSortOptionId}
       showNoResults={showNoResults}
       showSearchEmptyState={showSearchEmptyState}
-      showSearchOfflineNotice={showSearchOfflineNotice}
       showSpeciesSearchEmptyState={showSpeciesSearchEmptyState}
       speciesSortOptionId={myObsState.speciesSort}
       taxa={taxa}

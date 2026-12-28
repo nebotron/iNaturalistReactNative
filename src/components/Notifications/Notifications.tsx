@@ -1,70 +1,67 @@
+import { useFocusEffect } from "@react-navigation/native";
 import { NotificationOnboarding } from "components/OnboardingModal/PivotCards";
-import { Tabs } from "components/SharedComponents";
-import { View } from "components/styledComponents";
+import { Tabs, ViewWrapper } from "components/SharedComponents";
 import { RealmContext } from "providers/contexts";
-import React, { useState } from "react";
-import { EventRegister } from "react-native-event-listeners";
-import { useCurrentUser, useLayoutPrefs, useTranslation } from "sharedHooks";
+import React, { useCallback, useState } from "react";
+import {
+  useCurrentUser, useLayoutPrefs, useTranslation, useUnviewedNotificationsCount,
+} from "sharedHooks";
 
+import MessagesList from "./MessagesList";
 import NotificationsContainer from "./NotificationsContainer";
-import NotificationsTab, {
-  NOTIFICATIONS_REFRESHED,
-  OTHER_TAB,
-  OWNER_TAB,
-} from "./NotificationsTab";
+import NotificationsTab, { MESSAGES_TAB, NOTIFICATIONS_TAB } from "./NotificationsTab";
 
 const { useRealm } = RealmContext;
 
-const OWNER_TAB_PARAMS = { observations_by: "owner" } as const;
-const FOLLOWING_TAB_PARAMS = { observations_by: "following" } as const;
-
 const Notifications = ( ) => {
-  const [activeTab, setActiveTab] = useState<typeof OWNER_TAB | typeof OTHER_TAB>( OWNER_TAB );
+  const [activeTab, setActiveTab] = useState<
+    typeof NOTIFICATIONS_TAB | typeof MESSAGES_TAB
+  >( NOTIFICATIONS_TAB );
   const { t } = useTranslation();
   const { isDefaultMode } = useLayoutPrefs( );
   const currentUser = useCurrentUser( );
+  const { refetch: refetchUnviewedCount } = useUnviewedNotificationsCount( );
+
+  useFocusEffect(
+    useCallback( ( ) => {
+      refetchUnviewedCount( );
+    }, [refetchUnviewedCount] ),
+  );
 
   const realm = useRealm();
   const localObservationCount = realm.objects( "Observation" ).length;
 
   return (
-    <View className="flex-1 bg-white">
+    <ViewWrapper>
       <Tabs
         tabs={[
           {
-            id: OWNER_TAB,
-            text: t( "MY-CONTENT--notifications" ),
-            onPress: () => setActiveTab( OWNER_TAB ),
+            id: NOTIFICATIONS_TAB,
+            text: t( "NOTIFICATIONS" ),
+            onPress: () => setActiveTab( NOTIFICATIONS_TAB ),
           },
           {
-            id: OTHER_TAB,
-            text: t( "OTHERS--notifications" ),
-            onPress: () => setActiveTab( OTHER_TAB ),
+            id: MESSAGES_TAB,
+            text: t( "MESSAGES--notifications" ),
+            onPress: () => setActiveTab( MESSAGES_TAB ),
           },
         ]}
         activeId={activeTab}
         TabComponent={NotificationsTab}
       />
-      {activeTab === OWNER_TAB && (
+      {activeTab === NOTIFICATIONS_TAB && (
         <NotificationsContainer
           currentUser={currentUser}
-          notificationParams={OWNER_TAB_PARAMS}
-          onRefresh={( ) => EventRegister.emit( NOTIFICATIONS_REFRESHED, OWNER_TAB )}
+          onRefresh={refetchUnviewedCount}
         />
       )}
-      {activeTab === OTHER_TAB && (
-        <NotificationsContainer
-          currentUser={currentUser}
-          notificationParams={FOLLOWING_TAB_PARAMS}
-          onRefresh={( ) => EventRegister.emit( NOTIFICATIONS_REFRESHED, OTHER_TAB )}
-        />
-      )}
+      {activeTab === MESSAGES_TAB && <MessagesList />}
       <NotificationOnboarding
         triggerCondition={
           isDefaultMode && !!currentUser && localObservationCount < 10
         }
       />
-    </View>
+    </ViewWrapper>
   );
 };
 

@@ -132,3 +132,32 @@ describe( "when there is no local taxon with taxon id", ( ) => {
     } );
   } );
 } );
+
+describe( "saving a fetched taxon", ( ) => {
+  beforeAll( ( ) => {
+    safeRealmWrite( global.mockRealms[mockRealmIdentifier], ( ) => {
+      global.mockRealms[mockRealmIdentifier].deleteAll( );
+    }, "delete all realm, useTaxon test" );
+  } );
+
+  it( "saves a response once however many components get it", async ( ) => {
+    // No common name, so the saved copy still needs a sync
+    const remoteTaxon = factory( "RemoteTaxon", {
+      preferred_common_name: null,
+      default_photo: { url: faker.image.url( ) },
+    } );
+    inatjs.taxa.fetch.mockResolvedValue( makeResponse( [remoteTaxon] ) );
+    const realm = global.mockRealms[mockRealmIdentifier];
+    const create = jest.spyOn( realm, "create" );
+    const savesOfTaxon = ( ) => create.mock.calls.filter(
+      ( [type, taxon] ) => type === "Taxon" && taxon.id === remoteTaxon.id,
+    );
+    renderHookInApp( ( ) => useTaxon( { id: remoteTaxon.id } ) );
+    await waitFor( ( ) => expect( savesOfTaxon( ) ).toHaveLength( 1 ) );
+    // Later components get the same response from React Query's cache
+    const { result } = renderHookInApp( ( ) => useTaxon( { id: remoteTaxon.id } ) );
+    renderHookInApp( ( ) => useTaxon( { id: remoteTaxon.id } ) );
+    await waitFor( ( ) => expect( result.current.taxon.name ).toEqual( remoteTaxon.name ) );
+    expect( savesOfTaxon( ) ).toHaveLength( 1 );
+  } );
+} );

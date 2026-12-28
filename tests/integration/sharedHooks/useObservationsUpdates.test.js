@@ -116,6 +116,18 @@ describe( "useObservationsUpdates", ( ) => {
     expect( observation.identifications_viewed ).toBe( true );
   } );
 
+  it( "opens no transaction when nothing differs", ( ) => {
+    const uuid = faker.string.uuid( );
+    writeObs( { uuid, comments_viewed: false, identifications_viewed: true } );
+    mockCurrentData = [commentUpdateFor( uuid )];
+    const begin = jest.spyOn( global.mockRealms[mockRealmIdentifier], "beginTransaction" );
+
+    renderHook( ( ) => useObservationsUpdates( mockUser ) );
+
+    expect( begin ).not.toHaveBeenCalled( );
+    begin.mockRestore( );
+  } );
+
   it( "skips the sweep when the response reaches per_page limit and may be truncated", ( ) => {
     const uuid = faker.string.uuid( );
     writeObs( { uuid, comments_viewed: false, identifications_viewed: false } );
@@ -125,6 +137,20 @@ describe( "useObservationsUpdates", ( ) => {
       { length: 100 },
       ( ) => commentUpdateFor( faker.string.uuid( ) ),
     );
+
+    renderHook( ( ) => useObservationsUpdates( mockUser ) );
+
+    const observation = findObs( uuid );
+    expect( observation.comments_viewed ).toBe( false );
+    expect( observation.identifications_viewed ).toBe( false );
+  } );
+
+  it( "leaves unviewed state alone when there is no response to reconcile against", ( ) => {
+    const uuid = faker.string.uuid( );
+    writeObs( { uuid, comments_viewed: false, identifications_viewed: false } );
+    // No response yet (or the request was skipped for want of a token). An
+    // empty result is not the same as the server saying nothing is unviewed.
+    mockCurrentData = null;
 
     renderHook( ( ) => useObservationsUpdates( mockUser ) );
 

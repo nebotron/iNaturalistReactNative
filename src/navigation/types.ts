@@ -12,18 +12,55 @@ import type {
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { DemoStepId, OnboardingStepId } from "components/Onboarding/onboardingSteps";
 import type {
+  ExploreFilters,
   ExploreLocationState,
   ExploreSearch,
   ExploreSubject,
   ExploreTab,
 } from "providers/ExploreContext";
+import type { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
+import type { StorageCategory } from "sharedHelpers/storageBreakdown";
 import type { SharedData } from "sharedHooks/useShare";
+import type { SavedSearch } from "stores/createExploreSearchesSlice";
+
+export type TaxonTreeFilter = "all" | "seen" | "nearby";
+
+export interface NearbyLocation { latitude: number; longitude: number }
+
+export interface TaxonTreeStep {
+  id: number;
+  name?: string;
+  preferred_common_name?: string;
+  rank?: string;
+  rank_level?: number;
+  default_photo?: { url?: string | null };
+}
+
+// The taxon tree as it was when one of its taxa was tapped
+export interface TaxonTreeParams {
+  // The tapped taxon and what it's in, to show until the full taxon loads
+  taxon: TaxonTreeStep;
+  ancestors: TaxonTreeStep[];
+  filter: TaxonTreeFilter;
+  nearbyLocation?: NearbyLocation;
+  showAllRanks: boolean;
+  // How far down the screen each row was, by taxon id
+  rowPositions: Record<number, number>;
+}
 
 export interface ExploreEntryParams {
   search?: ExploreSearch;
   subject?: ExploreSubject | null;
   location?: ExploreLocationState;
   activeTab?: ExploreTab;
+  filters?: Partial<ExploreFilters>;
+  sortBy?: OBSERVATIONS_SORT;
+  // Opened from a link on the Hotspots view, so it opens on the view and sort
+  // last chosen from a hotspot link
+  fromHotspot?: boolean;
+  // A saved search to load into this Explore, sent when one is loaded in an
+  // Explore opened from a hotspot link on this one's Hotspots view
+  loadSavedSearch?: SavedSearch;
 }
 
 // Note from the documentation:
@@ -111,9 +148,18 @@ export type SharedStackParamList = {
     };
     hideNavButtons?: boolean;
     lastScreen?: "Suggestions";
+    // Hint from callers that know the taxon rank without full taxon data (e.g. SpeciesGame)
+    rankLevel?: number;
     // TODO: do we really use both?
     vision?: boolean;
     usesVision?: boolean;
+    // Opened from the Explore taxon filter search (or a relative drill-down from it);
+    // shows a select button that adds this taxon to the Explore taxon filters
+    selectableForExplore?: boolean;
+    // Opened from Audio ID; shows a link to top-faved sound observations
+    fromAudioId?: boolean;
+    // Opened from another taxon's tree, which this page picks up where that one left it
+    taxonTree?: TaxonTreeParams;
   };
   // From App.js
   PhotoSharing: {
@@ -207,6 +253,41 @@ export type SharedStackParamList = {
     initialUrl: string;
     loggedIn: boolean;
   };
+  // From EvidenceList.js and GroupPhotos.tsx
+  ImageCropEditor: {
+    // Omitted when cropImport takes the queue from the import instead
+    imageUri?: string;
+    context: "groupPhotos" | "observationEdit";
+    observationPhotoUuid?: string;
+    // newPhotoUri is the photo's new file, when a cvOnly crop brightened it
+    onCropSaved?: ( newPhotoUri?: string ) => void;
+    // Save the crop only as the framing computer vision scores, leaving the
+    // photo's own crop unchanged
+    cvOnly?: boolean;
+    // With cvOnly, still apply the brightness to the observation photo
+    applyBrightness?: boolean;
+    pendingImageUris?: string[];
+    // Crop every photo of a photo library import, taking them from the
+    // grouped photos in the store as the import lands them
+    cropImport?: boolean;
+    // Photos the import queue skips: the ones already in the grid before
+    // this batch was picked
+    skipUris?: string[];
+  };
+  // From TaxonDetails
+  // { taxonId: number }
+  SpeciesGame: {
+    taxonId: number;
+  };
+  // From Taxonomy with one taxon, and from itself to pick another
+  CompareTaxa: {
+    taxonIds: number[];
+    // The CompareTaxa screen that gets the taxon picked here. Missing when it's this one
+    addToRouteKey?: string;
+    // Passed on to any TaxonDetails opened from here
+    hideNavButtons?: boolean;
+    selectableForExplore?: boolean;
+  };
   // From PostList and inatUrlNavigation
   PostDetails: {
     id: number;
@@ -233,7 +314,6 @@ export type OnboardingReplayStackParamList = Pick<OnboardingStepParamList, DemoS
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type ExploreStackParamList = {
   ExploreResults: { showBackButton?: boolean } | undefined;
-  UniversalSearch: undefined;
   AdvancedSearch: undefined;
 };
 
@@ -245,6 +325,43 @@ export type MyObservationsStackParamList = {
   SearchMyObservations: undefined;
 };
 
+// Screens hosted by PhotoImporterStackScreens, which is registered in both the
+// TabStackNavigator and the NoBottomTabStackNavigator
+// Note from the documentation:
+// The type containing the mapping must be a type alias. It cannot be an interface.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type PhotoImporterStackParamList = {
+  // PhotoLibrary param options:
+  // Being set on PhotoLibrary:
+  // {
+  //   fromGroupPhotos: false;
+  // }
+  // From GroupPhotos
+  // {
+  //   fromGroupPhotos: true;
+  // }
+  // From AddEvidenceSheet
+  // {
+  //   skipGroupPhotos: true;
+  // }
+  // From AddObsButton
+  // {
+  //   previousScreen: ParamListRoute<RootStackParamList>;
+  // };
+  PhotoLibrary: {
+    fromGroupPhotos?: boolean;
+    cmonBack?: boolean;
+    lastScreen?: "Camera";
+    fromAICamera?: boolean;
+    skipGroupPhotos?: boolean;
+    // eslint-disable-next-line no-use-before-define
+    previousScreen?: ParamListRoute<RootStackParamList>;
+  } | undefined;
+  // From PhotoSharing
+  // { lastScreen: "PhotoSharing" }
+  GroupPhotos: { lastScreen?: "PhotoSharing" } | undefined;
+};
+
 // Tab-only routes (not from SharedStackScreens). Intersected with SharedStackParamList
 // so TabStackParamList matches TabStackNavigator + SharedStackScreens.
 // Note from the documentation:
@@ -253,10 +370,17 @@ export type MyObservationsStackParamList = {
 export type BaseTabStackParamList = {
   Menu: undefined;
   ObsList: undefined;
-  RootExplore: undefined;
+  RootExplore: {
+    // Set when a taxon is selected on TaxonDetails (opened from the Explore taxon
+    // filter search, or a relative drill-down from it) to add it to the taxon filters
+    selectedTaxonForFilter?: object;
+    loadSavedSearch?: ExploreEntryParams["loadSavedSearch"];
+  } | undefined;
   // Explore opened from another screen (TaxonDetails, UserProfile,
   // ProjectDetails, ProjectRequirements) rather than from the Explore tab.
-  Explore: ExploreEntryParams;
+  Explore: ExploreEntryParams & {
+    selectedTaxonForFilter?: object;
+  };
   // From NotificationsListItem
   // {
   //   uuid: notification.resource_uuid,
@@ -283,6 +407,7 @@ export type BaseTabStackParamList = {
     identAt?: number;
     identTaxonId?: number;
     identTaxonFromVision?: boolean;
+    preloadedObservation?: object;
   };
   Notifications: undefined;
   // From ProjectRequirements, InlineUserBase, UserList
@@ -352,18 +477,46 @@ export type BaseTabStackParamList = {
     userId?: number;
     userLogin?: string;
   } | undefined;
+  AudioId: undefined;
+  // `saved` lists the clips saved by hand instead of one species' detections
+  AudioIdHistory: { taxonId: number } | { saved: true };
+  AudioIdClip: { id: string };
+  AudioIdTaxa: undefined;
+  CropLogViewer: undefined;
+  LocationHistory: undefined;
+  CameraPairs: undefined;
+  // From MyObservationsSimple
+  SpeciesTree: undefined;
+  VideoStabilizer: undefined;
+  LocationHistoryPointsMap: undefined;
+  LocationHistoryDetailMap: {
+    uuid: string;
+    observationLat: number;
+    observationLng: number;
+    trackedLat: number;
+    trackedLng: number;
+    observationDate: string;
+    distanceMeters: number | null;
+  };
   Debug: undefined;
   UILibrary: undefined;
   UiLibraryItem: undefined;
   Log: undefined;
   SuggestionsHarness: undefined;
   Settings: undefined;
+  TunableParams: undefined;
+  StorageUsage: undefined;
+  StorageCategoryFiles: { category: StorageCategory };
+  UsbImportSettings: undefined;
+  GearNicknamesSettings: undefined;
   About: undefined;
   Donate: undefined;
   Help: undefined;
 };
 
-export type TabStackParamList = BaseTabStackParamList & SharedStackParamList;
+export type TabStackParamList = BaseTabStackParamList &
+  SharedStackParamList &
+  PhotoImporterStackParamList;
 
 // Params for TabStackNavigator when hosted inside BottomTabNavigator, including which
 // inner stack screen should be shown first (see BottomTabNavigator initialParams).
@@ -386,38 +539,6 @@ export type BottomTabParamList = {
 // The type containing the mapping must be a type alias. It cannot be an interface.
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type BaseNoBottomTabStackParamList = {
-  // PhotoLibrary param options:
-  // Being set on PhotoLibrary:
-  // {
-  //   fromGroupPhotos: false;
-  // }
-  // From GroupPhotos
-  // {
-  //   fromGroupPhotos: true;
-  // }
-  // From PhotoLibraryIcon
-  // {
-  //   cmonBack: true;
-  //   lastScreen: "Camera";
-  //   fromAICamera: true;
-  // }
-  // From AddEvidenceSheet
-  // {
-  //   skipGroupPhotos: true;
-  // }
-  // From AddObsButton
-  // {
-  //   previousScreen: ParamListRoute<RootStackParamList>;
-  // };
-  PhotoLibrary: {
-    fromGroupPhotos?: boolean;
-    cmonBack?: boolean;
-    lastScreen?: "Camera";
-    fromAICamera?: boolean;
-    skipGroupPhotos?: boolean;
-    // eslint-disable-next-line no-use-before-define
-    previousScreen?: ParamListRoute<RootStackParamList>;
-  };
   // From AddObsButton
   // {
   //   previousScreen: ParamListRoute<RootStackParamList>;
@@ -446,13 +567,11 @@ export type BaseNoBottomTabStackParamList = {
     // eslint-disable-next-line no-use-before-define
     previousScreen?: ParamListRoute<RootStackParamList>;
   };
-  // From PhotoSharing
-  // { lastScreen: "PhotoSharing" }
-  GroupPhotos: { lastScreen: "PhotoSharing" };
 };
 
 export type NoBottomTabStackParamList = BaseNoBottomTabStackParamList &
-  SharedStackParamList;
+  SharedStackParamList &
+  PhotoImporterStackParamList;
 
 // Note from the documentation:
 // The type containing the mapping must be a type alias. It cannot be an interface.

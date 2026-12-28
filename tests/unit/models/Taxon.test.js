@@ -22,6 +22,70 @@ describe( "Taxon", ( ) => {
     } );
   } );
 
+  describe( "isSavedUnchanged", ( ) => {
+    const apiTaxon = {
+      id: 9745,
+      name: "Silphium perfoliatum",
+      rank: "species",
+      rank_level: 10,
+      iconic_taxon_name: "Plantae",
+      ancestor_ids: [1, 2, 3],
+      preferred_common_name: "Cup Plant",
+      default_photo: {
+        id: 7,
+        url: "https://example.com/photo.jpg",
+        attribution: "(c) someone",
+        license_code: "cc-by",
+      },
+    };
+    const isSavedUnchanged = taxon => Taxon.isSavedUnchanged(
+      Taxon.mapApiToRealm( taxon ),
+      global.realm,
+    );
+
+    beforeEach( ( ) => {
+      safeRealmWrite( global.realm, ( ) => {
+        global.realm.create(
+          "Taxon",
+          Taxon.forUpdate( Taxon.mapApiToRealm( apiTaxon ) ),
+          "modified",
+        );
+      }, "saving taxon in isSavedUnchanged test" );
+    } );
+
+    it( "is true for the same taxon again", ( ) => {
+      expect( isSavedUnchanged( apiTaxon ) ).toBe( true );
+    } );
+
+    it( "is true when the API sent fewer fields", ( ) => {
+      expect( isSavedUnchanged( { id: apiTaxon.id, name: apiTaxon.name } ) ).toBe( true );
+    } );
+
+    it( "is false for a taxon never saved", ( ) => {
+      expect( isSavedUnchanged( { ...apiTaxon, id: 9746 } ) ).toBe( false );
+    } );
+
+    it.each( [
+      ["name", { name: "Silphium" }],
+      ["common name", { preferred_common_name: "Indian Cup" }],
+      ["ancestors", { ancestor_ids: [1, 2, 4] }],
+      ["photo", { default_photo: { ...apiTaxon.default_photo, id: 8 } }],
+      ["photo license", { default_photo: { ...apiTaxon.default_photo, license_code: "cc0" } }],
+      ["photo removed", { default_photo: null }],
+    ] )( "is false when the %s changed", ( _field, change ) => {
+      expect( isSavedUnchanged( { ...apiTaxon, ...change } ) ).toBe( false );
+    } );
+
+    it( "is false a day after the last save", ( ) => {
+      safeRealmWrite( global.realm, ( ) => {
+        global.realm.objectForPrimaryKey( "Taxon", apiTaxon.id )._synced_at = new Date(
+          Date.now( ) - 25 * 60 * 60 * 1000,
+        );
+      }, "aging taxon in isSavedUnchanged test" );
+      expect( isSavedUnchanged( apiTaxon ) ).toBe( false );
+    } );
+  } );
+
   describe( "mapRealmToPojo", ( ) => {
     it( "returns the value unchanged when given null or undefined", ( ) => {
       expect( Taxon.mapRealmToPojo( null ) ).toBeNull( );

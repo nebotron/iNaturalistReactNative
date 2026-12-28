@@ -28,11 +28,13 @@ const buildRows = ( {
   collapsedCategories = new Set<ICONIC_TAXA_GROUP>( ),
   orderedCounts = countsFor( {} ),
   sections = new Map( ),
+  skippedUuids = [] as string[],
   unsyncedByCategory = new Map( ),
 } = {} ) => buildIconicTaxaRows( {
   collapsedCategories,
   orderedCounts,
   sections,
+  skippedUuids,
   unsyncedByCategory,
   uploadsByCategory: new Map( ),
   sort: OBSERVATIONS_SORT.DATE_UPLOADED_NEWEST,
@@ -50,6 +52,26 @@ describe( "buildIconicTaxaRows", ( ) => {
     const headers = rows.filter( row => row.type === "header" );
     expect( headers ).toHaveLength( ICONIC_TAXA_GROUP_ORDER.length );
     expect( headers.every( row => row.type === "header" && row.header.isOpen ) ).toBe( true );
+  } );
+
+  it( "puts unsynced observations the last sync skipped above every section, once", ( ) => {
+    const rows = buildRows( {
+      collapsedCategories: new Set( [ICONIC_TAXA_GROUP.OTHER] ),
+      orderedCounts: countsFor( { [ICONIC_TAXA_GROUP.AVES]: 1 } ),
+      sections: new Map( [
+        [ICONIC_TAXA_GROUP.AVES, section( { uuids: ["bird-1"] } )],
+      ] ),
+      // "gone" has since been uploaded or deleted
+      skippedUuids: ["unknown-1", "bird-2", "gone"],
+      unsyncedByCategory: new Map( [
+        [ICONIC_TAXA_GROUP.AVES, ["bird-2", "bird-3"]],
+        [ICONIC_TAXA_GROUP.OTHER, ["unknown-1"]],
+      ] ),
+    } );
+
+    expect( rows.slice( 0, 2 ).map( row => row.key ) ).toEqual( ["unknown-1", "bird-2"] );
+    expect( rows[2].type ).toEqual( "header" );
+    expect( tileKeys( rows ) ).toEqual( ["unknown-1", "bird-2", "bird-3", "bird-1"] );
   } );
 
   it( "renders only the header for a collapsed category", ( ) => {
@@ -384,16 +406,20 @@ describe( "buildIconicTaxaRows with held uploads", ( ) => {
     may: { id: 1, time_observed_at: "2026-05-01T12:00:00+00:00" },
     march: { id: 2, time_observed_at: "2026-03-01T12:00:00+00:00" },
     uploaded: { id: 3, observed_on_string: "2026-04-01T12:00:00" },
+    unsynced: { observed_on_string: "2026-04-15T12:00:00" },
+    undated: {},
   };
 
   const rowsWith = ( {
     sections,
     unsyncedByCategory = new Map( ),
     uploadsByCategory,
+    sort = OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST,
   }: {
     sections: Map<ICONIC_TAXA_GROUP, IconicTaxaSectionState>;
     unsyncedByCategory?: Map<ICONIC_TAXA_GROUP, string[]>;
     uploadsByCategory: Map<ICONIC_TAXA_GROUP, string[]>;
+    sort?: OBSERVATIONS_SORT;
   } ) => buildIconicTaxaRows( {
     collapsedCategories: new Set( ),
     orderedCounts: [
@@ -403,19 +429,31 @@ describe( "buildIconicTaxaRows with held uploads", ( ) => {
     sections,
     unsyncedByCategory,
     uploadsByCategory,
-    sort: OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST,
+    sort,
     getObservationByUuid: uuid => observations[uuid] ?? null,
   } );
 
-  it( "keeps unsynced observations pinned at the top while placing a held upload by "
-    + "sort", ( ) => {
+  it( "places unsynced observations by their observed date under a date-observed sort, "
+    + "pinning one with no date at the top", ( ) => {
     const rows = rowsWith( {
       sections: new Map( [[ICONIC_TAXA_GROUP.AVES, section( { uuids: ["may", "march"] } )]] ),
-      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["unsynced"]]] ),
+      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["undated", "unsynced"]]] ),
       uploadsByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["uploaded"]]] ),
     } );
 
-    expect( tileKeys( rows ) ).toEqual( ["unsynced", "may", "uploaded", "march"] );
+    expect( tileKeys( rows ) )
+      .toEqual( ["undated", "may", "unsynced", "uploaded", "march"] );
+  } );
+
+  it( "keeps unsynced observations pinned at the top under a sort by server-only data", ( ) => {
+    const rows = rowsWith( {
+      sections: new Map( [[ICONIC_TAXA_GROUP.AVES, section( { uuids: ["march", "may"] } )]] ),
+      unsyncedByCategory: new Map( [[ICONIC_TAXA_GROUP.AVES, ["unsynced"]]] ),
+      uploadsByCategory: new Map( ),
+      sort: OBSERVATIONS_SORT.DATE_UPLOADED_OLDEST,
+    } );
+
+    expect( tileKeys( rows ) ).toEqual( ["unsynced", "march", "may"] );
   } );
 
   it( "shows a held upload only under its local category when the server still lists it "

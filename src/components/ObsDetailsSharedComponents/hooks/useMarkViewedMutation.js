@@ -1,19 +1,20 @@
 // @flow
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  markObservationUpdatesViewed,
-} from "api/observations";
-import {
   useEffect,
   useState,
 } from "react";
 import Observation from "realmModels/Observation";
+import markUpdatesViewedOnce from "sharedHelpers/markUpdatesViewedOnce";
 import {
   useAuthenticatedMutation,
   useCurrentUser,
-  useObservationsUpdates,
 } from "sharedHooks";
 import { fetchObservationUpdatesKey } from "sharedHooks/useObservationsUpdates";
+import {
+  markObservationNotificationsViewedLocally,
+  mayHaveUnviewedUpdates,
+} from "sharedHooks/useUnviewedNotificationsCount";
 import useStore from "stores/useStore";
 
 const useMarkViewedMutation = (
@@ -31,20 +32,32 @@ const useMarkViewedMutation = (
   const observation = localObservation || Observation.mapApiToRealm( remoteObservation );
   const uuid = observation?.uuid;
 
-  const { refetch: refetchObservationUpdates } = useObservationsUpdates(
-    !!currentUser && !!observation,
-  );
-
   const { mutate: markViewedMutate } = useAuthenticatedMutation(
-    ( viewedParams, optsWithAuth ) => markObservationUpdatesViewed( viewedParams, optsWithAuth ),
+    ( viewedParams, optsWithAuth ) => markUpdatesViewedOnce( viewedParams, optsWithAuth ),
     {
-      onSuccess: ( ) => {
-        markViewedLocally( );
+      onSuccess: sentHere => {
+        // Most observations viewed have nothing unread, and then the lists
+        // and counts can't have changed
+        const hadUnviewed = localObservation?.comments_viewed === false
+          || localObservation?.identifications_viewed === false
+          || mayHaveUnviewedUpdates( uuid, currentUser?.id );
+        if ( localObservation ) {
+          markViewedLocally( );
+        }
+        if ( !hadUnviewed ) return;
+        // Refetches the updates once, for useObsDetailsSharedLogic to act on
         queryClient.invalidateQueries( { queryKey: [fetchObservationUpdatesKey] } );
-        refetchObservationUpdates( );
+        // The lists only need this observation's updates marked viewed, which
+        // is done here. Refetching one asks again for every page loaded and
+        // the observations on it, and it does that anyway when next shown.
+        markObservationNotificationsViewedLocally( queryClient, uuid );
+        queryClient.invalidateQueries( {
+          queryKey: ["useInfiniteNotificationsScroll"],
+          refetchType: "none",
+        } );
         // Set this value so NotificationsIconContainer knows to update the
-        // notifications count
-        setObservationMarkedAsViewedAt( new Date( ) );
+        // notifications count, which a tapped notification already did
+        if ( sentHere ) setObservationMarkedAsViewedAt( new Date( ) );
       },
     },
   );
@@ -52,10 +65,7 @@ const useMarkViewedMutation = (
   useEffect( ( ) => {
     // If user is not signed in, we can't mark as viewed
     if ( !currentUser ) return;
-    // If a remote obs doesn't exist, we can't mark it as viewed, and if we
-    // don't have a copy b/c of no/weak internet connection, we also probably
-    // can't mark it as viewed
-    if ( !remoteObservation ) return;
+    if ( !uuid ) return;
     // If we're already in the process of marking as viewed, we don't want to
     // do it again
     if ( isMarkingViewed ) return;
@@ -68,7 +78,6 @@ const useMarkViewedMutation = (
   }, [
     currentUser,
     localObservation,
-    remoteObservation,
     uuid,
     markViewedMutate,
     isMarkingViewed,

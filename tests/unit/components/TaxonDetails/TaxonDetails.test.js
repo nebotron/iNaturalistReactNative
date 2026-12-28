@@ -10,6 +10,7 @@ import Photo from "realmModels/Photo";
 import { useAuthenticatedQuery } from "sharedHooks";
 import * as useCurrentUser from "sharedHooks/useCurrentUser";
 import factory from "tests/factory";
+import cachedImageUri from "tests/helpers/cachedImageUri";
 import faker from "tests/helpers/faker";
 // Mock inaturalistjs so we can make some fake responses
 jest.mock( "inaturalistjs" );
@@ -122,8 +123,47 @@ describe( "TaxonDetails", ( ) => {
     expect( screen.getByTestId( `TaxonDetails.${mockTaxon.id}` ) ).toBeTruthy( );
     const photo
       = await screen.findByTestId( `TaxonDetails.photo.${mockTaxon.taxonPhotos[0].photo.id}` );
-    expect( photo.props.source )
-      .toStrictEqual( { uri: Photo.displayMediumPhoto( mockTaxon.taxonPhotos[0].photo.url ) } );
+    expect( cachedImageUri( photo ) )
+      .toStrictEqual( Photo.displayMediumPhoto( mockTaxon.taxonPhotos[0].photo.url ) );
+  } );
+
+  it( "shows the tree it was opened from while the taxon loads, and offline", ( ) => {
+    const taxonTree = {
+      taxon: { id: mockTaxon.id, name: "Amanita", rank: "genus" },
+      ancestors: [{ id: 1, name: "Amanitaceae", rank: "family" }],
+      filter: "all",
+      showAllRanks: false,
+      rowPositions: {},
+    };
+    useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id, taxonTree } } ) );
+    useAuthenticatedQuery.mockImplementation( ( ) => ( { isLoading: true } ) );
+    const { unmount } = renderTaxonDetails( );
+    expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+    expect( screen.getByTestId( `TaxonTreeRow.${mockTaxon.id}` ) ).toBeVisible( );
+    unmount( );
+
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      isLoading: false,
+      error: new Error( "Network request failed" ),
+      refetch: jest.fn( ),
+    } ) );
+    renderTaxonDetails( );
+    expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+    expect( screen.getByText( /Couldn.?t.load.these.taxa/ ) ).toBeVisible( );
+  } );
+
+  it( "mounts only the photos next to the visible one", async ( ) => {
+    const taxonPhotos = Array.from( { length: 10 }, ( ) => ( {
+      photo: factory( "RemotePhoto" ),
+    } ) );
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      data: { ...mockTaxon, taxonPhotos },
+      isLoading: false,
+      isError: false,
+    } ) );
+    renderTaxonDetails( );
+    await screen.findByTestId( `TaxonDetails.photo.${taxonPhotos[0].photo.id}` );
+    expect( screen.getAllByTestId( /^TaxonDetails\.photo\./ ).length ).toBeLessThanOrEqual( 2 );
   } );
 
   // fails because of image carousel

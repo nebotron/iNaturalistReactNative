@@ -1,8 +1,11 @@
+import * as Exify from "@lodev09/react-native-exify";
 import { photoUploadPath } from "appConstants/paths";
 import Observation from "realmModels/Observation";
 import ObservationFieldValue from "realmModels/ObservationFieldValue";
 import Photo from "realmModels/Photo";
 import ProjectObservation from "realmModels/ProjectObservation";
+import { getPreviouslyUploadedDevicePhotoUrisSet } from
+  "sharedHelpers/duplicateUploadedDevicePhotos";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import useStore from "stores/useStore";
 import factory from "tests/factory";
@@ -55,6 +58,100 @@ describe( "Observation", ( ) => {
       const mappedObservation = Observation.mapApiToRealm( mockRemoteObservation );
       expect( mappedObservation.projectObservations ).toHaveLength( 1 );
       expect( mappedObservation.projectObservations[0]._created_at ).toBeInstanceOf( Date );
+    } );
+
+    // The API never returns it, and the embedded photo list is replaced
+    // wholesale on every sync, so without carrying it over an uploaded
+    // observation loses the link to the photo in the device library the first
+    // time it's downloaded again.
+    it( "should keep the stored originalDevicePhotoUri the API doesn't return", ( ) => {
+      const remoteObservationPhoto = factory( "RemoteObservationPhoto" );
+      const realm = {
+        objectForPrimaryKey: ( ) => ( {
+          observationPhotos: [{
+            uuid: remoteObservationPhoto.uuid,
+            originalDevicePhotoUri: "ph://ABC/L0/001",
+          }],
+        } ),
+      };
+      const mappedObservation = Observation.mapApiToRealm( {
+        uuid: "obs-uuid",
+        observation_photos: [remoteObservationPhoto],
+      }, realm );
+      expect( mappedObservation.observationPhotos[0].originalDevicePhotoUri )
+        .toEqual( "ph://ABC/L0/001" );
+    } );
+
+    it( "should keep the stored crop and brightness the API doesn't return", ( ) => {
+      const remoteObservationPhoto = factory( "RemoteObservationPhoto" );
+      const edit = {
+        cropX: 0.1,
+        cropY: 0.2,
+        cropW: 0.5,
+        cropH: 0.6,
+        cropBrightness: 1.5,
+        cropOriginalLocalFilePath: "photoUploads/original.jpg",
+      };
+      const realm = {
+        objectForPrimaryKey: ( ) => ( {
+          observationPhotos: [{ uuid: remoteObservationPhoto.uuid, photo: edit }],
+        } ),
+      };
+      const mappedObservation = Observation.mapApiToRealm( {
+        uuid: "obs-uuid",
+        observation_photos: [remoteObservationPhoto],
+      }, realm );
+      expect( mappedObservation.observationPhotos[0].photo ).toMatchObject( edit );
+    } );
+
+    // A response cached before an edited photo uploaded still has the photo it
+    // replaced
+    describe( "for a photo replaced by an edit", ( ) => {
+      const storeAndUpsert = ( storedId, remoteId ) => {
+        const obsUuid = uuid.v4( );
+        const syncedAt = new Date( Date.now( ) - 1000 );
+        const stored = {
+          id: storedId,
+          url: `https://example.com/${storedId}/square.jpg`,
+          localFilePath: "photoUploads/edited.jpg",
+        };
+        safeRealmWrite( global.realm, ( ) => {
+          global.realm.create( "Observation", {
+            uuid: obsUuid,
+            _synced_at: syncedAt,
+            _updated_at: new Date( 0 ),
+            needs_sync: false,
+            observationPhotos: [{
+              uuid: "edited-photo",
+              _synced_at: syncedAt,
+              photo: { ...stored, _synced_at: syncedAt, _updated_at: new Date( 0 ) },
+            }],
+          } );
+        }, "seed observation with an uploaded photo edit" );
+        Observation.upsertRemoteObservations( [factory( "RemoteObservation", {
+          uuid: obsUuid,
+          taxon: null,
+          observation_photos: [{
+            uuid: "edited-photo",
+            photo: { id: remoteId, url: `https://example.com/${remoteId}/square.jpg` },
+          }],
+        } )], global.realm );
+        return global.realm.objectForPrimaryKey( "Observation", obsUuid )
+          .observationPhotos[0].photo;
+      };
+
+      it( "should keep the uploaded edit over an out of date response", ( ) => {
+        const photo = storeAndUpsert( 200, 100 );
+        expect( photo.id ).toBe( 200 );
+        expect( photo.url ).toBe( "https://example.com/200/square.jpg" );
+        expect( photo.localFilePath ).toBe( "photoUploads/edited.jpg" );
+      } );
+
+      it( "should take a newer photo from the server", ( ) => {
+        const photo = storeAndUpsert( 200, 300 );
+        expect( photo.id ).toBe( 300 );
+        expect( photo.url ).toBe( "https://example.com/300/square.jpg" );
+      } );
     } );
 
     it( "should map ofvs to observationFieldValues with created_at metadata", ( ) => {
@@ -258,6 +355,44 @@ describe( "Observation", ( ) => {
       expect(
         Observation.isUnsyncedObservation( global.realm, { uuid: obsUuid } ),
       ).toBe( false );
+    } );
+  } );
+
+  describe( "saveLocalObservationsForUpload", ( ) => {
+    const newObservation = ( ) => ( {
+      uuid: uuid.v4( ),
+      projectObservations: [],
+      observationFieldValues: [],
+      observationPhotos: [],
+      observationSounds: [],
+    } );
+    const isSaved = ( { uuid: obsUuid } ) => !!global.realm
+      .objectForPrimaryKey( "Observation", obsUuid );
+
+    it( "saves several observations in one commit", async ( ) => {
+      const observations = [newObservation( ), newObservation( ), newObservation( )];
+      const commit = jest.spyOn( global.realm, "commitTransaction" );
+      const results = await Observation.saveLocalObservationsForUpload(
+        observations,
+        global.realm,
+      );
+      expect( commit ).toHaveBeenCalledTimes( 1 );
+      commit.mockRestore( );
+      expect( results.map( ( { status } ) => status ) )
+        .toEqual( ["fulfilled", "fulfilled", "fulfilled"] );
+      expect( observations.every( isSaved ) ).toBe( true );
+    } );
+
+    it( "saves the others when one can't be saved", async ( ) => {
+      const observations = [newObservation( ), newObservation( ), newObservation( )];
+      observations[1].latitude = "not a number";
+      const results = await Observation.saveLocalObservationsForUpload(
+        observations,
+        global.realm,
+      );
+      expect( results.map( ( { status } ) => status ) )
+        .toEqual( ["fulfilled", "rejected", "fulfilled"] );
+      expect( observations.map( isSaved ) ).toEqual( [true, false, true] );
     } );
   } );
 
@@ -496,6 +631,144 @@ describe( "Observation", ( ) => {
 
         expect( photos.map( op => op.needsSync( ) ) ).toEqual( [false, true, false] );
       } );
+    } );
+
+    it( "should index the device photos it was imported from", async ( ) => {
+      const obsUuid = uuid.v4( );
+      const devicePhotoUri = `ph://${uuid.v4( )}`;
+
+      await Observation.saveLocalObservationForUpload( {
+        uuid: obsUuid,
+        observationPhotos: [{
+          uuid: uuid.v4( ),
+          position: 0,
+          originalDevicePhotoUri: devicePhotoUri,
+          photo: { uuid: uuid.v4( ), url: "file:///local.jpg" },
+        }],
+      }, global.realm );
+
+      const indexed = global.realm.objects( "UploadedDevicePhotoUri" )
+        .filtered( "uri == $0", devicePhotoUri );
+      expect( indexed.length ).toBe( 1 );
+    } );
+  } );
+
+  describe( "createObservationFromGalleryPhotos", ( ) => {
+    const galleryPhoto = timestamp => ( {
+      image: { uri: "file:///photo.jpg", timestamp },
+    } );
+
+    beforeEach( ( ) => {
+      Exify.read.mockResolvedValue( undefined );
+    } );
+
+    it( "should use the photo's timestamp when it has no EXIF date", async ( ) => {
+      const obs = await Observation.createObservationFromGalleryPhotos( [
+        galleryPhoto( "1754467200" ),
+      ] );
+      // observed_on_string has no timezone, so it parses back as local time
+      expect( new Date( obs.observed_on_string ).getTime( ) ).toEqual( 1754467200 * 1000 );
+    } );
+
+    it( "should treat a milliseconds timestamp as milliseconds", async ( ) => {
+      const obs = await Observation.createObservationFromGalleryPhotos( [
+        galleryPhoto( 1754467200000 ),
+      ] );
+      expect( new Date( obs.observed_on_string ).getTime( ) ).toEqual( 1754467200 * 1000 );
+    } );
+
+    it( "should prefer the EXIF date over the photo's timestamp", async ( ) => {
+      Exify.read.mockResolvedValue( { DateTimeOriginal: "2018:03:07 08:19:49" } );
+      const obs = await Observation.createObservationFromGalleryPhotos( [
+        galleryPhoto( "1754467200" ),
+      ] );
+      expect( obs.observed_on_string ).toEqual( "2018-03-07T08:19:49" );
+    } );
+
+    it( "should leave the date unset when there is no EXIF date or timestamp", async ( ) => {
+      const obs = await Observation.createObservationFromGalleryPhotos( [
+        galleryPhoto( undefined ),
+      ] );
+      expect( obs.observed_on_string ).toBeFalsy( );
+    } );
+
+    // A camera with no GPS writes no GPS tags, and a location set by hand in
+    // the Photos app is recorded against the asset, never written back into the
+    // file we import.
+    it( "should use the device asset's location when the photo has no GPS EXIF", async ( ) => {
+      const obs = await Observation.createObservationFromGalleryPhotos( [{
+        image: {
+          uri: "file:///photo.jpg",
+          timestamp: "1754467200",
+          deviceLocation: { latitude: 38.07, longitude: -122.85 },
+        },
+      }] );
+      expect( obs.latitude ).toEqual( 38.07 );
+      expect( obs.longitude ).toEqual( -122.85 );
+    } );
+
+    it( "should prefer the device asset's location over the photo's GPS EXIF", async ( ) => {
+      Exify.read.mockResolvedValue( {
+        GPSLatitude: 1,
+        GPSLongitude: 2,
+        GPSHPositioningError: 5,
+      } );
+      const obs = await Observation.createObservationFromGalleryPhotos( [{
+        image: {
+          uri: "file:///photo.jpg",
+          deviceLocation: { latitude: 38.07, longitude: -122.85 },
+        },
+      }] );
+      expect( obs.latitude ).toEqual( 38.07 );
+      expect( obs.longitude ).toEqual( -122.85 );
+      // The camera's accuracy described the point the user moved away from
+      expect( obs.positional_accuracy ).toBeUndefined( );
+    } );
+
+    it( "should keep the EXIF accuracy when the device location matches", async ( ) => {
+      Exify.read.mockResolvedValue( {
+        GPSLatitude: 38.07,
+        GPSLongitude: 122.85,
+        GPSLongitudeRef: "W",
+        GPSHPositioningError: 5,
+      } );
+      const obs = await Observation.createObservationFromGalleryPhotos( [{
+        image: {
+          uri: "file:///photo.jpg",
+          deviceLocation: { latitude: 38.07, longitude: -122.85 },
+        },
+      }] );
+      expect( obs.positional_accuracy ).toEqual( 5 );
+    } );
+
+    it( "should throw rather than import a photo whose metadata cannot be read", async ( ) => {
+      Exify.read.mockRejectedValue( new Error( "Invalid URI" ) );
+      await expect(
+        Observation.createObservationFromGalleryPhotos( [galleryPhoto( "1754467200" )] ),
+      ).rejects.toThrow( );
+    } );
+  } );
+
+  describe( "deleteLocalObservation", ( ) => {
+    it( "should keep hiding the device photos it was imported from", async ( ) => {
+      const obsUuid = uuid.v4( );
+      const devicePhotoUri = `ph://${uuid.v4( )}`;
+      await Observation.saveLocalObservationForUpload( {
+        uuid: obsUuid,
+        observationPhotos: [{
+          uuid: uuid.v4( ),
+          position: 0,
+          originalDevicePhotoUri: devicePhotoUri,
+          photo: { uuid: uuid.v4( ), url: "file:///local.jpg" },
+        }],
+      }, global.realm );
+
+      Observation.deleteLocalObservation( global.realm, obsUuid );
+
+      expect( global.realm.objectForPrimaryKey( "Observation", obsUuid ) ).toBeNull( );
+      expect(
+        getPreviouslyUploadedDevicePhotoUrisSet( global.realm ).has( devicePhotoUri ),
+      ).toBe( true );
     } );
   } );
 } );

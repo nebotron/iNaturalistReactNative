@@ -25,11 +25,14 @@ import colors from "styles/tailwindColors";
 import ObsImagePreview from "./ObsImagePreview";
 import type { ObsUploadStatusObservation } from "./ObsUploadStatus";
 import ObsUploadStatus from "./ObsUploadStatus";
+import SkippedUploadReason from "./SkippedUploadReason";
 import type { ObservationMedia } from "./util";
 import {
   observationHasSound,
   photoCountFromObservation,
   photoFromObservation,
+  photosFromObservation,
+  soundUriFromObservation,
 } from "./util";
 
 // ObsUploadStatusObservation covers uuid, missing_basics and quality grade (also read here);
@@ -113,6 +116,13 @@ const ObsListItem = ( {
     observation?.uuid,
   ] );
 
+  // The small size: the row draws its photos as thumbnails, and originals
+  // (up to 2048px, often over a megabyte) were most of what memory climbed on
+  // while scrolling the list
+  const allPhotos = useMemo( ( ) => photosFromObservation( observation ).map(
+    p => ( { uri: Photo.displayLocalOrRemoteSmallPhoto( p ) } ),
+  ), [observation] );
+
   return (
     <View
       testID={`MyObservations.obsListItem.${observation.uuid}`}
@@ -120,14 +130,18 @@ const ObsListItem = ( {
     >
       <View>
         <ObsImagePreview
+          key={observation.uuid}
+          autoDetectSubject={explore && !belongsToCurrentUser}
           source={{
-            uri: Photo.displayLocalOrRemoteSquarePhoto(
+            uri: Photo.displayLocalOrRemoteSmallPhoto(
               photoFromObservation( observation ),
             ),
           }}
+          photos={allPhotos}
           obsPhotosCount={photoCountFromObservation( observation )}
           hidePhotoCount={missingBasics}
           hasSound={observationHasSound( observation )}
+          soundUri={soundUriFromObservation( observation )}
           opaque={!!currentUser && unsynced}
           isSmall
           iconicTaxonName={observation.taxon?.iconic_taxon_name}
@@ -167,6 +181,7 @@ const ObsListItem = ( {
             />
           </>
         )}
+        <SkippedUploadReason observation={observation} className="mt-1" />
         {!hideRGLabel && qualityGrade === "research" && (
           <Heading6 className="mt-[10px] text-inatGreen">
             {t( "RESEARCH-GRADE--quality-grade" )}

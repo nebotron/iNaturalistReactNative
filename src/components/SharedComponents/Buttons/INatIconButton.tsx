@@ -1,10 +1,11 @@
 import classnames from "classnames";
 import { INatIcon } from "components/SharedComponents";
 import { View } from "components/styledComponents";
-import { getCurrentRoute } from "navigation/navigationUtils";
 import type { PropsWithChildren } from "react";
 import React from "react";
 import type {
+  AccessibilityActionEvent,
+  AccessibilityActionInfo,
   GestureResponderEvent,
   ViewStyle,
 } from "react-native";
@@ -12,23 +13,29 @@ import {
   Platform,
   Pressable,
 } from "react-native";
-import { log } from "sharedHelpers/logger";
 import colors from "styles/tailwindColors";
 import { twMerge } from "tailwind-merge";
 
-const logger = log.extend( "INatIconButton" );
-
 interface Props extends PropsWithChildren {
+  accessibilityActions?: AccessibilityActionInfo[];
   accessibilityHint?: string;
   accessibilityLabel: string;
   className?: string;
   color?: string;
   disabled?: boolean;
+  // Adds a dark shadow behind the icon so light icons stay legible over
+  // light backgrounds, e.g. an overlay on a photo
+  dropShadow?: boolean;
   height?: number;
   icon?: string;
   // Only show the icon with all the same layout, don't make it a button
   iconOnly?: boolean;
+  onAccessibilityAction?: ( _event: AccessibilityActionEvent ) => void;
   onPress: ( _event: GestureResponderEvent ) => void;
+  // Still fires while disabled, so a disabled button can offer a secondary action
+  onLongPress?: ( _event: GestureResponderEvent ) => void;
+  onPressIn?: ( _event: GestureResponderEvent ) => void;
+  onPressOut?: ( _event: GestureResponderEvent ) => void;
   // Inserts a white or colored view under the icon so an holes in the shape show as
   // white
   preventTransparency?: boolean;
@@ -60,16 +67,22 @@ const CONTAINED_WRAPPER_STYLE: ViewStyle = {
 // control over touchable area with `width` and `height` *and* the size of
 // the icon with `size`
 const INatIconButton = ( {
+  accessibilityActions,
   accessibilityHint,
   accessibilityLabel,
   children,
   className,
   color,
   disabled = false,
+  dropShadow,
   height,
   icon,
   iconOnly,
+  onAccessibilityAction,
   onPress,
+  onLongPress,
+  onPressIn,
+  onPressOut,
   preventTransparency,
   size = 18,
   style,
@@ -170,6 +183,7 @@ const INatIconButton = ( {
             name={icon}
             size={size}
             color={String( color || colors?.darkGray )}
+            dropShadow={dropShadow}
           />
         )
       }
@@ -184,19 +198,9 @@ const INatIconButton = ( {
     );
   }
 
-  const handlePressWithTracking = ( event: GestureResponderEvent ) => {
-    if ( testID ) {
-      const currentRoute = getCurrentRoute( );
-      logger.info( `Button tap: ${testID}-${currentRoute?.name || "undefined"}` );
-    }
-
-    if ( onPress ) {
-      onPress( event );
-    }
-  };
-
   return (
     <Pressable
+      accessibilityActions={accessibilityActions}
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
@@ -209,8 +213,14 @@ const INatIconButton = ( {
           ? "opacity-50"
           : "active:opacity-95",
       )}
-      disabled={disabled}
-      onPress={handlePressWithTracking}
+      disabled={disabled && !onLongPress}
+      onPress={disabled
+        ? undefined
+        : onPress}
+      onAccessibilityAction={onAccessibilityAction}
+      onLongPress={onLongPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       style={wrapperStyle}
       testID={testID}
     >

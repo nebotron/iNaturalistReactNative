@@ -102,6 +102,29 @@ describe( "ActivityItem", () => {
     expect( mockopenAgreeWithIdSheet ).toHaveBeenCalledWith( mockIdentification.taxon );
   } );
 
+  it( "lets the user agree with an identification broader than species", async ( ) => {
+    const mockopenAgreeWithIdSheet = jest.fn();
+    const genusId = factory( "LocalIdentification", {
+      uuid: "genus-id",
+      user: factory( "LocalUser" ),
+      taxon: factory( "LocalTaxon", { rank: "genus", rank_level: 20, is_active: true } ),
+    } );
+    renderComponent(
+      <ActivityItem
+        currentUserId="000"
+        isFirstDisplay
+        item={genusId}
+        openAgreeWithIdSheet={mockopenAgreeWithIdSheet}
+      />,
+    );
+    const agreeButton = await screen.findByTestId(
+      `ActivityItem.AgreeIdButton.${genusId.taxon.id}`,
+    );
+    expect( agreeButton ).toBeEnabled( );
+    fireEvent.press( agreeButton );
+    expect( mockopenAgreeWithIdSheet ).toHaveBeenCalledWith( genusId.taxon );
+  } );
+
   it( "renders withdrawn id label", async ( ) => {
     const mockId = factory( "LocalIdentification", {
       uuid: "123456789",
