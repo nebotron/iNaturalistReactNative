@@ -1,9 +1,14 @@
 import classnames from "classnames";
-import { Body4, DisplayTaxonName, INatIconButton } from "components/SharedComponents";
+import {
+  Body4,
+  CachedImage,
+  DisplayTaxonName,
+  INatIconButton,
+} from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
-import TaxonomyTaxon from "components/TaxonDetails/TaxonomyTaxon";
 import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import React from "react";
+import { PixelRatio } from "react-native";
 import type { UserPojo } from "realmModels/User";
 import { accessibleTaxonName } from "sharedHelpers/taxon";
 import { useTranslation } from "sharedHooks";
@@ -12,6 +17,8 @@ import type { CladogramRow as Row } from "./cladogram";
 
 const LINE_WIDTH = 2;
 const DOT_SIZE = 8;
+const PHOTO_SIZE = 36;
+const PHOTO_STYLE = { width: PHOTO_SIZE, height: PHOTO_SIZE };
 
 interface Props {
   currentUser: UserPojo | null;
@@ -43,6 +50,7 @@ const CladogramRow = ( {
 }: Props ) => {
   const { t } = useTranslation( );
   const { branch, depth, lines } = row;
+  const photoUrl = taxon?.default_photo?.url;
   const isTip = branch.children.length === 0;
   const splitX = ( splitDepth: number ) => ( splitDepth + 1 ) * step;
   const endX = isTip
@@ -97,38 +105,39 @@ const CladogramRow = ( {
           {!!passedNames && (
             <Body4 testID={`CladogramRow.${taxon.id}.passed`}>{passedNames}</Body4>
           )}
-          {branch.isCompared
-            ? (
-              <TaxonomyTaxon
-                currentUser={currentUser}
-                navigateToTaxonDetails={navigateToTaxonDetails}
-                scientificNameFirst={currentUser?.prefers_scientific_name_first}
-                t={t}
-                taxon={taxon}
-              />
-            )
-            : (
-              <Pressable
-                accessibilityLabel={accessibleTaxonName( taxon, currentUser, t )}
-                accessibilityRole="link"
-                className="min-h-[44px] justify-center"
-                onPress={( ) => navigateToTaxonDetails( taxon.id )}
-                testID={`CladogramRow.${taxon.id}.group`}
-              >
-                <DisplayTaxonName
-                  prefersCommonNames={currentUser?.prefers_common_names}
-                  scientificNameFirst={currentUser?.prefers_scientific_name_first}
-                  small
-                  taxon={{
-                    id: taxon.id,
-                    name: taxon.name,
-                    preferred_common_name: taxon.preferred_common_name,
-                    rank: taxon.rank,
-                    rank_level: taxon.rank_level,
-                  }}
-                />
-              </Pressable>
+          <Pressable
+            accessibilityLabel={accessibleTaxonName( taxon, currentUser, t )}
+            accessibilityRole="link"
+            className="min-h-[44px] flex-row items-center"
+            onPress={( ) => navigateToTaxonDetails( taxon.id )}
+            testID={`CladogramRow.${taxon.id}.link`}
+          >
+            {branch.isCompared && (
+              <View className="mr-2 rounded-md overflow-hidden bg-lightGray" style={PHOTO_STYLE}>
+                {!!photoUrl && (
+                  <CachedImage
+                    maxPixelSize={PixelRatio.getPixelSizeForLayoutSize( PHOTO_SIZE )}
+                    source={{ uri: photoUrl }}
+                    style={PHOTO_STYLE}
+                  />
+                )}
+              </View>
             )}
+            <View className="shrink">
+              <DisplayTaxonName
+                prefersCommonNames={currentUser?.prefers_common_names}
+                scientificNameFirst={currentUser?.prefers_scientific_name_first}
+                small
+                taxon={{
+                  id: taxon.id,
+                  name: taxon.name,
+                  preferred_common_name: taxon.preferred_common_name,
+                  rank: taxon.rank,
+                  rank_level: taxon.rank_level,
+                }}
+              />
+            </View>
+          </Pressable>
         </View>
       )}
       {taxon && branch.isCompared && onRemove && (

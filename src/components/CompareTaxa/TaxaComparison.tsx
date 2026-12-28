@@ -10,6 +10,7 @@ import { Pressable, View } from "components/styledComponents";
 import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import type { PropsWithChildren } from "react";
 import React from "react";
+import { taxonDisplayName } from "sharedHelpers/taxon";
 import { taxonLineageIds } from "sharedHelpers/taxonomicSort";
 import { isMinorRank } from "sharedHelpers/taxonTree";
 import { useAuthenticatedQuery, useCurrentUser, useTranslation } from "sharedHooks";
@@ -64,8 +65,8 @@ const TaxaComparison = ( {
   }
 
   const { taxa, taxaById } = comparison;
-  const nameOf = ( { name, preferred_common_name: commonName }: TreeTaxon ) => (
-    ( currentUser?.prefers_common_names !== false && commonName ) || name || ""
+  const nameOf = ( { name = "", preferred_common_name: preferredCommonName }: TreeTaxon ) => (
+    taxonDisplayName( { name, preferredCommonName }, currentUser )
   );
   const rows = layOutCladogram( growBranch( taxa.map( taxonLineageIds ) ) );
 
@@ -83,21 +84,24 @@ const TaxaComparison = ( {
   return (
     <ScrollViewWrapper>
       <View className="px-4 pt-4 pb-10" testID="TaxaComparison">
-        {rows.map( row => (
-          <CladogramRow
-            key={row.branch.id ?? "root"}
-            currentUser={currentUser}
-            navigateToTaxonDetails={navigateToTaxonDetails}
-            onRemove={onRemove}
-            passedNames={passedNames( row.branch.passedIds )}
-            row={row}
-            step={step}
-            taxon={row.branch.id === null
-              ? undefined
-              : taxaById.get( row.branch.id )}
-            treeWidth={stepCount * step}
-          />
-        ) )}
+        {rows.map( row => {
+          const taxon = row.branch.id === null
+            ? undefined
+            : taxaById.get( row.branch.id );
+          return (
+            <CladogramRow
+              key={row.branch.id ?? "root"}
+              currentUser={currentUser}
+              navigateToTaxonDetails={navigateToTaxonDetails}
+              onRemove={onRemove}
+              passedNames={passedNames( row.branch.passedIds )}
+              row={row}
+              step={step}
+              taxon={taxon}
+              treeWidth={stepCount * step}
+            />
+          );
+        } )}
         <Body2 className="mt-5">{t( "Tree-comes-from-classification" )}</Body2>
         {children}
       </View>

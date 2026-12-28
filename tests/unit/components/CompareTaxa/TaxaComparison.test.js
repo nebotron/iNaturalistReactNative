@@ -3,6 +3,7 @@ import TaxaComparison from "components/CompareTaxa/TaxaComparison";
 import initI18next from "i18n/initI18next";
 import inatjs from "inaturalistjs";
 import React from "react";
+import * as useCurrentUser from "sharedHooks/useCurrentUser";
 import { makeResponse } from "tests/factory";
 import { queryClient, renderComponent } from "tests/helpers/render";
 
@@ -51,7 +52,7 @@ describe( "TaxaComparison", ( ) => {
     // The subfamily is a minor rank, so it isn't named
     expect( screen.getByTestId( "CladogramRow.5212.passed" ) ).toHaveTextContent( "Buteo" );
 
-    fireEvent.press( screen.getByTestId( "CladogramRow.5067.group" ) );
+    fireEvent.press( screen.getByTestId( "CladogramRow.5067.link" ) );
     expect( mockNavigate ).toHaveBeenCalledWith( 5067 );
   } );
 
@@ -81,5 +82,25 @@ describe( "TaxaComparison", ( ) => {
     expect( await screen.findByText( /Red-Tailed Hawk · Buse/i ) ).toBeVisible( );
     expect( screen.queryByText( /RTHA|COHA/i ) ).toBeNull( );
     expect( screen.getByTestId( "CladogramRow.5115" ) ).toHaveTextContent( /Accipiter cooperii/ );
+  } );
+
+  it.each( [
+    ["common names first", true, false, "Buzzards", "Red-tailed HawkButeo jamaicensis"],
+    ["scientific names first", true, true, "Buteo", "Buteo jamaicensisRed-tailed Hawk"],
+    ["scientific names only", false, false, "Buteo", "Buteo jamaicensis"],
+  ] )( "follows the setting for %s", async ( _, commonNames, scientificFirst, group, names ) => {
+    jest.spyOn( useCurrentUser, "default" ).mockReturnValue( {
+      id: 1,
+      prefers_common_names: commonNames,
+      prefers_scientific_name_first: scientificFirst,
+    } );
+    const commonNameById = { 5212: "Red-tailed Hawk", 5179: "Buzzards" };
+    inatjs.taxa.fetch.mockImplementation( async ids => makeResponse(
+      TAXA.filter( ( { id } ) => ids.includes( id ) )
+        .map( bird => ( { ...bird, preferred_common_name: commonNameById[bird.id] } ) ),
+    ) );
+    compare( 5212, 5115 );
+    expect( await screen.findByTestId( "CladogramRow.5212.link" ) ).toHaveTextContent( names );
+    expect( screen.getByTestId( "CladogramRow.5212.passed" ) ).toHaveTextContent( group );
   } );
 } );
