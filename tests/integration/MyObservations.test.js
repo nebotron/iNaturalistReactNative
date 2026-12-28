@@ -515,6 +515,33 @@ describe( "MyObservations", ( ) => {
           expect( zustandStorage.getItem( "numOfUserSpecies" ) ).toEqual( 499 );
         } );
 
+        it( "leaves the species tab for a search opened from the species tree", async ( ) => {
+          const treeTaxon = factory( "RemoteTaxon" );
+          inatjs.observations.search.mockResolvedValue( makeResponse( [
+            factory( "RemoteObservation", { taxon: treeTaxon } ),
+          ] ) );
+          inatjs.observations.speciesCounts.mockResolvedValue(
+            makeResponse( [{ count: 1, taxon: treeTaxon }] ),
+          );
+          renderAppWithComponent( <MyObservationsContainer /> );
+          fireEvent.press( await screen.findByTestId( "taxa-tab" ) );
+          expect( await screen.findByTestId( "MyObservations.speciesTree" ) ).toBeVisible( );
+
+          act( ( ) => {
+            useStore.setState( {
+              myObservations: {
+                ...initialMyObservationsState,
+                searchedTaxon: { id: treeTaxon.id, name: treeTaxon.name },
+                previousTaxonSearch: { taxon: null },
+              },
+            } );
+          } );
+          await waitFor( ( ) => {
+            expect( screen.getByTestId( "observations-tab" ) ).toBeSelected( );
+          } );
+          expect( screen.getByTestId( "SearchedTaxonBanner" ) ).toBeVisible( );
+        } );
+
         describe( "sharing the species count with the profile", ( ) => {
           const sharedSpeciesCount = ( ) => queryClient.getQueryData( authenticatedQueryKey(
             [CURRENT_USER_SPECIES_COUNT_QUERY_KEY, mockUser.id],

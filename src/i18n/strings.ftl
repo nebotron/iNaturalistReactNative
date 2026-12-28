@@ -585,9 +585,9 @@ COMMUNITY-GUIDELINES = COMMUNITY GUIDELINES
 # Heading on the Match screen above notes identifiers have written about how
 # to identify the species
 Community-Notes = Community Notes
-# Title of the screen showing how two taxa are related
+# Title of the screen showing how two or more taxa are related
 COMPARE-TAXA = COMPARE TAXA
-# Label for the button on a taxon's page, and on the screen comparing two taxa,
+# Label for the button on a taxon's page, and on the screen comparing taxa,
 # that picks another taxon to compare with
 COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
 # Label on match screen for how much confidence there is for a suggestion (i.e. 99% confidence)
@@ -2786,8 +2786,6 @@ Recording-stopped-Tap-to-play-the-current-recording = Recording stopped. Tap to 
 # Button on the Explore map that repeats the search for the area currently
 # visible on the map; all caps as a button style
 REDO-SEARCH-IN-MAP-AREA = REDO SEARCH IN MAP AREA
-# Note under a comparison of two taxa
-Relationships-come-from-classification = This is how the two are classified. It doesn't say how long ago they split.
 # Label for a button that removes a vote of agreement
 Remove-agreement = Remove agreement
 # Traditional project leave: remove all observations from project, showing a count of how many obs will be removed
@@ -2812,6 +2810,8 @@ Remove-super-favorite = Remove super-favorite
 # Accessibility label for the button that removes the selected taxon filter on
 # the Explore filters screen
 Remove-taxon-filter = Remove taxon filter
+# Accessibility label for the button that takes one taxon out of a comparison of several
+Remove-taxon-from-comparison = Remove { $taxon } from comparison
 Remove-this-crop-from-the-log = Remove this crop from the log?
 # Accessibility label for the button that removes the selected user filter on
 # the Explore filters screen
@@ -3139,7 +3139,7 @@ Showing-only-observations-on-this-device = Showing only the observations on this
 # Accessibility hint for a selected camera pairs preference bar; tapping it clears the filter
 Shows-all-pairs = Shows all pairs.
 # Accessibility hint for a taxon in the search for one to compare with
-Shows-how-the-two-are-related = Shows how the two are related.
+Shows-how-they-are-related = Shows how they are related.
 # Label for button that shows identification suggestions
 Shows-identification-suggestions = Shows identification suggestions
 # Accessibility hint for the new community member duckling badge
@@ -3374,8 +3374,6 @@ Tap-to-try-loading-again = Tap to try loading again
 Taxa = Taxa
 # Section header in Explore advanced search for the taxon filter
 TAXON = TAXON
-# Names the two taxa being compared
-Taxon-and-taxon = { $taxon1 } and { $taxon2 }
 # How two taxa are related, e.g. Red-tailed Hawk and Cooper's Hawk: Same family.
 # The relationship is one of the Same-genus, Same-family, ... strings
 Taxon-and-taxon-relationship = { $taxon1 } and { $taxon2 }: { $relationship }
@@ -3581,6 +3579,8 @@ Traditional-Project = Traditional Project
 # Section heading on the Add to Projects screen (opened from the observation
 # editor) for projects you can manually add observations to
 Traditional-Projects = Traditional Projects
+# Note under a tree showing how taxa are related
+Tree-comes-from-classification = This tree shows how they are classified. The branch lengths don't say how long ago they split.
 # Accessibility hint for the banner shown above Explore results when they may be out of date
 Tries-to-load-the-latest-results = Tries to load the latest results.
 # Body of the camera tip "Head, beak, and body" for birds
@@ -3937,8 +3937,6 @@ What = What
 What-group-is-this-in = What group is this in?
 # Section heading on the About screen; all caps is a header style
 WHAT-IS-INATURALIST = WHAT IS INATURALIST?
-# Header above the taxa that both of the two compared are in
-WHAT-THEY-SHARE = WHAT THEY SHARE
 # Heading in the camera tips sheet above the tips for each group of organisms
 What-to-take-a-picture-of = What to take a picture of
 Whats-more-by-recording = What's more, by recording and sharing your observations, you'll create research-quality data for scientists working to better understand and protect nature. So if you like recording your findings from the outdoors, or if you just like learning about life, join us!
@@ -3957,8 +3955,6 @@ Where = Where
 # Heading on the Match screen above a map of where the identified species or
 # group has been observed and a chart of when in the year it's seen
 Where-and-when-its-seen = Where & when it’s seen
-# Header above where the lineages of the two compared taxa part
-WHERE-THEY-SPLIT = WHERE THEY SPLIT
 # Onboarding welcome screen: tagline below the iNaturalist logo
 Where-your-curiosity-contributes-to-science = Where your curiosity contributes to science.
 # Onboarding observation story screen: label for the row showing who made the

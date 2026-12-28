@@ -2,59 +2,44 @@ import { fetchTaxaBasics } from "api/taxa";
 import type { ApiOpts, ApiUntypedParams } from "api/types";
 import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import { taxonLineageIds } from "sharedHelpers/taxonomicSort";
-import { sharedLineageIds } from "sharedHelpers/taxonRelationship";
 
 // The most ids the API's /taxa/:ids takes in one request
 const TAXA_PER_REQUEST = 30;
 
-type ComparedTaxon = TreeTaxon & { ancestor_ids?: number[] };
+export type ComparedTaxon = TreeTaxon & { ancestor_ids?: number[] };
 
 export interface Comparison {
-  taxon: ComparedTaxon;
-  otherTaxon: ComparedTaxon;
-  // Everything both are in, broadest first. Ends with one of the two when it contains the other
-  shared: TreeTaxon[];
-  // From just below what they share down to each taxon, which is last
-  branch: TreeTaxon[];
-  otherBranch: TreeTaxon[];
+  // In the order they were asked for
+  taxa: ComparedTaxon[];
+  // Those and all their ancestors
+  taxaById: Map<number, TreeTaxon>;
 }
 
 const fetchComparison = async (
-  taxonId: number,
-  otherTaxonId: number,
+  taxonIds: number[],
   params: ApiUntypedParams,
   opts: ApiOpts,
 ): Promise<Comparison> => {
-  const pair: ComparedTaxon[] = await fetchTaxaBasics( [taxonId, otherTaxonId], opts, params );
-  const taxon = pair.find( ( { id } ) => id === taxonId );
-  const otherTaxon = pair.find( ( { id } ) => id === otherTaxonId );
-  if ( !taxon || !otherTaxon ) throw new Error( "Couldn't fetch both taxa to compare" );
+  const fetchTaxa = async ( ids: number[] ): Promise<ComparedTaxon[]> => {
+    const requests: Promise<ComparedTaxon[]>[] = [];
+    for ( let i = 0; i < ids.length; i += TAXA_PER_REQUEST ) {
+      requests.push( fetchTaxaBasics( ids.slice( i, i + TAXA_PER_REQUEST ), opts, params ) );
+    }
+    return ( await Promise.all( requests ) ).flat( );
+  };
 
-  const lineageIds = taxonLineageIds( taxon );
-  const otherLineageIds = taxonLineageIds( otherTaxon );
-  const sharedIds = sharedLineageIds( taxon, otherTaxon );
-  const ancestorIds = [...new Set( [...lineageIds, ...otherLineageIds] )]
-    .filter( id => id !== taxonId && id !== otherTaxonId );
-  const requests: Promise<TreeTaxon[]>[] = [];
-  for ( let i = 0; i < ancestorIds.length; i += TAXA_PER_REQUEST ) {
-    requests.push(
-      fetchTaxaBasics( ancestorIds.slice( i, i + TAXA_PER_REQUEST ), opts, params ),
-    );
-  }
-  const ancestors = ( await Promise.all( requests ) ).flat( );
-  const taxaById = new Map<number, TreeTaxon>(
-    [...ancestors, ...pair].map( step => [step.id, step] ),
-  );
-  const toTaxa = ( ids: number[] ) => ids
-    .map( id => taxaById.get( id ) )
-    .filter( ( step ): step is TreeTaxon => !!step );
-  const isShared = new Set( sharedIds );
+  const fetched = await fetchTaxa( taxonIds );
+  const taxa = taxonIds
+    .map( taxonId => fetched.find( ( { id } ) => id === taxonId ) )
+    .filter( ( taxon ): taxon is ComparedTaxon => !!taxon );
+  if ( taxa.length < taxonIds.length ) throw new Error( "Couldn't fetch all taxa to compare" );
+
+  const ancestorIds = [...new Set( taxa.flatMap( taxonLineageIds ) )]
+    .filter( id => !taxonIds.includes( id ) );
+  const ancestors = await fetchTaxa( ancestorIds );
   return {
-    taxon,
-    otherTaxon,
-    shared: toTaxa( sharedIds ),
-    branch: toTaxa( lineageIds.filter( id => !isShared.has( id ) ) ),
-    otherBranch: toTaxa( otherLineageIds.filter( id => !isShared.has( id ) ) ),
+    taxa,
+    taxaById: new Map( [...ancestors, ...taxa].map( taxon => [taxon.id, taxon] ) ),
   };
 };
 

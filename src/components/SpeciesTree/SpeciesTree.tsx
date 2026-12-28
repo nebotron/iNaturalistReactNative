@@ -13,6 +13,7 @@ import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import TaxonTreeRow from "components/TaxonDetails/TaxonTreeRow";
 import type { TabStackScreenProps } from "navigation/types";
 import { RealmContext } from "providers/contexts";
+import { MY_OBSERVATIONS_ACTION, useMyObservations } from "providers/MyObservationsContext";
 import React, { useEffect, useMemo, useState } from "react";
 import type { ListRenderItem } from "react-native";
 import { FlatList } from "react-native";
@@ -37,6 +38,8 @@ const logger = log.extend( "SpeciesTree" );
 // The most ids the API's /taxa/:ids takes in one request
 const TAXA_PER_REQUEST = 30;
 
+type SearchableTaxon = TreeTaxon & { iconic_taxon_name?: string };
+
 const NO_TAXA: ObservedTaxonNode[] = [];
 
 // Everything the user has observed, as a tree they can open branch by branch
@@ -46,6 +49,7 @@ const SpeciesTree = ( ) => {
   const navigation = useNavigation<TabStackScreenProps<"SpeciesTree">["navigation"]>( );
   const { isConnected } = useNetInfo( );
   const currentUser = useCurrentUser( );
+  const { dispatch } = useMyObservations( );
   const nameParams = useTaxonNameParams( );
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<number>>( new Set( ) );
   const [localTaxa, setLocalTaxa] = useState<ObservedTaxonNode[] | null>( null );
@@ -120,8 +124,26 @@ const SpeciesTree = ( ) => {
     return next;
   } );
 
+  const searchMyObservations = ( taxon: SearchableTaxon ) => {
+    dispatch( {
+      type: MY_OBSERVATIONS_ACTION.SET_TAXON_SEARCH,
+      searchTaxon: {
+        id: taxon.id,
+        name: taxon.name || "",
+        preferredCommonName: taxon.preferred_common_name,
+        iconUri: taxon.default_photo?.url ?? undefined,
+        iconicTaxonName: taxon.iconic_taxon_name,
+      },
+      rememberPrevious: true,
+    } );
+    navigation.popTo( "ObsList" );
+  };
+
   const renderRow: ListRenderItem<SpeciesTreeRow> = ( { item: { node, depth } } ) => {
     const { taxon, childIds, speciesCount } = node;
+    const namedTaxon: SearchableTaxon = namedTaxa.get( taxon.id )
+      ?? Taxon.mapRealmToPojo( realm.objectForPrimaryKey( "Taxon", taxon.id ) )
+      ?? taxon;
     return (
       <TaxonTreeRow
         countLabel={childIds.length > 0
@@ -131,11 +153,12 @@ const SpeciesTree = ( ) => {
         depth={depth}
         expandable={childIds.length > 0}
         expanded={expandedIds.has( taxon.id )}
-        navigateToTaxonDetails={id => navigation.push( "TaxonDetails", { id } )}
+        // Signed out there's no searching My Observations, the same as from a species card
+        onPressTaxon={id => ( currentUser
+          ? searchMyObservations( namedTaxon )
+          : navigation.push( "TaxonDetails", { id } ) )}
         onToggle={toggle}
-        taxon={namedTaxa.get( taxon.id )
-          ?? Taxon.mapRealmToPojo( realm.objectForPrimaryKey( "Taxon", taxon.id ) )
-          ?? taxon}
+        taxon={namedTaxon}
       />
     );
   };

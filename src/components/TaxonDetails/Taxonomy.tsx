@@ -162,7 +162,7 @@ const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }
       <Button
         className="mt-3"
         onPress={( ) => navigation.push( "CompareTaxa", {
-          taxonId: currentTaxon.id,
+          taxonIds: [currentTaxon.id],
           hideNavButtons,
           selectableForExplore,
         } )}

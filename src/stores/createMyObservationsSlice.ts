@@ -27,7 +27,7 @@ export interface MyObservationsState {
   observationsSort: MyObservationsSort;
   speciesSort: SPECIES_SORT;
   searchedTaxon: MyObservationsTaxon | null;
-  // Set when a species card opened the current search, so the banner's back
+  // Set when a species card or the species tree opened the current search, so the banner's back
   // button can restore the search that was active before it
   previousTaxonSearch: { taxon: MyObservationsTaxon | null } | null;
 }
