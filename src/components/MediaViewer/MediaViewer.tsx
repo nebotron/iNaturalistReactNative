@@ -407,6 +407,8 @@ const MediaViewer = ( {
           tempPath,
           FULL_SIZE,
           `${newShareFileBase( )}.jpg`,
+          // A Display P3 one looked flat in the iMessage preview
+          { sRGB: true },
         );
         if ( !developedPath ) {
           developedPath = await copyDisplayedPhoto( photoUri );

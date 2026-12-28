@@ -29,6 +29,7 @@ describe( "resizeImageForUpload with a camera raw", ( ) => {
       "/gallery/3S1A6987.CR3",
       2048,
       expect.stringContaining( "3S1A6987.jpg" ),
+      false,
     );
     expect( result ).toBe( "file:///photoUploads/3S1A6987.jpg" );
   } );

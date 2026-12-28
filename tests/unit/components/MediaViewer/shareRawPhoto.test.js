@@ -40,7 +40,8 @@ describe( "sharing a photo from its library original", ( ) => {
 
     const url = await sharePhoto( );
 
-    const [input, , output] = decodeRawToJpeg.mock.calls[0];
+    const [input, , output, sRGB] = decodeRawToJpeg.mock.calls[0];
+    expect( sRGB ).toBe( true );
     expect( input ).toMatch( /\.cr3$/ );
     expect( url ).toMatch( JPEG );
     expect( url ).toBe( `file://${output}` );

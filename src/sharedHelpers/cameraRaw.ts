@@ -40,6 +40,7 @@ interface RawDecoder {
       inputPath: string,
       maxPixel: number,
       outputPath: string,
+      sRGB: boolean,
     ) => Promise<{
       decoded: boolean;
       outputPath?: string;
@@ -64,11 +65,13 @@ const reportRawDecode = ( outcome: string ) => {
 
 // Develops a camera raw through Core Image into a JPEG at outPath, at most
 // maxPixel on its longest side. Resolves the JPEG's path, or null when this
-// device has no decoder for the file.
+// device has no decoder for the file. In Display P3 unless sRGB is asked for,
+// which looks right even where the color profile is ignored.
 export const decodeRawToJpeg = async (
   pathOrUri: string,
   maxPixel: number,
   outPath: string,
+  { sRGB = false }: { sRGB?: boolean } = {},
 ): Promise<string | null> => {
   const { ImageCropper } = NativeModules as RawDecoder;
   if ( Platform.OS !== "ios" || !ImageCropper?.decodeRawToJpeg ) return null;
@@ -77,6 +80,7 @@ export const decodeRawToJpeg = async (
       stripFilePrefix( pathOrUri ),
       maxPixel,
       outPath,
+      sRGB,
     );
     if ( result?.decoded && result.outputPath ) {
       reportRawDecode( `decoded ${result.width}x${result.height} in ${result.ms}ms` );

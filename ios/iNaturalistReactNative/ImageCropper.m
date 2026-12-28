@@ -3480,7 +3480,7 @@ RCT_EXPORT_METHOD( takePreviousMemorySnapshot
 }
 
 // Decodes a camera raw through Core Image's RAW pipeline and writes it as a
-// JPEG, scaled to fit maxPixel.
+// JPEG, scaled to fit maxPixel, in sRGB or else Display P3.
 //
 // This is a different decoder from the one everything else here uses. ImageIO
 // cannot demosaic a CR3: CGImageSourceCreateImageAtIndex returns NULL and the
@@ -3495,7 +3495,8 @@ RCT_EXPORT_METHOD( takePreviousMemorySnapshot
 RCT_EXPORT_METHOD( decodeRawToJpeg
                   : ( NSString * )inputPath maxPixel
                   : ( nonnull NSNumber * )maxPixel outputPath
-                  : ( NSString * )outputPath resolver
+                  : ( NSString * )outputPath sRGB
+                  : ( BOOL )sRGB resolver
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
@@ -3548,15 +3549,17 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
     extent = scaledExtent;
   }
 
-  // Rendered into Display P3 rather than the context's sRGB default: a raw
-  // holds far more gamut than sRGB, and iNaturalist keeps the embedded profile.
+  // An upload is rendered into Display P3: a raw holds far more gamut than
+  // sRGB, and iNaturalist keeps the embedded profile. A shared photo is sRGB,
+  // since a P3 one looked flat in the iMessage preview.
   CIContext       *context = [CIContext contextWithOptions:nil];
-  CGColorSpaceRef  p3      = CGColorSpaceCreateWithName( kCGColorSpaceDisplayP3 );
+  CGColorSpaceRef  space   = CGColorSpaceCreateWithName(
+    sRGB ? kCGColorSpaceSRGB : kCGColorSpaceDisplayP3 );
   CGImageRef       cg      = [context createCGImage:decoded
                                           fromRect:extent
                                             format:kCIFormatRGBA8
-                                        colorSpace:p3];
-  CGColorSpaceRelease( p3 );
+                                        colorSpace:space];
+  CGColorSpaceRelease( space );
   if ( !cg ) {
     resolve( @{ @"decoded": @NO, @"reason": @"raw render produced no image" } );
     return;
@@ -3565,11 +3568,21 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
   // The photo keeps the metadata the raw carried: the pixels come from the
   // sensor, everything else from the file.
   CGImageSourceRef src     = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
-  NSDictionary    *srcMeta = nil;
+  NSMutableDictionary *srcMeta = [NSMutableDictionary dictionary];
   if ( src ) {
-    srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
+    NSDictionary *props = (__bridge_transfer NSDictionary *)
+      CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
+    if ( props ) [srcMeta addEntriesFromDictionary:props];
     CFRelease( src );
   }
+  // Except the colour space, which describes the camera's own rendering: 1 is
+  // sRGB, 65535 anything else.
+  NSString            *exifKey = (__bridge NSString *)kCGImagePropertyExifDictionary;
+  NSMutableDictionary *exif    = [NSMutableDictionary dictionaryWithDictionary:
+    srcMeta[exifKey] ?: @{}];
+  exif[(__bridge NSString *)kCGImagePropertyExifColorSpace] = sRGB ? @1 : @65535;
+  srcMeta[exifKey] = exif;
+  [srcMeta removeObjectForKey:(__bridge NSString *)kCGImagePropertyProfileName];
   NSInteger width  = (NSInteger)round( extent.size.width );
   NSInteger height = (NSInteger)round( extent.size.height );
   NSData   *data   = jpegDataFromCroppedImage( cg, srcMeta, width, height );
