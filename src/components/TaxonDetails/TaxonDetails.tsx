@@ -418,13 +418,8 @@ const TaxonDetails = ( ) => {
           taxon={taxonForTree}
           hideNavButtons={hideNavButtons}
           selectableForExplore={selectableForExplore}
-          tree={taxonTree}
           getRowPositions={treePosition.getRowPositions}
-          isLoading={isLoading}
           onLayout={treePosition.keepPosition}
-          onRetry={isNetworkError
-            ? refetch
-            : undefined}
           setRowRef={treePosition.setRowRef}
         />
         {hasFullTaxon && (
@@ -605,6 +600,11 @@ const TaxonDetails = ( ) => {
             }
             hasTitle={fromMatch}
             headerRightType={headerRightType}
+            onPressCompare={( ) => navigation.push( "CompareTaxa", {
+              taxonIds: [Number( id )],
+              hideNavButtons,
+              selectableForExplore,
+            } )}
             onPressSearch={
               fromMatch
                 ? ( ) => navigation.navigate( "MatchTaxonSearchScreen" )

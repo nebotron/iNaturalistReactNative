@@ -83,6 +83,17 @@ describe( "detectForCropLog", ( ) => {
     expect( getCropLogDetection( url ) ).toMatchObject( { confidence: 0.8, width: 1000 } );
   } );
 
+  it( "leaves the detector free while photos download", async ( ) => {
+    mockEnsureLocal.mockImplementation( url => ( url === photoUrl( 12 )
+      ? Promise.resolve( "file:///tmp/photo.jpg" )
+      : new Promise( ( ) => {} ) ) );
+    void detectForCropLog( photoUrl( 10 ), { inAdvance: true } );
+    void detectForCropLog( photoUrl( 11 ), { inAdvance: true } );
+
+    await expect( detectForCropLog( photoUrl( 12 ), { inAdvance: true } ) )
+      .resolves.toMatchObject( { confidence: 0.8 } );
+  } );
+
   it( "drops an entry whose photo is on neither iNaturalist host", async ( ) => {
     const url = photoUrl( 2 );
     saveAnimalCrop( url, LABEL );

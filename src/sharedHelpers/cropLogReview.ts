@@ -15,7 +15,7 @@ import queueSubjectDetection, {
 // how unlikely its labels are downloads and scores each photo only once.
 
 // Bump when the detector's model changes, so photos are scored again
-const DETECTOR_VERSION = 1;
+const DETECTOR_VERSION = 2;
 
 export interface CropLogDetection {
   crop: NormalizedCrop;
@@ -32,9 +32,21 @@ interface ReviewRecord {
 }
 
 const store = createMmkvRecordStore<ReviewRecord>( CROP_LOG_REVIEW_MMKV_ID );
+// Ranking reads every record every few seconds, so each is only parsed once
+const records = new Map<string, ReviewRecord | undefined>( );
+const getRecord = ( url: string ) => {
+  if ( !records.has( url ) ) records.set( url, store.get( url ) );
+  return records.get( url );
+};
+const putRecord = ( url: string, record: ReviewRecord ) => {
+  records.set( url, record );
+  store.put( url, record );
+};
 // Read and scored since launch, whether or not that gave a detection worth
 // keeping. A photo that couldn't be downloaded isn't, so it's tried again.
 const tried = new Set<string>( );
+// Downloading for the ranking when their photo came on screen
+const wantedNow = new Set<string>( );
 const inFlight = new Map<string, Promise<CropLogDetection | null>>( );
 
 export const canRankCropLog = ( ) => !!( NativeModules as {
@@ -42,7 +54,7 @@ export const canRankCropLog = ( ) => !!( NativeModules as {
 } ).ImageCropper?.detectSubjectBounds;
 
 export const getCropLogDetection = ( url: string ): CropLogDetection | null => {
-  const record = store.get( url );
+  const record = getRecord( url );
   return record?.version === DETECTOR_VERSION
     ? record.detection ?? null
     : null;
@@ -53,14 +65,14 @@ export const isCropLogChecked = ( url: string ) => (
 );
 
 export const isLabelConfirmed = ( url: string, label: NormalizedCrop ) => {
-  const confirmed = store.get( url )?.confirmed;
+  const confirmed = getRecord( url )?.confirmed;
   return !!confirmed && isSameCrop( confirmed, label );
 };
 
 export const confirmLabel = ( url: string, {
   x, y, w, h,
-}: NormalizedCrop ) => store.put( url, {
-  ...store.get( url ),
+}: NormalizedCrop ) => putRecord( url, {
+  ...getRecord( url ),
   confirmed: {
     x, y, w, h,
   },
@@ -68,6 +80,7 @@ export const confirmLabel = ( url: string, {
 
 export const removeCropLogEntry = ( url: string ) => {
   store.remove( url );
+  records.delete( url );
   deleteAnimalCrop( url );
 };
 
@@ -118,15 +131,10 @@ const isPhotoGone = async ( url: string ) => {
   return statuses.every( status => GONE_STATUSES.includes( status ) );
 };
 
-const detect = async ( url: string ): Promise<CropLogDetection | null> => {
-  let localUri: string;
-  try {
-    localUri = await ensureLocalImageForCrop( url );
-  } catch {
-    // Nothing to check the label against, or to train on
-    if ( await isPhotoGone( url ) ) removeCropLogEntry( url );
-    return null;
-  }
+const detect = async (
+  url: string,
+  localUri: string,
+): Promise<CropLogDetection | null> => {
   tried.add( url );
   try {
     const { width, height } = await new Promise<{ width: number; height: number }>(
@@ -148,11 +156,34 @@ const detect = async ( url: string ): Promise<CropLogDetection | null> => {
     };
     // 0 is also what a failed detection gives, so that one isn't kept
     if ( confidence > 0 ) {
-      store.put( url, { ...store.get( url ), version: DETECTOR_VERSION, detection } );
+      putRecord( url, { ...getRecord( url ), version: DETECTOR_VERSION, detection } );
     }
     return detection;
   } catch {
     return null;
+  }
+};
+
+const downloadAndDetect = async (
+  url: string,
+  inAdvance: boolean,
+  key: string,
+): Promise<CropLogDetection | null> => {
+  let localUri: string;
+  try {
+    localUri = await ensureLocalImageForCrop( url );
+  } catch {
+    // Nothing to check the label against, or to train on
+    if ( await isPhotoGone( url ) ) removeCropLogEntry( url );
+    return null;
+  }
+  try {
+    // Only the detection waits its turn, for the memory it takes. Downloads
+    // are what's slow, and holding a turn during one kept the detector idle.
+    return await queueSubjectDetection( ( ) => detect( url, localUri ), {
+      inAdvance: inAdvance && !wantedNow.has( url ),
+      key,
+    } );
   } finally {
     // Ranking goes through the whole log, which would otherwise leave hundreds
     // of MB of downloads behind
@@ -171,11 +202,17 @@ export const detectForCropLog = (
   const key = `cropLog/${url}`;
   const running = inFlight.get( url );
   if ( running ) {
-    if ( !inAdvance ) prioritizeSubjectDetection( key );
+    if ( !inAdvance ) {
+      wantedNow.add( url );
+      prioritizeSubjectDetection( key );
+    }
     return running;
   }
-  const promise = queueSubjectDetection( ( ) => detect( url ), { inAdvance, key } )
-    .finally( ( ) => inFlight.delete( url ) );
+  const promise = downloadAndDetect( url, inAdvance, key )
+    .finally( ( ) => {
+      inFlight.delete( url );
+      wantedNow.delete( url );
+    } );
   inFlight.set( url, promise );
   return promise;
 };

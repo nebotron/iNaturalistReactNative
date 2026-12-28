@@ -1,6 +1,5 @@
 import {
   copyFile,
-  downloadFile,
   TemporaryDirectoryPath,
   unlink,
 } from "@dr.pogodin/react-native-fs";
@@ -28,6 +27,7 @@ import { BREAKPOINTS } from "sharedHelpers/breakpoint";
 import { decodeRawToJpeg, isCameraRawUri } from "sharedHelpers/cameraRaw";
 import convertToSRGBForSharing from "sharedHelpers/convertToSRGBForSharing";
 import cropImageFile from "sharedHelpers/cropImageFile";
+import downloadToFile from "sharedHelpers/downloadToFile";
 import { copyLibraryOriginal, findObservationPhoto } from "sharedHelpers/findLibraryOriginal";
 import type { CropRectangle } from "sharedHelpers/getCropRectangle";
 import imageFileSize from "sharedHelpers/imageFileSize";
@@ -312,7 +312,7 @@ const MediaViewer = ( {
     if ( photoUri.startsWith( "file://" ) ) {
       await copyFile( stripFilePrefix( photoUri ), tempPath );
     } else {
-      await downloadFile( { fromUrl: photoUri, toFile: tempPath } ).promise;
+      await downloadToFile( { fromUrl: photoUri, toFile: tempPath } );
     }
 
     // Embed location and time metadata

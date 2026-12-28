@@ -589,9 +589,12 @@ COMMUNITY-GUIDELINES = COMMUNITY GUIDELINES
 Community-Notes = Community Notes
 # Title of the screen showing how two or more taxa are related
 COMPARE-TAXA = COMPARE TAXA
-# Label for the button on a taxon's page, and on the screen comparing taxa,
-# that picks another taxon to compare with
+# Label for the button on the screen comparing taxa that picks another taxon
+# to compare with
 COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
+# Item in the menu on a taxon's page that opens a screen for picking another
+# taxon to compare with
+Compare-with-another-taxon = Compare with another taxon
 # Label on match screen for how much confidence there is for a suggestion (i.e. 99% confidence)
 Confidence--label = Confidence
 # Button that confirms a choice the user has made
@@ -2087,8 +2090,6 @@ No-matching-camera-pairs = No matching pairs among photos with camera info saved
 No-Media = No Media
 # As in a machine learning model that powers automated suggestions
 No-model-found = No model found
-# Shown in a tree of taxa when the Nearby filter leaves nothing in a branch
-No-others-found-nearby = No others found nearby
 # Shown on the tunable parameters settings screen when no parameter matches the search
 No-parameters-match-search = No parameters match this search.
 # One of the reasons listed in "Not uploaded: no ID, no date"
@@ -3039,9 +3040,6 @@ See-observations-of-this-taxon-in-explore = See observations of this taxon in ex
 See-project-members = See project members
 # Accessibility label for Species button on UserProfile screen
 See-species-observed-by-this-user-in-Explore = See species observed by this user in Explore
-# Filter in the tree of taxa on a taxon's page, and the accessibility label of
-# the checkmark on a taxon there that the user has observed
-Seen-by-you = Seen by you
 # Accessibility label for the date/time field in the observation editor that
 # opens a date and time picker
 Select-a-date-and-time-for-observation = Select a date and time for observation
@@ -3113,9 +3111,6 @@ Shell-from-several-angles = Shell from several angles
 SHOP-INATURALIST-MERCH = SHOP INATURALIST MERCH
 # Accessibility label for the photo picker button that shows photos already saved or deleted
 Show-all-photos = Show all photos
-# Button in the taxonomy section of a taxon's page that hides taxa like tribes
-# and infraorders
-Show-main-ranks-only = Show main ranks only
 # Accessibility hint for the kebab (three-dot) menu button in the header of
 # observation details
 Show-observation-options = Show observation options.
@@ -3131,15 +3126,6 @@ Show-the-full-shape-and-colors-For-sea-stars-include-every-arm = Show the full s
 Show-the-very-base-even-if-its-partly-buried-and-whether-its-growing-on-wood-soil-or-leaves = Show the very base, even if it's partly buried, and whether it's growing on wood, soil, or leaves.
 # Body of the camera tip "Claws and legs" for crustaceans
 Show-their-size-color-and-shape-Similar-crabs-often-differ-here = Show their size, color, and shape. Similar crabs often differ here.
-# Button that shows more of the taxa in a branch of a tree
-Show-X-more = Show { $count } more
-# Button in the taxonomy section of a taxon's page that shows taxa like tribes and
-# infraorders, which are hidden at first
-Show-X-more-ranks =
-    { $count ->
-        [one] Show { $count } more rank
-       *[other] Show { $count } more ranks
-    }
 # Note above the tree of the user's species when it couldn't be downloaded
 Showing-only-observations-on-this-device = Showing only the observations on this device
 # Accessibility hint for a selected camera pairs preference bar; tapping it clears the filter
@@ -4302,8 +4288,6 @@ You-havent-joined-any-projects-yet = You haven’t joined any projects yet!
 You-havent-joined-any-Traditional-Projects-yet = You haven’t joined any Traditional Projects yet!
 # Empty-state message on the species view of My Observations
 You-havent-observed-any-species-yet = You haven't observed any species yet.
-# Shown in a tree of taxa when the Seen by you filter leaves nothing in a branch
-You-havent-seen-any-others-here = You haven't seen any others here
 # Text on the match screen above the suggested taxon when the AI is fairly
 # confident at a rank above species
 You-likely-observed-a-species-in-this-group = You likely observed a species in this group
@@ -4341,8 +4325,6 @@ Your-donation-to-iNaturalist = Your donation to iNaturalist supports the improve
 # Confirmation message shown above the login form after the user confirms their
 # email
 Your-email-is-confirmed = Your email is confirmed! Please log in to continue.
-# Shown when the Nearby filter in a tree of taxa can't be used
-Your-location-is-needed-to-show-whats-nearby = Your location is needed to show what's nearby. Showing everything instead.
 # Text in the Location Too Imprecise sheet in the observation editor; { $x } is
 # the maximum allowed uncertainty in kilometers
 Your-location-uncertainty-is-over-x-km = Your location uncertainty is over { $x } km, which is too high to be helpful to identifiers. Edit the location and zoom in until the accuracy circle turns green and is centered on where you observed the organism.

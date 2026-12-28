@@ -1,4 +1,6 @@
-import { NavigationContainer, useNavigationState, useRoute } from "@react-navigation/native";
+import {
+  NavigationContainer, useNavigation, useNavigationState, useRoute,
+} from "@react-navigation/native";
 import {
   fireEvent, render, screen, waitFor,
 } from "@testing-library/react-native";
@@ -108,6 +110,7 @@ describe( "TaxonDetails", ( ) => {
   } );
 
   beforeEach( ( ) => {
+    useNavigation.mockReset( );
     useAuthenticatedQuery.mockImplementation( ( ) => ( {
       data: mockTaxon,
       isLoading: false,
@@ -131,15 +134,13 @@ describe( "TaxonDetails", ( ) => {
     const taxonTree = {
       taxon: { id: mockTaxon.id, name: "Amanita", rank: "genus" },
       ancestors: [{ id: 1, name: "Amanitaceae", rank: "family" }],
-      filter: "all",
-      showAllRanks: false,
       rowPositions: {},
     };
     useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id, taxonTree } } ) );
     useAuthenticatedQuery.mockImplementation( ( ) => ( { isLoading: true } ) );
     const { unmount } = renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
-    expect( screen.getByTestId( `TaxonTreeRow.${mockTaxon.id}` ) ).toBeVisible( );
+    expect( screen.getByTestId( `TaxonomyTaxon.${mockTaxon.id}` ) ).toBeVisible( );
     unmount( );
 
     useAuthenticatedQuery.mockImplementation( ( ) => ( {
@@ -149,7 +150,18 @@ describe( "TaxonDetails", ( ) => {
     } ) );
     renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
-    expect( screen.getByText( /Couldn.?t.load.these.taxa/ ) ).toBeVisible( );
+  } );
+
+  it( "opens the compare screen from the menu", async ( ) => {
+    const push = jest.fn( );
+    useNavigation.mockImplementation( ( ) => ( { canGoBack: jest.fn( ), push } ) );
+    renderTaxonDetails( );
+    fireEvent.press( screen.getByTestId( "KebabMenu.Button" ) );
+    fireEvent.press( await screen.findByTestId( "MenuItem.CompareTaxa" ) );
+    expect( push ).toHaveBeenCalledWith(
+      "CompareTaxa",
+      expect.objectContaining( { taxonIds: [mockTaxon.id] } ),
+    );
   } );
 
   it( "mounts only the photos next to the visible one", async ( ) => {

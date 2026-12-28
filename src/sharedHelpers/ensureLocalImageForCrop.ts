@@ -1,13 +1,15 @@
 import {
-  copyAssetsFileIOS, copyFile, downloadFile, exists, mkdir, moveFile, stat,
-  unlink,
+  copyAssetsFileIOS, copyFile, exists, mkdir, moveFile, stat, unlink,
 } from "@dr.pogodin/react-native-fs";
 import { cropSourcesPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
+import downloadToFile from "sharedHelpers/downloadToFile";
 
 // A source is released once its crop is done (releaseCropSource); one never
 // cropped is swept an hour after it was last written.
 export const CROP_SOURCE_TTL_MS = 60 * 60 * 1000;
+
+const DOWNLOAD_TIMEOUT_MS = 60 * 1000;
 
 // djb2 hash → stable hex filename for a given URL
 function urlToFilename( url: string ): string {
@@ -134,10 +136,13 @@ const ensureLocalImageForCrop = async (
     const cached = await getCachedOrNull( destPath );
     if ( cached ) return cached;
     await writeAtomically( destPath, async tmpPath => {
-      const { statusCode } = await downloadFile( {
+      const { statusCode } = await downloadToFile( {
         fromUrl: downloadUrl,
         toFile: tmpPath,
-      } ).promise;
+        // For the whole file. The default is an hour, which a connection that
+        // only trickles can take.
+        backgroundTimeout: DOWNLOAD_TIMEOUT_MS,
+      } );
       if ( statusCode < 200 || statusCode >= 300 ) {
         throw new Error( `Download failed with status ${statusCode}` );
       }
