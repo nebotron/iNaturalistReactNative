@@ -70,4 +70,17 @@ describe( "TaxaComparison", ( ) => {
       .toBeVisible( );
     expect( rowIds( ) ).toEqual( [5067, 5212] );
   } );
+
+  it( "leaves out birds' banding codes", async ( ) => {
+    const names = { 5212: "Red-tailed Hawk · RTHA · Buse à queue rousse", 5115: "COHA" };
+    inatjs.taxa.fetch.mockImplementation( async ids => makeResponse(
+      TAXA.filter( ( { id } ) => ids.includes( id ) ).map( bird => ( {
+        ...bird, iconic_taxon_name: "Aves", preferred_common_name: names[bird.id],
+      } ) ),
+    ) );
+    compare( 5212, 5115 );
+    expect( await screen.findByText( /Red-Tailed Hawk · Buse/i ) ).toBeVisible( );
+    expect( screen.queryByText( /RTHA|COHA/i ) ).toBeNull( );
+    expect( screen.getByTestId( "CladogramRow.5115" ) ).toHaveTextContent( /Accipiter cooperii/ );
+  } );
 } );
