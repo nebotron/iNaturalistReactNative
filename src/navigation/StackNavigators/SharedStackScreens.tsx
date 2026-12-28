@@ -1,6 +1,7 @@
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import AddToProjects from "components/AddToProjects/AddToProjects";
+import CompareTaxa from "components/CompareTaxa/CompareTaxa";
 import FullPageWebView from "components/FullPageWebView/FullPageWebView";
 import PostDetails from "components/Journal/PostDetails";
 import LocationPickerContainer from "components/LocationPicker/LocationPickerContainer";
@@ -41,6 +42,11 @@ const addToProjectsTitle = () => (
     {t( "ADD-TO-PROJECTS" )}
   </Heading4>
 );
+const compareTaxaTitle = () => (
+  <Heading4 accessibilityRole="header" numberOfLines={1}>
+    {t( "COMPARE-TAXA" )}
+  </Heading4>
+);
 const postDetailsTitle = () => (
   <Heading4 accessibilityRole="header" numberOfLines={1}>
     {t( "JOURNAL-POST" )}
@@ -63,6 +69,7 @@ const FadeInMatchContainer = ( ) => fadeInComponent(
   <MatchContainer />,
 );
 const FadeInAddToProjects = ( ) => fadeInComponent( <AddToProjects /> );
+const FadeInCompareTaxa = ( ) => fadeInComponent( <CompareTaxa /> );
 const FadeInPostDetails = ( ) => fadeInComponent( <PostDetails /> );
 const FadeInImageCropEditor = ( ) => fadeInComponent( <ImageCropEditor /> );
 const FadeInSpeciesGame = ( ) => fadeInComponent( <SpeciesGame /> );
@@ -153,6 +160,13 @@ const SharedStackScreens = ( ) => (
         component={FadeInAddToProjects}
         options={{
           headerTitle: addToProjectsTitle,
+        }}
+      />
+      <Stack.Screen
+        name="CompareTaxa"
+        component={FadeInCompareTaxa}
+        options={{
+          headerTitle: compareTaxaTitle,
         }}
       />
       <Stack.Screen

@@ -48,7 +48,7 @@ RootStackNavigator (NativeStack)
 
 Screens available from TabStackNavigator AND NoBottomTabStackNavigator:
 - **Hidden header**: ObsEdit, LocationPicker, TaxonDetails, PhotoSharing
-- **Centered header**: Match, Suggestions, SuggestionsTaxonSearch, MatchTaxonSearchScreen, AddToProjects, PostDetails
+- **Centered header**: Match, Suggestions, SuggestionsTaxonSearch, MatchTaxonSearchScreen, AddToProjects, CompareTaxa, PostDetails
 - **Custom header**: FullPageWebView
 
 All wrapped with `fadeInComponent()` for fade-in animation.
