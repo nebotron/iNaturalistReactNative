@@ -132,15 +132,6 @@ describe( "Taxonomy", ( ) => {
     ] );
   } );
 
-  test( "lines up every row at the left, however deep", async ( ) => {
-    renderTaxonomy( );
-    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );
-    await screen.findByText( "Limacella" );
-
-    screen.getAllByTestId( /^TaxonTreeRow\.\d+$/ )
-      .forEach( row => expect( row ).toHaveStyle( { paddingLeft: 0 } ) );
-  } );
-
   test( "limits relatives to those the user has seen", async ( ) => {
     renderTaxonomy( );
     fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );

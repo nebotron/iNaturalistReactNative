@@ -14,7 +14,7 @@ import { isMinorRank } from "sharedHelpers/taxonTree";
 import { useAuthenticatedQuery, useTranslation } from "sharedHooks";
 
 import type { TreeTaxon } from "./TaxonTreeRow";
-import TaxonTreeRow from "./TaxonTreeRow";
+import TaxonTreeRow, { treeIndent } from "./TaxonTreeRow";
 
 const SPECIES_LEVEL = 10;
 
@@ -42,6 +42,7 @@ export interface TaxonTreeContext {
 
 interface Props {
   context: TaxonTreeContext;
+  depth: number;
   // The rest of the way down to the current taxon, when this is one of its ancestors
   path: TreeTaxon[];
   taxon: TreeTaxon & Pick<TaxonChild, "observations_count">;
@@ -56,7 +57,7 @@ const toIdSet = ( taxa: { id: number }[] | undefined ) => (
 // It and TaxonTreeNode draw each other, so one has to come first
 /* eslint-disable no-use-before-define */
 const TaxonTreeChildren = ( {
-  context, path, taxon,
+  context, depth, path, taxon,
 }: Props ) => {
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
@@ -123,13 +124,15 @@ const TaxonTreeChildren = ( {
   ) );
   const isWaiting = !children || ( filter !== "all" && !filterIds );
   const failed = ( !children && childrenQuery.isError ) || ( !filterIds && filterQuery?.isError );
+  const messageStyle = { paddingLeft: treeIndent( depth ) + 30 };
 
   const renderRest = ( ) => {
     if ( isWaiting && ( failed || isConnected === false ) ) {
       return (
         <Pressable
           accessibilityRole="button"
-          className="py-3 pl-[30px]"
+          className="py-3"
+          style={messageStyle}
           onPress={( ) => {
             if ( !children ) childrenQuery.refetch( );
             if ( !filterIds ) filterQuery?.refetch( );
@@ -141,7 +144,7 @@ const TaxonTreeChildren = ( {
     }
     if ( isWaiting ) {
       return (
-        <View className="py-3 pl-[30px] items-start">
+        <View className="py-3 items-start" style={messageStyle}>
           <ActivityIndicator size={20} />
         </View>
       );
@@ -150,7 +153,7 @@ const TaxonTreeChildren = ( {
       return filter === "all"
         ? null
         : (
-          <Body3 className="py-3 pl-[30px]">
+          <Body3 className="py-3" style={messageStyle}>
             {filter === "seen"
               ? t( "You-havent-seen-any-others-here" )
               : t( "No-others-found-nearby" )}
@@ -164,6 +167,7 @@ const TaxonTreeChildren = ( {
           <TaxonTreeNode
             key={child.id}
             context={context}
+            depth={depth}
             path={[]}
             seen={seenIds?.has( child.id )}
             taxon={child}
@@ -172,7 +176,8 @@ const TaxonTreeChildren = ( {
         {hiddenCount > 0 && (
           <Pressable
             accessibilityRole="button"
-            className="py-3 pl-[30px]"
+            className="py-3"
+            style={messageStyle}
             onPress={( ) => setShownCount( count => count + CHILDREN_PER_BATCH )}
           >
             <Body3 className="underline">
@@ -190,6 +195,7 @@ const TaxonTreeChildren = ( {
         <TaxonTreeNode
           key={pathTaxon.id}
           context={context}
+          depth={depth}
           path={restOfPath}
           seen={seenIds?.has( pathTaxon.id )}
           taxon={{ ...pathTaxon, observations_count: pathChild?.observations_count }}
@@ -204,7 +210,7 @@ const TaxonTreeChildren = ( {
 
 // A taxon and whatever of the tree is showing beneath it
 const TaxonTreeNode = ( {
-  context, path, seen, taxon,
+  context, depth, path, seen, taxon,
 }: Props & { seen?: boolean } ) => {
   const { t } = useTranslation( );
   const isCurrentTaxon = taxon.id === context.currentTaxonId;
@@ -227,6 +233,7 @@ const TaxonTreeNode = ( {
           ? t( "Intl-number", { val: taxon.observations_count } )
           : undefined}
         currentUser={context.currentUser}
+        depth={depth}
         expandable={expandable}
         expanded={expanded}
         isCurrentTaxon={isCurrentTaxon}
@@ -236,12 +243,13 @@ const TaxonTreeNode = ( {
         taxon={taxon}
       />
       {expanded && (
-        <TaxonTreeChildren context={context} path={path} taxon={taxon} />
+        <TaxonTreeChildren context={context} depth={depth + 1} path={path} taxon={taxon} />
       )}
       {!expanded && nextIndex >= 0 && (
         <TaxonTreeNode
           key={path[nextIndex].id}
           context={context}
+          depth={depth + 1}
           path={path.slice( nextIndex + 1 )}
           taxon={path[nextIndex]}
         />
