@@ -4,7 +4,8 @@ import {
   INatIconButton,
 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
-import React from "react";
+import React, { useCallback } from "react";
+import type { View as RNView } from "react-native";
 import type { UserPojo } from "realmModels/User";
 import { accessibleTaxonName } from "sharedHelpers/taxon";
 import { useTranslation } from "sharedHooks";
@@ -16,7 +17,7 @@ const INDENT = 14;
 // Past this many levels, deeper rows stop moving right so names keep room to be read
 const MAX_INDENTED_DEPTH = 8;
 
-export const treeIndent = ( depth: number ) => Math.min( depth, MAX_INDENTED_DEPTH ) * INDENT;
+const treeIndent = ( depth: number ) => Math.min( depth, MAX_INDENTED_DEPTH ) * INDENT;
 
 export interface TreeTaxon {
   id: number;
@@ -30,13 +31,16 @@ export interface TreeTaxon {
 interface Props {
   countLabel?: string;
   currentUser: UserPojo | null;
-  depth: number;
+  // How far in to draw it. Left out, the row sits flush left
+  depth?: number;
   expandable?: boolean;
   expanded?: boolean;
   isCurrentTaxon?: boolean;
   onPressTaxon: ( taxonId: number ) => void;
+  // Left out where no row opens, which also leaves out the room for the arrows
   onToggle?: ( taxonId: number ) => void;
   seen?: boolean;
+  setRowRef?: ( taxonId: number, row: RNView | null ) => void;
   taxon: TreeTaxon;
 }
 
@@ -45,20 +49,28 @@ interface Props {
 const TaxonTreeRow = ( {
   countLabel,
   currentUser,
-  depth,
+  depth = 0,
   expandable = false,
   expanded = false,
   isCurrentTaxon,
   onPressTaxon,
   onToggle,
   seen,
+  setRowRef,
   taxon,
 }: Props ) => {
   const { t } = useTranslation( );
   const accessibleName = accessibleTaxonName( taxon, currentUser, t );
 
+  const { id } = taxon;
+  const ref = useCallback(
+    ( row: RNView | null ) => setRowRef?.( id, row ),
+    [id, setRowRef],
+  );
+
   return (
     <View
+      ref={ref}
       className="flex-row items-center"
       style={{ paddingLeft: treeIndent( depth ) }}
       testID={`TaxonTreeRow.${taxon.id}`}
@@ -84,7 +96,7 @@ const TaxonTreeRow = ( {
             />
           </View>
         )
-        : <View className="w-[30px]" />}
+        : !!onToggle && <View className="w-[30px]" />}
       <TaxonomyTaxon
         currentUser={currentUser}
         isCurrentTaxon={isCurrentTaxon}

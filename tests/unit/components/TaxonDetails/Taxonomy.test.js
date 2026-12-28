@@ -18,11 +18,13 @@ jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
   default: ( ) => mockUser,
 } ) );
 
+const mockPush = jest.fn( );
+
 jest.mock( "@react-navigation/native", ( ) => {
   const actualNav = jest.requireActual( "@react-navigation/native" );
   return {
     ...actualNav,
-    useNavigation: jest.fn( ),
+    useNavigation: ( ) => ( { push: mockPush } ),
     useRoute: jest.fn( ( ) => ( { } ) ),
   };
 } );
@@ -56,6 +58,13 @@ const children = [factory( "RemoteTaxon", {
   preferred_common_name: "Amanita Subg. Amanitina",
   rank_level: 15,
   rank: "subgenus",
+  observations_count: 5,
+} ),
+factory( "RemoteTaxon", {
+  name: "Lepidella",
+  rank_level: 15,
+  rank: "subgenus",
+  observations_count: 50,
 } ),
 ];
 
@@ -68,22 +77,15 @@ const currentTaxon = factory( "RemoteTaxon", {
   children,
 } );
 
-const mockRelatives = [
-  { ...currentTaxon, observations_count: 1 },
-  factory( "RemoteTaxon", {
-    name: "Zhuliangomyces", rank: "genus", rank_level: 20, observations_count: 5,
-  } ),
-  factory( "RemoteTaxon", {
-    name: "Limacella", rank: "genus", rank_level: 20, observations_count: 50,
-  } ),
-];
-
-const renderTaxonomy = ( ) => renderComponent( <Taxonomy taxon={currentTaxon} /> );
+const renderTaxonomy = props => renderComponent(
+  // eslint-disable-next-line react/jsx-props-no-spreading
+  <Taxonomy taxon={currentTaxon} {...props} />,
+);
 
 beforeEach( ( ) => {
-  inatjs.taxa.fetch.mockResolvedValue( makeResponse( [{ children: mockRelatives }] ) );
+  mockPush.mockClear( );
   inatjs.observations.taxonomy = jest.fn( ).mockResolvedValue(
-    makeResponse( [{ id: mockRelatives[2].id }] ),
+    makeResponse( [{ id: children[1].id }] ),
   );
 } );
 
@@ -110,38 +112,57 @@ describe( "Taxonomy", ( ) => {
     } );
   } );
 
-  test( "shows children from the start, and hides them on request", ( ) => {
+  test( "shows ancestors, the taxon, then its children, most observed first", ( ) => {
     renderTaxonomy( );
-    const [child] = children;
-    expect( screen.getByText( child.name ) ).toBeVisible( );
-
-    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${currentTaxon.id}.toggle` ) );
-    expect( screen.queryByText( child.name ) ).not.toBeOnTheScreen( );
-  } );
-
-  test( "opens an ancestor in place to show relatives, most observed first", async ( ) => {
-    renderTaxonomy( );
-    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );
-
-    expect( await screen.findByText( "Limacella" ) ).toBeVisible( );
     const rowIds = screen.getAllByTestId( /^TaxonTreeRow\.\d+$/ )
       .map( row => Number( row.props.testID.split( "." )[1] ) );
-    // The way to the current taxon comes first, however few observations it has
-    expect( rowIds.slice( rowIds.indexOf( family.id ) ) ).toEqual( [
-      family.id, currentTaxon.id, children[0].id, mockRelatives[2].id, mockRelatives[1].id,
+    expect( rowIds ).toEqual( [
+      ...ancestors.map( ( { id } ) => id ),
+      family.id,
+      currentTaxon.id,
+      children[1].id,
+      children[0].id,
     ] );
   } );
 
-  test( "limits relatives to those the user has seen", async ( ) => {
+  test( "lines up every row at the left", ( ) => {
     renderTaxonomy( );
-    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );
-    await screen.findByText( "Limacella" );
+    screen.getAllByTestId( /^TaxonTreeRow\.\d+$/ )
+      .forEach( row => expect( row ).toHaveStyle( { paddingLeft: 0 } ) );
+  } );
 
+  test( "limits children to those the user has seen", async ( ) => {
+    renderTaxonomy( );
     fireEvent.press( screen.getByTestId( "Taxonomy.filter.seen" ) );
-    expect( await screen.findByText( "Limacella" ) ).toBeVisible( );
-    expect( screen.queryByText( "Zhuliangomyces" ) ).not.toBeOnTheScreen( );
-    // Never filtered out
+    expect( await screen.findByText( children[1].name ) ).toBeVisible( );
+    expect( screen.queryByText( children[0].name ) ).not.toBeOnTheScreen( );
     expect( screen.getByTestId( `TaxonTreeRow.${currentTaxon.id}` ) ).toBeVisible( );
+  } );
+
+  test( "takes the tree along to a child's page", ( ) => {
+    const rowPositions = { [currentTaxon.id]: 300 };
+    renderTaxonomy( { getRowPositions: ( ) => rowPositions } );
+    fireEvent.press( screen.getByTestId( `TaxonomyTaxon.${children[0].id}` ) );
+    expect( mockPush ).toHaveBeenCalledWith( "TaxonDetails", expect.objectContaining( {
+      id: children[0].id,
+      taxonTree: expect.objectContaining( {
+        taxon: expect.objectContaining( { id: children[0].id, name: children[0].name } ),
+        ancestors: [...currentTaxon.ancestors, currentTaxon]
+          .map( ( { id } ) => expect.objectContaining( { id } ) ),
+        rowPositions,
+      } ),
+    } ) );
+  } );
+
+  test( "takes only what's above an ancestor along to its page", ( ) => {
+    renderTaxonomy( );
+    fireEvent.press( screen.getByTestId( `TaxonomyTaxon.${ancestors[1].id}` ) );
+    expect( mockPush ).toHaveBeenCalledWith( "TaxonDetails", expect.objectContaining( {
+      id: ancestors[1].id,
+      taxonTree: expect.objectContaining( {
+        ancestors: [expect.objectContaining( { id: ancestors[0].id } )],
+      } ),
+    } ) );
   } );
 
   test( "shows everything and says so when there's no location for Nearby", async ( ) => {

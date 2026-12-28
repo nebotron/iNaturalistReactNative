@@ -60,7 +60,12 @@ const Stack = createNativeStackNavigator<SharedStackParamList>( );
 const FadeInObsEdit = ( ) => fadeInComponent( <ObsEdit /> );
 const FadeInLocationPickerContainer = ( ) => fadeInComponent( <LocationPickerContainer /> );
 const FadeInPhotoSharing = ( ) => fadeInComponent( <PhotoSharing /> );
-const FadeInTaxonDetails = ( ) => fadeInComponent( <TaxonDetails /> );
+// Going from taxon to taxon in the tree looks like staying on one page, so nothing fades or slides
+const FadeInTaxonDetails = ( { route }: { route: { params?: { taxonTree?: object } } } ) => (
+  route.params?.taxonTree
+    ? <TaxonDetails />
+    : fadeInComponent( <TaxonDetails /> )
+);
 const FadeInSuggestionsContainer = ( ) => fadeInComponent( <SuggestionsContainer /> );
 const FadeInSuggestionsTaxonSearch = ( ) => fadeInComponent( <SuggestionsTaxonSearch /> );
 const FadeInMatchTaxonSearchScreen = ( ) => fadeInComponent( <MatchTaxonSearchScreen /> );
@@ -103,6 +108,9 @@ const SharedStackScreens = ( ) => (
       <Stack.Screen
         name="TaxonDetails"
         component={FadeInTaxonDetails}
+        options={( { route } ) => ( route.params?.taxonTree
+          ? { animation: "none" }
+          : {} )}
       />
       <Stack.Screen
         name="PhotoSharing"
