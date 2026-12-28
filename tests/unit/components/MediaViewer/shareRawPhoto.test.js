@@ -15,6 +15,7 @@ jest.mock( "sharedHelpers/findLibraryOriginal", ( ) => ( {
 const JPEG = /^file:\/\/.*\/share_photo_[^/]*\.jpg$/;
 
 const decodeRawToJpeg = jest.fn( );
+const convertToSRGBForSharing = jest.fn( );
 
 const sharePhoto = async ( ) => {
   const photo = factory( "LocalPhoto", { id: 1, url: "https://example.com/photos/1/square.jpg" } );
@@ -27,7 +28,10 @@ const sharePhoto = async ( ) => {
 describe( "sharing a photo from its library original", ( ) => {
   beforeEach( ( ) => {
     jest.clearAllMocks( );
-    NativeModules.ImageCropper = { ...NativeModules.ImageCropper, decodeRawToJpeg };
+    NativeModules.ImageCropper = {
+      ...NativeModules.ImageCropper, convertToSRGBForSharing, decodeRawToJpeg,
+    };
+    convertToSRGBForSharing.mockResolvedValue( { converted: false } );
     jest.spyOn( Share, "share" ).mockResolvedValue( {} );
     copyLibraryOriginal.mockImplementation( async ( _query, base ) => `${base}.cr3` );
     copyFile.mockResolvedValue( undefined );
@@ -65,5 +69,24 @@ describe( "sharing a photo from its library original", ( ) => {
 
     expect( await sharePhoto( ) ).toBe( "file:///tmp/original.jpg" );
     expect( decodeRawToJpeg ).not.toHaveBeenCalled( );
+  } );
+
+  it( "shares the sRGB copy of an HDR original", async ( ) => {
+    copyLibraryOriginal.mockResolvedValue( "/tmp/original.hif" );
+    convertToSRGBForSharing.mockResolvedValue( { converted: true, depth: 10 } );
+
+    const url = await sharePhoto( );
+
+    const [input, output] = convertToSRGBForSharing.mock.calls[0];
+    expect( input ).toBe( "/tmp/original.hif" );
+    expect( url ).toMatch( JPEG );
+    expect( url ).toBe( `file://${output}` );
+  } );
+
+  it( "shares the original when it can't be converted", async ( ) => {
+    copyLibraryOriginal.mockResolvedValue( "/tmp/original.hif" );
+    convertToSRGBForSharing.mockRejectedValue( new Error( "no pixels" ) );
+
+    expect( await sharePhoto( ) ).toBe( "file:///tmp/original.hif" );
   } );
 } );

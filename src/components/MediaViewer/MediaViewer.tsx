@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Photo from "realmModels/Photo";
 import { BREAKPOINTS } from "sharedHelpers/breakpoint";
 import { decodeRawToJpeg, isCameraRawUri } from "sharedHelpers/cameraRaw";
+import convertToSRGBForSharing from "sharedHelpers/convertToSRGBForSharing";
 import cropImageFile from "sharedHelpers/cropImageFile";
 import { copyLibraryOriginal, findObservationPhoto } from "sharedHelpers/findLibraryOriginal";
 import type { CropRectangle } from "sharedHelpers/getCropRectangle";
@@ -396,6 +397,7 @@ const MediaViewer = ( {
 
   const handleSharePhoto = useCallback( async ( photoUri: string, crop?: NormalizedCrop ) => {
     let developedPath: string | null = null;
+    let convertedPath: string | null = null;
     let croppedPath: string | null = null;
     try {
       let { path: tempPath, uploadCrop } = await prepareSharePhoto( photoUri );
@@ -407,7 +409,6 @@ const MediaViewer = ( {
           tempPath,
           FULL_SIZE,
           `${newShareFileBase( )}.jpg`,
-          // A Display P3 one looked flat in the iMessage preview
           { sRGB: true },
         );
         if ( !developedPath ) {
@@ -417,6 +418,8 @@ const MediaViewer = ( {
         }
         tempPath = developedPath;
       }
+      convertedPath = await convertToSRGBForSharing( tempPath, `${newShareFileBase( )}.jpg` );
+      tempPath = convertedPath ?? tempPath;
       // The on-screen crop is of the photo as displayed, i.e. as uploaded.
       croppedPath = await cropShareFile(
         tempPath,
@@ -431,6 +434,7 @@ const MediaViewer = ( {
       // Nothing to share if the file could not be prepared or shared
     } finally {
       if ( developedPath ) unlink( developedPath ).catch( ( ) => undefined );
+      if ( convertedPath ) unlink( convertedPath ).catch( ( ) => undefined );
       if ( croppedPath ) unlink( croppedPath ).catch( ( ) => undefined );
     }
   }, [copyDisplayedPhoto, prepareSharePhoto] );

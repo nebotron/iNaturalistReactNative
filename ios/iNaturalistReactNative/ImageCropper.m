@@ -3479,6 +3479,115 @@ RCT_EXPORT_METHOD( takePreviousMemorySnapshot
   } );
 }
 
+// A source file's metadata for a JPEG redrawn in another colour space: 1 is
+// sRGB in Exif, 65535 anything else.
+static NSDictionary *metadataForColorSpace( NSDictionary *props, BOOL sRGB )
+{
+  NSMutableDictionary *metadata = [NSMutableDictionary dictionaryWithDictionary:props ?: @{}];
+  NSString            *exifKey  = (__bridge NSString *)kCGImagePropertyExifDictionary;
+  NSMutableDictionary *exif     = [NSMutableDictionary dictionaryWithDictionary:
+    metadata[exifKey] ?: @{}];
+  exif[(__bridge NSString *)kCGImagePropertyExifColorSpace] = sRGB ? @1 : @65535;
+  metadata[exifKey] = exif;
+  [metadata removeObjectForKey:(__bridge NSString *)kCGImagePropertyProfileName];
+  return metadata;
+}
+
+// Writes a full-size sRGB JPEG of a photo about to be shared, when its colours
+// would look wrong to an app that ignores its colour profile: HDR (Canon's
+// .HIF), more than 8 bits, or a JPEG that isn't sRGB. An 8-bit Display P3 HEIC
+// (every iPhone photo) is left alone, as is a GIF, which would lose its
+// animation. Resolves { converted, type, profile, depth, exifColorSpace }.
+RCT_EXPORT_METHOD( convertToSRGBForSharing
+                  : ( NSString * )inputPath outputPath
+                  : ( NSString * )outputPath resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  dispatch_async( cropWriteQueue( ), ^{
+    NSString *input  = [inputPath  stringByReplacingOccurrencesOfString:@"file://" withString:@""];
+    NSString *output = [outputPath stringByReplacingOccurrencesOfString:@"file://" withString:@""];
+    NSURL    *url    = [NSURL fileURLWithPath:input];
+
+    CGImageSourceRef src = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
+    if ( !src ) { reject( @"SHARE_CONVERT_FAILED", @"No image source for file", nil ); return; }
+    size_t        index = primaryImageIndex( src );
+    NSString     *type  = [(__bridge NSString *)CGImageSourceGetType( src ) copy];
+    NSDictionary *props = (__bridge_transfer NSDictionary *)
+      CGImageSourceCopyPropertiesAtIndex( src, index, NULL );
+    CFRelease( src );
+
+    NSString *profile = props[(__bridge NSString *)kCGImagePropertyProfileName];
+    int       depth   = [props[(__bridge NSString *)kCGImagePropertyDepth] intValue];
+    NSNumber *exifColorSpace = props[(__bridge NSString *)kCGImagePropertyExifDictionary]
+      [(__bridge NSString *)kCGImagePropertyExifColorSpace];
+    CGFloat   longest = MAX(
+      [props[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue],
+      [props[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue] );
+
+    BOOL jpeg     = [type isEqualToString:@"public.jpeg"];
+    BOOL standard = !profile || [profile hasPrefix:@"sRGB"]
+      || ( !jpeg && [profile isEqualToString:@"Display P3"] );
+    BOOL convert  = ![type isEqualToString:@"com.compuserve.gif"] && longest > 0
+      && ( depth > 8 || !standard );
+
+    NSMutableDictionary *result = [@{ @"converted": @( convert ), @"depth": @( depth ) } mutableCopy];
+    result[@"type"]           = type;
+    result[@"profile"]        = profile;
+    result[@"exifColorSpace"] = exifColorSpace;
+    if ( !convert ) { resolve( result ); return; }
+
+    __block NSData *data = nil;
+    withRawDecodeRetries( input, nil, nil, ^BOOL {
+      @autoreleasepool {
+        CGImageSourceRef source = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
+        if ( !source ) return NO;
+        NSMutableDictionary *options = [@{
+          (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+          (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:   @YES,
+          (__bridge NSString *)kCGImageSourceShouldCacheImmediately:          @YES,
+          (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:           @( longest ),
+        } mutableCopy];
+        // Tone-mapped from HDR by the decoder, as an upload is
+        if ( @available( iOS 17.0, * ) ) {
+          if ( depth > 8 ) {
+            options[(__bridge NSString *)kCGImageSourceDecodeRequest] =
+              (__bridge NSString *)kCGImageSourceDecodeToSDR;
+          }
+        }
+        CGImageRef decoded = CGImageSourceCreateThumbnailAtIndex(
+          source, index, (__bridge CFDictionaryRef)options );
+        CFRelease( source );
+        if ( !decoded ) return NO;
+
+        // Drawing into an sRGB bitmap is what converts the colours
+        size_t          width  = CGImageGetWidth( decoded );
+        size_t          height = CGImageGetHeight( decoded );
+        CGColorSpaceRef space  = CGColorSpaceCreateWithName( kCGColorSpaceSRGB );
+        CGContextRef    ctx    = CGBitmapContextCreate( NULL, width, height, 8, 0, space,
+          (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault );
+        CGColorSpaceRelease( space );
+        if ( !ctx ) { CGImageRelease( decoded ); return NO; }
+        CGContextDrawImage( ctx, CGRectMake( 0, 0, width, height ), decoded );
+        CGImageRelease( decoded );
+        CGImageRef drawn = CGBitmapContextCreateImage( ctx );
+        CGContextRelease( ctx );
+        if ( !drawn ) return NO;
+        data = jpegDataFromCroppedImage( drawn, metadataForColorSpace( props, YES ),
+                                         (NSInteger)width, (NSInteger)height );
+        CGImageRelease( drawn );
+        return data != nil;
+      }
+    } );
+    if ( ![data writeToFile:output atomically:YES] ) {
+      reject( @"SHARE_CONVERT_FAILED", [NSString stringWithFormat:
+        @"Could not convert the photo (type=%@, profile=%@, depth=%d)", type, profile, depth], nil );
+      return;
+    }
+    resolve( result );
+  } );
+}
+
 // Decodes a camera raw through Core Image's RAW pipeline and writes it as a
 // JPEG, scaled to fit maxPixel, in sRGB or else Display P3.
 //
@@ -3550,8 +3659,8 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
   }
 
   // An upload is rendered into Display P3: a raw holds far more gamut than
-  // sRGB, and iNaturalist keeps the embedded profile. A shared photo is sRGB,
-  // since a P3 one looked flat in the iMessage preview.
+  // sRGB, and iNaturalist keeps the embedded profile. A shared photo is sRGB
+  // (see convertToSRGBForSharing).
   CIContext       *context = [CIContext contextWithOptions:nil];
   CGColorSpaceRef  space   = CGColorSpaceCreateWithName(
     sRGB ? kCGColorSpaceSRGB : kCGColorSpaceDisplayP3 );
@@ -3568,21 +3677,13 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
   // The photo keeps the metadata the raw carried: the pixels come from the
   // sensor, everything else from the file.
   CGImageSourceRef src     = CGImageSourceCreateWithURL( (__bridge CFURLRef)url, nil );
-  NSMutableDictionary *srcMeta = [NSMutableDictionary dictionary];
+  NSDictionary    *srcMeta = nil;
   if ( src ) {
-    NSDictionary *props = (__bridge_transfer NSDictionary *)
-      CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
-    if ( props ) [srcMeta addEntriesFromDictionary:props];
+    srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
     CFRelease( src );
   }
-  // Except the colour space, which describes the camera's own rendering: 1 is
-  // sRGB, 65535 anything else.
-  NSString            *exifKey = (__bridge NSString *)kCGImagePropertyExifDictionary;
-  NSMutableDictionary *exif    = [NSMutableDictionary dictionaryWithDictionary:
-    srcMeta[exifKey] ?: @{}];
-  exif[(__bridge NSString *)kCGImagePropertyExifColorSpace] = sRGB ? @1 : @65535;
-  srcMeta[exifKey] = exif;
-  [srcMeta removeObjectForKey:(__bridge NSString *)kCGImagePropertyProfileName];
+  // Except the colour space, which describes the camera's own rendering
+  srcMeta = metadataForColorSpace( srcMeta, sRGB );
   NSInteger width  = (NSInteger)round( extent.size.width );
   NSInteger height = (NSInteger)round( extent.size.height );
   NSData   *data   = jpegDataFromCroppedImage( cg, srcMeta, width, height );
