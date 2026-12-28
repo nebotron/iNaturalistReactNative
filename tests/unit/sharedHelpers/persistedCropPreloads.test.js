@@ -5,7 +5,6 @@ jest.mock( "sharedHelpers/persistedPreloads", ( ) => ( {
   readPersistedPreloads: ( ) => [...mockStore.entries( )],
   writePersistedPreload: ( uri, preload ) => mockStore.set( uri, preload ),
   deletePersistedPreload: uri => mockStore.delete( uri ),
-  clearPersistedPreloads: ( ) => mockStore.clear( ),
 } ) );
 
 const mockFiles = new Set( );
@@ -137,8 +136,31 @@ describe( "clearCropSources", ( ) => {
     const preload = await launch( );
     await preload.enqueuePreload( SOURCE, SOURCE, null );
     await preload.clearCropSources( );
-    expect( mockRemoveAll ).toHaveBeenCalledWith( cropSourcesPath );
+    expect( mockRemoveAll ).toHaveBeenCalledWith( cropSourcesPath, expect.any( Function ) );
+    expect( mockRemoveAll.mock.calls[0][1]( "display_1.jpg" ) ).toBe( true );
     expect( mockStore.size ).toBe( 0 );
+
+    await preload.enqueuePreload( SOURCE, SOURCE, null );
+    expect( mockPrepare ).toHaveBeenCalledTimes( 2 );
+  } );
+
+  it( "keeps the finished preloads asked for, with their files", async ( ) => {
+    const OTHER = "file:///photoLibraryPhotos/IMG_2.HEIC";
+    const preload = await launch( );
+    await preload.enqueuePreload( SOURCE, SOURCE, null );
+    mockPrepare.mockResolvedValueOnce( {
+      displayUri: `file://${cropSourcesPath}/display_2.jpg`,
+      size: { w: 6000, h: 4000 },
+      crop: {
+        x: 0, y: 0, w: 1, h: 1,
+      },
+    } );
+    await preload.enqueuePreload( OTHER, OTHER, null );
+    await preload.clearCropSources( [SOURCE] );
+    const [, shouldRemove] = mockRemoveAll.mock.calls[0];
+    expect( shouldRemove( "display_1.jpg" ) ).toBe( false );
+    expect( shouldRemove( "display_2.jpg" ) ).toBe( true );
+    expect( [...mockStore.keys( )] ).toEqual( [SOURCE] );
 
     await preload.enqueuePreload( SOURCE, SOURCE, null );
     expect( mockPrepare ).toHaveBeenCalledTimes( 2 );
