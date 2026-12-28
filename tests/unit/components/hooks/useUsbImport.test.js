@@ -13,9 +13,9 @@ const mockTakeUnfinishedUsbOffload = jest.fn( ( ) => null );
 const mockUpdateUsbOffloadProgress = jest.fn( );
 const mockGetUsbFolderDiagnostics = jest.fn( );
 const mockRefreshUsbCardState = jest.fn( async ( ) => undefined );
-const mockBeginContinuedUsbImport = jest.fn( async ( ) => false );
-const mockUpdateContinuedUsbImport = jest.fn( async ( ) => false );
-const mockEndContinuedUsbImport = jest.fn( );
+const mockBeginContinuedTask = jest.fn( async ( ) => false );
+const mockUpdateContinuedTask = jest.fn( async ( ) => false );
+const mockEndContinuedTask = jest.fn( );
 
 let mockPendingDeletes = [];
 const mockBeginBackgroundTask = jest.fn( ( ) => true );
@@ -25,9 +25,6 @@ const mockFinishUsbImportedNames = jest.fn( );
 const mockForgetStaleUsbNames = jest.fn( );
 jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   availableMemoryMb: ( ) => 512,
-  beginContinuedUsbImport: ( ...args ) => mockBeginContinuedUsbImport( ...args ),
-  updateContinuedUsbImport: ( ...args ) => mockUpdateContinuedUsbImport( ...args ),
-  endContinuedUsbImport: ( ...args ) => mockEndContinuedUsbImport( ...args ),
   refreshAvailableMemory: ( ) => undefined,
   clearUsbOffloadMarker: ( ) => mockClearUsbOffloadMarker( ),
   deleteUsbSourceImages: ( ...args ) => mockDeleteUsbSourceImages( ...args ),
@@ -53,6 +50,12 @@ jest.mock( "sharedHelpers/usbStorage", ( ) => ( {
   refreshUsbCardState: ( ) => mockRefreshUsbCardState( ),
   takeUnfinishedUsbOffload: ( ) => mockTakeUnfinishedUsbOffload( ),
   updateUsbOffloadProgress: ( ...args ) => mockUpdateUsbOffloadProgress( ...args ),
+} ) );
+
+jest.mock( "sharedHelpers/continuedTask", ( ) => ( {
+  beginContinuedTask: ( ...args ) => mockBeginContinuedTask( ...args ),
+  updateContinuedTask: ( ...args ) => mockUpdateContinuedTask( ...args ),
+  endContinuedTask: ( ...args ) => mockEndContinuedTask( ...args ),
 } ) );
 
 jest.mock( "sharedHelpers/usbStaging", ( ) => ( {
@@ -199,27 +202,33 @@ describe( "useUsbImport", ( ) => {
   // iOS suspends a backgrounded app after ~30s unless a continued-processing
   // task holds it open, and that task is expired if it stops reporting.
   it( "holds a continued-processing task for the run and reports each file", async ( ) => {
-    mockBeginContinuedUsbImport.mockResolvedValueOnce( true );
+    mockBeginContinuedTask.mockResolvedValueOnce( true );
     mockCopyUsbImageToFile.mockResolvedValue( { copied: true } );
 
     startImport( );
     await jest.advanceTimersByTimeAsync( 0 );
 
-    expect( mockBeginContinuedUsbImport ).toHaveBeenCalledWith(
+    expect( mockBeginContinuedTask ).toHaveBeenCalledWith(
+      "usbimport",
       expect.any( String ),
       expect.any( String ),
       40,
     );
-    expect( mockUpdateContinuedUsbImport ).toHaveBeenCalledTimes( 40 );
-    expect( mockUpdateContinuedUsbImport ).toHaveBeenLastCalledWith( 40, expect.any( String ) );
-    expect( mockEndContinuedUsbImport ).toHaveBeenCalledWith( true );
+    expect( mockUpdateContinuedTask ).toHaveBeenCalledTimes( 40 );
+    expect( mockUpdateContinuedTask ).toHaveBeenLastCalledWith(
+      "usbimport",
+      40,
+      40,
+      expect.any( String ),
+    );
+    expect( mockEndContinuedTask ).toHaveBeenCalledWith( "usbimport", true );
   } );
 
   // The user cancelling from the system's progress UI (or the system
   // expiring the task) stops the run, leaving the rest for the next import.
   it( "stops without a cooldown when the continued-processing task ends", async ( ) => {
-    mockBeginContinuedUsbImport.mockResolvedValueOnce( true );
-    mockUpdateContinuedUsbImport
+    mockBeginContinuedTask.mockResolvedValueOnce( true );
+    mockUpdateContinuedTask
       .mockResolvedValueOnce( false )
       .mockResolvedValueOnce( true );
     mockCopyUsbImageToFile.mockResolvedValue( { copied: true } );
@@ -231,7 +240,7 @@ describe( "useUsbImport", ( ) => {
     expect( mockLogger.errorWithExtra ).not.toHaveBeenCalled( );
     expect( useUsbImportProgress.getState( ).phase ).toBe( "done" );
     // Already ended by the system, so not ended again.
-    expect( mockEndContinuedUsbImport ).not.toHaveBeenCalled( );
+    expect( mockEndContinuedTask ).not.toHaveBeenCalled( );
 
     // No cooldown: the next press imports straight away.
     mockCopyUsbImageToFile.mockClear( );
