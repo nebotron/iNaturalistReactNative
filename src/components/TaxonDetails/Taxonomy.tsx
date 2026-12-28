@@ -2,67 +2,92 @@ import { useNavigation } from "@react-navigation/native";
 import type { TaxonChild } from "api/taxa";
 import classnames from "classnames";
 import {
+  ActivityIndicator,
   Body3,
   Button,
   Heading4,
 } from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
-import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
+import type {
+  NearbyLocation,
+  NoBottomTabStackScreenProps,
+  TabStackScreenProps,
+  TaxonTreeFilter,
+  TaxonTreeParams,
+  TaxonTreeStep,
+} from "navigation/types";
 import React, { useState } from "react";
+import type { View as RNView } from "react-native";
 import fetchCoarseUserLocation from "sharedHelpers/fetchCoarseUserLocation";
 import { isMinorRank } from "sharedHelpers/taxonTree";
 import { useCurrentUser, useTranslation } from "sharedHooks";
-import useTaxonNameParams from "sharedHooks/useTaxonNameParams";
 
-import type { TaxonTreeFilter } from "./TaxonTreeNode";
-import TaxonTreeNode from "./TaxonTreeNode";
+import TaxonChildren from "./TaxonChildren";
 import type { TreeTaxon } from "./TaxonTreeRow";
+import TaxonTreeRow from "./TaxonTreeRow";
+
+type LineageTaxon = TreeTaxon & {
+  // What a live Realm taxon calls it
+  defaultPhoto?: { url?: string | null } | null;
+};
 
 interface Props {
-  taxon: TreeTaxon & {
-    ancestors?: TreeTaxon[];
+  // Its children are missing until they load, and for good if it has none
+  taxon: LineageTaxon & {
+    ancestors?: LineageTaxon[];
     children?: TaxonChild[];
   };
   hideNavButtons?: boolean;
   selectableForExplore?: boolean;
+  // The tree this one carries on from
+  tree?: TaxonTreeParams;
+  getRowPositions?: ( ) => Record<number, number>;
+  isLoading?: boolean;
+  // Something above the rows changed size
+  onLayout?: ( ) => void;
+  // Given when loading the taxon failed
+  onRetry?: ( ) => void;
+  setRowRef?: ( taxonId: number, row: RNView | null ) => void;
 }
-
-interface NearbyLocation { latitude: number; longitude: number }
 
 // About 10 km, plenty for a search this wide, and it lets results be reused as the phone moves
 const roundCoordinate = ( value: number ) => Math.round( value * 10 ) / 10;
 
-const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }: Props ) => {
+// Only what a row shows, as plain data that can go in route params
+const toTreeStep = ( taxon: LineageTaxon ): TaxonTreeStep => ( {
+  id: taxon.id,
+  name: taxon.name,
+  preferred_common_name: taxon.preferred_common_name,
+  rank: taxon.rank,
+  rank_level: taxon.rank_level,
+  default_photo: { url: taxon.default_photo?.url || taxon.defaultPhoto?.url },
+} );
+
+// Everything a taxon is in, the taxon, and everything directly in it. Tapping any of them goes to
+// its page, where the tree picks up in the same place
+const Taxonomy = ( {
+  taxon: currentTaxon,
+  hideNavButtons,
+  selectableForExplore,
+  tree,
+  getRowPositions,
+  isLoading,
+  onLayout,
+  onRetry,
+  setRowRef,
+}: Props ) => {
   const navigation = useNavigation<
     NoBottomTabStackScreenProps<"TaxonDetails">["navigation"] &
     TabStackScreenProps<"TaxonDetails">["navigation"]
   >( );
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
-  const nameParams = useTaxonNameParams( );
-  const [showAllRanks, setShowAllRanks] = useState( false );
-  // What's in the current taxon shows from the start
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<number>>(
-    ( ) => new Set( [currentTaxon.id] ),
-  );
-  const [filter, setFilter] = useState<TaxonTreeFilter>( "all" );
+  const [showAllRanks, setShowAllRanks] = useState( tree?.showAllRanks ?? false );
+  const [filter, setFilter] = useState<TaxonTreeFilter>( tree?.filter ?? "all" );
   // null when it couldn't be found, say without permission
-  const [nearbyLocation, setNearbyLocation] = useState<NearbyLocation | null | undefined>( );
-
-  const navigateToTaxonDetails = ( taxonId: number ) => (
-    navigation.push( "TaxonDetails", {
-      id: taxonId,
-      hideNavButtons,
-      usesVision: false,
-      selectableForExplore,
-    } )
+  const [nearbyLocation, setNearbyLocation] = useState<NearbyLocation | null | undefined>(
+    tree?.nearbyLocation,
   );
-
-  const toggle = ( taxonId: number ) => setExpandedIds( previous => {
-    const next = new Set( previous );
-    if ( !next.delete( taxonId ) ) next.add( taxonId );
-    return next;
-  } );
 
   const chooseFilter = async ( newFilter: TaxonTreeFilter ) => {
     setFilter( newFilter );
@@ -79,13 +104,67 @@ const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }
     ( { id } ) => id !== currentTaxon.id,
   );
   const minorRankCount = ancestors.filter( isMinorRank ).length;
-  const lineage = [...ancestors, currentTaxon];
-  const rootIndex = lineage.findIndex( ( step, index ) => (
-    showAllRanks || index === lineage.length - 1 || !isMinorRank( step )
-  ) );
+  const shownAncestors = ancestors.filter( step => showAllRanks || !isMinorRank( step ) );
 
   // Without a location there's nothing to filter by, so everything shows, under a note saying so
   const locationUnavailable = filter === "nearby" && nearbyLocation === null;
+
+  const activeFilter = locationUnavailable
+    ? "all"
+    : filter;
+
+  const { children } = currentTaxon;
+
+  const goToTaxon = ( taxonId: number ) => {
+    const lineage = [...ancestors, currentTaxon];
+    const index = lineage.findIndex( ( { id } ) => id === taxonId );
+    const taxon = index >= 0
+      ? lineage[index]
+      : children?.find( ( { id } ) => id === taxonId );
+    navigation.push( "TaxonDetails", {
+      id: taxonId,
+      hideNavButtons,
+      usesVision: false,
+      selectableForExplore,
+      ...( taxon && {
+        taxonTree: {
+          taxon: toTreeStep( taxon ),
+          ancestors: ( index >= 0
+            ? lineage.slice( 0, index )
+            : lineage ).map( toTreeStep ),
+          // Not carried over without a location, or every page would look for one again
+          filter: activeFilter,
+          nearbyLocation: nearbyLocation ?? undefined,
+          showAllRanks,
+          rowPositions: getRowPositions?.( ) ?? {},
+        },
+      } ),
+    } );
+  };
+
+  const renderChildren = ( ) => {
+    if ( children?.length ) {
+      return (
+        <TaxonChildren
+          currentUser={currentUser}
+          filter={activeFilter}
+          nearbyLocation={nearbyLocation ?? undefined}
+          onPressTaxon={goToTaxon}
+          setRowRef={setRowRef}
+          taxa={children}
+          taxonId={currentTaxon.id}
+        />
+      );
+    }
+    if ( isLoading ) {
+      return <View className="py-3 items-start"><ActivityIndicator size={20} /></View>;
+    }
+    return onRetry && (
+      <Pressable accessibilityRole="button" className="py-3" onPress={onRetry}>
+        <Body3>{t( "Couldnt-load-these-taxa-Tap-to-try-again" )}</Body3>
+      </Pressable>
+    );
+  };
 
   const filterOptions: { id: TaxonTreeFilter; label: string }[] = [
     { id: "all", label: t( "All" ) },
@@ -96,7 +175,7 @@ const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }
   ];
 
   return (
-    <View className="mb-5">
+    <View className="mb-5" onLayout={onLayout}>
       <Heading4 className="my-3">
         {t( "TAXONOMY-header" )}
       </Heading4>
@@ -140,25 +219,17 @@ const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }
           </Body3>
         </Pressable>
       )}
-      <TaxonTreeNode
-        key={lineage[rootIndex].id}
-        context={{
-          currentTaxonId: currentTaxon.id,
-          currentTaxonChildren: currentTaxon.children,
-          currentUser,
-          expandedIds,
-          filter: locationUnavailable
-            ? "all"
-            : filter,
-          nameParams,
-          nearbyLocation: nearbyLocation ?? undefined,
-          navigateToTaxonDetails,
-          onToggle: toggle,
-          showAllRanks,
-        }}
-        path={lineage.slice( rootIndex + 1 )}
-        taxon={lineage[rootIndex]}
-      />
+      {[...shownAncestors, currentTaxon].map( step => (
+        <TaxonTreeRow
+          key={step.id}
+          currentUser={currentUser}
+          isCurrentTaxon={step.id === currentTaxon.id}
+          onPressTaxon={goToTaxon}
+          setRowRef={setRowRef}
+          taxon={step}
+        />
+      ) )}
+      {renderChildren( )}
       <Button
         className="mt-3"
         onPress={( ) => navigation.push( "CompareTaxa", {

@@ -23,6 +23,31 @@ import type { StorageCategory } from "sharedHelpers/storageBreakdown";
 import type { SharedData } from "sharedHooks/useShare";
 import type { SavedSearch } from "stores/createExploreSearchesSlice";
 
+export type TaxonTreeFilter = "all" | "seen" | "nearby";
+
+export interface NearbyLocation { latitude: number; longitude: number }
+
+export interface TaxonTreeStep {
+  id: number;
+  name?: string;
+  preferred_common_name?: string;
+  rank?: string;
+  rank_level?: number;
+  default_photo?: { url?: string | null };
+}
+
+// The taxon tree as it was when one of its taxa was tapped
+export interface TaxonTreeParams {
+  // The tapped taxon and what it's in, to show until the full taxon loads
+  taxon: TaxonTreeStep;
+  ancestors: TaxonTreeStep[];
+  filter: TaxonTreeFilter;
+  nearbyLocation?: NearbyLocation;
+  showAllRanks: boolean;
+  // How far down the screen each row was, by taxon id
+  rowPositions: Record<number, number>;
+}
+
 export interface ExploreEntryParams {
   search?: ExploreSearch;
   subject?: ExploreSubject | null;
@@ -133,6 +158,8 @@ export type SharedStackParamList = {
     selectableForExplore?: boolean;
     // Opened from Audio ID; shows a link to top-faved sound observations
     fromAudioId?: boolean;
+    // Opened from another taxon's tree, which this page picks up where that one left it
+    taxonTree?: TaxonTreeParams;
   };
   // From App.js
   PhotoSharing: {

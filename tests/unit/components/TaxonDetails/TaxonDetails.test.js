@@ -127,6 +127,31 @@ describe( "TaxonDetails", ( ) => {
       .toStrictEqual( Photo.displayMediumPhoto( mockTaxon.taxonPhotos[0].photo.url ) );
   } );
 
+  it( "shows the tree it was opened from while the taxon loads, and offline", ( ) => {
+    const taxonTree = {
+      taxon: { id: mockTaxon.id, name: "Amanita", rank: "genus" },
+      ancestors: [{ id: 1, name: "Amanitaceae", rank: "family" }],
+      filter: "all",
+      showAllRanks: false,
+      rowPositions: {},
+    };
+    useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id, taxonTree } } ) );
+    useAuthenticatedQuery.mockImplementation( ( ) => ( { isLoading: true } ) );
+    const { unmount } = renderTaxonDetails( );
+    expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+    expect( screen.getByTestId( `TaxonTreeRow.${mockTaxon.id}` ) ).toBeVisible( );
+    unmount( );
+
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      isLoading: false,
+      error: new Error( "Network request failed" ),
+      refetch: jest.fn( ),
+    } ) );
+    renderTaxonDetails( );
+    expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+    expect( screen.getByText( /Couldn.?t.load.these.taxa/ ) ).toBeVisible( );
+  } );
+
   it( "mounts only the photos next to the visible one", async ( ) => {
     const taxonPhotos = Array.from( { length: 10 }, ( ) => ( {
       photo: factory( "RemotePhoto" ),

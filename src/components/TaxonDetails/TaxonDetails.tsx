@@ -35,12 +35,14 @@ import { RealmContext } from "providers/contexts";
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
 import {
   ScrollView,
   StatusBar,
+  useWindowDimensions,
 } from "react-native";
 import DeviceInfo from "react-native-device-info";
 import Observation from "realmModels/Observation";
@@ -74,6 +76,7 @@ import TaxonDetailsTitle from "./TaxonDetailsTitle";
 import TaxonMapPreview from "./TaxonMapPreview";
 import TaxonMedia from "./TaxonMedia";
 import Taxonomy from "./Taxonomy";
+import useTreePosition from "./useTreePosition";
 import Wikipedia from "./Wikipedia";
 
 const SCROLL_VIEW_STYLE = {
@@ -124,8 +127,11 @@ const TaxonDetails = ( ) => {
   >( );
   const {
     id, hideNavButtons, firstPhotoID, representativePhoto, rankLevel, selectableForExplore,
-    fromAudioId,
+    fromAudioId, taxonTree,
   } = params;
+  const treePosition = useTreePosition( { id: Number( id ), tree: taxonTree } );
+  const { initialScrollY } = treePosition;
+  const { height: windowHeight } = useWindowDimensions( );
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const { remoteUser } = useUserMe( );
@@ -269,6 +275,13 @@ const TaxonDetails = ( ) => {
     return taxon;
   }, [taxon, offlineAncestors] );
 
+  // What the page this was opened from knew about it, until there's more
+  const taxonForTree = useMemo( ( ) => (
+    taxonTree && !remoteTaxon
+      ? { ...taxonTree.taxon, ancestors: taxonTree.ancestors }
+      : taxonForDisplay
+  ), [remoteTaxon, taxonForDisplay, taxonTree] );
+
   const { data: seenByCurrentUser } = useQuery(
     ["fetchSpeciesCounts", taxon?.id],
     ( ) => fetchSpeciesCounts<ApiSpeciesCountSummary>( {
@@ -370,67 +383,58 @@ const TaxonDetails = ( ) => {
   ), [taxon, currentUserHasSeenTaxon] );
 
   const displayTaxonDetails = ( ) => {
-    if ( isLoading ) {
-      if ( taxonForDisplay?.ancestors?.length ) {
-        return (
-          <View className="mx-3">
-            <Taxonomy
-              taxon={taxonForDisplay}
-              hideNavButtons={hideNavButtons}
-              selectableForExplore={selectableForExplore}
-            />
-          </View>
-        );
-      }
+    if ( isLoading && !taxonForTree?.ancestors?.length && !taxonTree ) {
       return <View className="m-3 flex-1 h-full justify-center"><ActivityIndicator /></View>;
     }
 
-    if ( isNetworkError ) {
-      if ( !taxonForDisplay ) {
-        return (
-          <View className="py-[93px]">
-            <OfflineNotice
-              onPress={( ) => {
-                refresh();
-                refetch();
-              }}
-            />
-          </View>
-        );
-      }
+    if ( isNetworkError && !taxonForTree ) {
       return (
-        <View className="mx-3">
-          <Taxonomy
-            taxon={taxonForDisplay}
-            hideNavButtons={hideNavButtons}
-            selectableForExplore={selectableForExplore}
+        <View className="py-[93px]">
+          <OfflineNotice
+            onPress={( ) => {
+              refresh();
+              refetch();
+            }}
           />
         </View>
       );
     }
 
-    if ( error ) {
+    if ( error && !isNetworkError ) {
       return <Body1 className="mx-3">{ t( "Something-went-wrong" ) }</Body1>;
     }
 
-    if ( !taxon ) return null;
+    if ( !taxonForTree ) return null;
+
+    // Everything else needs the full taxon. The tree stays mounted as that comes in
+    const hasFullTaxon = !!taxon && !isLoading && !isNetworkError;
 
     return (
       <View className="mx-3">
-        {fromAudioId && <AudioIdSoundsLink taxon={taxon} />}
-        <EstablishmentMeans taxon={taxon} />
-        <Wikipedia taxon={taxon} />
+        {hasFullTaxon && fromAudioId && <AudioIdSoundsLink taxon={taxon} />}
+        {hasFullTaxon && <EstablishmentMeans taxon={taxon} />}
+        {hasFullTaxon && <Wikipedia taxon={taxon} />}
         <Taxonomy
-          taxon={taxonForDisplay}
+          taxon={taxonForTree}
           hideNavButtons={hideNavButtons}
           selectableForExplore={selectableForExplore}
+          tree={taxonTree}
+          getRowPositions={treePosition.getRowPositions}
+          isLoading={isLoading}
+          onLayout={treePosition.keepPosition}
+          onRetry={isNetworkError
+            ? refetch
+            : undefined}
+          setRowRef={treePosition.setRowRef}
         />
-        <TaxonMapPreview
-          observation={mappableObservation}
-          taxon={taxon}
-          showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
-        />
-        {taxon.rank_level <= 10 && <IdentificationTips taxon={taxon} />}
+        {hasFullTaxon && (
+          <TaxonMapPreview
+            observation={mappableObservation}
+            taxon={taxon}
+            showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
+          />
+        )}
+        {hasFullTaxon && taxon.rank_level <= 10 && <IdentificationTips taxon={taxon} />}
       </View>
     );
   };
@@ -527,8 +531,14 @@ const TaxonDetails = ( ) => {
     t( "Share-your-observation-where-it-can-help-scientists" ),
   ];
 
+  // Opened partway down, nothing scrolls to turn the header white
+  useLayoutEffect( ( ) => {
+    if ( initialScrollY !== undefined ) setInvertToWhiteBackground( initialScrollY > 150 );
+  }, [initialScrollY] );
+
   const handleScroll = e => {
     const scrollY = e.nativeEvent.contentOffset.y;
+    treePosition.onScroll( scrollY );
     const shouldInvert = !!( scrollY > 150 );
     if ( shouldInvert !== invertToWhiteBackground ) {
       setInvertToWhiteBackground( shouldInvert );
@@ -550,10 +560,20 @@ const TaxonDetails = ( ) => {
         <ScrollView
           testID={`TaxonDetails.${taxon?.id}`}
           onScroll={handleScroll}
-          contentContainerStyle={SCROLL_VIEW_STYLE}
+          ref={treePosition.scrollRef}
+          onContentSizeChange={treePosition.onContentSizeChange}
+          onScrollBeginDrag={treePosition.onScrollBeginDrag}
+          contentOffset={initialScrollY === undefined
+            ? undefined
+            : { x: 0, y: initialScrollY }}
+          contentContainerStyle={[
+            SCROLL_VIEW_STYLE,
+            // A short page still has to scroll far enough to put the tree in its place
+            !!initialScrollY && { minHeight: initialScrollY + windowHeight },
+          ]}
           scrollEventThrottle={16}
         >
-          <View className="flex flex-1 flex-grow bg-black">
+          <View ref={treePosition.contentRef} className="flex flex-1 flex-grow bg-black">
             <View className="w-full h-[420px] shrink-1">
               {displayTaxonMedia()}
               <View

@@ -1,7 +1,4 @@
-import classnames from "classnames";
 import {
-  Body2,
-  Body4,
   PressableWithDebounce,
 } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
@@ -9,13 +6,11 @@ import { Text, View } from "components/styledComponents";
 import type { TFunction } from "i18next";
 import React from "react";
 import { PixelRatio } from "react-native";
-import Taxon from "realmModels/Taxon";
 import type { UserPojo } from "realmModels/User";
-import {
-  accessibleTaxonName,
-  generateTaxonPieces,
-  translatedRank,
-} from "sharedHelpers/taxon";
+import { accessibleTaxonName, generateTaxonPieces } from "sharedHelpers/taxon";
+
+import TaxonomyCommonName from "./TaxonomyCommonName";
+import TaxonomyScientificName from "./TaxonomyScientificName";
 
 interface Props {
   currentUser: UserPojo | null;
@@ -55,21 +50,20 @@ const TaxonomyTaxon = ( {
   } = generateTaxonPieces( taxon );
   const photoUrl = taxon.default_photo?.url || taxon.defaultPhoto?.url;
   const accessibleName = accessibleTaxonName( taxon, currentUser, t );
-  const italicize = rankLevel <= Taxon.SPECIES_LEVEL || rankLevel === Taxon.GENUS_LEVEL;
-  const scientificName = scientificNamePieces?.map( ( piece, index ) => (
-    <Text
-      key={piece + String( index )}
-      className={classnames( { italic: italicize && piece !== rankPiece } )}
-    >
-      {index === 0
-        ? piece
-        : ` ${piece}`}
-    </Text>
-  ) );
-  const commonNameOnTop = !!commonName && !scientificNameFirst;
-  const secondName = commonNameOnTop
-    ? scientificName
-    : commonName;
+  const sciNameComponent = (
+    <TaxonomyScientificName
+      hasCommonName={!!commonName}
+      isCurrentTaxon={isCurrentTaxon}
+      rank={rank}
+      rankLevel={rankLevel}
+      rankPiece={rankPiece}
+      scientificNameFirst={scientificNameFirst}
+      scientificNamePieces={scientificNamePieces}
+    />
+  );
+  const comNameComponent = (
+    <TaxonomyCommonName commonName={commonName} isCurrentTaxon={isCurrentTaxon} />
+  );
 
   return (
     <PressableWithDebounce
@@ -96,26 +90,26 @@ const TaxonomyTaxon = ( {
           />
         )}
       </View>
-      <View className="shrink">
-        <Body2
-          className={classnames(
-            "font-bold",
-            isCurrentTaxon
-              ? "text-accessibleGreen"
-              : "underline",
-          )}
-        >
-          {commonNameOnTop
-            ? commonName
-            : scientificName}
-        </Body2>
-        {( !!rank || !!secondName ) && (
-          <Body4 className="mt-0.5" testID={`TaxonomyTaxon.${taxon.id}.rank`}>
-            {!!rank && translatedRank( rank, t )}
-            {!!rank && !!secondName && " · "}
-            {secondName}
-          </Body4>
-        )}
+      <View className="flex-row flex-wrap shrink">
+        <Text>
+          {
+            scientificNameFirst
+              ? (
+                <>
+                  { sciNameComponent }
+                  { " " }
+                  { comNameComponent }
+                </>
+              )
+              : (
+                <>
+                  { comNameComponent }
+                  { " " }
+                  { sciNameComponent }
+                </>
+              )
+          }
+        </Text>
       </View>
     </PressableWithDebounce>
   );

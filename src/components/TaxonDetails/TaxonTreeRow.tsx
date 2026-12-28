@@ -1,11 +1,11 @@
-import classnames from "classnames";
 import {
   Body3,
   INatIcon,
   INatIconButton,
 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
-import React from "react";
+import React, { useCallback } from "react";
+import type { View as RNView } from "react-native";
 import type { UserPojo } from "realmModels/User";
 import { accessibleTaxonName } from "sharedHelpers/taxon";
 import { useTranslation } from "sharedHooks";
@@ -37,8 +37,10 @@ interface Props {
   expanded?: boolean;
   isCurrentTaxon?: boolean;
   onPressTaxon: ( taxonId: number ) => void;
+  // Left out where no row opens, which also leaves out the room for the arrows
   onToggle?: ( taxonId: number ) => void;
   seen?: boolean;
+  setRowRef?: ( taxonId: number, row: RNView | null ) => void;
   taxon: TreeTaxon;
 }
 
@@ -54,17 +56,22 @@ const TaxonTreeRow = ( {
   onPressTaxon,
   onToggle,
   seen,
+  setRowRef,
   taxon,
 }: Props ) => {
   const { t } = useTranslation( );
   const accessibleName = accessibleTaxonName( taxon, currentUser, t );
 
+  const { id } = taxon;
+  const ref = useCallback(
+    ( row: RNView | null ) => setRowRef?.( id, row ),
+    [id, setRowRef],
+  );
+
   return (
     <View
-      className={classnames(
-        "flex-row items-center",
-        isCurrentTaxon && "bg-lightGreen rounded-md pr-2",
-      )}
+      ref={ref}
+      className="flex-row items-center"
       style={{ paddingLeft: treeIndent( depth ) }}
       testID={`TaxonTreeRow.${taxon.id}`}
     >
@@ -89,7 +96,7 @@ const TaxonTreeRow = ( {
             />
           </View>
         )
-        : <View className="w-[30px]" />}
+        : !!onToggle && <View className="w-[30px]" />}
       <TaxonomyTaxon
         currentUser={currentUser}
         isCurrentTaxon={isCurrentTaxon}
