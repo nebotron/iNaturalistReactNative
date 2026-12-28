@@ -40,7 +40,7 @@ interface LibraryPhotoEdit {
 }
 
 // Edits Photos hasn't taken yet, by devicePhotoKey, so one cut short by the app
-// being closed, or refused by a busy library, is tried again on the next launch
+// being closed, or refused by Photos, is tried again on the next launch
 // or return to the app.
 const store = new MMKV( { id: "pending-library-edits" } );
 const MAX_TRIES = 3;
@@ -117,10 +117,7 @@ const tryEdit = async ( key: string, edit: LibraryPhotoEdit, tries: number ) => 
       logger.info( `Photos copy not edited: ${code}` );
     } else {
       logger.error( "Could not edit the Photos copy of an observation photo", error );
-      // A busy library refused without trying
-      triesUsed = code === "PHOTOS_LIBRARY_BUSY"
-        ? tries
-        : tries + 1;
+      triesUsed = tries + 1;
     }
   }
   // A newer edit has its own record under the same key

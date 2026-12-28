@@ -2,17 +2,19 @@ import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTrans
 import {
   normalizedCropToImageZoomTransform,
 } from "sharedHelpers/normalizedCropToImageZoomTransform";
-import { defaultSquareCrop } from "sharedHelpers/normalizedCropTypes";
 import { subjectBoundsToNormalizedCrop } from "sharedHelpers/subjectBoundsToNormalizedCrop";
 
 describe( "normalizedCropToImageZoomTransform", ( ) => {
   const imageWidth = 2000;
   const imageHeight = 1000;
+  const centeredSquare = {
+    x: 0.25, y: 0, w: 0.5, h: 1,
+  };
   const viewport = 300;
   const cropSize = viewport * 0.91;
 
   it( "round-trips the default centered square crop", ( ) => {
-    const crop = defaultSquareCrop( imageWidth, imageHeight );
+    const crop = centeredSquare;
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
       imageHeight,

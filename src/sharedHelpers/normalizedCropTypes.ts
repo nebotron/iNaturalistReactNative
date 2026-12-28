@@ -18,27 +18,6 @@ export const isSameCrop = ( a: NormalizedCrop, b: NormalizedCrop ) => (
   && Math.abs( a.h - b.h ) < CROP_TOLERANCE
 );
 
-export function defaultSquareCrop(
-  imageWidth: number,
-  imageHeight: number,
-): NormalizedCrop {
-  if ( imageWidth <= 0 || imageHeight <= 0 ) {
-    return {
-      x: 0, y: 0, w: 1, h: 1,
-    };
-  }
-
-  const w = Math.min( 1, imageHeight / imageWidth );
-  const h = Math.min( 1, imageWidth / imageHeight );
-
-  return {
-    x: ( 1 - w ) / 2,
-    y: ( 1 - h ) / 2,
-    w,
-    h,
-  };
-}
-
 export function clampCrop(
   crop: NormalizedCrop,
   minFraction = MIN_CROP_FRACTION,

@@ -70,7 +70,9 @@ import {
   addRemovedGroupPhotoUris,
   getRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
-import { devicePhotoKey, listStagedPhotoNodes } from "sharedHelpers/usbStaging";
+import {
+  devicePhotoKey, listStagedPhotoNodes, startStagingClocks,
+} from "sharedHelpers/usbStaging";
 import { useGridLayout, useTranslation } from "sharedHooks";
 import useUsbImportProgress from "stores/usbImportProgress";
 import useStore from "stores/useStore";
@@ -612,9 +614,12 @@ const PhotoGallery = ( {
       .map( getDeviceUriFromNode )
       .filter( ( uri ): uri is string => !!uri );
     recordUploadedDevicePhotoUris( realm, deviceUris );
+    // Copies off a USB drive go like removed ones do, but for any already
+    // imported: its observation may not have uploaded yet.
+    startStagingClocks( deviceUris.filter( uri => !importedUris.has( devicePhotoKey( uri ) ) ) );
     setImportedUris( prev => new Set( [...prev, ...deviceUris.map( devicePhotoKey )] ) );
     setSelectedUris( new Set( ) );
-  }, [photos, realm, selectedUris] );
+  }, [importedUris, photos, realm, selectedUris] );
 
   // Queue the selected photos for the imported album (see
   // removedGroupPhotoUris.ts) and hide them from the picker.

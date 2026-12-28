@@ -37,8 +37,6 @@ import {
   LAST_CRASH_DATA,
 } from "sharedHelpers/installData";
 import { setHttpCacheErrorHandler } from "sharedHelpers/httpCache";
-import { startGcStats } from "sharedHelpers/gcStats";
-import { startHttpCacheStats } from "sharedHelpers/httpCacheStats";
 import { reactQueryRetry } from "sharedHelpers/logging";
 import { setMemoryQueryClient } from "sharedHelpers/memoryWatermark";
 import { persistQueries } from "sharedHelpers/persistedQueries";
@@ -55,8 +53,6 @@ const logger = log.extend( "index.js" );
 setHttpCacheErrorHandler( ( message, error ) => {
   log.extend( "httpCache" ).warn( `HTTP cache ${message} failed`, error );
 } );
-startHttpCacheStats( );
-startGcStats( );
 startRealmListenerStats( );
 
 this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;

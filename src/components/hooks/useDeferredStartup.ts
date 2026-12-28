@@ -19,10 +19,9 @@ import { navigationRef } from "navigation/navigationUtils";
 import { RealmContext } from "providers/contexts";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import type { RealmObservation } from "realmModels/types";
 import User from "realmModels/User";
 import { maintainAnimalCropLog } from "sharedHelpers/animalCropLog";
-import backfillCameraInfo from "sharedHelpers/backfillCameraInfo";
+import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
 import { maintainBrightnessLog } from "sharedHelpers/brightnessLog";
 import getCacheContents from "sharedHelpers/cacheContents";
 import {
@@ -54,7 +53,6 @@ import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
 import trimMmkvFiles from "sharedHelpers/trimMmkvFiles";
-import { logThumbnailDiagnostics } from "sharedHelpers/useDeviceImageThumbnail";
 import { useTranslation } from "sharedHooks";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
@@ -190,16 +188,14 @@ const useDeferredStartup = ( ) => {
       zustandMMKVBackingStorage.trim( );
       await trimMmkvFiles( );
     } );
-    const id14 = deferTask( "logThumbnailDiagnostics", logThumbnailDiagnostics );
     const idRemoved = deferTask( "pruneRemovedGroupPhotoUris", pruneRemovedGroupPhotoUris );
-    // Camera settings of every observation photo still without them, newest
-    // first, a few at a time: originals in iCloud are downloaded to be read,
-    // which is what made the media viewer slow to show them.
-    const idCameraInfo = deferTask( "backfillCameraInfo", ( ) => backfillCameraInfo(
-      realm,
-      realm.objects<RealmObservation>( "Observation" ).sorted( "_created_at", true ),
-      3,
-    ) );
+    // Camera settings of newly downloaded observations' photos, newest first, a
+    // few at a time: originals in iCloud are downloaded to be read, which is
+    // what made the media viewer slow to show them.
+    const idCameraInfo = deferTask(
+      "backfillCameraInfo",
+      ( ) => backfillDownloadedCameraInfo( realm ),
+    );
     const idBirdCodes = deferTask( "loadBirdCodes", async ( ) => loadBirdCodes( realm ), 30000 );
 
     const id9 = deferTask( "cleanupLogFiles", cleanupLogFiles );
@@ -250,7 +246,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id11 );
       cancelIdleCallback( id12 );
       cancelIdleCallback( id13 );
-      cancelIdleCallback( id14 );
       cancelIdleCallback( idRemoved );
       cancelIdleCallback( idCameraInfo );
       cancelIdleCallback( id15 );

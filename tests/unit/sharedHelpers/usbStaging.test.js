@@ -228,6 +228,23 @@ describe( "expireStagedPhotos", ( ) => {
     expect( mockFiles ).toEqual( [] );
   } );
 
+  it( "expires a photo that's no longer used, and keeps ones that are", async ( ) => {
+    const staging = loadStaging( );
+    mockFiles = ["1_UNUSED.JPG", "2_NEW.JPG", "3_CLOCKED.JPG"];
+    jest.setSystemTime( DAY_MS );
+    staging.startStagingClocks( [uri( "3_CLOCKED.JPG" )] );
+    const whyKept = jest.fn( name => ( name === "1_UNUSED.JPG"
+      ? "unused"
+      : "recent" ) );
+    await staging.expireStagedPhotos( ( ) => false, whyKept );
+    expect( whyKept.mock.calls ).toEqual( [["1_UNUSED.JPG", 1], ["2_NEW.JPG", 2]] );
+    expect( mockFiles ).toHaveLength( 3 );
+
+    jest.setSystemTime( 5 * DAY_MS );
+    await staging.expireStagedPhotos( ( ) => false, whyKept );
+    expect( mockFiles ).toEqual( ["2_NEW.JPG"] );
+  } );
+
   it( "carries clocks over from the single map earlier versions kept", async ( ) => {
     mockFiles = ["1_OLD.JPG"];
     loadStaging( );

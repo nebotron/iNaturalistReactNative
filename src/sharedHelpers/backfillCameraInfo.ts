@@ -23,6 +23,10 @@ const attempted = new Set<string>( );
 const UNFILLABLE_KEY = "unfillableAt-v2";
 const store = new MMKV( { id: "camera-info-backfill" } );
 store.delete( "unfillableAt" );
+// When the last scan of the downloaded observations that finished was started
+// (backfillDownloadedCameraInfo). Versioned with the above, so a change to the
+// matching scans them all again.
+const SCANNED_AT_KEY = "scannedAt-v2";
 let unfillable: Record<string, number> | null = null;
 
 const getUnfillable = ( ): Record<string, number> => {
@@ -37,11 +41,12 @@ const getUnfillable = ( ): Record<string, number> => {
 // deleted after upload, and downloaded from iCloud when it isn't on the
 // phone), or the library photo matched to it when the app never recorded
 // which one it was or that one is gone. batchSize photos are read at a time.
+// Resolves whether it got through them all.
 const backfillCameraInfo = async (
   realm: Realm,
   observations: Iterable<RealmObservation>,
   batchSize: number,
-): Promise<void> => {
+): Promise<boolean> => {
   const pending: {
     obsPhoto: RealmObservationPhoto;
     local?: string;
@@ -59,7 +64,7 @@ const backfillCameraInfo = async (
       } );
     } );
   } );
-  if ( pending.length === 0 ) return;
+  if ( pending.length === 0 ) return true;
   let filled = 0;
   // Saved every so often, not per batch: the list runs to thousands.
   let unsaved = 0;
@@ -79,7 +84,10 @@ const backfillCameraInfo = async (
         }
         : null;
     } ) );
-    if ( realm.isClosed ) break;
+    if ( realm.isClosed ) {
+      if ( unsaved > 0 ) store.set( UNFILLABLE_KEY, JSON.stringify( skip ) );
+      return false;
+    }
     realm.write( ( ) => {
       batch.forEach( ( { obsPhoto }, index ) => {
         if ( infos[index] && obsPhoto.isValid( ) && !obsPhoto.cameraInfo ) {
@@ -99,6 +107,27 @@ const backfillCameraInfo = async (
   if ( unsaved > 0 ) store.set( UNFILLABLE_KEY, JSON.stringify( skip ) );
   logger.info( `camera_info_backfill filled=${filled} of=${pending.length} `
     + `unfillable=${Object.keys( skip ).length}` );
+  return true;
+};
+
+// The same for the observations downloaded or uploaded since the last time this
+// finished, newest first. Photos imported on this device get their settings as
+// they're imported, so only observations from the server lack them (made on
+// another device, or before a reinstall). Going through every observation on
+// each launch mostly found nothing.
+export const backfillDownloadedCameraInfo = async ( realm: Realm ): Promise<void> => {
+  const startedAt = Date.now( );
+  const scannedAt = store.getNumber( SCANNED_AT_KEY );
+  const all = realm.objects<RealmObservation>( "Observation" );
+  const observations = scannedAt === undefined
+    ? all
+    : all.filtered(
+      "_synced_at >= $0 AND ANY observationPhotos.cameraInfo == nil",
+      new Date( scannedAt ),
+    );
+  if ( await backfillCameraInfo( realm, observations.sorted( "_created_at", true ), 3 ) ) {
+    store.set( SCANNED_AT_KEY, startedAt );
+  }
 };
 
 export default backfillCameraInfo;

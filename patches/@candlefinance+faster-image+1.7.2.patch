@@ -168,16 +168,18 @@ index e1cb690..99dc5af 100644
      }
  }
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-index a8401df..781a2ff 100644
+index a8401df..a05eadb 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-@@ -12,4 +12,16 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
+@@ -12,4 +12,18 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
  
  RCT_EXTERN_METHOD(prefetch:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
  
 +RCT_EXTERN_METHOD(prefetchData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
 +RCT_EXTERN_METHOD(stopPrefetchingData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++
++RCT_EXTERN_METHOD(cacheReadsByAge:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
 +RCT_EXTERN_METHOD(cachedSources:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
@@ -189,7 +191,7 @@ index a8401df..781a2ff 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..b485bef 100644
+index d653e1c..d237b03 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -202,7 +204,7 @@ index d653e1c..b485bef 100644
        DataLoader.sharedUrlCache.removeAllCachedResponses()
        URLSession.shared.invalidateAndCancel()
        DispatchQueue.main.async {
-@@ -23,14 +26,121 @@ final class FasterImageViewManager: RCTViewManager {
+@@ -23,14 +26,127 @@ final class FasterImageViewManager: RCTViewManager {
      }
    }
    
@@ -254,6 +256,12 @@ index d653e1c..b485bef 100644
 +    Self.dataPrefetcher.stopPrefetching(with: sources.compactMap(URL.init(string:)))
      resolve(true)
    }
++
++  @objc(cacheReadsByAge:withRejecter:)
++  func cacheReadsByAge(resolve: @escaping RCTPromiseResolveBlock,
++                       reject: @escaping RCTPromiseRejectBlock) {
++    resolve(FasterImageCacheReads.current())
++  }
 +
 +  // The subset of `sources` already in the memory or disk cache, so JS can
 +  // show a cached lower-resolution variant while a larger one downloads.
@@ -326,7 +334,7 @@ index d653e1c..b485bef 100644
  }
  
  struct ImageOptions: Decodable {
-@@ -55,6 +165,46 @@ struct ImageOptions: Decodable {
+@@ -55,6 +171,46 @@ struct ImageOptions: Decodable {
    let colorMatrix: [[Double]]?
    let ignoreQueryParamsForCacheKey: Bool?
    let priority: String?
@@ -373,7 +381,7 @@ index d653e1c..b485bef 100644
  }
  
  struct BorderRadii {
-@@ -88,6 +238,37 @@ extension ImageRequest.Priority {
+@@ -88,6 +244,70 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -408,10 +416,43 @@ index d653e1c..b485bef 100644
 +  }
 +}
 +
++// Disk cache reads by how long the image had gone unread (or undownloaded)
++// until then, added up over every launch: what a smaller cache would have had
++// to download again. The groups match cacheContents.ts.
++enum FasterImageCacheReads {
++  private static let lock = NSLock()
++  private static let key = "fasterImageCacheReads"
++  private static let saveEvery = 50
++  // Group -> [reads, KB]
++  nonisolated(unsafe) private static var totals =
++    UserDefaults.standard.dictionary(forKey: key) as? [String: [Int]] ?? [:]
++  nonisolated(unsafe) private static var unsaved = 0
++
++  static func add(lastUsed: Date, bytes: Int) {
++    let days = Date().timeIntervalSince(lastUsed) / 86400
++    let group = [1, 2, 3, 5, 7, 14, 30].first { days < Double($0) }.map { "under\($0)d" } ?? "older"
++    lock.lock()
++    defer { lock.unlock() }
++    let total = totals[group] ?? [0, 0]
++    totals[group] = [total[0] + 1, total[1] + bytes / 1024]
++    unsaved += 1
++    if unsaved >= saveEvery {
++      unsaved = 0
++      UserDefaults.standard.set(totals, forKey: key)
++    }
++  }
++
++  static func current() -> [String: [Int]] {
++    lock.lock()
++    defer { lock.unlock() }
++    return totals
++  }
++}
++
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +278,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +317,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -419,7 +460,7 @@ index d653e1c..b485bef 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +288,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +327,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -432,7 +473,7 @@ index d653e1c..b485bef 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +305,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +344,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -450,7 +491,7 @@ index d653e1c..b485bef 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +375,8 @@ final class FasterImageView: UIView {
+@@ -176,6 +414,8 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -459,7 +500,7 @@ index d653e1c..b485bef 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +485,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +524,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -471,7 +512,7 @@ index d653e1c..b485bef 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +630,36 @@ final class FasterImageView: UIView {
+@@ -424,9 +669,36 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -509,7 +550,7 @@ index d653e1c..b485bef 100644
      }
    }
    
-@@ -436,15 +669,34 @@ final class FasterImageView: UIView {
+@@ -436,15 +708,34 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    
@@ -545,7 +586,7 @@ index d653e1c..b485bef 100644
          "error": error.localizedDescription,
        ])
 diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
-index 8a63cf1..ba75366 100644
+index 8a63cf1..3c34d5f 100644
 --- a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
 @@ -65,6 +65,18 @@ public final class DataCache: DataCaching, @unchecked Sendable {
@@ -567,7 +608,7 @@ index 8a63cf1..ba75366 100644
      private struct Metadata: Codable {
          var lastSweepDate: Date?
      }
-@@ -143,7 +155,14 @@ public final class DataCache: DataCaching, @unchecked Sendable {
+@@ -143,7 +155,18 @@ public final class DataCache: DataCaching, @unchecked Sendable {
          guard let url = url(for: key) else {
              return nil
          }
@@ -578,6 +619,10 @@ index 8a63cf1..ba75366 100644
 +        // Mark the file as just used, so the app's own trim of this directory
 +        // (which drops the oldest modification dates first) evicts the least
 +        // recently used images rather than the least recently downloaded.
++        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
++        if let lastUsed = attributes?[.modificationDate] as? Date {
++            FasterImageCacheReads.add(lastUsed: lastUsed, bytes: data.count)
++        }
 +        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
 +        return try? decompressed(data)
      }

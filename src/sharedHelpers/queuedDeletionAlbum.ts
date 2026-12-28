@@ -1,6 +1,7 @@
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
+import UploadedDevicePhotoUri from "realmModels/UploadedDevicePhotoUri";
 import { savedNormalizedCrop } from "sharedHelpers/cropPhotoMetadata";
 import {
   getDevicePhotoUrisFromObservation,
@@ -287,12 +288,49 @@ const keepStaged = ( stagedName: string ) => {
     && isUnsavedStagedPhoto( `/${uri}` );
 };
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Why a staged photo with no retention clock is still here. One that was on an
+// observation nobody has any more (deleted, or the photo taken off it) is
+// "unused" and may go. One never on an observation always stays: it was never
+// imported, or its import was cut short.
+const whyStagedIsKept = ( realm: Realm, stagedName: string, stagedAt: number ): string => {
+  const uri = `usbStaging/${stagedName}`;
+  const record = readJson<PhotoRecord>( state, `photo/${uri}` );
+  if ( realm.isClosed ) return "unknown";
+  if ( !record?.uuid ) {
+    // Photos just copied are waiting to be imported; no need to look them up
+    if ( !( Date.now( ) - stagedAt > WEEK_MS ) ) return "recent";
+    return realm.objects( UploadedDevicePhotoUri.schema.name )
+      .filtered( "uri ENDSWITH $0", `/${uri}` ).isEmpty( )
+      ? "offered"
+      : "hiddenInPicker";
+  }
+  // Signed out, say: no sign of what became of the observation
+  if ( realm.objects( "Observation" ).isEmpty( ) ) return "unknown";
+  const photoOn = ( observation?: RealmObservation | null ) => observation?.observationPhotos
+    ?.find( obsPhoto => obsPhoto.originalDevicePhotoUri?.endsWith( `/${uri}` ) );
+  const obsPhoto = photoOn(
+    realm.objectForPrimaryKey<RealmObservation>( "Observation", record.uuid ),
+  )
+    // Combining observations moves photos to another one
+    ?? photoOn( realm.objects<RealmObservation>( "Observation" )
+      .filtered( "ANY observationPhotos.originalDevicePhotoUri ENDSWITH $0", `/${uri}` )[0] );
+  if ( !obsPhoto ) return "unused";
+  return obsPhoto._synced_at
+    ? "uploaded"
+    : "notUploaded";
+};
+
 const flushOnce = async ( ) => {
   const realm = source?.realm;
   if ( !realm || realm.isClosed ) return;
   const entries = readOutbox( );
   // Expiry runs on the clock, not on a change, so it goes here too.
-  await expireStagedPhotos( keepStaged );
+  await expireStagedPhotos(
+    keepStaged,
+    ( stagedName, stagedAt ) => whyStagedIsKept( realm, stagedName, stagedAt ),
+  );
   if ( entries.length === 0 ) return;
   await fileInAlbum( entries.filter( entry => entry.want === "file" ) );
   await unfileFromAlbum( realm, entries.filter( entry => entry.want === "unfile" ) );

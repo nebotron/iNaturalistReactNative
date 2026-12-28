@@ -18,7 +18,8 @@ const logger = log.extend( "usbStaging" );
 // the ones the user doesn't fave never need deleting from it. A staged photo
 // is deleted usbStagingRetentionDays after its upload to iNaturalist finished
 // (faved or not) or it was removed in the photo picker, Group Photos or the
-// cropper. One never uploaded or removed is kept indefinitely. A photo on a
+// cropper, marked as saved there, or found to have been on an observation that
+// no longer has it. One never uploaded or removed is kept indefinitely. A photo on a
 // faved observation is also saved to Photos (into an album the user moves to
 // their Shared Library) as soon as the observation is faved, and is never
 // deleted before that save succeeds. Staged names are "<stagedAtMs>_<file
@@ -33,9 +34,9 @@ const logger = log.extend( "usbStaging" );
 const SHARED_LIBRARY_ALBUM_TITLE = "→ Shared Library";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OFFERED_KEY = "offeredNames";
 const store = new MMKV( { id: "usb-staging" } );
 store.delete( "clockStartedAt" );
+store.delete( "offeredNames" );
 
 // Staged name → the ph:// URI it was saved to Photos as when faved ("" when
 // the save gave no URI). The observation keeps the staged URI, so this is how
@@ -86,8 +87,6 @@ migrateBlob<number>( "uploadedOrRemovedAt", ( name, startedAt ) => {
   addDue( dayOf( startedAt ), name );
 } );
 
-const getOffered = ( ): string[] => JSON.parse( store.getString( OFFERED_KEY ) ?? "[]" );
-const setOffered = ( names: string[] ) => store.set( OFFERED_KEY, JSON.stringify( names ) );
 const getSavedUri = ( name: string ) => store.getString( savedKey( name ) );
 const getImportCrop = ( name: string ): NormalizedCrop | undefined => {
   const raw = store.getString( cropKey( name ) );
@@ -255,10 +254,11 @@ let breakdownLoggedAt = 0;
 
 // What is holding the staging folder's space, at most once a day: photos
 // whose retention clock is running, and photos kept indefinitely because they
-// were never uploaded or removed.
+// were never uploaded or removed, by why (reasons: staged name → that).
 const logStagingBreakdown = (
   staged: { name: string; size: number | string }[],
   clocks: Record<string, number>,
+  reasons: Record<string, string>,
 ) => {
   if ( Date.now( ) - breakdownLoggedAt < DAY_MS ) return;
   breakdownLoggedAt = Date.now( );
@@ -277,6 +277,7 @@ const logStagingBreakdown = (
       : "expiring";
     add( state, bytes );
     add( `${state}.${ext}`, bytes );
+    if ( reasons[item.name] ) add( `${state}.${reasons[item.name]}`, bytes );
   } );
   const rounded = Object.fromEntries( Object.entries( tally )
     .map( ( [key, { n, mb }] ) => [key, { n, mb: Math.round( mb ) }] ) );
@@ -357,8 +358,11 @@ let runningOut = { key: "", nextDueAt: 0 };
 // day too long, 4.7 of 10.1 GB on Dec 26.
 // keep: staged names that mustn't go yet (faved, but not yet saved to Photos);
 // they're looked at again tomorrow.
+// whyKept: why a photo whose clock never started is kept, asked at most once a
+// day; "unused" starts its clock.
 export const expireStagedPhotos = async (
   keep: ( stagedName: string ) => boolean = ( ) => false,
+  whyKept: ( stagedName: string, stagedAt: number ) => string = ( ) => "",
 ) => {
   if ( expiring ) return;
   expiring = true;
@@ -369,7 +373,7 @@ export const expireStagedPhotos = async (
     const cutoffDay = dayOf( cutoff );
     const countOn = ( d: number ) => store.getNumber( dueCountKey( d ) ) ?? 0;
     const runningOutKey = ( ) => `${cutoffDay}/${countOn( cutoffDay )}/${retentionMs}`;
-    const removed = new Set<string>( );
+    let removed = 0;
     const expireOne = async ( name?: string ) => {
       if ( !name ) return;
       if ( keep( name ) ) {
@@ -380,7 +384,7 @@ export const expireStagedPhotos = async (
       store.delete( clockKey( name ) );
       store.delete( cropKey( name ) );
       store.delete( brightnessKey( name ) );
-      removed.add( name );
+      removed += 1;
     };
     // Without a record, start from the earliest day anything could be due.
     let day = ( store.getNumber( EXPIRED_THROUGH_KEY ) ?? -1 ) + 1;
@@ -431,9 +435,8 @@ export const expireStagedPhotos = async (
     }
     // Also when nothing was due, so the next run starts here, not from a scan.
     store.set( EXPIRED_THROUGH_KEY, day - 1 );
-    if ( removed.size > 0 ) {
-      setOffered( getOffered( ).filter( name => !removed.has( name ) ) );
-      logger.info( `USB staging: expired ${removed.size}` );
+    if ( removed > 0 ) {
+      logger.info( `USB staging: expired ${removed}` );
     }
     if ( Date.now( ) - breakdownLoggedAt >= DAY_MS ) {
       const staged = await readStaged( );
@@ -442,7 +445,14 @@ export const expireStagedPhotos = async (
         const startedAt = store.getNumber( clockKey( item.name ) );
         if ( startedAt !== undefined ) clocks[item.name] = startedAt;
       } );
-      logStagingBreakdown( staged, clocks );
+      const reasons: Record<string, string> = {};
+      staged.filter( item => clocks[item.name] === undefined ).forEach( ( { name } ) => {
+        reasons[name] = whyKept( name, parseInt( name, 10 ) );
+      } );
+      logStagingBreakdown( staged, clocks, reasons );
+      startStagingClocks( Object.keys( reasons )
+        .filter( name => reasons[name] === "unused" )
+        .map( name => `${usbStagingPath}/${name}` ) );
     }
   } catch ( error ) {
     logger.error( "USB staging expiry failed", error );

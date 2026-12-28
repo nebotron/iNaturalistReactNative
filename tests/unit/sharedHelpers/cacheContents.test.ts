@@ -1,4 +1,5 @@
 import useAudioIdHistory, { NO_SPECIES } from "components/AudioId/audioIdHistory";
+import { NativeModules } from "react-native";
 import getCacheContents from "sharedHelpers/cacheContents";
 
 const MB = 1024 * 1024;
@@ -35,6 +36,18 @@ describe( "getCacheContents", ( ) => {
     } );
   } );
 
+  it( "reports how long the images read from the cache had gone unread", async ( ) => {
+    NativeModules.FasterImageViewManager = {
+      cacheReadsByAge: async ( ) => ( { under1d: [40, 5 * 1024], under14d: [2, 1024] } ),
+    };
+    const { imageCacheReads } = await getCacheContents( );
+    delete NativeModules.FasterImageViewManager;
+    expect( JSON.parse( imageCacheReads ) ).toEqual( {
+      under1d: { n: 40, mb: 5 },
+      under14d: { n: 2, mb: 1 },
+    } );
+  } );
+
   it( "sizes Audio ID clips by why they're kept", async ( ) => {
     const { addClip } = useAudioIdHistory.getState( );
     const detected = addClip( NO_SPECIES, 1 );
@@ -55,7 +68,10 @@ describe( "getCacheContents", ( ) => {
 
   it( "reports nothing for folders that aren't there", async ( ) => {
     expect( await getCacheContents( ) ).toEqual( {
-      imageCacheByAge: "{}", audioClipsByKind: "{}", largestMmkvFilesKB: "{}",
+      imageCacheByAge: "{}",
+      imageCacheReads: "{}",
+      audioClipsByKind: "{}",
+      largestMmkvFilesKB: "{}",
     } );
   } );
 } );

@@ -2,7 +2,6 @@ import { MMKV } from "react-native-mmkv";
 import {
   CACHED_AT_HEADER,
   createHttpCache,
-  endpointOf,
   HTTP_CACHE_TTL_MS,
   preferCachedResponse,
   RECENT_RESULTS_MS,
@@ -179,17 +178,6 @@ describe( "httpCache", ( ) => {
     network.mockRejectedValue( new TypeError( "Network request failed" ) );
     await expect( cache.fetch( URL ) ).rejects.toThrow( );
     expect( storedEntries( ) ).toHaveLength( 0 );
-  } );
-
-  it( "names endpoints without IDs, usernames or parameters", ( ) => {
-    const v2 = "https://api.inaturalist.org/v2";
-    expect( endpointOf( `none ${v2}/observations?taxon_id=1` ) )
-      .toBe( "api.inaturalist.org/v2/observations" );
-    expect( endpointOf( `user:1 ${v2}/taxa/12,13?fields=all {"a":1}` ) )
-      .toBe( "api.inaturalist.org/v2/taxa/:id" );
-    expect( endpointOf( `user:1 ${v2}/users/kestrel/projects` ) )
-      .toBe( "api.inaturalist.org/v2/users/:id/projects" );
-    expect( endpointOf( `user:1 ${v2}/users/me` ) ).toBe( "api.inaturalist.org/v2/users/me" );
   } );
 
   it( "doesn't write a response again when it hasn't changed", async ( ) => {

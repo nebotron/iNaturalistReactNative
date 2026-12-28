@@ -113,10 +113,6 @@ const restoreOne = async (
 const MAX_FAILURES_PER_LAUNCH = 3;
 const failures = new Map<string, number>( );
 
-const isLibraryBusy = ( error: unknown ): boolean => (
-  ( error as { code?: string } | undefined )?.code === "PHOTOS_LIBRARY_BUSY"
-);
-
 // deviceUris: device photos on faved observations.
 // libraryUriFor: the Photos asset each currently maps to.
 // photoFor: the observation photo carrying a device photo; by default it's
@@ -166,15 +162,12 @@ export const restoreFavedDevicePhotos = async (
     } catch ( error ) {
       failed = true;
       retry.push( deviceUri );
-      // A busy library refused without trying; that's no mark against the photo.
-      if ( !isLibraryBusy( error ) ) {
-        const count = ( failures.get( deviceUri ) ?? 0 ) + 1;
-        failures.set( deviceUri, count );
-        logger.error(
-          `Could not put a faved photo back in Photos (try ${count}/${MAX_FAILURES_PER_LAUNCH})`,
-          error,
-        );
-      }
+      const count = ( failures.get( deviceUri ) ?? 0 ) + 1;
+      failures.set( deviceUri, count );
+      logger.error(
+        `Could not put a faved photo back in Photos (try ${count}/${MAX_FAILURES_PER_LAUNCH})`,
+        error,
+      );
     }
   }
   if ( saved.length > 0 ) {
