@@ -1179,7 +1179,7 @@ exports[`Button with icon should render a left icon correctly 1`] = `
         ]
       }
     >
-      
+      
     </Text>
   </View>
   <Text
@@ -1297,7 +1297,7 @@ exports[`Button with icon should render a right icon correctly 1`] = `
         ]
       }
     >
-      
+      
     </Text>
   </View>
 </View>

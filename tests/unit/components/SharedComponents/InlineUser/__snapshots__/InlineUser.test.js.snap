@@ -158,7 +158,7 @@ exports[`InlineUser when offline renders reliably 1`] = `
       }
       testID="InlineUser.FallbackPicture"
     >
-      
+      
     </Text>
   </View>
   <View
@@ -264,7 +264,7 @@ exports[`InlineUser when user has no icon set renders reliably 1`] = `
       }
       testID="InlineUser.FallbackPicture"
     >
-      
+      
     </Text>
   </View>
   <View

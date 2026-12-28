@@ -710,7 +710,7 @@ const MyObservationsSimple = ( {
               accessibilityLabel={t( "Change-species-sort-order" )}
             />
             <INatIconButton
-              icon="arrow-turn-down-right"
+              icon="taxon-tree"
               size={20}
               className="bg-white rounded-full h-[46px] w-[46px] border-[1px] border-lightGray
                 absolute bottom-[76px] z-10 right-5"
