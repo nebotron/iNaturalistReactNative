@@ -12,6 +12,7 @@ import {
 import DuplicateUploadBadge from
   "components/SharedComponents/DuplicateUploadBadge/DuplicateUploadBadge";
 import { isCroppable } from "components/SharedComponents/ImageCrop/groupCropResume";
+import SoundPlayButton from "components/SharedComponents/SoundPlayButton";
 import { Pressable, View } from "components/styledComponents";
 import React, { memo, useCallback, useState } from "react";
 import type { ViewStyle } from "react-native";
@@ -41,7 +42,7 @@ export const groupPhotoStyles = StyleSheet.create( {
     zIndex: 20,
   },
   // absolute top-2 left-2 z-20
-  editGifButton: {
+  topLeftButton: {
     position: "absolute", top: 8, left: 8, zIndex: 20,
   },
   // absolute inset-0 border-4 border-inatGreen items-end p-1 z-10
@@ -274,7 +275,7 @@ const GroupPhotoImage = ( {
   // In a corner of its own: a small cell has no room for a fourth button in
   // the row
   const editGifButton = editGif && currentPhoto && canEditVideoGif( currentPhoto ) && (
-    <View cssInterop={false} style={groupPhotoStyles.editGifButton}>
+    <View cssInterop={false} style={groupPhotoStyles.topLeftButton}>
       <INatIconButton
         icon="sliders"
         mode="contained"
@@ -359,6 +360,16 @@ const GroupPhotoImage = ( {
           </View>
         </Pressable>
         {selectedOverlay}
+        <View cssInterop={false} style={groupPhotoStyles.topLeftButton}>
+          <SoundPlayButton
+            uri={item.soundUri}
+            mode="contained"
+            size={20}
+            color={colors.white}
+            backgroundColor={colors.darkGray}
+            testID={`GroupPhotos.playSound.${item.soundUri}`}
+          />
+        </View>
         {actionButtons}
       </View>
     );
