@@ -46,7 +46,7 @@ describe( "TaxaComparison", ( ) => {
 
   it( "shows where two species split and what's on the way to each", async ( ) => {
     compare( 5212, 5115 );
-    expect( await screen.findByText( "Same family" ) ).toBeVisible( );
+    expect( await screen.findByTestId( "CladogramRow.5067" ) ).toBeVisible( );
     expect( rowIds( ) ).toEqual( [5212, 5067, 5115] );
     // The subfamily is a minor rank, so it isn't named
     expect( screen.getByTestId( "CladogramRow.5212.passed" ) ).toHaveTextContent( "Buteo" );
@@ -57,17 +57,16 @@ describe( "TaxaComparison", ( ) => {
 
   it( "puts the closest relatives of several species together", async ( ) => {
     compare( 5212, 5115, 5067001 );
-    expect( await screen.findByText( "Same family" ) ).toBeVisible( );
+    expect( await screen.findByTestId( "CladogramRow.5067" ) ).toBeVisible( );
     expect( rowIds( ) ).toEqual( [5212, 5179, 5067001, 5067, 5115] );
 
     fireEvent.press( screen.getByTestId( "CladogramRow.5115.remove" ) );
     expect( mockRemove ).toHaveBeenCalledWith( 5115 );
   } );
 
-  it( "says when one contains the other", async ( ) => {
+  it( "puts a group above the species in it", async ( ) => {
     compare( 5212, 5067 );
-    expect( await screen.findByText( "Buteo jamaicensis is part of Accipitridae" ) )
-      .toBeVisible( );
+    expect( await screen.findByTestId( "CladogramRow.5067" ) ).toBeVisible( );
     expect( rowIds( ) ).toEqual( [5067, 5212] );
   } );
 

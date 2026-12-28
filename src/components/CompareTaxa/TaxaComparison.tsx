@@ -11,7 +11,6 @@ import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import type { PropsWithChildren } from "react";
 import React from "react";
 import { taxonLineageIds } from "sharedHelpers/taxonomicSort";
-import { closestSharedRank, sharedRankLabel } from "sharedHelpers/taxonRelationship";
 import { isMinorRank } from "sharedHelpers/taxonTree";
 import { useAuthenticatedQuery, useCurrentUser, useTranslation } from "sharedHooks";
 import useTaxonNameParams from "sharedHooks/useTaxonNameParams";
@@ -68,29 +67,7 @@ const TaxaComparison = ( {
   const nameOf = ( { name, preferred_common_name: commonName }: TreeTaxon ) => (
     ( currentUser?.prefers_common_names !== false && commonName ) || name || ""
   );
-  const root = growBranch( taxa.map( taxonLineageIds ) );
-  const rows = layOutCladogram( root );
-
-  const relationship = ( ) => {
-    if ( root.isCompared ) {
-      // One of them contains all the others, which only needs saying when there's one other
-      const group = taxa.find( ( { id } ) => id === root.id );
-      const others = taxa.filter( taxon => taxon !== group );
-      return group && others.length === 1
-        ? t( "Taxon-is-part-of-taxon", { taxon: nameOf( others[0] ), group: nameOf( group ) } )
-        : null;
-    }
-    // Any two on different branches of the first split share only what all of them do
-    const compared = rows.filter( ( { branch } ) => branch.isCompared );
-    const [first, last] = [compared[0], compared[compared.length - 1]]
-      .map( ( { branch } ) => taxa.find( ( { id } ) => id === branch.id ) );
-    const sharedRank = first && last
-      && closestSharedRank( first, last, id => taxaById.get( id )?.rank_level );
-    return sharedRank
-      ? sharedRankLabel( sharedRank, t )
-      : t( "No-close-relationship" );
-  };
-  const headline = relationship( );
+  const rows = layOutCladogram( growBranch( taxa.map( taxonLineageIds ) ) );
 
   // One step before the first split, one after each, up to where the names start
   const stepCount = Math.max(
@@ -106,11 +83,6 @@ const TaxaComparison = ( {
   return (
     <ScrollViewWrapper>
       <View className="px-4 pt-4 pb-10" testID="TaxaComparison">
-        {!!headline && (
-          <Body1 className="text-center text-inatGreen mb-4" testID="TaxaComparison.headline">
-            {headline}
-          </Body1>
-        )}
         {rows.map( row => (
           <CladogramRow
             key={row.branch.id ?? "root"}

@@ -2052,8 +2052,6 @@ No-Camera-Available = No Camera Available
 # Shown when a list or view has no matching results
 # Shown in Audio ID history when a species has no saved clips
 No-clips-saved-yet = No clips saved yet.
-# How two taxa are related when they aren't even in the same kingdom
-No-close-relationship = No close relationship
 No-crop-log-entries-yet = No crop log entries yet
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-date--skipped-upload = no date
@@ -3377,9 +3375,6 @@ TAXON = TAXON
 # How two taxa are related, e.g. Red-tailed Hawk and Cooper's Hawk: Same family.
 # The relationship is one of the Same-genus, Same-family, ... strings
 Taxon-and-taxon-relationship = { $taxon1 } and { $taxon2 }: { $relationship }
-# Shown when one of two taxa being compared contains the other, e.g. Red-tailed
-# Hawk is part of Birds
-Taxon-is-part-of-taxon = { $taxon } is part of { $group }
 # Settings screen
 TAXON-NAMES-DISPLAY = TAXON NAMES DISPLAY
 # Sort option: species in taxonomic order, i.e. sorted by their full scientific classification
