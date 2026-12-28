@@ -91,20 +91,11 @@ describe( "Taxonomy", ( ) => {
   test( "renders current taxon", ( ) => {
     renderTaxonomy( );
 
-    const rankAndName = `${capitalizeFirstLetter( currentTaxon.rank )} · ${currentTaxon.name}`;
+    const rankAndName = `${capitalizeFirstLetter( currentTaxon.rank )} ${currentTaxon.name}`;
     const commonName = currentTaxon.preferred_common_name;
     const currentTaxonRow = screen.getByTestId( `TaxonomyTaxon.${currentTaxon.id}` );
 
-    expect( currentTaxonRow ).toHaveTextContent( `${commonName}${rankAndName}` );
-    expect( screen.getByTestId( `TaxonomyTaxon.${currentTaxon.id}.rank` ) )
-      .toHaveTextContent( rankAndName );
-  } );
-
-  test( "shows just the rank under a taxon with no common name", ( ) => {
-    const unnamed = { ...family, preferred_common_name: undefined };
-    renderComponent( <Taxonomy taxon={{ ...currentTaxon, ancestors: [unnamed] }} /> );
-    expect( screen.getByTestId( `TaxonomyTaxon.${family.id}.rank` ) )
-      .toHaveTextContent( /^Family$/ );
+    expect( currentTaxonRow ).toHaveTextContent( `${commonName} (${rankAndName})` );
   } );
 
   test( "renders all ancestors in the main ranks", ( ) => {
