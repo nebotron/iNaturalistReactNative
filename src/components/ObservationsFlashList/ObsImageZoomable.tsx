@@ -73,6 +73,8 @@ interface Props {
     crop: NormalizedCrop,
     dims: { width: number; height: number },
   ) => void;
+  // Called when a double-tap zooms the photo
+  onDoubleTap?: ( ) => void;
   // Called once the photo has been drawn
   onLoad?: ( ) => void;
   testID?: string;
@@ -157,6 +159,7 @@ const ObsImageZoomable = ( {
   size,
   brightness,
   onCropChange,
+  onDoubleTap,
   onLoad,
   testID = "ObsList.photo",
 }: Props ) => {
@@ -325,6 +328,7 @@ const ObsImageZoomable = ( {
       isSingleTapEnabled={false}
       cropPanContext={cropPanContext}
       onInteractionEnd={handleInteractionEnd}
+      onDoubleTap={onDoubleTap}
       onImageDimensionsChange={handleImageDimensionsChange}
       onLoad={onLoad}
       testID={testID}

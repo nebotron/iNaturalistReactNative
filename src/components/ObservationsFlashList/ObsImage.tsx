@@ -49,6 +49,8 @@ interface Props {
   // the new file loads, rather than remounting blank. Defaults to the uri.
   zoomKey?: string;
   onZoomCropChange?: ( crop: NormalizedCrop ) => void;
+  // Called when a double-tap zooms the photo
+  onDoubleTap?: ( ) => void;
   // Exposure multiplier drawn over a zoomable photo (1 = unchanged)
   brightness?: number;
 }
@@ -96,6 +98,7 @@ const ObsImage = ( {
   zoomCrop,
   zoomKey,
   onZoomCropChange,
+  onDoubleTap,
   brightness,
 }: Props ) => {
   const [containerSize, setContainerSize] = useState<number | null>(
@@ -259,6 +262,7 @@ const ObsImage = ( {
             : detectedCrop}
           followCrop={cropControlled}
           onCropChange={onZoomCropChange}
+          onDoubleTap={onDoubleTap}
           size={containerSize}
           brightness={brightness}
           onLoad={handleZoomLoad}

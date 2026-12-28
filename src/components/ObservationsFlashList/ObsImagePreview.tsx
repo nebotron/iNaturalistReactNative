@@ -114,6 +114,8 @@ interface Props extends PropsWithChildren {
   // Identifies that photo across moves of its file (see ObsImage)
   zoomKey?: string;
   onZoomCropChange?: ( crop: NormalizedCrop ) => void;
+  // Called when a double-tap zooms that photo (see ObsImage)
+  onDoubleTap?: ( ) => void;
   // Exposure multiplier drawn over a zoomable photo (1 = unchanged)
   brightness?: number;
   hideGradientOverlay?: boolean;
@@ -162,6 +164,7 @@ const ObsImagePreview = ( {
   zoomCrop,
   zoomKey,
   onZoomCropChange,
+  onDoubleTap,
   brightness,
   hideGradientOverlay = false,
   squareCorners = false,
@@ -512,6 +515,7 @@ const ObsImagePreview = ( {
           zoomCrop={zoomCrop}
           zoomKey={zoomKey}
           onZoomCropChange={onZoomCropChange}
+          onDoubleTap={onDoubleTap}
           brightness={brightness}
           onError={onError}
           onLoad={isTaxonPreview

@@ -78,6 +78,19 @@ describe( "GroupPhotosContainer", ( ) => {
     expect( cropButton( ) ).toBeDisabled( );
   } );
 
+  it( "keeps a photo selected when a scroll starts on it right after the tap", ( ) => {
+    useStore.setState( { groupedPhotos: mockGroupedPhotos } );
+    renderComponent( <GroupPhotosContainer /> );
+
+    const photo = screen.getByTestId( "GroupPhotos.url_1" );
+    fireEvent( photo, "pressIn" );
+    fireEvent.press( photo );
+    // The list takes over the second touch, so it never becomes a press
+    fireEvent( photo, "pressIn" );
+    fireEvent( photo, "pressOut" );
+    expect( screen.getByTestId( "GroupPhotos.crop" ) ).toBeEnabled( );
+  } );
+
   it( "combines previously combined photos", async ( ) => {
     useStore.setState( { groupedPhotos: mockGroupedPhotos } );
     renderComponent( <GroupPhotosContainer /> );

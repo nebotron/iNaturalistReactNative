@@ -30,12 +30,44 @@ describe( "useToggleTap", ( ) => {
     const toggle = jest.fn( );
     const { result } = renderHook( ( ) => useToggleTap( toggle, true ) );
     press( result.current );
-    act( ( ) => result.current.onPressIn( ) );
+    act( ( ) => {
+      result.current.onPressIn( );
+      result.current.onDoubleTap( );
+    } );
     expect( toggle ).toHaveBeenCalledTimes( 2 );
 
     act( ( ) => { jest.advanceTimersByTime( DOUBLE_TAP_MAX_DELAY_MS ); } );
     press( result.current );
     expect( toggle ).toHaveBeenCalledTimes( 3 );
+  } );
+
+  it( "toggles back once when the second press completes around the zoom", ( ) => {
+    const toggle = jest.fn( );
+    const { result } = renderHook( ( ) => useToggleTap( toggle, true ) );
+    press( result.current );
+    act( ( ) => {
+      result.current.onPressIn( );
+      result.current.onDoubleTap( );
+      result.current.onPress( );
+    } );
+    expect( toggle ).toHaveBeenCalledTimes( 2 );
+
+    press( result.current );
+    press( result.current );
+    act( ( ) => result.current.onDoubleTap( ) );
+    expect( toggle ).toHaveBeenCalledTimes( 4 );
+  } );
+
+  it( "leaves the tap alone when a scroll starts right after it", ( ) => {
+    const toggle = jest.fn( );
+    const { result } = renderHook( ( ) => useToggleTap( toggle, true ) );
+    press( result.current );
+    // The scroll takes the touch, so its press never completes
+    act( ( ) => result.current.onPressIn( ) );
+    expect( toggle ).toHaveBeenCalledTimes( 1 );
+
+    press( result.current );
+    expect( toggle ).toHaveBeenCalledTimes( 2 );
   } );
 
   it( "treats a later tap as a tap of its own, acting on release", ( ) => {

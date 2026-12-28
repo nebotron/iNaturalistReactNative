@@ -151,6 +151,9 @@ const DevicePhotoImage = ( {
         onZoomCropChange={zoomable
           ? onZoomCropChange
           : undefined}
+        onDoubleTap={zoomable
+          ? toggleTap.onDoubleTap
+          : undefined}
         brightness={zoomable
           ? zoomBrightness
           : undefined}
