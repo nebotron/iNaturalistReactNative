@@ -1,0 +1,82 @@
+##
+# Builds the iOS JS bundle on Linux and caches it under the commit's SHA, for
+# testflight-ios-build.yml to put into the app, so no Mac spends time on it.
+# Does nothing when that commit's bundle is already cached:
+# testflight-ios-auto.yml builds it while waiting for further pushes, before
+# testflight-ios.yml asks for it.
+##
+name: iOS JS bundle
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Look for this commit's bundle
+        id: bundle
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/build/js
+          key: js-bundle-${{ github.sha }}
+          lookup-only: true
+
+      - uses: actions/checkout@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+      - uses: actions/setup-node@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+        with:
+          node-version-file: .nvmrc
+
+      # Saved right after the install, before Metro writes into it. The patches
+      # are already applied.
+      - name: Restore node_modules
+        id: deps
+        if: steps.bundle.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: deps-${{ runner.os }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**' ) }}
+      - name: Install dependencies
+        if: steps.bundle.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Save node_modules
+        if: steps.bundle.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      # Metro never prunes its cache, so start a new one each month
+      - run: echo "MONTH=$( date -u +%Y%m )" >> "$GITHUB_ENV"
+        if: steps.bundle.outputs.cache-hit != 'true'
+
+      # Metro's transform cache, saved under a new key every run so it keeps up
+      # with the code. Worklets bundle mode writes each worklet to its own
+      # module under .worklets as a side effect of transforming the file that
+      # holds it, so a cached transform needs those modules kept alongside it.
+      - name: Restore the Metro cache
+        if: steps.bundle.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.metro-cache
+            node_modules/react-native-worklets/.worklets
+          key: metro-${{ env.MONTH }}-${{ hashFiles( 'package-lock.json', 'patches/**' ) }}-${{ github.run_id }}
+          restore-keys: |
+            metro-${{ env.MONTH }}-${{ hashFiles( 'package-lock.json', 'patches/**' ) }}-
+
+      - name: Build the bundle
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: METRO_CACHE_DIR="$HOME/.metro-cache" .github/scripts/build_js_bundle.sh
+
+      - name: Save the bundle
+        if: steps.bundle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ios/build/js
+          key: js-bundle-${{ github.sha }}

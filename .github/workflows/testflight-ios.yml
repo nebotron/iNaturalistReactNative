@@ -3,6 +3,13 @@
 # can reach a phone without a local Mac. The build itself is
 # testflight-ios-build.yml.
 #
+# The JS bundle comes from a Linux runner (ios-js-bundle.yml). When nothing the
+# native code is made from has changed since an earlier build (`plan`, by
+# .github/scripts/ios_native_fingerprint.sh), that build's native archive is
+# reused and the Mac only puts in the new bundle, signs and uploads. Archives
+# are kept per iOS SDK: any image can repack one made with the iOS 27 SDK, but
+# xcode-27 won't settle for an iOS 26 one.
+#
 # Fork-only: signs with Ben's own Apple team and the com.benhannel.inat.dev
 # bundle IDs, so it never touches iNaturalist's App Store Connect records.
 # Trigger from the Actions tab or with `gh workflow run testflight-ios.yml`.
@@ -55,6 +62,14 @@ on:
         description: Move to the next image if this one gets no runner.
         type: boolean
         default: true
+      upload:
+        description: Upload to TestFlight. Off, the build stops at a checked .ipa.
+        type: boolean
+        default: true
+      native:
+        description: Compile the native code even if an earlier build's could be reused.
+        type: boolean
+        default: false
 
 # One run at a time per starting image, so builds on different images can
 # run side by side. Their timestamp build numbers keep uploads distinct.
@@ -63,15 +78,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bundle:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-js-bundle.yml
+
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      fingerprint: ${{ steps.fingerprint.outputs.value }}
+      ios27: ${{ !inputs.native && steps.ios27.outputs.cache-hit == 'true' && 'ios27' || '' }}
+      ios26: ${{ !inputs.native && steps.ios26.outputs.cache-hit == 'true' && 'ios26' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fingerprint the native code
+        id: fingerprint
+        env:
+          DOTENV_BASE64: ${{ secrets.DOTENV_BASE64 }}
+          GOOGLE_SERVICE_INFO_PRODUCTION_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PRODUCTION_BASE64 }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+        run: |
+          value=$( .github/scripts/ios_native_fingerprint.sh )
+          echo "value=$value" | tee -a "$GITHUB_OUTPUT"
+      - name: Look for its archive made with the iOS 27 SDK
+        id: ios27
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/build/native/archive.enc
+          key: native-${{ steps.fingerprint.outputs.value }}-ios27
+          lookup-only: true
+      - name: Look for its archive made with the iOS 26 SDK
+        id: ios26
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/build/native/archive.enc
+          key: native-${{ steps.fingerprint.outputs.value }}-ios26
+          lookup-only: true
+
   attempt-1:
+    needs: [bundle, plan]
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit
     with:
       runner: ${{ inputs.runner || 'xcode-27' }}
+      upload: ${{ inputs.upload != false }}
+      fingerprint: ${{ needs.plan.outputs.fingerprint }}
+      reuse: >-
+        ${{ needs.plan.outputs.ios27
+        || ( inputs.runner || 'xcode-27' ) != 'xcode-27' && needs.plan.outputs.ios26 || '' }}
 
   # Watches attempt-1 on xcode-27 or macos-26 and moves the build to the next
   # image if no runner picks it up within 30 seconds of being queued.
   fallback:
+    needs: [bundle, plan]
     if: ${{ inputs.fallback != false && ( inputs.runner || 'xcode-27' ) != 'macos-26-intel' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,7 +148,7 @@ jobs:
           jobs_url="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs"
           while true; do
             job=$( gh api "$jobs_url" \
-              --jq '[.jobs[] | select(.name | startswith("attempt-1"))][0]' )
+              --jq '[.jobs[] | select((.name | startswith("attempt-1")) and .conclusion != "skipped")][0]' )
             if [ -z "$job" ] || [ "$job" = "null" ]; then
               # attempt-1's job is created moments after the run; wait for it
               sleep 2
@@ -107,15 +167,21 @@ jobs:
           done
           echo "No $FROM runner after 30 seconds; moving the build to $TO."
           gh workflow run testflight-ios.yml --ref "${{ github.ref_name }}" \
-            -f runner="$TO"
+            -f runner="$TO" -f upload="${{ inputs.upload != false }}" \
+            -f native="${{ inputs.native == true }}"
           gh run cancel ${{ github.run_id }}
 
   attempt-2:
-    needs: attempt-1
-    if: ${{ !cancelled() && inputs.fallback != false && needs.attempt-1.result != 'success' && needs.attempt-1.outputs.started != 'true' }}
+    needs: [bundle, plan, attempt-1]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.plan.result == 'success' && inputs.fallback != false && needs.attempt-1.result != 'success' && needs.attempt-1.outputs.started != 'true' }}
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit
     with:
       runner: >-
         ${{ ( inputs.runner || 'xcode-27' ) == 'xcode-27' && 'macos-26'
         || inputs.runner == 'macos-26' && 'macos-26-intel' || 'xcode-27' }}
+      upload: ${{ inputs.upload != false }}
+      fingerprint: ${{ needs.plan.outputs.fingerprint }}
+      reuse: >-
+        ${{ needs.plan.outputs.ios27
+        || inputs.runner != 'macos-26-intel' && needs.plan.outputs.ios26 || '' }}
