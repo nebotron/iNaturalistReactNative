@@ -1,3 +1,4 @@
+import classnames from "classnames";
 import {
   Body3,
   INatIcon,
@@ -60,7 +61,10 @@ const TaxonTreeRow = ( {
 
   return (
     <View
-      className="flex-row items-center"
+      className={classnames(
+        "flex-row items-center",
+        isCurrentTaxon && "bg-lightGreen rounded-md pr-2",
+      )}
       style={{ paddingLeft: treeIndent( depth ) }}
       testID={`TaxonTreeRow.${taxon.id}`}
     >
