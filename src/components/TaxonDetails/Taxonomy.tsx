@@ -156,7 +156,6 @@ const Taxonomy = ( { taxon: currentTaxon, hideNavButtons, selectableForExplore }
           onToggle: toggle,
           showAllRanks,
         }}
-        depth={0}
         path={lineage.slice( rootIndex + 1 )}
         taxon={lineage[rootIndex]}
       />

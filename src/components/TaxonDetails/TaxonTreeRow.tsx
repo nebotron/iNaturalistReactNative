@@ -16,7 +16,7 @@ const INDENT = 14;
 // Past this many levels, deeper rows stop moving right so names keep room to be read
 const MAX_INDENTED_DEPTH = 8;
 
-export const treeIndent = ( depth: number ) => Math.min( depth, MAX_INDENTED_DEPTH ) * INDENT;
+const treeIndent = ( depth: number ) => Math.min( depth, MAX_INDENTED_DEPTH ) * INDENT;
 
 export interface TreeTaxon {
   id: number;
@@ -30,7 +30,8 @@ export interface TreeTaxon {
 interface Props {
   countLabel?: string;
   currentUser: UserPojo | null;
-  depth: number;
+  // How far in to draw it. Left out, the row sits flush left
+  depth?: number;
   expandable?: boolean;
   expanded?: boolean;
   isCurrentTaxon?: boolean;
@@ -45,7 +46,7 @@ interface Props {
 const TaxonTreeRow = ( {
   countLabel,
   currentUser,
-  depth,
+  depth = 0,
   expandable = false,
   expanded = false,
   isCurrentTaxon,
