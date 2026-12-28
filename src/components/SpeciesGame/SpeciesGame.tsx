@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Body1,
   Body2,
+  Body3,
   Button,
   Modal,
 } from "components/SharedComponents";
@@ -35,6 +36,7 @@ import {
   getUsedUuids,
   recordGuess,
 } from "sharedHelpers/speciesGameStats";
+import { sharedRankLabel } from "sharedHelpers/taxonRelationship";
 import {
   preloadSubjectDetectionForUri,
   resolveSubjectDetectionForUri,
@@ -45,6 +47,7 @@ import {
   EXPOSURE_STOPS_MIN,
 } from "sharedHooks/useIdentifyPhotoBrightness";
 import useIdentifyPhotoControls from "sharedHooks/useIdentifyPhotoControls";
+import useSharedRanks from "sharedHooks/useSharedRanks";
 import { zustandStorage } from "stores/useStore";
 
 type ObservationType = "egg" | "juvenile" | "adult";
@@ -237,6 +240,7 @@ interface TaxonInfo {
   id: number;
   name: string;
   preferredCommonName?: string;
+  ancestor_ids?: number[];
 }
 
 // A photo URL or a sound file URL, per the game's media type.
@@ -317,6 +321,8 @@ const SpeciesGame = ( ) => {
     }
     usedUuidsRef.current = getUsedUuids( taxonId );
   }, [taxonId] );
+
+  const sharedRank = useSharedRanks( target, [lookalike] ).get( lookalike?.id ?? 0 );
 
   const windowWidth = Dimensions.get( "window" ).width;
   const { bottom: bottomInset } = useSafeAreaInsets( );
@@ -602,13 +608,18 @@ const SpeciesGame = ( ) => {
   const fetchTaxonInfo = useCallback( async ( id: number ): Promise<TaxonInfo | null> => {
     const res = await fetch(
       `${INATURALIST_API}/taxa/${id}`
-        + "?fields=preferred_common_name,name,rank_level",
+        + "?fields=ancestor_ids,preferred_common_name,name,rank_level",
     );
     if ( !res.ok ) return null;
     const data = await res.json( );
     const t = data.results?.[0];
     if ( !t ) return null;
-    return { id, name: t.name, preferredCommonName: t.preferred_common_name };
+    return {
+      id,
+      name: t.name,
+      preferredCommonName: t.preferred_common_name,
+      ancestor_ids: t.ancestor_ids,
+    };
   }, [] );
 
   // Fetches another batch of random observations of the target taxon and merges any
@@ -842,6 +853,7 @@ const SpeciesGame = ( ) => {
           id: taxonId,
           name: taxon.name,
           preferredCommonName: taxon.preferred_common_name,
+          ancestor_ids: targetAncestorIds,
         } );
         setLookalike( firstLookalike.info );
 
@@ -1385,6 +1397,15 @@ const SpeciesGame = ( ) => {
                     } )}
                   </Body2>
                 </Pressable>
+              )}
+              {sharedRank && lookalike && (
+                <Body3 className="text-center mt-1">
+                  {t( "Taxon-and-taxon-relationship", {
+                    taxon1: taxonLabel( target ),
+                    taxon2: taxonLabel( lookalike ),
+                    relationship: sharedRankLabel( sharedRank, t ),
+                  } )}
+                </Body3>
               )}
             </View>
           )}

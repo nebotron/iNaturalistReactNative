@@ -1,7 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, screen } from "@testing-library/react-native";
 import Taxonomy from "components/TaxonDetails/Taxonomy";
+import inatjs from "inaturalistjs";
 import React from "react";
-import factory from "tests/factory";
+import fetchCoarseUserLocation from "sharedHelpers/fetchCoarseUserLocation";
+import factory, { makeResponse } from "tests/factory";
+import { renderComponent } from "tests/helpers/render";
+
+jest.mock( "sharedHelpers/fetchCoarseUserLocation", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ),
+} ) );
 
 const mockUser = factory( "LocalUser" );
 
@@ -36,6 +44,13 @@ const ancestors = [
   } ),
 ];
 
+const family = factory( "RemoteTaxon", {
+  name: "Amanitaceae", rank: "family", rank_level: 30,
+} );
+const minorRank = factory( "RemoteTaxon", {
+  name: "Amanitineae", rank: "suborder", rank_level: 37,
+} );
+
 const children = [factory( "RemoteTaxon", {
   name: "Amanitina",
   preferred_common_name: "Amanita Subg. Amanitina",
@@ -49,13 +64,32 @@ const currentTaxon = factory( "RemoteTaxon", {
   preferred_common_name: "Amanita Mushrooms",
   rank: "genus",
   rank_level: 20,
-  ancestors,
+  ancestors: [...ancestors, minorRank, family],
   children,
+} );
+
+const mockRelatives = [
+  { ...currentTaxon, observations_count: 1 },
+  factory( "RemoteTaxon", {
+    name: "Zhuliangomyces", rank: "genus", rank_level: 20, observations_count: 5,
+  } ),
+  factory( "RemoteTaxon", {
+    name: "Limacella", rank: "genus", rank_level: 20, observations_count: 50,
+  } ),
+];
+
+const renderTaxonomy = ( ) => renderComponent( <Taxonomy taxon={currentTaxon} /> );
+
+beforeEach( ( ) => {
+  inatjs.taxa.fetch.mockResolvedValue( makeResponse( [{ children: mockRelatives }] ) );
+  inatjs.observations.taxonomy = jest.fn( ).mockResolvedValue(
+    makeResponse( [{ id: mockRelatives[2].id }] ),
+  );
 } );
 
 describe( "Taxonomy", ( ) => {
   test( "renders current taxon", ( ) => {
-    render( <Taxonomy taxon={currentTaxon} /> );
+    renderTaxonomy( );
 
     const rankAndName = `${capitalizeFirstLetter( currentTaxon.rank )} ${currentTaxon.name}`;
     const commonName = currentTaxon.preferred_common_name;
@@ -64,10 +98,10 @@ describe( "Taxonomy", ( ) => {
     expect( currentTaxonRow ).toHaveTextContent( `${commonName} (${rankAndName})` );
   } );
 
-  test( "renders all ancestors", ( ) => {
-    render( <Taxonomy taxon={currentTaxon} /> );
+  test( "renders all ancestors in the main ranks", ( ) => {
+    renderTaxonomy( );
 
-    currentTaxon.ancestors.forEach( ancestor => {
+    ancestors.forEach( ancestor => {
       const ancestorName = screen.getByText( ancestor.name );
       const ancestorCommonName = screen.getByText( ancestor.preferred_common_name );
 
@@ -76,35 +110,52 @@ describe( "Taxonomy", ( ) => {
     } );
   } );
 
-  test( "renders button to optionally show children", ( ) => {
-    render( <Taxonomy taxon={currentTaxon} /> );
+  test( "shows children from the start, and hides them on request", ( ) => {
+    renderTaxonomy( );
+    const [child] = children;
+    expect( screen.getByText( child.name ) ).toBeVisible( );
 
-    const buttonText = screen.getByText( /VIEW CHILDREN TAXA/ );
-    expect( buttonText ).toBeVisible( );
-
-    // eslint-disable-next-line testing-library/no-node-access
-    currentTaxon.children.forEach( child => {
-      const childName = screen.queryByText( child.name );
-      const childCommonName = screen.queryByText( child.preferred_common_name );
-
-      expect( childName ).toBeFalsy( );
-      expect( childCommonName ).toBeFalsy( );
-    } );
+    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${currentTaxon.id}.toggle` ) );
+    expect( screen.queryByText( child.name ) ).not.toBeOnTheScreen( );
   } );
 
-  test( "shows children when button pressed", ( ) => {
-    render( <Taxonomy taxon={currentTaxon} /> );
+  test( "opens an ancestor in place to show relatives, most observed first", async ( ) => {
+    renderTaxonomy( );
+    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );
 
-    const buttonText = screen.getByText( /VIEW CHILDREN TAXA/ );
-    fireEvent.press( buttonText );
+    expect( await screen.findByText( "Limacella" ) ).toBeVisible( );
+    const rowIds = screen.getAllByTestId( /^TaxonTreeRow\.\d+$/ )
+      .map( row => Number( row.props.testID.split( "." )[1] ) );
+    // The way to the current taxon comes first, however few observations it has
+    expect( rowIds.slice( rowIds.indexOf( family.id ) ) ).toEqual( [
+      family.id, currentTaxon.id, children[0].id, mockRelatives[2].id, mockRelatives[1].id,
+    ] );
+  } );
 
-    // eslint-disable-next-line testing-library/no-node-access
-    currentTaxon.children.forEach( child => {
-      const childName = screen.getByText( child.name );
-      const childCommonName = screen.getByText( child.preferred_common_name );
+  test( "limits relatives to those the user has seen", async ( ) => {
+    renderTaxonomy( );
+    fireEvent.press( screen.getByTestId( `TaxonTreeRow.${family.id}.toggle` ) );
+    await screen.findByText( "Limacella" );
 
-      expect( childName ).toBeVisible( );
-      expect( childCommonName ).toBeVisible( );
-    } );
+    fireEvent.press( screen.getByTestId( "Taxonomy.filter.seen" ) );
+    expect( await screen.findByText( "Limacella" ) ).toBeVisible( );
+    expect( screen.queryByText( "Zhuliangomyces" ) ).not.toBeOnTheScreen( );
+    // Never filtered out
+    expect( screen.getByTestId( `TaxonTreeRow.${currentTaxon.id}` ) ).toBeVisible( );
+  } );
+
+  test( "shows everything and says so when there's no location for Nearby", async ( ) => {
+    fetchCoarseUserLocation.mockResolvedValue( null );
+    renderTaxonomy( );
+    fireEvent.press( screen.getByTestId( "Taxonomy.filter.nearby" ) );
+    expect( await screen.findByText( /Your location is needed/ ) ).toBeVisible( );
+    expect( screen.getByText( children[0].name ) ).toBeVisible( );
+  } );
+
+  test( "hides minor ranks until asked", ( ) => {
+    renderTaxonomy( );
+    expect( screen.queryByText( "Amanitineae" ) ).not.toBeOnTheScreen( );
+    fireEvent.press( screen.getByText( "Show 1 more rank" ) );
+    expect( screen.getByText( "Amanitineae" ) ).toBeVisible( );
   } );
 } );

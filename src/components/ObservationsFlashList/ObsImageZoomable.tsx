@@ -50,6 +50,8 @@ interface Props {
   uri: string;
   // Decode the local file at full resolution rather than at the tile's size
   fullResolution?: boolean;
+  // Play a remote GIF, which means decoding it whole (see CachedImage)
+  playGif?: boolean;
   // Where a pinch is logged as this photo's framing. Left out, the caller
   // handles the new framing itself through onCropChange.
   logUri?: string;
@@ -146,6 +148,7 @@ export const framedRegion = (
 const ObsImageZoomable = ( {
   uri,
   fullResolution,
+  playGif = false,
   logUri,
   imageWidth: knownImageWidth,
   imageHeight: knownImageHeight,
@@ -302,7 +305,9 @@ const ObsImageZoomable = ( {
       ref={zoomRef}
       uri={loadUri}
       fullResolution={fullResolution}
-      maxPixelSize={tilePx}
+      maxPixelSize={playGif
+        ? undefined
+        : tilePx}
       detail={detail}
       detailUri={pinched
         ? uri

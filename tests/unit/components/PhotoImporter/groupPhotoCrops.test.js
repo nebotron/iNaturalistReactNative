@@ -204,6 +204,14 @@ describe( "frameUncroppedGroupPhotos", ( ) => {
     expect( whole.photos[0].image.uri ).toBe( "file://c.jpg" );
   } );
 
+  it( "leaves a GIF from the library or a share alone, so it still animates", async ( ) => {
+    const gif = { image: { uri: "file://galleryPhotos/IMG_1.GIF" } };
+    const group = await frameUncroppedGroupPhotos( { photos: [gif] } );
+
+    expect( cropImageFile ).not.toHaveBeenCalled( );
+    expect( group.photos ).toEqual( [gif] );
+  } );
+
   it( "imports a photo as it is when it can't be framed", async ( ) => {
     resolveSubjectDetectionForUri.mockRejectedValue( new Error( "no detector" ) );
     const group = await frameUncroppedGroupPhotos( {

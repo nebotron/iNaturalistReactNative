@@ -8,11 +8,19 @@ import type {
 } from "./types";
 
 const ANCESTOR_FIELDS = {
+  default_photo: {
+    url: true,
+  },
   id: true,
   name: true,
   preferred_common_name: true,
   rank: true,
   rank_level: true,
+};
+
+const CHILD_FIELDS = {
+  ...ANCESTOR_FIELDS,
+  observations_count: true,
 };
 
 // These fields should work with all /taxa endpoints
@@ -32,6 +40,22 @@ const FIELDS = {
 const PARAMS = {
   fields: FIELDS,
 };
+
+export interface TaxonChild {
+  id: number;
+  name: string;
+  preferred_common_name?: string;
+  rank: string;
+  rank_level: number;
+  default_photo?: { url?: string | null } | null;
+  observations_count?: number;
+}
+
+export const sortTaxonChildren = <T extends Pick<TaxonChild, "observations_count">>(
+  children: T[],
+): T[] => [...children].sort(
+    ( a, b ) => ( b.observations_count ?? 0 ) - ( a.observations_count ?? 0 ),
+  );
 
 interface RemoteTaxonWithPhotos {
   taxonPhotos?: ApiPhotoWithLicense[];
@@ -62,7 +86,7 @@ async function fetchTaxon(
       fields: {
         ...FIELDS,
         ancestors: ANCESTOR_FIELDS,
-        children: ANCESTOR_FIELDS,
+        children: CHILD_FIELDS,
         establishment_means: {
           establishment_means: true,
           id: true,
@@ -154,6 +178,26 @@ async function fetchTaxaObservationsCounts(
   }
 }
 
+// The taxa directly inside a taxon, most observed first
+async function fetchTaxonChildren(
+  id: number,
+  params: ApiUntypedParams = {},
+  opts: ApiOpts = {},
+): Promise<TaxonChild[]> {
+  try {
+    const response = await inatjs.taxa.fetch( id, {
+      ...params,
+      fields: { children: CHILD_FIELDS },
+    }, opts );
+    return sortTaxonChildren( response?.results?.[0]?.children || [] );
+  } catch ( e ) {
+    await handleError( e as ErrorWithResponse, {
+      context: { functionName: "fetchTaxonChildren", id, opts },
+    } );
+    return [];
+  }
+}
+
 // Default photos for a batch of taxa, for lists that would otherwise fetch
 // each taxon in full at once and get rate limited
 async function fetchTaxaBasics(
@@ -199,5 +243,6 @@ export {
   fetchTaxaBasics,
   fetchTaxaObservationsCounts,
   fetchTaxon,
+  fetchTaxonChildren,
   searchTaxa,
 };

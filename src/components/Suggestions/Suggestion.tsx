@@ -12,6 +12,7 @@ interface Props {
   fetchRemote?: boolean;
   onSelectGenus?: ( ) => void;
   onTaxonChosen: ( taxon?: RealmTaxon | ApiTaxon ) => void;
+  relationshipLabel?: string;
   suggestion: UseSuggestionsSuggestion;
 }
 
@@ -19,6 +20,7 @@ const Suggestion = ( {
   accessibilityHint,
   fetchRemote = false,
   onSelectGenus,
+  relationshipLabel,
   suggestion,
   onTaxonChosen,
 }: Props ) => (
@@ -33,6 +35,7 @@ const Suggestion = ( {
     hideNavButtons
     lastScreen="Suggestions"
     onSelectGenus={onSelectGenus}
+    relationshipLabel={relationshipLabel}
     taxon={suggestion?.taxon}
     testID={`SuggestionsList.taxa.${suggestion?.taxon?.id}`}
     vision

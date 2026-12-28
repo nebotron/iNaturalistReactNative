@@ -1,5 +1,6 @@
 import findGroupedPhotoByDisplayUri
   from "components/SharedComponents/ImageCrop/findGroupedPhotoByDisplayUri";
+import { isCroppable } from "components/SharedComponents/ImageCrop/groupCropResume";
 import { saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import { getBrightness, saveBrightness } from "sharedHelpers/brightnessLog";
 import cropImageFile from "sharedHelpers/cropImageFile";
@@ -211,7 +212,7 @@ export async function frameUncroppedGroupPhotos<T extends GroupedPhotoGroup>(
   if ( !group.photos?.length ) return group;
   const photos = await Promise.all( group.photos.map( async ( photo, index ) => {
     const { uri, crop: existingCrop, cropOriginalUri } = photo.image;
-    if ( existingCrop || cropOriginalUri || photo.croppable === false ) return photo;
+    if ( existingCrop || cropOriginalUri || !isCroppable( photo ) ) return photo;
     try {
       const detectionUri = detectionUris[index];
       const crop = ( detectionUri && detectionUri !== uri

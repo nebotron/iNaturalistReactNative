@@ -252,6 +252,15 @@ export type SharedStackParamList = {
   SpeciesGame: {
     taxonId: number;
   };
+  // From Taxonomy, and from itself once the other taxon is picked
+  CompareTaxa: {
+    taxonId: number;
+    // Missing until it's picked
+    otherTaxonId?: number;
+    // Passed on to any TaxonDetails opened from here
+    hideNavButtons?: boolean;
+    selectableForExplore?: boolean;
+  };
   // From PostList and inatUrlNavigation
   PostDetails: {
     id: number;
@@ -449,6 +458,8 @@ export type BaseTabStackParamList = {
   CropLogViewer: undefined;
   LocationHistory: undefined;
   CameraPairs: undefined;
+  // From MyObservationsSimple
+  SpeciesTree: undefined;
   VideoStabilizer: undefined;
   LocationHistoryPointsMap: undefined;
   LocationHistoryDetailMap: {

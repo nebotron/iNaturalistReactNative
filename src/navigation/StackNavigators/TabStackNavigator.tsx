@@ -36,6 +36,7 @@ import StorageUsage from "components/Settings/StorageUsage";
 import TunableParams from "components/Settings/TunableParams";
 import UsbImportSetting from "components/Settings/UsbImportSetting";
 import { Heading4 } from "components/SharedComponents";
+import SpeciesTree from "components/SpeciesTree/SpeciesTree";
 import FollowersList from "components/UserProfile/FollowersList";
 import FollowingList from "components/UserProfile/FollowingList";
 import UserProfile from "components/UserProfile/UserProfile";
@@ -138,6 +139,11 @@ const cropLogTitle = () => (
 const cameraPairsTitle = () => (
   <Heading4 accessibilityRole="header" numberOfLines={1}>
     {t( "CAMERA-PAIRS" )}
+  </Heading4>
+);
+const speciesTreeTitle = () => (
+  <Heading4 accessibilityRole="header" numberOfLines={1}>
+    {t( "SPECIES-TREE" )}
   </Heading4>
 );
 const videoStabilizerTitle = () => (
@@ -386,6 +392,13 @@ const TabStackNavigator = ( { route }: BottomTabProps ) => {
             component={CameraPairs}
             options={{
               headerTitle: cameraPairsTitle,
+            }}
+          />
+          <Stack.Screen
+            name="SpeciesTree"
+            component={SpeciesTree}
+            options={{
+              headerTitle: speciesTreeTitle,
             }}
           />
           <Stack.Screen
