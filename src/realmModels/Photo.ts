@@ -7,6 +7,7 @@ import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { photoUploadPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
 import type { RealmPhoto } from "realmModels/types";
+import { decodeRawToJpeg } from "sharedHelpers/cameraRaw";
 import { isCanonRawUri } from "sharedHelpers/cr3Metadata";
 import type { GroupedPhotoCropMetadata } from "sharedHelpers/cropPhotoMetadata";
 import {
@@ -27,17 +28,6 @@ import { unlink } from "sharedHelpers/util";
 import * as uuid from "uuid";
 
 const logger = log.extend( "Photo" );
-
-// One line per outcome per session: whether iOS can decode this camera's raws
-// decides what every imported photo is made of, and it does not change from
-// one photo to the next.
-const reportedRawDecodes = new Set<string>( );
-const reportRawDecode = ( outcome: string ) => {
-  const kind = outcome.split( ":" )[0].split( " " )[0];
-  if ( reportedRawDecodes.has( kind ) ) return;
-  reportedRawDecodes.add( kind );
-  logger.info( `raw decode ${outcome}` );
-};
 
 // Photos whose upload file is larger than this get re-resized before upload.
 // Normal resized uploads are a couple of MB; anything much larger is a
@@ -68,36 +58,13 @@ class Photo extends Realm.Object {
   // when this build of iOS has no decoder for the file, and the caller falls
   // back to the resizer.
   static async decodeRawForUpload( pathOrUri: string ): Promise<string | null> {
-    const imageCropper = ( NativeModules as {
-      ImageCropper?: {
-        decodeRawToJpeg: (
-          inputPath: string,
-          maxPixel: number,
-          outputPath: string,
-        ) => Promise<{ decoded: boolean; outputPath?: string; reason?: string;
-          width?: number; height?: number; ms?: number; }>;
-      };
-    } ).ImageCropper;
-    if ( Platform.OS !== "ios" || !imageCropper?.decodeRawToJpeg ) return null;
-
-    const path = stripFilePrefix( pathOrUri );
-    const name = path.split( "/" ).pop( ) ?? "photo";
-    const outPath = `${photoUploadPath}/${name.replace( /\.[^.]+$/, "" )}.jpg`;
-    try {
-      const result = await imageCropper.decodeRawToJpeg(
-        path,
-        UPLOAD_MAX_DIMENSION,
-        outPath,
-      );
-      if ( result?.decoded && result.outputPath ) {
-        reportRawDecode( `decoded ${result.width}x${result.height} in ${result.ms}ms` );
-        return `file://${result.outputPath}`;
-      }
-      reportRawDecode( `unavailable: ${result?.reason ?? "unknown"}` );
-    } catch ( error ) {
-      reportRawDecode( `failed: ${error}` );
-    }
-    return null;
+    const name = stripFilePrefix( pathOrUri ).split( "/" ).pop( ) ?? "photo";
+    const decoded = await decodeRawToJpeg(
+      pathOrUri,
+      UPLOAD_MAX_DIMENSION,
+      `${photoUploadPath}/${name.replace( /\.[^.]+$/, "" )}.jpg`,
+    );
+    return decoded && `file://${decoded}`;
   }
 
   static async resizeImageForUpload( pathOrUri: string ): Promise<string> {
