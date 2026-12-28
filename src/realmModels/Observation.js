@@ -165,6 +165,8 @@ class Observation extends Realm.Object {
         id: true,
       },
     },
+    // suggestions ignore a captive organism's location by default
+    captive: true,
     reviewed_by: true,
     comments: {
       uuid: true,

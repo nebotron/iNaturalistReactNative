@@ -13,6 +13,8 @@ jest.mock( "components/Suggestions/Suggestions", ( ) => ( {
     mockRenders.push( {
       photoUris: props.photoUris,
       selectedPhotoUri: props.selectedPhotoUri,
+      shouldUseEvidenceLocation: props.shouldUseEvidenceLocation,
+      toggleLocation: props.toggleLocation,
     } );
     return null;
   },
@@ -104,5 +106,48 @@ describe( "SuggestionsContainer when the selected photo is edited", ( ) => {
     const { photoUris, selectedPhotoUri } = mockRenders[mockRenders.length - 1];
     expect( selectedPhotoUri ).toMatch( /a-brighter\.jpg$/ );
     expect( photoUris[0] ).toEqual( selectedPhotoUri );
+  } );
+} );
+
+describe( "SuggestionsContainer with a captive organism", ( ) => {
+  const lastRender = ( ) => mockRenders[mockRenders.length - 1];
+  const flushParams = ( ) => act( async ( ) => {
+    mockPendingParams.splice( 0 ).forEach( resolve => resolve( ) );
+  } );
+  const renderWith = attrs => {
+    const observation = {
+      ...makeObservation( "obs-captive" ), latitude: 1, longitude: 2, ...attrs,
+    };
+    useStore.setState( {
+      observations: [observation],
+      currentObservation: observation,
+      currentObservationIndex: 0,
+    } );
+    renderComponent( <SuggestionsScreen /> );
+  };
+
+  beforeEach( ( ) => { mockPendingParams.length = 0; } );
+
+  it.each( [
+    [{ captive_flag: false }, true],
+    [{ captive_flag: true }, false],
+    [{ captive_flag: null, captive: true }, false],
+  ] )( "with %j, uses location: %s", ( attrs, expected ) => {
+    renderWith( attrs );
+    expect( lastRender( ).shouldUseEvidenceLocation ).toBe( expected );
+  } );
+
+  it( "lets the user turn location on", async ( ) => {
+    renderWith( { captive_flag: true } );
+    act( ( ) => { lastRender( ).toggleLocation( { showLocation: true } ); } );
+    await flushParams( );
+    expect( lastRender( ).shouldUseEvidenceLocation ).toBe( true );
+  } );
+
+  it( "stops using location when the organism is marked captive", async ( ) => {
+    renderWith( { captive_flag: false } );
+    act( ( ) => { useStore.getState( ).updateObservationKeys( { captive_flag: true } ); } );
+    await flushParams( );
+    expect( lastRender( ).shouldUseEvidenceLocation ).toBe( false );
   } );
 } );

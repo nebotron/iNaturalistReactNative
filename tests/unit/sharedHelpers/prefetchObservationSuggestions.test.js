@@ -110,6 +110,25 @@ describe( "prefetchObservationSuggestions", ( ) => {
     expect( scoreImage ).toHaveBeenCalledTimes( 1 );
   } );
 
+  it( "sends the location unless the organism is captive", async ( ) => {
+    scoreImage.mockResolvedValue( response );
+    const location = { latitude: 1, longitude: 2 };
+
+    await prefetchObservationSuggestions(
+      queryClient,
+      { ...makeObservation( ), ...location },
+      realm,
+    );
+    await prefetchObservationSuggestions(
+      queryClient,
+      { ...makeObservation( ), ...location, captive_flag: true },
+      realm,
+    );
+
+    expect( scoreImage.mock.calls[0][0] ).toMatchObject( { lat: 1, lng: 2 } );
+    expect( scoreImage.mock.calls[1][0] ).not.toHaveProperty( "lat" );
+  } );
+
   it( "restarts only the requests that failed for good", async ( ) => {
     const failed = makeObservation( );
     const succeeded = makeObservation( );

@@ -122,6 +122,8 @@ const useInfiniteExploreScroll = (
         // latitude/longitude are often absent); the Identify auto-CV reads it to
         // score with location, matching the Suggest ID screen.
         geojson: true,
+        // Suggestions ignore a captive organism's location by default
+        captive: true,
         // login is needed so ObsListItem can tell whether an observation belongs
         // to the current user (geoprivacy/obscured handling differs in that case)
         user: {

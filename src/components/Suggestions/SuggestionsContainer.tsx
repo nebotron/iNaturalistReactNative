@@ -22,6 +22,7 @@ import ObservationPhoto from "realmModels/ObservationPhoto";
 import Photo from "realmModels/Photo";
 import type { RealmPhoto } from "realmModels/types";
 import { subscribeAnimalCropLog } from "sharedHelpers/animalCropLog";
+import { isCaptive, usesLocationByDefault } from "sharedHelpers/captive";
 import { log } from "sharedHelpers/logger";
 import { cropSignature, onlineSuggestionsQueryKey } from "sharedHelpers/suggestionsQueryKey";
 import {
@@ -230,14 +231,15 @@ const SuggestionsContainer = ( ) => {
   );
 
   const evidenceHasLocation = !!currentObservation?.latitude;
+  const useLocationByDefault = usesLocationByDefault( currentObservation );
 
   const [state, dispatch] = useReducer( reducer, {
     ...initialState,
     observationUuid: currentObservation?.uuid,
     selectedPhotoUri: photoUris[0],
-    shouldUseEvidenceLocation: evidenceHasLocation,
+    shouldUseEvidenceLocation: useLocationByDefault,
     // set up front so cached online suggestions can be read on first render
-    queryKey: getQueryKey( photoUris[0], evidenceHasLocation ),
+    queryKey: getQueryKey( photoUris[0], useLocationByDefault ),
   } );
   const [preferOfflineModel, setPreferOfflineModel] = useState( false );
 
@@ -257,7 +259,7 @@ const SuggestionsContainer = ( ) => {
       observationUuid: currentObservation.uuid,
       selectedPhotoUri: photoUris[0],
       scoreImageParams: null,
-      shouldUseEvidenceLocation: evidenceHasLocation,
+      shouldUseEvidenceLocation: useLocationByDefault,
     } );
   }
 
@@ -509,6 +511,24 @@ const SuggestionsContainer = ( ) => {
     createUploadParams,
     selectedPhotoUri,
     preferOfflineModel,
+  ] );
+
+  // The user can go on to ObsEdit, mark the organism captive or wild, and come
+  // back to this screen, which goes back to that status's default
+  const captive = isCaptive( currentObservation );
+  const captiveRef = useRef( { uuid: currentObservation?.uuid, captive } );
+  useEffect( ( ) => {
+    const previous = captiveRef.current;
+    captiveRef.current = { uuid: currentObservation?.uuid, captive };
+    if ( previous.uuid !== currentObservation?.uuid || previous.captive === captive ) return;
+    if ( useLocationByDefault === shouldUseEvidenceLocation ) return;
+    toggleLocation( { showLocation: useLocationByDefault } );
+  }, [
+    captive,
+    currentObservation?.uuid,
+    shouldUseEvidenceLocation,
+    toggleLocation,
+    useLocationByDefault,
   ] );
 
   const toggleSuggestionsModel = useCallback( ( nextUseOfflineModel: boolean ) => {
