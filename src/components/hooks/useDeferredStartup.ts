@@ -26,7 +26,6 @@ import { maintainBrightnessLog } from "sharedHelpers/brightnessLog";
 import getCacheContents from "sharedHelpers/cacheContents";
 import {
   clearComputerVisionPhotos,
-  clearExpiredCropSources,
   clearExpiredDeviceThumbnails,
   clearExpiredMediaCaches,
   clearExpiredTempFiles,
@@ -37,7 +36,7 @@ import {
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,
   clearVideoLibrary,
-  trimRemoteImageCache,
+  evictCaches,
 } from "sharedHelpers/clearCaches";
 import { formatApiDatetime } from "sharedHelpers/dateAndTime";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
@@ -165,12 +164,10 @@ const useDeferredStartup = ( ) => {
     const id6 = deferTask( "clearComputerVisionPhotos", clearComputerVisionPhotos );
     const id7 = deferTask( "clearSyncedMediaForUpload", () => clearSyncedMediaForUpload( realm ) );
     const id8 = deferTask( "clearRollbackPhotos", clearRollbackPhotos );
-    const id11 = deferTask( "clearExpiredCropSources", clearExpiredCropSources );
     const id13 = deferTask( "clearExpiredDeviceThumbnails", clearExpiredDeviceThumbnails );
     const id15 = deferTask( "clearExpiredTempFiles", clearExpiredTempFiles );
     const id16 = deferTask( "clearVideoLibrary", clearVideoLibrary );
     const id17 = deferTask( "clearExpiredMediaCaches", clearExpiredMediaCaches );
-    const id18 = deferTask( "trimRemoteImageCache", trimRemoteImageCache );
     const idOffline = deferTask( "clearRetiredOfflineExplore", clearRetiredOfflineExplore );
     const idSounds = deferTask( "clearRetiredSoundCopies", clearRetiredSoundCopies );
     const idClips = deferTask( "expireOldAudioIdClips", async ( ) => {
@@ -243,7 +240,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id8 );
       cancelIdleCallback( id9 );
       cancelIdleCallback( id10 );
-      cancelIdleCallback( id11 );
       cancelIdleCallback( id12 );
       cancelIdleCallback( id13 );
       cancelIdleCallback( idRemoved );
@@ -251,7 +247,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id15 );
       cancelIdleCallback( id16 );
       cancelIdleCallback( id17 );
-      cancelIdleCallback( id18 );
       cancelIdleCallback( idOffline );
       cancelIdleCallback( idSounds );
       cancelIdleCallback( idClips );
@@ -262,10 +257,11 @@ const useDeferredStartup = ( ) => {
     };
   }, [i18n, opened, realm] );
 
-  // Crop sources expire after an hour, which a session can outlast.
+  // Caches are evicted on leaving the app, not during startup. The ones still
+  // cleared above rely on nothing using their files yet.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
-      if ( state === "background" ) clearExpiredCropSources( );
+      if ( state === "background" ) evictCaches( );
     } );
     return ( ) => subscription.remove( );
   }, [] );
