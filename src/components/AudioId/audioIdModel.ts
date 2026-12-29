@@ -1,3 +1,4 @@
+import type { CaptiveObservation } from "sharedHelpers/captive";
 import { isCaptive } from "sharedHelpers/captive";
 import type { UserLocation } from "sharedHelpers/fetchCoarseUserLocation";
 import fetchCoarseUserLocation from "sharedHelpers/fetchCoarseUserLocation";
@@ -127,9 +128,7 @@ export const speciesOutput = ( sp: AudioIdSpecies ) => (
 // from its wild range, and today for an unknown time. A new
 // local observation has only observed_on_string until it's uploaded, and
 // without it the geomodel would use this week rather than the sound's.
-export interface SoundObservation {
-  captive?: boolean | null;
-  captive_flag?: boolean | null;
+export interface SoundObservation extends CaptiveObservation {
   latitude?: number | null;
   longitude?: number | null;
   time_observed_at?: string | null;

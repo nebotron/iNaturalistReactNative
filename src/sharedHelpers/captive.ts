@@ -1,4 +1,4 @@
-interface CaptiveObservation {
+export interface CaptiveObservation {
   captive?: boolean | null;
   captive_flag?: boolean | null;
   latitude?: number | null;

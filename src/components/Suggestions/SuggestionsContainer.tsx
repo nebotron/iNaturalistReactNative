@@ -231,15 +231,15 @@ const SuggestionsContainer = ( ) => {
   );
 
   const evidenceHasLocation = !!currentObservation?.latitude;
-  const useLocationByDefault = usesLocationByDefault( currentObservation );
+  const locationOnByDefault = usesLocationByDefault( currentObservation );
 
   const [state, dispatch] = useReducer( reducer, {
     ...initialState,
     observationUuid: currentObservation?.uuid,
     selectedPhotoUri: photoUris[0],
-    shouldUseEvidenceLocation: useLocationByDefault,
+    shouldUseEvidenceLocation: locationOnByDefault,
     // set up front so cached online suggestions can be read on first render
-    queryKey: getQueryKey( photoUris[0], useLocationByDefault ),
+    queryKey: getQueryKey( photoUris[0], locationOnByDefault ),
   } );
   const [preferOfflineModel, setPreferOfflineModel] = useState( false );
 
@@ -259,7 +259,7 @@ const SuggestionsContainer = ( ) => {
       observationUuid: currentObservation.uuid,
       selectedPhotoUri: photoUris[0],
       scoreImageParams: null,
-      shouldUseEvidenceLocation: useLocationByDefault,
+      shouldUseEvidenceLocation: locationOnByDefault,
     } );
   }
 
@@ -521,14 +521,14 @@ const SuggestionsContainer = ( ) => {
     const previous = captiveRef.current;
     captiveRef.current = { uuid: currentObservation?.uuid, captive };
     if ( previous.uuid !== currentObservation?.uuid || previous.captive === captive ) return;
-    if ( useLocationByDefault === shouldUseEvidenceLocation ) return;
-    toggleLocation( { showLocation: useLocationByDefault } );
+    if ( locationOnByDefault === shouldUseEvidenceLocation ) return;
+    toggleLocation( { showLocation: locationOnByDefault } );
   }, [
     captive,
     currentObservation?.uuid,
     shouldUseEvidenceLocation,
     toggleLocation,
-    useLocationByDefault,
+    locationOnByDefault,
   ] );
 
   const toggleSuggestionsModel = useCallback( ( nextUseOfflineModel: boolean ) => {
