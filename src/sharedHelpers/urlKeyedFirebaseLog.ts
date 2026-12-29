@@ -99,7 +99,7 @@ export const createUrlKeyedFirebaseLog = <T>(
   // duplicate, and writing one child never downloads the (ever-growing) log to
   // merge — that read-before-write was the biggest source of Firebase download
   // traffic. Marks the entry synced once Firebase has it; one that fails is
-  // retried by maintain( ) on a later launch.
+  // retried by maintain( ) later (maintainFirebaseLogs).
   const putToFirebase = ( url: string, entry: LocalEntry<T> ) => {
     queueFirebaseWrite( firebasePath, fbKey( url ), toFirebaseEntry( url, entry.v ), {
       persist: false,
