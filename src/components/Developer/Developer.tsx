@@ -228,11 +228,6 @@ const DebugTools = () => {
       {__DEV__ && (
         <>
           <Button
-            onPress={() => navigation.navigate( "SuggestionsHarness" )}
-            text="SUGGESTIONS HARNESS"
-            className="mb-5"
-          />
-          <Button
             onPress={() => navigation.navigate( "UILibrary" )}
             text="UI LIBRARY"
             className="mb-5"
