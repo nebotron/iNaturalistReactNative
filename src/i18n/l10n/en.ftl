@@ -2900,18 +2900,6 @@ Route-stop-count =
         [one] { $count } stop
        *[other] { $count } stops
     }
-# How two taxa are related: the smallest main group they share is a class
-Same-class = Same class
-# How two taxa are related: the smallest main group they share is a family
-Same-family = Same family
-# How two taxa are related: the smallest main group they share is a genus
-Same-genus = Same genus
-# How two taxa are related: the smallest main group they share is a kingdom
-Same-kingdom = Same kingdom
-# How two taxa are related: the smallest main group they share is a order
-Same-order = Same order
-# How two taxa are related: the smallest main group they share is a phylum
-Same-phylum = Same phylum
 # Label for the satellite map type
 Satellite--map-type = Satellite
 # Label for a button that persists something
@@ -3354,9 +3342,6 @@ Tap-to-try-loading-again = Tap to try loading again
 Taxa = Taxa
 # Section header in Explore advanced search for the taxon filter
 TAXON = TAXON
-# How two taxa are related, e.g. Red-tailed Hawk and Cooper's Hawk: Same family.
-# The relationship is one of the Same-genus, Same-family, ... strings
-Taxon-and-taxon-relationship = { $taxon1 } and { $taxon2 }: { $relationship }
 # Settings screen
 TAXON-NAMES-DISPLAY = TAXON NAMES DISPLAY
 # Sort option: species in taxonomic order, i.e. sorted by their full scientific classification

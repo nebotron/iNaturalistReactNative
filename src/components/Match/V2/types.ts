@@ -7,7 +7,6 @@ import type {
   ApiTaxon,
 } from "api/types";
 import type { RealmPhoto, RealmTaxon } from "realmModels/types";
-import type { SharedRank } from "sharedHelpers/taxonRelationship";
 
 // The four layouts in the design
 export type MatchKind = "species" | "higherRank" | "noId" | "userSelected";
@@ -84,10 +83,6 @@ export interface MatchV2Data {
   // Look-alikes of the taxon the screen is about, for Often mistaken for
   // (MOB-2028). Null when the response had no results
   similarSpecies: Loadable<ApiSimilarSpecies[] | null>;
-  // By id, the finest rank each look-alike shares with the taxon the screen is about, for
-  // those where it's known. Worked out mostly on the device, so it has no status, and
-  // missing ranks don't count as failing
-  sharedRanks: Map<number, SharedRank>;
   // How many observations of the taxon there are in each month, January first,
   // for When it's seen (MOB-2027). Null when the response had no results
   monthCounts: Loadable<number[] | null>;

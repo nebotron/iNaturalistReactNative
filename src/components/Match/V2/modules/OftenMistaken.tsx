@@ -18,7 +18,7 @@ const ItemSeparator = ( ) => <View style={{ width: CARD_GAP }} />;
 const OftenMistaken = ( ) => {
   const { t } = useTranslation( );
   const { data, actions } = useMatchV2( );
-  const { similarSpecies, sharedRanks } = data;
+  const { similarSpecies } = data;
 
   const openTaxonDetails = useCallback( ( id: number ) => {
     // TODO(MOB-2097): log match_action "open_lookalike" here with the card's
@@ -30,9 +30,8 @@ const OftenMistaken = ( ) => {
     <SimilarSpeciesCard
       similarSpecies={item}
       onPress={openTaxonDetails}
-      sharedRank={sharedRanks.get( item.taxon.id )}
     />
-  ), [openTaxonDetails, sharedRanks] );
+  ), [openTaxonDetails] );
 
   const isLoading = similarSpecies.status === "loading";
   const results = similarSpecies.data ?? [];
