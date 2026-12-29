@@ -3,7 +3,7 @@ import {
   act, screen, userEvent, waitFor,
 } from "@testing-library/react-native";
 import {
-  IDENTIFIERS_TAB, LIFELIST_TAB, OBSERVERS_TAB, SPECIES_TAB,
+  IDENTIFIERS_TAB, LIFELIST_TAB, OBSERVATIONS_TAB, OBSERVERS_TAB, SPECIES_TAB,
 } from "appConstants/tabs";
 import ExploreResults from "components/Explore/screens/ExploreResults";
 import initI18next from "i18n/initI18next";
@@ -66,6 +66,12 @@ const mockUseInfiniteExploreScroll = jest.fn( );
 jest.mock( "components/Explore/hooks/useInfiniteExploreScroll", ( ) => ( {
   __esModule: true,
   default: args => mockUseInfiniteExploreScroll( args ),
+} ) );
+
+let mockPressTab;
+jest.mock( "sharedHooks/useActiveTabPress", ( ) => ( {
+  __esModule: true,
+  default: onPress => { mockPressTab = onPress; },
 } ) );
 
 const mockUseSpeciesCount = jest.fn( );
@@ -718,5 +724,33 @@ describe( "ExploreResults view picker", ( ) => {
       type: EXPLORE_ACTION.SET_ACTIVE_TAB,
       tab: LIFELIST_TAB,
     } );
+  } );
+} );
+
+describe( "ExploreResults when the Explore tab is pressed again", ( ) => {
+  const pressTabOn = activeTab => {
+    const handlePullToRefresh = jest.fn( );
+    mockUseInfiniteExploreScroll.mockReturnValue( {
+      fetchNextPage: jest.fn( ),
+      isFetchingNextPage: false,
+      handlePullToRefresh,
+      observations: [],
+      totalResults: 0,
+    } );
+    useExplore.mockReturnValue( {
+      state: { ...mockState( { placeMode: EXPLORE_PLACE_MODE.WORLDWIDE } ), activeTab },
+      dispatch: mockDispatch,
+    } );
+    renderComponent( <ExploreResults /> );
+    act( ( ) => mockPressTab( ) );
+    return handlePullToRefresh;
+  };
+
+  it( "reloads the observations", ( ) => {
+    expect( pressTabOn( OBSERVATIONS_TAB ) ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  it( "leaves the observations alone in another view", ( ) => {
+    expect( pressTabOn( SPECIES_TAB ) ).not.toHaveBeenCalled( );
   } );
 } );

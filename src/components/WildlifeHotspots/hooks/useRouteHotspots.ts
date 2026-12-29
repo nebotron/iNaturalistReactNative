@@ -605,7 +605,9 @@ export function useRouteHotspots(
   stops: RoutePoint[] | null,
   filterParams: Record<string, unknown>,
 ) {
-  const { data, isLoading, error } = useAuthenticatedQuery(
+  const {
+    data, isLoading, error, refetch,
+  } = useAuthenticatedQuery(
     ["routeHotspots", stops, filterParams],
     async ( { signal } ) => {
       const progress: { step: SearchStep } = { step: "route" };
@@ -637,6 +639,7 @@ export function useRouteHotspots(
     routeCoords: data?.routeCoords ?? [],
     routeDurationSec: data?.routeDurationSec ?? null,
     loading: isLoading,
+    refetch,
     error: error
       ? error.message || i18n.t( "Failed-to-load-hotspot-data" )
       : null,

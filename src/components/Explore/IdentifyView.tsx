@@ -49,6 +49,7 @@ import {
   useCurrentUser,
   useTranslation,
 } from "sharedHooks";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import {
   EXPOSURE_STOPS_MAX,
   EXPOSURE_STOPS_MIN,
@@ -134,6 +135,7 @@ const IdentifyView = ( {
   const params = useMemo( ( ) => ( usesBigPages
     ? { ...queryParams, per_page: MAX_PER_PAGE }
     : queryParams ), [usesBigPages, queryParams] );
+  const [reloadCount, setReloadCount] = useState( 0 );
 
   const {
     observations: loadedObservations,
@@ -148,7 +150,17 @@ const IdentifyView = ( {
     // Observations to identify go stale quickly, as other people identify
     // them, so cached ones are never shown
     noCache: true,
+    reloadCount,
   } );
+
+  // Pressing the Explore tab again starts over with the latest observations.
+  // Offline that would only lose the ones already loaded, and the first page
+  // is already on its way while the search is pending.
+  const reload = useCallback( ( ) => {
+    if ( isConnected === false || status === "pending" ) return;
+    setReloadCount( count => count + 1 );
+  }, [isConnected, status] );
+  useActiveTabPress( reload );
 
   // Wait for enough results that the nearest subjects can come first. Not for faves,
   // which are found by scanning others' observations and could take far too long to add up.
@@ -156,7 +168,7 @@ const IdentifyView = ( {
     && hasNextPage
     && queryParams.faved_by == null
     && loadedObservations.length < SUBJECT_DISTANCE_SORT_LIMIT;
-  const queryKey = JSON.stringify( queryParams );
+  const queryKey = JSON.stringify( [queryParams, reloadCount] );
   const observations = useIdentifyOrder( {
     holding,
     loaded: loadedObservations,
@@ -174,8 +186,9 @@ const IdentifyView = ( {
   }, [handleUpdateCount, totalResults] );
 
   // Reset to the first observation whenever the filter (and thus the query)
-  // changes. queryParams is a fresh object each parent render, so key the reset
-  // on its serialized content rather than its identity.
+  // changes or the search is reloaded. queryParams is a fresh object each
+  // parent render, so key the reset on its serialized content rather than its
+  // identity.
   useEffect( ( ) => {
     setCurrentIndex( 0 );
   }, [queryKey] );

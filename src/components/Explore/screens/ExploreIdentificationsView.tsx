@@ -28,13 +28,17 @@ import React, {
 } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import Photo from "realmModels/Photo";
+import { log } from "sharedHelpers/logger";
 import { accessibleTaxonName } from "sharedHelpers/taxon";
 import {
   useAuthenticatedInfiniteQuery,
   useCurrentUser,
   useTranslation,
 } from "sharedHooks";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import colors from "styles/tailwindColors";
+
+const logger = log.extend( "ExploreIdentificationsView" );
 
 const PAGE_SIZE = 20;
 
@@ -201,6 +205,7 @@ const ExploreIdentificationsView = ( {
     data,
     isLoading,
     fetchNextPage,
+    refreshFirstPage,
   } = useAuthenticatedInfiniteQuery(
     ["exploreV2Identifications", JSON.stringify( idParams )],
     ( { pageParam }: { pageParam?: number }, optsWithAuth: object ) => searchIdentifications(
@@ -217,6 +222,18 @@ const ExploreIdentificationsView = ( {
       ),
     },
   );
+
+  // The identifications shown stay while the new ones load, and if they can't
+  // be fetched
+  const handleTabPress = useCallback( async ( ) => {
+    if ( !enabled ) return;
+    try {
+      await refreshFirstPage( );
+    } catch ( error ) {
+      logger.warn( "Refresh failed, keeping the identifications shown", error );
+    }
+  }, [enabled, refreshFirstPage] );
+  useActiveTabPress( handleTabPress );
 
   const identifications = useMemo(
     ( ) => flatten(
