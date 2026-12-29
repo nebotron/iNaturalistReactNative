@@ -9,11 +9,17 @@ import { State } from "react-native-gesture-handler";
 import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import { Images } from "react-native-nitro-image";
 import Photo from "realmModels/Photo";
+import { prepareObservationPhotoForCrop } from "sharedHelpers/observationPhotoCropPreload";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import useStore from "stores/useStore";
 import factory from "tests/factory";
 import { renderComponent } from "tests/helpers/render";
 import setStoreStateFeatureFlags from "tests/helpers/setStoreStateFeatureFlags";
+
+jest.mock( "sharedHelpers/observationPhotoCropPreload", ( ) => ( {
+  discardPreparedObservationPhotos: jest.fn( ),
+  prepareObservationPhotoForCrop: jest.fn( ),
+} ) );
 
 const initialStoreState = useStore.getState( );
 
@@ -92,6 +98,13 @@ describe( "EvidenceList", ( ) => {
       await actor.press( screen.getByTestId( `EvidenceList.${localPhotoUri}` ) );
       await screen.findByLabelText( "Delete photo" );
     };
+
+    it( "should prepare the photo for the crop editor as it's opened", async ( ) => {
+      await openLocalPhoto( userEvent.setup( ) );
+      expect( prepareObservationPhotoForCrop ).toHaveBeenCalledWith(
+        expect.objectContaining( { uuid: observationWithLocalPhoto.observationPhotos[0].uuid } ),
+      );
+    } );
 
     it( "should not be offered when photo editing is off", async ( ) => {
       setStoreStateFeatureFlags( { [FeatureFlag.PhotoEditingEnabled]: false } );

@@ -4,6 +4,10 @@ import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEdit
 import React from "react";
 import { copyLibraryOriginal } from "sharedHelpers/findLibraryOriginal";
 import { preloadCache } from "sharedHelpers/imageCropPreload";
+import {
+  discardPreparedObservationPhotos,
+  prepareObservationPhotoForCrop,
+} from "sharedHelpers/observationPhotoCropPreload";
 import prepareCropSource from "sharedHelpers/prepareCropSource";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
@@ -90,6 +94,41 @@ describe( "ImageCropEditor editing an observation's photo", ( ) => {
     } );
     renderEditor( );
     expect( await screen.findByText( `file://${ORIGINAL_PATH}` ) ).toBeVisible( );
+  } );
+
+  describe( "prepared when the photo was opened", ( ) => {
+    const obsPhoto = {
+      uuid: "photo-1",
+      originalDevicePhotoUri: "ph://ASSET-1",
+      photo: { localFilePath: "photoUploads/upload.jpg" },
+    };
+    const prepare = async ( ) => {
+      preloadCache.clear( );
+      prepareObservationPhotoForCrop( obsPhoto );
+      await waitFor( ( ) => expect( preloadCache.size ).toBe( 1 ) );
+      return [...preloadCache.keys( )][0];
+    };
+
+    afterEach( ( ) => discardPreparedObservationPhotos( ) );
+
+    it( "isn't loaded again", async ( ) => {
+      const imageUri = await prepare( );
+      renderEditor( { imageUri } );
+      expect( await screen.findByText( `file://${ORIGINAL_PATH}` ) ).toBeVisible( );
+      expect( prepareCropSource ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "is loaded again if the photo was edited since", async ( ) => {
+      const imageUri = await prepare( );
+      useStore.setState( {
+        currentObservation: {
+          observationPhotos: [{ ...obsPhoto, originalDevicePhotoUri: "ph://ASSET-2" }],
+        },
+      } );
+      copyLibraryOriginal.mockResolvedValue( "/inatCropSources/edited.heic" );
+      renderEditor( { imageUri } );
+      expect( await screen.findByText( "file:///inatCropSources/edited.heic" ) ).toBeVisible( );
+    } );
   } );
 
   it( "leaves a crop for computer vision on the observation's copy", async ( ) => {
