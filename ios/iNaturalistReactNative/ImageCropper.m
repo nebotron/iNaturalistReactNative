@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include "onnxruntime_c_api.h"
 #import "GifClip.h"
+#import "NetworkStats.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
 #else
@@ -2740,6 +2741,24 @@ RCT_EXPORT_METHOD( diskWrites
   } );
 }
 
+// What the app has downloaded and uploaded since this was first called, by kind
+// of request, and what became of photos downloaded ahead (faster-image's
+// FasterImagePrefetchUse), for perf_net (networkStats.ts)
+RCT_EXPORT_METHOD( networkTotals
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  NSMutableDictionary *result = [NSMutableDictionary new];
+  result[@"kinds"] = [[INatNetworkStats shared] totals];
+  Class prefetchUse = NSClassFromString( @"FasterImagePrefetchUse" );
+  SEL statsSelector = NSSelectorFromString( @"stats" );
+  if ( [prefetchUse respondsToSelector:statsSelector] ) {
+    NSDictionary *( *stats )( id, SEL ) = (void *)[prefetchUse methodForSelector:statsSelector];
+    result[@"prefetch"] = stats( prefetchUse, statsSelector );
+  }
+  resolve( result );
+}
+
 // Just the library counters, for memoryWatermark.ts to sample with the
 // footprint and say what changed when the footprint jumps
 RCT_EXPORT_METHOD( memoryCounters
@@ -4173,7 +4192,7 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
     if ( source ) CFRelease( source );
     return;
   }
-  [[[NSURLSession sharedSession] dataTaskWithURL:url
+  NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url
                                completionHandler:^( NSData *data, NSURLResponse *response,
                                                     NSError *error ) {
     CGImageSourceRef source = data && !error
@@ -4181,7 +4200,9 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
       : NULL;
     done( source );
     if ( source ) CFRelease( source );
-  }] resume];
+  }];
+  task.delegate = [INatNetworkTaskDelegate shared];
+  [task resume];
 }
 
 - (void)loadSourceForKey:(NSString *)key uri:(NSString *)uri maxPixel:(CGFloat)maxPixel

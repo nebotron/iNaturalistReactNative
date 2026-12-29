@@ -718,6 +718,14 @@ RCT_EXPORT_METHOD( normalizeSound:( NSString * )uri
         done( nil, error );
         return;
       }
+      // Counted by NetworkStats.h
+      [[NSNotificationCenter defaultCenter] postNotificationName:@"INatNetworkTaskFinished"
+        object:nil
+        userInfo:@{
+          @"source": @"native",
+          @"url": url,
+          @"bytes": @( [fm attributesOfItemAtPath:location.path error:nil].fileSize ),
+        }];
       // The download is deleted when this returns, and AVAudioFile reads by extension
       NSString *ext = url.pathExtension.length > 0 ? url.pathExtension : @"m4a";
       NSURL *local = [NSURL fileURLWithPath:[NSTemporaryDirectory( )

@@ -328,6 +328,12 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
   --top 30 --svg out.svg --fetch-symbols` adds them up, names the frames from
   the build's `symbols-<build>` artifact and draws a flame graph.
+- **What the app downloads and uploads**: `perf_net` lines
+  (`sharedHelpers/networkStats.ts`, counted natively in
+  `ios/iNaturalistReactNative/NetworkStats.h`) total requests and MB by source,
+  host and photo size or API resource, about every 10 minutes and on
+  backgrounding, with how many photos downloaded ahead were ever shown
+  (`python3 scripts/app_log.py --grep perf_net`).
 - **UI responsiveness markers**, written by `sharedHelpers/uiDelayTracker.ts`
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and

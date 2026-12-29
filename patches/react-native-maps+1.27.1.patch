@@ -373,10 +373,26 @@ index e450f98..4304cd4 100644
  
  @property NSInteger maximumNativeZ;
 diff --git a/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTileCachedOverlay.m b/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTileCachedOverlay.m
-index 63d305c..9a27d5e 100644
+index 63d305c..e204142 100644
 --- a/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTileCachedOverlay.m
 +++ b/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTileCachedOverlay.m
-@@ -98,7 +98,15 @@
+@@ -7,6 +7,15 @@
+ 
+ #import "AIRMapUrlTileCachedOverlay.h"
+ 
++// Counted by the app (NetworkStats.h)
++static void AIRMapUrlTileDownloaded(NSURLResponse *response, NSData *data)
++{
++    if (!response.URL) return;
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"INatNetworkTaskFinished"
++                                                        object:nil
++                                                      userInfo:@{@"source": @"mapTiles", @"url": response.URL, @"bytes": @(data.length)}];
++}
++
+ @interface AIRMapUrlTileCachedOverlay ()
+ 
+ @end
+@@ -98,7 +107,15 @@
  - (void)getTileImage:(MKTileOverlayPath)path result:(void (^)(NSData *, NSError *))result
  {
      NSData *image;
@@ -393,7 +409,7 @@ index 63d305c..9a27d5e 100644
      NSURL *tileCacheFilePath = [NSURL URLWithString:[NSString stringWithFormat:@"%d", (int)path.y] relativeToURL:tileCacheFileDirectory];
  
      if (self.tileCachePath) {
-@@ -137,6 +145,7 @@
+@@ -137,6 +154,7 @@
          }
  
          NSData *tile = [NSData dataWithContentsOfFile:[tileCacheFilePath path]];
@@ -401,7 +417,7 @@ index 63d305c..9a27d5e 100644
          NSLog(@"tileCache HIT for %d_%d_%d", (int)path.z, (int)path.x, (int)path.y);
          NSLog(@"tileCache HIT, with max age set at %d", self.tileCacheMaxAge);
          return tile;
-@@ -150,10 +159,19 @@
+@@ -150,10 +168,20 @@
  {
      if (!_urlSession) [self createURLSession];
  
@@ -412,6 +428,7 @@ index 63d305c..9a27d5e 100644
                              NSURLResponse *response,
                              NSError *error) {
 +            AIRMapUrlTileCount(AIRMapUrlTileCountNetworkFetchesInFlight, -1);
++            AIRMapUrlTileDownloaded(response, data);
 +            // An error page isn't a tile, and mustn't be cached as one
 +            if ([response isKindOfClass:[NSHTTPURLResponse class]]
 +                && ((NSHTTPURLResponse *)response).statusCode != 200) {
@@ -421,7 +438,7 @@ index 63d305c..9a27d5e 100644
              result(data, error);
          }] resume];
  }
-@@ -201,11 +219,16 @@
+@@ -201,11 +229,17 @@
              if ([self doesFileNeedRefresh:path fromFilePath:tileCacheFilePath withMaxAge:self.tileCacheMaxAge]) {
                  if (!_urlSession) [self createURLSession];
  
@@ -433,6 +450,7 @@ index 63d305c..9a27d5e 100644
                                          NSError *error) {
 -                    if (!error) {
 +                    AIRMapUrlTileCount(AIRMapUrlTileCountRefreshesInFlight, -1);
++                    AIRMapUrlTileDownloaded(response, data);
 +                    BOOL isOK = ![response isKindOfClass:[NSHTTPURLResponse class]]
 +                        || ((NSHTTPURLResponse *)response).statusCode == 200;
 +                    if (!error && isOK && data.length > 0) {
