@@ -32,6 +32,13 @@ jest.mock( "@react-navigation/native", ( ) => ( {
   useNavigation: ( ) => ( { push: jest.fn( ) } ),
 } ) );
 
+const mockRefetch = jest.fn( );
+let mockPressTab: ( ) => void;
+jest.mock( "sharedHooks/useActiveTabPress", ( ) => ( {
+  __esModule: true,
+  default: ( onPress: ( ) => void ) => { mockPressTab = onPress; },
+} ) );
+
 jest.mock( "components/WildlifeHotspots/hooks/useRouteHotspots", ( ) => ( {
   ...jest.requireActual( "components/WildlifeHotspots/hooks/useRouteHotspots" ),
   fetchOSRMRoute: jest.fn( ),
@@ -41,6 +48,7 @@ jest.mock( "components/WildlifeHotspots/hooks/useRouteHotspots", ( ) => ( {
     routeDurationSec: 600,
     loading: false,
     error: null,
+    refetch: mockRefetch,
   } ),
 } ) );
 
@@ -133,5 +141,21 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       answerFirst( { coords: routeThrough( mockHotspots[0] ), durationSec: 900 } );
     } );
     expect( drawnHotspotRoute( ) ).toBeNull( );
+  } );
+
+  it( "searches again from the first hotspot when the Explore tab is pressed", async ( ) => {
+    mockFetchRoute.mockImplementation( ( ) => Promise.resolve( {
+      coords: routeThrough( mockHotspots[0] ), durationSec: 900,
+    } ) );
+    renderComponent( <WildlifeHotspotsScreen /> );
+    await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+    pressCard( 22 );
+    await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 2 ) );
+
+    await act( async ( ) => mockPressTab( ) );
+
+    expect( mockRefetch ).toHaveBeenCalledTimes( 1 );
+    expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 );
+    expect( mockFetchRoute.mock.lastCall ).toEqual( mockFetchRoute.mock.calls[0] );
   } );
 } );

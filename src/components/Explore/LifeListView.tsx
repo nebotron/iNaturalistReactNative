@@ -6,10 +6,11 @@ import { LiferGridItem } from "components/LifeList/LiferGridItem";
 import { ActivityIndicator } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import React, {
-  useEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import afterNextDraw from "sharedHelpers/afterNextDraw";
 import { useAuthenticatedQuery, useGridLayout, useTranslation } from "sharedHooks";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import type { LifeListSort } from "stores/createLayoutSlice";
 
 import { lifeListCacheKey, readCachedLifeList, syncLifeList } from "./lifeListCache";
@@ -98,7 +99,7 @@ const LifeListView = ( {
     return ( ) => { activeKeyRef.current = ""; };
   }, [cacheKey] );
 
-  const { data, isFetching } = useAuthenticatedQuery(
+  const { data, isFetching, refetch } = useAuthenticatedQuery(
     [QUERY_KEY, cacheKey],
     optsWithAuth => syncLifeList( queryParams, optsWithAuth, {
       onProgress: lifers => {
@@ -113,6 +114,13 @@ const LifeListView = ( {
       cacheFirst: false,
     },
   );
+
+  const canSync = !!canFetch && !!savedLifers;
+  const handleTabPress = useCallback( ( ) => {
+    // A sync already running carries on
+    if ( canSync ) refetch( { cancelRefetch: false } );
+  }, [canSync, refetch] );
+  useActiveTabPress( handleTabPress );
 
   useEffect( ( ) => {
     if ( savedLifers ) return ( ) => undefined;

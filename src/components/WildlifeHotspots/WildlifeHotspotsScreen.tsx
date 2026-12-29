@@ -42,6 +42,7 @@ import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
 import { getLatestTrackedLocation } from "sharedHelpers/locationHistoryTracker";
 import { log } from "sharedHelpers/logger";
 import { useTranslation } from "sharedHooks";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import type { HotspotStop } from "stores/createLayoutSlice";
 import useStore, { zustandStorage } from "stores/useStore";
 import colors from "styles/tailwindColors";
@@ -422,7 +423,7 @@ const WildlifeHotspotsScreen = ( {
 
   const routeReady = confirmedStopPoints.length === stops.length && stops.length >= 2;
   const {
-    hotspots, routeCoords, routeDurationSec, loading, error,
+    hotspots, routeCoords, routeDurationSec, loading, error, refetch,
   } = useRouteHotspots(
     routeReady
       ? confirmedStopPoints
@@ -746,6 +747,17 @@ const WildlifeHotspotsScreen = ( {
     }
     handleHotspotPress( hotspot );
   }, [selectedHotspotId, handleHotspotPress] );
+
+  // Pressing the Explore tab again goes back to the first hotspot and searches
+  // the route again
+  const handleTabPress = useCallback( () => {
+    if ( !routeReady ) return;
+    if ( hotspots.length > 0 && selectedHotspotId !== hotspots[0].id ) {
+      handleHotspotMarkerPress( hotspots[0], 0 );
+    }
+    refetch( { cancelRefetch: false } );
+  }, [routeReady, hotspots, selectedHotspotId, handleHotspotMarkerPress, refetch] );
+  useActiveTabPress( handleTabPress );
 
   // Card height is driven by the number of top-species rows, so the hotspot
   // with the most rows is the tallest. Measuring that one (rather than the

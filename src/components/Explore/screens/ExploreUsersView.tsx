@@ -6,10 +6,14 @@ import ExploreFlashList from "components/Explore/components/ExploreFlashList";
 import type {
   ExploreBaseQueryParams,
 } from "components/Explore/helpers/buildQueryParams";
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect } from "react";
 import User from "realmModels/User";
+import { log } from "sharedHelpers/logger";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import useInfiniteScroll from "sharedHooks/useInfiniteScroll";
 import type { ObserversSort } from "stores/createLayoutSlice";
+
+const logger = log.extend( "ExploreUsersView" );
 
 export type UsersTab = typeof OBSERVERS_TAB | typeof IDENTIFIERS_TAB;
 
@@ -91,6 +95,7 @@ const ExploreUsersView = ( {
     data,
     fetchNextPage,
     isFetchingNextPage,
+    refreshFirstPage,
     totalResults,
   } = useInfiniteScroll(
     queryKey,
@@ -102,6 +107,17 @@ const ExploreUsersView = ( {
     },
     { enabled },
   );
+
+  // The users shown stay while the new ones load, and if they can't be fetched
+  const handleTabPress = useCallback( async ( ) => {
+    if ( !enabled ) return;
+    try {
+      await refreshFirstPage( );
+    } catch ( error ) {
+      logger.warn( "Refresh failed, keeping the users shown", error );
+    }
+  }, [enabled, refreshFirstPage] );
+  useActiveTabPress( handleTabPress );
 
   useEffect( ( ) => {
     if ( onCount && typeof totalResults === "number" ) onCount( totalResults );

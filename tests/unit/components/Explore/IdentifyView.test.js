@@ -1,4 +1,6 @@
-import { screen, userEvent, waitFor } from "@testing-library/react-native";
+import {
+  act, screen, userEvent, waitFor,
+} from "@testing-library/react-native";
 import scoreImage from "api/computerVision";
 import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
@@ -35,6 +37,12 @@ jest.mock( "api/identifications", ( ) => ( {
 jest.mock( "api/observations", ( ) => ( {
   ...jest.requireActual( "api/observations" ),
   markAsReviewed: jest.fn( ( ) => Promise.resolve( ) ),
+} ) );
+
+let mockPressTab;
+jest.mock( "sharedHooks/useActiveTabPress", ( ) => ( {
+  __esModule: true,
+  default: onPress => { mockPressTab = onPress; },
 } ) );
 
 const mockObservations = [];
@@ -177,6 +185,36 @@ describe( "IdentifyView", ( ) => {
     renderIdentifyView( );
 
     expect( mockFetchNextPage ).toHaveBeenCalledTimes( 1 );
+  } );
+
+  describe( "pressing the Explore tab again", ( ) => {
+    const lastReloadCount = ( ) => mockUseInfiniteExploreScroll.mock.calls.at( -1 )[0].reloadCount;
+
+    it( "reloads and goes back to the first observation", async ( ) => {
+      mockObservations.push(
+        { uuid: "first", observation_photos: [], taxon: { id: 1, name: "Aves", rank: "class" } },
+        { uuid: "second", observation_photos: [] },
+      );
+      renderIdentifyView( );
+      await userEvent.setup( ).press( screen.getByTestId( "IdentifyView.next" ) );
+      expect( screen.queryByText( /Aves/ ) ).toBeNull( );
+      const before = lastReloadCount( );
+
+      act( ( ) => mockPressTab( ) );
+
+      expect( lastReloadCount( ) ).toBe( before + 1 );
+      expect( screen.getByText( /Aves/ ) ).toBeVisible( );
+    } );
+
+    it( "doesn't start over while the first page is loading", ( ) => {
+      Object.assign( mockQueryState, { status: "pending" } );
+      renderIdentifyView( );
+      const before = lastReloadCount( );
+
+      act( ( ) => mockPressTab( ) );
+
+      expect( lastReloadCount( ) ).toBe( before );
+    } );
   } );
 
   describe( "agreeing", ( ) => {
