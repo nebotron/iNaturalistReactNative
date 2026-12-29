@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 import type { PerformanceEntry } from "react-native-performance";
 import performance from "react-native-performance";
 import { log } from "sharedHelpers/logger";
+import { markSlowSpan } from "sharedHelpers/powerProfile";
 import { overriddenTunablesSummary } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "startupPerformanceTracker" );
@@ -82,6 +83,13 @@ class StartupPerformanceTracker {
       )
         ? rawInteractiveMs
         : "NA";
+      // Content is up in ~0.3 s but this took a median of 2.1 s, and startup
+      // tasks block for only 0.05-0.09 s of it (Dec 26-29). The CPU profiler
+      // names the JS that ran meanwhile, in perf_transition_js, or shows that
+      // little did.
+      if ( screenInteractiveMs !== "NA" ) {
+        markSlowSpan( `launch > ${metaData.targetScreen}`, screenInteractiveMs );
+      }
 
       logger.infoWithExtra( "startup_tti", {
         screenInteractiveMs,
