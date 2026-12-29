@@ -324,8 +324,7 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   (`sharedHelpers/heapProfile.ts`): JS objects still alive by the JS stack
   that allocated them. `native_heap_profile` samples malloc all the time
   (`ios/iNaturalistReactNative/HeapProfiler.mm`) and reports what's still
-  alive when the live estimate jumps, at each JS window and at each new memory
-  high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
+  alive at each JS window and at each new memory high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
   --top 30 --svg out.svg --fetch-symbols` adds them up, names the frames from
   the build's `symbols-<build>` artifact and draws a flame graph.
 - **What the app downloads and uploads**: `perf_net` lines

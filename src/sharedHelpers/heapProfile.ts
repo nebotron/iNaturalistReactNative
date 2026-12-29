@@ -17,15 +17,15 @@ const logger = log.extend( "heapProfile" );
 //   sampling tracks every JS call and ending a window freezes the app. The
 //   rest carries over from one launch to the next. A window open when the app
 //   goes to the background ends there, after a full collection.
-// - native_heap_profile: malloc sampling runs all the time. Besides the
-//   reports it makes itself when the live estimate jumps, it reports what was
-//   allocated during each JS window and is still alive, and everything alive
-//   at most every 30 minutes when the footprint reaches a new high.
+// - native_heap_profile: malloc sampling runs all the time. It
+//   reports what was allocated during each JS window and is still alive, and
+//   everything alive at most every 30 minutes when the footprint reaches a new
+//   high. Reports on each 300 MB climb were 23% of the log (Dec 26-29).
 
 interface HeapProfilerBinding {
   startJs: ( intervalBytes: number ) => boolean;
   stopJs: ( contextJson: string, collectFirst: boolean ) => boolean;
-  startNative: ( sampleEvery: number, jumpMB: number ) => boolean;
+  startNative: ( sampleEvery: number ) => boolean;
   reportNative: ( contextJson: string, scope: "window" | "all" ) => boolean;
 }
 
@@ -39,9 +39,6 @@ const JS_SAMPLE_BYTES = 256 * 1024;
 const JS_WINDOW_MS = 60 * 1000;
 const JS_PAUSE_MS = 24 * 60 * 60 * 1000;
 const NATIVE_SAMPLE_EVERY = 64;
-// A native report of what was allocated since the live estimate's low point,
-// once it has climbed this far above it
-const NATIVE_JUMP_MB = 300;
 const HIGH_WATER_REPORT_MS = 30 * 60 * 1000;
 
 // When the last window ended, kept so that a launch soon after one skips it
@@ -117,7 +114,7 @@ const startHeapProfiles = ( ) => {
     logger.warn( "heap_profile_unavailable" );
     return;
   }
-  if ( profiler.startNative( NATIVE_SAMPLE_EVERY, NATIVE_JUMP_MB ) ) {
+  if ( profiler.startNative( NATIVE_SAMPLE_EVERY ) ) {
     setMemoryHighWaterListener( ( ) => {
       const now = Date.now( );
       if ( now - lastHighWaterReportAt < HIGH_WATER_REPORT_MS ) return;

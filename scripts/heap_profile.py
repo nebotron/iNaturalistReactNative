@@ -6,8 +6,9 @@ What is holding memory, from the heap profiles the app logs
   js_heap_profile      Hermes heap sampling: JS objects still alive at the end
                        of a sampling window, by the JS stack that allocated them
   native_heap_profile  malloc sampling: native allocations still alive, by
-                       native stack ("jump": since the live estimate's low
-                       point, "window": during a JS window, "all": everything)
+                       native stack ("window": during a JS window, "all":
+                       everything; builds before Dec 29 also sent "jump": since
+                       the live estimate's low point)
 
 Each carries folded stacks (root first, ";"-separated, estimated live KB last).
 JS positions (main.jsbundle:line:col) are named through the build's source map
@@ -17,7 +18,7 @@ in the symbols-<build> artifact; --fetch-symbols downloads it with gh.
 Usage:
     python3 scripts/heap_profile.py                       # list the reports
     python3 scripts/heap_profile.py --kind js --top 30    # heaviest frames
-    python3 scripts/heap_profile.py --kind native --scope jump --svg out.svg
+    python3 scripts/heap_profile.py --kind native --scope all --svg out.svg
     python3 scripts/heap_profile.py --report 3 --folded out.folded
     python3 scripts/heap_profile.py --file log.json       # an app_log.py --dump file
 
@@ -219,7 +220,7 @@ def main() -> None:
     parser.add_argument( "--file", type=Path, help="an app_log.py --dump file" )
     parser.add_argument( "--kind", choices=["js", "native"] )
     parser.add_argument( "--build", help="build number or commit prefix" )
-    parser.add_argument( "--scope", help="native report scope: jump, window or all" )
+    parser.add_argument( "--scope", help="native report scope: window or all" )
     parser.add_argument( "--screen", help="regex on the screen or trail" )
     parser.add_argument( "--since", help="ISO timestamp prefix, e.g. 2026-12-03" )
     parser.add_argument( "--report", type=int, action="append",

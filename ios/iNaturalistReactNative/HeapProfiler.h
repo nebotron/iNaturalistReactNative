@@ -15,10 +15,8 @@
 //   in sampleEvery (picked by address, so a free can tell without a lookup)
 //   and every page-aligned allocation of a megabyte or more is recorded with
 //   its native stack, and dropped again when freed. It reports the sampled
-//   allocations still alive: by itself when the estimated live total has
-//   climbed jumpMB above its low point since the last such report ("jump",
-//   what was allocated since the low point), and when JS asks ("window", what
-//   was allocated since the last window report; "all", everything live).
+//   allocations still alive when JS asks ("window", what was allocated since
+//   the last window report; "all", everything live).
 //
 // Both report "folded" stacks, root first, one per line with the estimated
 // live kilobytes last, which scripts/heap_profile.py names (JS positions
