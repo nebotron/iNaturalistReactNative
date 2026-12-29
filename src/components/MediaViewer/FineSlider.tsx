@@ -30,6 +30,10 @@ const THUMB_SIZE = 20;
 const TRACK_HEIGHT = 4;
 const ROW_HEIGHT = 36;
 const TICK_HEIGHT = 12;
+// A drag that starts on the snap value leaves it after this share of
+// snapThreshold: enough that a stray touch doesn't move it, without a stretch
+// of travel that does nothing.
+const SNAP_ESCAPE_SHARE = 0.2;
 // How long a followed value has to rest before screen readers are given it
 const SETTLE_MS = 250;
 
@@ -44,8 +48,10 @@ const styles = StyleSheet.create( {
     backgroundColor: colors.inatGreen,
     borderRadius: TRACK_HEIGHT / 2,
     height: TRACK_HEIGHT,
-    left: 0,
+    // Lies just off the left of the track, which clips it, and is moved over it
+    left: "-100%",
     position: "absolute",
+    width: "100%",
   },
   row: {
     flex: 1,
@@ -65,6 +71,7 @@ const styles = StyleSheet.create( {
     backgroundColor: colors.inatGreen,
     borderRadius: THUMB_SIZE / 2,
     height: THUMB_SIZE,
+    left: -THUMB_SIZE / 2,
     position: "absolute",
     top: ( ROW_HEIGHT - THUMB_SIZE ) / 2,
     width: THUMB_SIZE,
@@ -74,6 +81,7 @@ const styles = StyleSheet.create( {
     borderRadius: TRACK_HEIGHT / 2,
     height: TRACK_HEIGHT,
     justifyContent: "center",
+    overflow: "hidden",
   },
 } );
 
@@ -135,22 +143,21 @@ const FineSlider = ( {
       ? 0
       : ( val - minimumValue ) / range );
   }, [minimumValue, range] );
+  const inSnapZone = useCallback( ( position: number, threshold: number ) => {
+    "worklet";
+
+    return snapValue !== undefined
+      && Math.abs( minimumValue + position * range - snapValue ) < threshold;
+  }, [minimumValue, range, snapValue] );
   // rawPos holds the raw drag position; only what's shown and reported snaps,
   // so dragging on through the snap zone still escapes it.
-  const toValue = useCallback( ( position: number ) => {
+  const toValue = useCallback( ( position: number, threshold: number ) => {
     "worklet";
 
-    const val = minimumValue + position * range;
-    return snapValue !== undefined && Math.abs( val - snapValue ) < snapThreshold
+    return snapValue !== undefined && inSnapZone( position, threshold )
       ? snapValue
-      : val;
-  }, [minimumValue, range, snapThreshold, snapValue] );
-  // Where the thumb is drawn for a raw position: the snapped value's position.
-  const shownPos = useCallback( ( position: number ) => {
-    "worklet";
-
-    return toPos( toValue( position ) );
-  }, [toPos, toValue] );
+      : minimumValue + position * range;
+  }, [inSnapZone, minimumValue, range, snapValue] );
 
   const followed = typeof value === "number"
     ? undefined
@@ -164,6 +171,9 @@ const FineSlider = ( {
   const thumbPos = useSharedValue( toPos( renderedValue ) );
   const lastX = useSharedValue( 0 );
   const isDragging = useSharedValue( false );
+  // How close to snapValue the current drag snaps. Smaller for a drag that
+  // starts there, until it has left the snap zone.
+  const dragThreshold = useSharedValue( snapThreshold );
   const trackWidthSV = useSharedValue( 0 );
   const lockOwnerId = useGestureLockOwner( gestureLock );
   // Whether the current drag owns the gesture lock and so may move the thumb.
@@ -242,6 +252,7 @@ const FineSlider = ( {
 
   const hasOnChange = !!onChange;
   const gesture = useMemo( ( ) => Gesture.Pan( )
+    .withTestId( `FineSlider.${accessibilityLabel}` )
     .enabled( !disabled && trackWidth > 0 )
     .minDistance( 0 )
     .onStart( event => {
@@ -250,6 +261,12 @@ const FineSlider = ( {
       if ( !owns ) return;
       isDragging.set( true );
       lastX.set( event.x );
+      // From where the thumb is drawn, not where the last drag's finger
+      // stopped inside the snap zone
+      rawPos.set( thumbPos.get( ) );
+      dragThreshold.set( inSnapZone( rawPos.get( ), snapThreshold )
+        ? snapThreshold * SNAP_ESCAPE_SHARE
+        : snapThreshold );
     } )
     .onUpdate( event => {
       if ( !ownsDrag.get( ) ) return;
@@ -258,8 +275,9 @@ const FineSlider = ( {
       const next = clamp01( rawPos.get( ) + dx / trackWidthSV.get( ) );
       if ( next === rawPos.get( ) ) return;
       rawPos.set( next );
-      thumbPos.set( shownPos( next ) );
-      const nextValue = toValue( next );
+      if ( !inSnapZone( next, snapThreshold ) ) dragThreshold.set( snapThreshold );
+      const nextValue = toValue( next, dragThreshold.get( ) );
+      thumbPos.set( toPos( nextValue ) );
       liveValue?.set( nextValue );
       if ( hasOnChange ) scheduleOnRN( reportChange, nextValue );
     } )
@@ -268,12 +286,15 @@ const FineSlider = ( {
       ownsDrag.set( false );
       releaseGestureLock( gestureLock, lockOwnerId );
       isDragging.set( false );
-      scheduleOnRN( finishDrag, toValue( rawPos.get( ) ) );
+      scheduleOnRN( finishDrag, toValue( rawPos.get( ), dragThreshold.get( ) ) );
     } ), [
+    accessibilityLabel,
     disabled,
+    dragThreshold,
     finishDrag,
     gestureLock,
     hasOnChange,
+    inSnapZone,
     isDragging,
     lastX,
     liveValue,
@@ -281,8 +302,9 @@ const FineSlider = ( {
     ownsDrag,
     rawPos,
     reportChange,
-    shownPos,
+    snapThreshold,
     thumbPos,
+    toPos,
     toValue,
     trackWidth,
     trackWidthSV,
@@ -291,11 +313,10 @@ const FineSlider = ( {
   // Absolute children are laid out from the row's content edge, so this is
   // already inside the row's thumb-radius padding: the thumb centre lands on
   // the track position and never overflows the row.
-  const thumbStyle = useAnimatedStyle( ( ) => ( {
-    left: thumbPos.get( ) * trackWidthSV.get( ) - THUMB_SIZE / 2,
-  } ) );
-  const filledStyle = useAnimatedStyle( ( ) => ( {
-    width: thumbPos.get( ) * trackWidthSV.get( ),
+  // Moved with a transform: animating left or width lays the screen out again
+  // on every frame of a drag. The filled part moves by the same amount.
+  const positionStyle = useAnimatedStyle( ( ) => ( {
+    transform: [{ translateX: thumbPos.get( ) * trackWidthSV.get( ) }],
   } ) );
 
   return (
@@ -312,23 +333,24 @@ const FineSlider = ( {
             ? 0.02
             : -0.02;
           const next = clamp01( rawPos.get( ) + step );
+          const nextValue = toValue( next, snapThreshold );
           rawPos.set( next );
-          thumbPos.set( shownPos( next ) );
-          liveValue?.set( toValue( next ) );
-          onChange?.( toValue( next ) );
-          onComplete( toValue( next ) );
+          thumbPos.set( toPos( nextValue ) );
+          liveValue?.set( nextValue );
+          onChange?.( nextValue );
+          onComplete( nextValue );
         }}
       >
         <View
           style={styles.track}
           onLayout={event => handleTrackLayout( event.nativeEvent.layout.width )}
         >
-          <Animated.View style={[styles.filled, filledStyle]} />
+          <Animated.View style={[styles.filled, positionStyle]} />
         </View>
         {snapValue !== undefined && (
           <View style={[styles.tick, { left: toPos( snapValue ) * trackWidth - 1 }]} />
         )}
-        <Animated.View style={[styles.thumb, thumbStyle]} />
+        <Animated.View style={[styles.thumb, positionStyle]} />
       </View>
     </GestureDetector>
   );

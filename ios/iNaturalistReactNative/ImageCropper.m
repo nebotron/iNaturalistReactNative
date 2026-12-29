@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include "onnxruntime_c_api.h"
+#import "ExposurePreview.h"
 #import "GifClip.h"
 #import "NetworkStats.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
@@ -407,32 +408,7 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
 // one Metal-backed Core Image context, and the crop writer and the live
 // preview (ExposureImageView below) both draw through exposureFilteredImage,
 // so what's saved is what the slider showed.
-static const float kExposureKnee = 0.5f;  // linear light
-static const int   kExposureCubeSize = 32;
-
-static float exposureSrgbToLinear( float v )
-{
-  return v <= 0.04045f ? v / 12.92f : powf( ( v + 0.055f ) / 1.055f, 2.4f );
-}
-
-static float exposureLinearToSrgb( float v )
-{
-  if ( v <= 0.0f ) return 0.0f;
-  if ( v >= 1.0f ) return 1.0f;
-  return v <= 0.0031308f ? v * 12.92f : 1.055f * powf( v, 1.0f / 2.4f ) - 0.055f;
-}
-
-// Where the brightest channel m (linear, already multiplied by k, so 0...k)
-// lands: unchanged up to the knee, then a rational curve that leaves the knee
-// with slope 1 and reaches 1 exactly at m = k.
-static float exposureShoulder( float m, float k )
-{
-  if ( k <= 1.0f || m <= kExposureKnee ) return m;
-  float a = ( k - kExposureKnee ) / ( 1.0f - kExposureKnee );
-  float u = fminf( 1.0f, ( m - kExposureKnee ) / ( k - kExposureKnee ) );
-  float g = a * u / ( 1.0f + ( a - 1.0f ) * u );
-  return kExposureKnee + ( 1.0f - kExposureKnee ) * g;
-}
+// The curve and the lookup cube are in ExposurePreview.h.
 
 // The Metal-backed context every exposure render goes through. Intermediates
 // aren't cached: each render is of a different gain.
@@ -450,27 +426,11 @@ static CIContext *exposureContext( void )
   return context;
 }
 
-// The lookup cube for gain k, red varying fastest, then green, then blue.
 static NSData *exposureCubeData( float k )
 {
   const int n = kExposureCubeSize;
-  float axis[kExposureCubeSize];
-  for ( int i = 0; i < n; i++ ) axis[i] = exposureSrgbToLinear( (float)i / ( n - 1 ) ) * k;
   NSMutableData *data = [NSMutableData dataWithLength:sizeof( float ) * 4 * n * n * n];
-  float *out = (float *)data.mutableBytes;
-  for ( int b = 0; b < n; b++ ) {
-    for ( int g = 0; g < n; g++ ) {
-      for ( int r = 0; r < n; r++ ) {
-        float lr = axis[r], lg = axis[g], lb = axis[b];
-        float m = fmaxf( lr, fmaxf( lg, lb ) );
-        float scale = m > 0.0f ? exposureShoulder( m, k ) / m : 1.0f;
-        *out++ = exposureLinearToSrgb( lr * scale );
-        *out++ = exposureLinearToSrgb( lg * scale );
-        *out++ = exposureLinearToSrgb( lb * scale );
-        *out++ = 1.0f;
-      }
-    }
-  }
+  exposureFillCube( k, (float *)data.mutableBytes );
   return data;
 }
 
@@ -3989,6 +3949,39 @@ RCT_EXPORT_METHOD( editAsset
 @end
 
 
+// The part of a photo a slider frame needs (draft), scaled to the size it's drawn
+// at, or nil. Made once per drag, so each frame of it is only a colour lookup
+// over about a screenful of pixels instead of the whole photo.
+static CIImage *exposureDraftImage( CIImage *photo, ExposureDraft draft, CGColorSpaceRef cs )
+{
+  IOSurfaceRef surface = exposureCreateSurface( draft.drawWidth, draft.drawHeight, cs );
+  if ( !surface ) return nil;
+  // Core Image measures from the bottom left
+  CGFloat bottom = photo.extent.size.height - draft.y - draft.height;
+  CIImage *part = [[photo imageByClampingToExtent]
+    imageByApplyingTransform:CGAffineTransformMakeTranslation( -draft.x, -bottom )];
+  if ( draft.drawWidth != draft.width || draft.drawHeight != draft.height ) {
+    CGFloat scaleX = (CGFloat)draft.drawWidth / draft.width;
+    CGFloat scaleY = (CGFloat)draft.drawHeight / draft.height;
+    CIFilter *lanczos = [CIFilter filterWithName:@"CILanczosScaleTransform"];
+    [lanczos setValue:part forKey:kCIInputImageKey];
+    [lanczos setValue:@( scaleY ) forKey:kCIInputScaleKey];
+    [lanczos setValue:@( scaleX / scaleY ) forKey:kCIInputAspectRatioKey];
+    part = lanczos.outputImage;
+  }
+  CGRect bounds = CGRectMake( 0, 0, draft.drawWidth, draft.drawHeight );
+  part = [part imageByCroppingToRect:bounds];
+  CIImage *result = nil;
+  if ( part ) {
+    [exposureContext( ) render:part toIOSurface:surface bounds:bounds colorSpace:cs];
+    // Keeps the surface for as long as it's in use
+    result = [CIImage imageWithIOSurface:surface
+                                 options:@{ kCIImageColorSpace: (__bridge id)cs }];
+  }
+  CFRelease( surface );
+  return result;
+}
+
 // ─── Exposure preview view ───────────────────────────────────────────────────
 
 // The photo at `uri` drawn with exposure gain `gain` through the same GPU
@@ -3997,8 +3990,14 @@ RCT_EXPORT_METHOD( editAsset
 // of 1, so the photo beneath (and its sharper zoom copies) shows through.
 // `maxPixelSize` caps the decode's long side; `preload` decodes the photo
 // before the gain first moves, for a slider that is about to be dragged.
+//
+// While the gain is moving only the part of the photo that's on screen is
+// drawn, at screen resolution, on a layer of its own over that part. Once the
+// gain has rested for kExposureSettleSeconds the whole photo is drawn at full
+// resolution and takes over, ready to be panned and zoomed.
 static const CGFloat kExposurePreviewDefaultMaxPixel = 2048;
 static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
+static const NSTimeInterval kExposureSettleSeconds = 0.15;
 
 @interface ExposureImageView : UIView
 @property ( nonatomic, copy ) NSString *uri;
@@ -4011,19 +4010,96 @@ static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
 // on screen until the transaction replacing it commits, and one to draw into.
 static const int kExposureSurfaceCount = 3;
 
+// A layer and the ring of surfaces it shows. Main thread only.
+@interface ExposureFrames : NSObject
+@property ( nonatomic, readonly ) CALayer *layer;
+@property ( nonatomic, readonly ) float gain;  // of the frame shown, or NAN
+@end
+
+@implementation ExposureFrames {
+  IOSurfaceRef _surfaces[kExposureSurfaceCount];
+  int _shown;     // index in _surfaces of layer.contents, or -1
+  int _previous;  // the one shown before it, or -1
+}
+
+- (instancetype)initWithLayer:(CALayer *)layer
+{
+  if ( ( self = [super init] ) ) {
+    _layer = layer;
+    _gain = NAN;
+    _shown = -1;
+    _previous = -1;
+  }
+  return self;
+}
+
+- (void)dealloc { [self releaseSurfacesKeepingShown:NO]; }
+
+- (void)releaseSurfacesKeepingShown:(BOOL)keepShown
+{
+  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
+    if ( !_surfaces[i] || ( keepShown && i == _shown ) ) continue;
+    CFRelease( _surfaces[i] );
+    _surfaces[i] = NULL;
+  }
+  _previous = -1;
+  if ( !keepShown ) _shown = -1;
+}
+
+// Drops every surface but the one on screen, so an idle preview holds one frame.
+- (void)releaseSpare { [self releaseSurfacesKeepingShown:YES]; }
+
+- (void)clear
+{
+  _layer.contents = nil;
+  _gain = NAN;
+  [self releaseSurfacesKeepingShown:NO];
+}
+
+// The index of a surface of this size that's neither on screen nor about to
+// leave it, or -1.
+- (int)freeIndexForWidth:(size_t)width height:(size_t)height space:(CGColorSpaceRef)space
+{
+  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
+    if ( i == _shown || i == _previous ) continue;
+    if ( _surfaces[i] && ( IOSurfaceGetWidth( _surfaces[i] ) != width
+      || IOSurfaceGetHeight( _surfaces[i] ) != height ) ) {
+      CFRelease( _surfaces[i] );
+      _surfaces[i] = NULL;
+    }
+    if ( !_surfaces[i] ) _surfaces[i] = exposureCreateSurface( width, height, space );
+    if ( _surfaces[i] ) return i;
+  }
+  return -1;
+}
+
+- (IOSurfaceRef)surfaceAtIndex:(int)index { return _surfaces[index]; }
+
+- (void)showIndex:(int)index gain:(float)gain
+{
+  _layer.contents = (__bridge id)_surfaces[index];
+  _previous = _shown;
+  _shown = index;
+  _gain = gain;
+}
+
+@end
+
 @implementation ExposureImageView {
   CGImageRef _source;
   CIImage *_sourceImage;
   CGColorSpaceRef _sourceSpace;
-  IOSurfaceRef _surfaces[kExposureSurfaceCount];
-  int _shownSurface;      // index in _surfaces of layer.contents, or -1
-  int _previousSurface;   // the one shown before it, or -1
+  ExposureFrames *_whole;   // the whole photo, on the view's own layer
+  ExposureFrames *_part;    // what's on screen of it, over that
+  CIImage *_draftImage;     // the photo's _draft part, or nil until drawn
+  ExposureDraft _draft;
   NSString *_sourceKey;   // uri|maxPixel the source was (or is being) decoded for
   NSUInteger _loadGeneration;
   BOOL _updateScheduled;
   BOOL _rendering;
-  float _renderedGain;    // NAN until something is drawn
-  float _wantedGain;
+  BOOL _adjusting;        // the gain moved within the last kExposureSettleSeconds
+  BOOL _settleScheduled;
+  CFTimeInterval _lastAdjusted;
 }
 
 + (dispatch_queue_t)renderQueue
@@ -4042,14 +4118,19 @@ static const int kExposureSurfaceCount = 3;
 {
   if ( ( self = [super initWithFrame:frame] ) ) {
     _gain = 1;
-    _renderedGain = NAN;
-    _wantedGain = 1;
-    _shownSurface = -1;
-    _previousSurface = -1;
     self.userInteractionEnabled = NO;
     self.backgroundColor = UIColor.clearColor;
     self.layer.contentsGravity = kCAGravityResizeAspect;
     self.layer.minificationFilter = kCAFilterTrilinear;
+    _whole = [[ExposureFrames alloc] initWithLayer:self.layer];
+    CALayer *partLayer = [CALayer layer];
+    partLayer.contentsGravity = kCAGravityResize;
+    // A layer that isn't a view's own animates every change by default
+    partLayer.actions = @{
+      @"contents": [NSNull null], @"bounds": [NSNull null], @"position": [NSNull null],
+    };
+    [self.layer addSublayer:partLayer];
+    _part = [[ExposureFrames alloc] initWithLayer:partLayer];
   }
   return self;
 }
@@ -4058,50 +4139,25 @@ static const int kExposureSurfaceCount = 3;
 {
   if ( _source ) CGImageRelease( _source );
   if ( _sourceSpace ) CGColorSpaceRelease( _sourceSpace );
-  [self releaseSurfacesKeepingShown:NO];
-}
-
-// Drops the frame surfaces, except the one on screen when keepShown is set.
-// Between drags only that one is kept, so an idle preview holds one frame.
-- (void)releaseSurfacesKeepingShown:(BOOL)keepShown
-{
-  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
-    if ( !_surfaces[i] || ( keepShown && i == _shownSurface ) ) continue;
-    CFRelease( _surfaces[i] );
-    _surfaces[i] = NULL;
-  }
-  _previousSurface = -1;
-  if ( !keepShown ) _shownSurface = -1;
 }
 
 - (void)clearContents
 {
-  self.layer.contents = nil;
-  _renderedGain = NAN;
-  [self releaseSurfacesKeepingShown:NO];
-}
-
-// A surface sized for the source that's neither on screen nor about to leave
-// it, or NULL.
-- (int)freeSurfaceIndex
-{
-  size_t width = CGImageGetWidth( _source );
-  size_t height = CGImageGetHeight( _source );
-  for ( int i = 0; i < kExposureSurfaceCount; i++ ) {
-    if ( i == _shownSurface || i == _previousSurface ) continue;
-    if ( _surfaces[i] && ( IOSurfaceGetWidth( _surfaces[i] ) != width
-      || IOSurfaceGetHeight( _surfaces[i] ) != height ) ) {
-      CFRelease( _surfaces[i] );
-      _surfaces[i] = NULL;
-    }
-    if ( !_surfaces[i] ) _surfaces[i] = exposureCreateSurface( width, height, _sourceSpace );
-    if ( _surfaces[i] ) return i;
-  }
-  return -1;
+  [_whole clear];
+  [_part clear];
 }
 
 - (void)setUri:(NSString *)uri { _uri = [uri copy]; [self scheduleUpdate]; }
-- (void)setGain:(double)gain { _gain = gain; [self scheduleUpdate]; }
+- (void)setGain:(double)gain
+{
+  if ( gain != _gain && _preload && _source ) {
+    _adjusting = YES;
+    _lastAdjusted = CACurrentMediaTime( );
+    [self scheduleSettleAfter:kExposureSettleSeconds];
+  }
+  _gain = gain;
+  [self scheduleUpdate];
+}
 - (void)setMaxPixelSize:(double)maxPixelSize { _maxPixelSize = maxPixelSize; [self scheduleUpdate]; }
 - (void)setPreload:(BOOL)preload { _preload = preload; [self scheduleUpdate]; }
 
@@ -4114,6 +4170,30 @@ static const int kExposureSurfaceCount = 3;
     self->_updateScheduled = NO;
     [self update];
   } );
+}
+
+- (void)scheduleSettleAfter:(NSTimeInterval)delay
+{
+  if ( _settleScheduled ) return;
+  _settleScheduled = YES;
+  __weak ExposureImageView *weakSelf = self;
+  dispatch_after( dispatch_time( DISPATCH_TIME_NOW, (int64_t)( delay * NSEC_PER_SEC ) ),
+                  dispatch_get_main_queue( ), ^{
+    [weakSelf settle];
+  } );
+}
+
+- (void)settle
+{
+  _settleScheduled = NO;
+  NSTimeInterval left = kExposureSettleSeconds - ( CACurrentMediaTime( ) - _lastAdjusted );
+  if ( left > 0.005 ) {
+    [self scheduleSettleAfter:left];
+    return;
+  }
+  _adjusting = NO;
+  _draftImage = nil;
+  [self render];
 }
 
 - (BOOL)isNeutral { return fabs( _gain - 1.0 ) < 1e-4; }
@@ -4142,7 +4222,7 @@ static const int kExposureSurfaceCount = 3;
       return;
     }
   }
-  if ( ![self isNeutral] && _source ) [self renderGain:(float)_gain];
+  [self render];
 }
 
 - (void)dropSource
@@ -4153,7 +4233,8 @@ static const int kExposureSurfaceCount = 3;
   _sourceImage = nil;
   _sourceSpace = NULL;
   _sourceKey = nil;
-  _renderedGain = NAN;
+  _draftImage = nil;
+  _adjusting = NO;
   _loadGeneration++;
 }
 
@@ -4238,44 +4319,126 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
   } );
 }
 
-// One render at a time; a gain that arrives meanwhile is drawn next, so a
-// dragged slider always ends on its last value without queueing every frame.
-- (void)renderGain:(float)gain
+// Where the photo is drawn in the view's bounds, under "contain".
+- (CGRect)photoRect
 {
-  _wantedGain = gain;
-  if ( _rendering || gain == _renderedGain || !_sourceImage ) return;
-  int index = [self freeSurfaceIndex];
+  CGSize size = self.bounds.size;
+  CGFloat width = CGImageGetWidth( _source );
+  CGFloat height = CGImageGetHeight( _source );
+  if ( size.width <= 0 || size.height <= 0 || width <= 0 || height <= 0 ) return CGRectZero;
+  CGFloat scale = MIN( size.width / width, size.height / height );
+  return CGRectMake( ( size.width - width * scale ) / 2, ( size.height - height * scale ) / 2,
+                     width * scale, height * scale );
+}
+
+// The part of the photo that's on screen now, or NO when it's as well to draw
+// the whole photo.
+- (BOOL)currentDraft:(ExposureDraft *)draft
+{
+  UIWindow *window = self.window;
+  CGRect photo = [self photoRect];
+  if ( !window || CGRectIsEmpty( photo ) ) return NO;
+  CGRect visible = [self convertRect:window.bounds fromView:nil];
+  for ( UIView *view = self.superview; view; view = view.superview ) {
+    if ( view.clipsToBounds ) {
+      visible = CGRectIntersection( visible, [self convertRect:view.bounds fromView:view] );
+    }
+  }
+  if ( CGRectIsEmpty( visible ) ) return NO;
+  // Points in the view per photo pixel, then screen pixels per point in the
+  // view, which the pinch zoom of an ancestor changes
+  CGFloat scale = photo.size.width / CGImageGetWidth( _source );
+  CGFloat zoom = [self convertRect:photo toView:nil].size.width / photo.size.width;
+  return exposureDraftFor(
+    (int)CGImageGetWidth( _source ), (int)CGImageGetHeight( _source ),
+    ( CGRectGetMinX( visible ) - photo.origin.x ) / scale,
+    ( CGRectGetMinY( visible ) - photo.origin.y ) / scale,
+    ( CGRectGetMaxX( visible ) - photo.origin.x ) / scale,
+    ( CGRectGetMaxY( visible ) - photo.origin.y ) / scale,
+    scale * zoom * window.screen.scale, draft );
+}
+
+// Draws the current gain, if what's shown isn't of it. One render at a time; a
+// gain that arrives meanwhile is drawn next, so a dragged slider always ends on
+// its last value without queueing every frame.
+- (void)render
+{
+  if ( _rendering || !_sourceImage || [self isNeutral] ) return;
+  float gain = (float)_gain;
+  ExposureDraft draft = { 0 };
+  BOOL partial = _adjusting && [self currentDraft:&draft];
+  if ( partial ) {
+    if ( _draftImage && !exposureDraftsEqual( draft, _draft ) ) _draftImage = nil;
+    if ( _draftImage && gain == _part.gain ) return;
+  } else if ( gain == _whole.gain ) {
+    [_part clear];
+    if ( !_adjusting ) [_whole releaseSpare];
+    return;
+  }
+  ExposureFrames *frames = partial ? _part : _whole;
+  size_t width = partial ? draft.drawWidth : CGImageGetWidth( _source );
+  size_t height = partial ? draft.drawHeight : CGImageGetHeight( _source );
+  int index = [frames freeIndexForWidth:width height:height space:_sourceSpace];
   if ( index < 0 ) return;
   _rendering = YES;
-  IOSurfaceRef surface = (IOSurfaceRef)CFRetain( _surfaces[index] );
-  CIImage *input = _sourceImage;
+  IOSurfaceRef surface = (IOSurfaceRef)CFRetain( [frames surfaceAtIndex:index] );
+  CIImage *photo = _sourceImage;
+  CIImage *readyDraft = _draftImage;
   CGColorSpaceRef space = CGColorSpaceRetain( _sourceSpace );
   NSUInteger generation = _loadGeneration;
   __weak ExposureImageView *weakSelf = self;
   dispatch_async( [ExposureImageView renderQueue], ^{
+    CIImage *input = photo;
+    if ( partial ) input = readyDraft ?: exposureDraftImage( photo, draft, space );
     BOOL drawn = exposureRenderToSurface( input, gain, space, surface );
     CGColorSpaceRelease( space );
     dispatch_async( dispatch_get_main_queue( ), ^{
       ExposureImageView *view = weakSelf;
       if ( view ) {
-        view->_rendering = NO;
-        if ( view->_loadGeneration == generation && ![view isNeutral] && drawn
-          && view->_surfaces[index] == surface ) {
-          view.layer.contents = (__bridge id)surface;
-          view->_previousSurface = view->_shownSurface;
-          view->_shownSurface = index;
-          view->_renderedGain = gain;
-        }
-        if ( ![view isNeutral] && view->_sourceImage
-          && view->_wantedGain != view->_renderedGain ) {
-          [view renderGain:(float)view->_gain];
-        } else if ( ![view isNeutral] ) {
-          [view releaseSurfacesKeepingShown:YES];
-        }
+        [view finishRenderOf:frames index:index surface:surface gain:gain drawn:drawn
+                       draft:partial ? input : nil region:draft generation:generation];
       }
       CFRelease( surface );
     } );
   } );
+}
+
+- (void)finishRenderOf:(ExposureFrames *)frames
+                 index:(int)index
+               surface:(IOSurfaceRef)surface
+                  gain:(float)gain
+                 drawn:(BOOL)drawn
+                 draft:(CIImage *)draftImage
+                region:(ExposureDraft)region
+            generation:(NSUInteger)generation
+{
+  _rendering = NO;
+  if ( _loadGeneration == generation && ![self isNeutral] && drawn
+    && [frames surfaceAtIndex:index] == surface ) {
+    if ( frames == _part ) {
+      if ( _adjusting ) {
+        _draftImage = draftImage;
+        _draft = region;
+      }
+      CGRect photo = [self photoRect];
+      CGFloat scale = photo.size.width / CGImageGetWidth( _source );
+      _part.layer.frame = CGRectMake( photo.origin.x + region.x * scale,
+                                      photo.origin.y + region.y * scale,
+                                      region.width * scale, region.height * scale );
+    }
+    [frames showIndex:index gain:gain];
+  } else if ( !drawn ) {
+    // Tried again when a prop next changes, rather than over and over
+    return;
+  }
+  if ( [self isNeutral] || !_sourceImage ) return;
+  if ( !_adjusting && gain == (float)_gain && frames == _whole ) {
+    // The whole photo has caught up: it takes over from the part
+    [_part clear];
+    [_whole releaseSpare];
+    return;
+  }
+  [self render];
 }
 
 @end
