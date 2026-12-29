@@ -2902,28 +2902,16 @@ Route-stop-count =
     }
 # How two taxa are related: the smallest main group they share is a class
 Same-class = Same class
-# On an ID suggestion that shares a class with the top suggestion
-Same-class-as-top-suggestion = Same class as top suggestion
 # How two taxa are related: the smallest main group they share is a family
 Same-family = Same family
-# On an ID suggestion that shares a family with the top suggestion
-Same-family-as-top-suggestion = Same family as top suggestion
 # How two taxa are related: the smallest main group they share is a genus
 Same-genus = Same genus
-# On an ID suggestion that shares a genus with the top suggestion
-Same-genus-as-top-suggestion = Same genus as top suggestion
 # How two taxa are related: the smallest main group they share is a kingdom
 Same-kingdom = Same kingdom
-# On an ID suggestion that shares a kingdom with the top suggestion
-Same-kingdom-as-top-suggestion = Same kingdom as top suggestion
 # How two taxa are related: the smallest main group they share is a order
 Same-order = Same order
-# On an ID suggestion that shares a order with the top suggestion
-Same-order-as-top-suggestion = Same order as top suggestion
 # How two taxa are related: the smallest main group they share is a phylum
 Same-phylum = Same phylum
-# On an ID suggestion that shares a phylum with the top suggestion
-Same-phylum-as-top-suggestion = Same phylum as top suggestion
 # Label for the satellite map type
 Satellite--map-type = Satellite
 # Label for a button that persists something

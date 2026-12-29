@@ -11,9 +11,7 @@ import React, {
 import type { SectionListData } from "react-native";
 import { SectionList } from "react-native";
 import type { RealmTaxon } from "realmModels/types";
-import { sharedRankWithTopSuggestionLabel } from "sharedHelpers/taxonRelationship";
 import { useTranslation } from "sharedHooks";
-import useSharedRanks from "sharedHooks/useSharedRanks";
 import type { TopSuggestionType, UseSuggestionsSuggestion } from "sharedHooks/useSuggestions/types";
 
 import useObservers from "./hooks/useObservers";
@@ -101,11 +99,6 @@ const Suggestions = ( {
     topSuggestion,
   } = suggestions;
 
-  const sharedRanks = useSharedRanks(
-    topSuggestion?.taxon,
-    otherSuggestions?.map( s => s.taxon ) ?? [],
-  );
-
   const taxonIds = otherSuggestions?.map( s => s.taxon.id );
   // The attribution these observers appear in lives inside the same block as
   // the location toggle, so when that's hidden there's nothing to fetch for.
@@ -121,7 +114,6 @@ const Suggestions = ( {
     { item: suggestion }: { item: UseSuggestionsSuggestion },
   ) => {
     const showGenusButton = genusEligibleTaxonIds?.has( suggestion.taxon.id );
-    const sharedRank = sharedRanks.get( suggestion.taxon.id );
     return (
       <Suggestion
         accessibilityHint={t( "Chooses-taxon" )}
@@ -131,7 +123,6 @@ const Suggestions = ( {
         onSelectGenus={showGenusButton
           ? ( ) => onSelectGenus( suggestion )
           : undefined}
-        relationshipLabel={sharedRank && sharedRankWithTopSuggestionLabel( sharedRank, t )}
       />
     );
   }, [
@@ -139,7 +130,6 @@ const Suggestions = ( {
     genusEligibleTaxonIds,
     onSelectGenus,
     onTaxonChosen,
-    sharedRanks,
     t,
   ] );
 

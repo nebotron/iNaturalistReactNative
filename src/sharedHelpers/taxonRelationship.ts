@@ -52,17 +52,3 @@ export function sharedRankLabel( rank: SharedRank, t: ( key: string ) => string 
     default: return t( "Same-kingdom" );
   }
 }
-
-export function sharedRankWithTopSuggestionLabel(
-  rank: SharedRank,
-  t: ( key: string ) => string,
-): string {
-  switch ( rank ) {
-    case "genus": return t( "Same-genus-as-top-suggestion" );
-    case "family": return t( "Same-family-as-top-suggestion" );
-    case "order": return t( "Same-order-as-top-suggestion" );
-    case "class": return t( "Same-class-as-top-suggestion" );
-    case "phylum": return t( "Same-phylum-as-top-suggestion" );
-    default: return t( "Same-kingdom-as-top-suggestion" );
-  }
-}
