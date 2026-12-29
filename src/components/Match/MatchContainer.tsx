@@ -21,6 +21,7 @@ import React, {
 import type { ScrollView } from "react-native";
 import Photo from "realmModels/Photo";
 import type { RealmPhoto, RealmTaxon } from "realmModels/types";
+import { isCaptive, usesLocationByDefault } from "sharedHelpers/captive";
 import fetchPlaceName from "sharedHelpers/fetchPlaceName";
 import saveObservation from "sharedHelpers/saveObservation";
 import shouldFetchObservationLocation from "sharedHelpers/shouldFetchObservationLocation";
@@ -184,8 +185,6 @@ const MatchContainer = ( ) => {
 
   const { isConnected } = useNetInfo( );
 
-  const evidenceHasLocation = !!currentObservation?.latitude;
-
   const [iconicTaxon, setIconicTaxon] = useState<RealmTaxon>( );
   const [explicitTaxon, setExplicitTaxon] = useState<ApiTaxon | RealmTaxon | undefined>( );
   const [identificationFromVision, setIdentificationFromVision] = useState( false );
@@ -196,7 +195,7 @@ const MatchContainer = ( ) => {
 
   const [state, dispatch] = useReducer( reducer, {
     ...initialState,
-    shouldUseEvidenceLocation: evidenceHasLocation,
+    shouldUseEvidenceLocation: usesLocationByDefault( currentObservation ),
   } );
 
   const stopFirebaseTrace = useStore( state => state.stopFirebaseTrace );
@@ -349,6 +348,7 @@ const MatchContainer = ( ) => {
   const latitude = currentObservation?.latitude;
   const longitude = currentObservation?.longitude;
   const hasLocation = !!( latitude && longitude );
+  const captive = isCaptive( currentObservation );
 
   const handleAddLocationPressed = ( ) => {
     if ( !hasLocation && !hasPermissions ) {
@@ -402,12 +402,13 @@ const MatchContainer = ( ) => {
 
     getCurrentUserPlaceName();
 
-    if ( !hasRefetchedSuggestions && suggestions ) {
+    if ( !hasRefetchedSuggestions && suggestions && !captive ) {
       handleRefetchSuggestions( userLocation );
     }
   }, [
     userLocation,
     currentUserLocation,
+    captive,
     scoreImageParams,
     suggestions,
     hasRefetchedSuggestions,

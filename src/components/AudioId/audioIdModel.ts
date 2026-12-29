@@ -1,3 +1,4 @@
+import { isCaptive } from "sharedHelpers/captive";
 import type { UserLocation } from "sharedHelpers/fetchCoarseUserLocation";
 import fetchCoarseUserLocation from "sharedHelpers/fetchCoarseUserLocation";
 import { getTunable } from "sharedHelpers/tunableParams";
@@ -122,10 +123,13 @@ export const speciesOutput = ( sp: AudioIdSpecies ) => (
   : taxonId === sp.taxonId && name === sp.name ) );
 
 // Where and when an observation's sounds were recorded, as prepareAudioId
-// takes them: null for an unknown place, and today for an unknown time. A new
+// takes them: null for an unknown place or a captive animal, which can be far
+// from its wild range, and today for an unknown time. A new
 // local observation has only observed_on_string until it's uploaded, and
 // without it the geomodel would use this week rather than the sound's.
 export interface SoundObservation {
+  captive?: boolean | null;
+  captive_flag?: boolean | null;
   latitude?: number | null;
   longitude?: number | null;
   time_observed_at?: string | null;
@@ -139,7 +143,7 @@ export const soundPlaceAndDate = ( observation?: SoundObservation | null ) => {
     || observation?.observed_on
     || "" );
   return {
-    place: latitude != null && longitude != null
+    place: latitude != null && longitude != null && !isCaptive( observation )
       ? { latitude, longitude }
       : null,
     // The start of today, so it's the same on every render

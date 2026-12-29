@@ -1,6 +1,7 @@
 import scoreImage from "api/computerVision";
 import flattenUploadParams from "components/Suggestions/helpers/flattenUploadParams";
 import Taxon from "realmModels/Taxon";
+import { isCaptive } from "sharedHelpers/captive";
 import { useAuthenticatedQuery, useCurrentUser } from "sharedHooks";
 
 interface RankedTaxon {
@@ -24,6 +25,8 @@ interface SuggestionObservation {
   geojson?: { coordinates?: [number, number] };
   latitude?: number;
   longitude?: number;
+  captive?: boolean | null;
+  captive_flag?: boolean | null;
   user?: { id?: number };
 }
 
@@ -98,14 +101,19 @@ const useTopSpeciesSuggestion = (
   const detectSubject = !belongsToCurrentUser;
 
   // Mirror the Suggestions screen's location toggle, which defaults on exactly
-  // when the observation has a location: pass lat/lng only when present. Read
+  // when the observation has a location and isn't captive. Read
   // coordinates from geojson (the reliable source on API observations, matching
   // realmModels/Observation), falling back to top-level latitude/longitude.
   // Without this, location was almost never sent and the CV scored without geo
   // context, yielding entirely different species than the Suggest ID screen.
   const coordinates = observation?.geojson?.coordinates;
-  const latitude = coordinates?.[1] ?? observation?.latitude;
-  const longitude = coordinates?.[0] ?? observation?.longitude;
+  const captive = isCaptive( observation );
+  const latitude = captive
+    ? undefined
+    : coordinates?.[1] ?? observation?.latitude;
+  const longitude = captive
+    ? undefined
+    : coordinates?.[0] ?? observation?.longitude;
 
   const queryEnabled = enabled && isGenusOrBroader && !!currentUser && !!photoUrl;
 

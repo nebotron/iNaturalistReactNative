@@ -1,4 +1,5 @@
 import type { RealmObservationPojo } from "realmModels/types";
+import { isCaptive } from "sharedHelpers/captive";
 
 // Validates an observation against the membership rules
 // (project_observation_rules) of traditional projects
@@ -59,13 +60,6 @@ const statusFrom = ( passes: boolean ): ProjectRuleStatus => (
   passes
     ? "pass"
     : "fail"
-);
-
-// captive_flag is the owner's vote and captive the server's result. Rails
-// ignores an uploaded captive_flag of false, so a local "wild" can't
-// override a captive result
-const isCaptive = ( observation: RealmObservationPojo ) => (
-  observation.captive_flag === true || observation.captive === true
 );
 
 const isGeoreferenced = ( observation: RealmObservationPojo ) => (

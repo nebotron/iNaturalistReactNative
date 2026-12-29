@@ -7,6 +7,7 @@ import type Realm from "realm";
 import ObservationPhoto from "realmModels/ObservationPhoto";
 import type { RealmObservationPojo } from "realmModels/types";
 import User from "realmModels/User";
+import { usesLocationByDefault } from "sharedHelpers/captive";
 import {
   createRequestTimeoutSignal, handleRetryDelay, reactQueryRetry,
 } from "sharedHelpers/logging";
@@ -28,9 +29,9 @@ import {
 } from "sharedHooks/useSuggestions/useOnlineSuggestions";
 
 // Mirror the Suggestions screen: the evidence location is only used when the
-// observation actually has one, and that choice is baked into both cache keys.
+// observation has one and isn't captive, and that choice is baked into both cache keys.
 const scoreParamsForObservation = ( observation: RealmObservationPojo ) => {
-  const shouldUseEvidenceLocation = !!observation.latitude;
+  const shouldUseEvidenceLocation = usesLocationByDefault( observation );
   return {
     photoUri: ObservationPhoto.mapObsPhotoUris( observation )[0],
     shouldUseEvidenceLocation,
