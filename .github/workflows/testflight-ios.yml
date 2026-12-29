@@ -6,9 +6,8 @@
 # The JS bundle comes from a Linux runner (ios-js-bundle.yml). When nothing the
 # native code is made from has changed since an earlier build (`plan`, by
 # .github/scripts/ios_native_fingerprint.sh), that build's native archive is
-# reused and the Mac only puts in the new bundle, signs and uploads. Archives
-# are kept per iOS SDK: any image can repack one made with the iOS 27 SDK, but
-# xcode-27 won't settle for an iOS 26 one.
+# reused and the Mac only puts in the new bundle, signs and uploads. One
+# made with the iOS 27 SDK is preferred, and from April 2027 required.
 #
 # Fork-only: signs with Ben's own Apple team and the com.benhannel.inat.dev
 # bundle IDs, so it never touches iNaturalist's App Store Connect records.
@@ -34,29 +33,31 @@
 #
 # Runner images: App Store Connect wants apps built with the iOS 27 SDK from
 # April 2027 (ITMS-90725), and only GitHub's xcode-27 image (Arm, macOS 27,
-# a preview as of November 2026) has Xcode 27. macos-26 and macos-26-intel
-# stop at Xcode 26.6 and the iOS 26.5 SDK: uploads from them are accepted
-# until April 2027, with that warning, and the build step warns too.
+# a preview as of November 2026) has Xcode 27. The others stop at Xcode 26 and
+# its SDK: uploads from them are accepted until April 2027, with that warning,
+# and the build step warns too.
 #
-# Runner fallback: during US working hours the free macOS pools often have
-# no machine for this repo. A runner either turns up within seconds or not
-# for 5-15 minutes, so when an xcode-27 or macos-26 build hasn't got a runner
-# 30 seconds after it was queued, the `fallback` job dispatches a new run on
-# the next image (xcode-27 -> macos-26 -> macos-26-intel; macos-26-intel is
-# separate, slower hardware with its own caches) and cancels this one.
-# Separately, if the first attempt ends "not acquired by Runner of type
-# hosted" after ~15 minutes queued with no steps run, attempt-2 tries the
-# next image. A build that started and failed is not retried, and cancelling
-# the run stops the chain.
+# Runner fallback: the free pools often have no machine for this repo. Over
+# December 2026, xcode-27 gave one to 18% of jobs, macos-26 to 34% and
+# macos-26-intel to 94%; macos-15 gave one in seconds while the first two had
+# none. So a full build tries xcode-27, for its SDK, then macos-15, then
+# macos-26-intel (separate, slower hardware with its own caches), and a repack,
+# which any image can do, starts on macos-15 and then tries macos-26-intel.
+# A runner either turns up within seconds or not for 5-15 minutes, so when a
+# build hasn't got one 30 seconds after it was queued, the `fallback` job
+# dispatches a new run on the next image and cancels this one. Separately, if
+# the first attempt ends "not acquired by Runner of type hosted" after ~15
+# minutes queued with no steps run, attempt-2 tries another image. A build that
+# started and failed is not retried, and cancelling the run stops the chain.
 ##
 name: TestFlight iOS
 on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS runner image to try first; the next is tried if it gets no runner.
+        description: macOS runner image to try first (a repack skips xcode-27); the next is tried if it gets no runner.
         type: choice
-        options: [xcode-27, macos-26, macos-26-intel]
+        options: [xcode-27, macos-15, macos-26, macos-26-intel]
         default: xcode-27
       fallback:
         description: Move to the next image if this one gets no runner.
@@ -88,8 +89,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       fingerprint: ${{ steps.fingerprint.outputs.value }}
-      ios27: ${{ !inputs.native && steps.ios27.outputs.cache-hit == 'true' && 'ios27' || '' }}
-      ios26: ${{ !inputs.native && steps.ios26.outputs.cache-hit == 'true' && 'ios26' || '' }}
+      reuse: ${{ steps.choose.outputs.reuse }}
+      runner: ${{ steps.choose.outputs.runner }}
+      next: ${{ steps.choose.outputs.next }}
+      retry: ${{ steps.choose.outputs.retry }}
     steps:
       - uses: actions/checkout@v6
       - name: Fingerprint the native code
@@ -116,23 +119,49 @@ jobs:
           key: native-${{ steps.fingerprint.outputs.value }}-ios26
           lookup-only: true
 
+      # next: where `fallback` goes after 30 seconds, empty at the end of the
+      # chain. retry: where attempt-2 goes.
+      - name: Choose what to build and where
+        id: choose
+        env:
+          REQUESTED: ${{ inputs.runner || 'xcode-27' }}
+          NATIVE: ${{ inputs.native == true }}
+          IOS27: ${{ steps.ios27.outputs.cache-hit }}
+          IOS26: ${{ steps.ios26.outputs.cache-hit }}
+        run: |
+          reuse=""
+          if [ "$NATIVE" != "true" ]; then
+            if [ "$IOS27" = "true" ]; then
+              reuse=ios27
+            elif [ "$IOS26" = "true" ] && [ "$( date -u +%Y%m )" -lt 202704 ]; then
+              reuse=ios26
+            fi
+          fi
+          runner="$REQUESTED"
+          [ -n "$reuse" ] && [ "$runner" = "xcode-27" ] && runner=macos-15
+          case "$runner" in
+            xcode-27) next=macos-15 retry=macos-15 ;;
+            macos-26-intel) next="" retry=macos-15 ;;
+            *) next=macos-26-intel retry=macos-26-intel ;;
+          esac
+          printf '%s\n' "reuse=$reuse" "runner=$runner" "next=$next" "retry=$retry" \
+            | tee -a "$GITHUB_OUTPUT"
+
   attempt-1:
     needs: [bundle, plan]
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit
     with:
-      runner: ${{ inputs.runner || 'xcode-27' }}
+      runner: ${{ needs.plan.outputs.runner }}
       upload: ${{ inputs.upload != false }}
       fingerprint: ${{ needs.plan.outputs.fingerprint }}
-      reuse: >-
-        ${{ needs.plan.outputs.ios27
-        || ( inputs.runner || 'xcode-27' ) != 'xcode-27' && needs.plan.outputs.ios26 || '' }}
+      reuse: ${{ needs.plan.outputs.reuse }}
 
-  # Watches attempt-1 on xcode-27 or macos-26 and moves the build to the next
-  # image if no runner picks it up within 30 seconds of being queued.
+  # Moves the build to the next image if no runner picks attempt-1 up within 30
+  # seconds of being queued.
   fallback:
     needs: [bundle, plan]
-    if: ${{ inputs.fallback != false && ( inputs.runner || 'xcode-27' ) != 'macos-26-intel' }}
+    if: ${{ inputs.fallback != false && needs.plan.outputs.next != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -140,8 +169,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      FROM: ${{ inputs.runner || 'xcode-27' }}
-      TO: ${{ ( inputs.runner || 'xcode-27' ) == 'xcode-27' && 'macos-26' || 'macos-26-intel' }}
+      FROM: ${{ needs.plan.outputs.runner }}
+      TO: ${{ needs.plan.outputs.next }}
     steps:
       - name: Move to the next image if this one has no runner after 30 seconds
         run: |
@@ -177,11 +206,7 @@ jobs:
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit
     with:
-      runner: >-
-        ${{ ( inputs.runner || 'xcode-27' ) == 'xcode-27' && 'macos-26'
-        || inputs.runner == 'macos-26' && 'macos-26-intel' || 'xcode-27' }}
+      runner: ${{ needs.plan.outputs.retry }}
       upload: ${{ inputs.upload != false }}
       fingerprint: ${{ needs.plan.outputs.fingerprint }}
-      reuse: >-
-        ${{ needs.plan.outputs.ios27
-        || inputs.runner != 'macos-26-intel' && needs.plan.outputs.ios26 || '' }}
+      reuse: ${{ needs.plan.outputs.reuse }}
