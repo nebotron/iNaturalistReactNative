@@ -20,9 +20,7 @@ import { RealmContext } from "providers/contexts";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import User from "realmModels/User";
-import { maintainAnimalCropLog } from "sharedHelpers/animalCropLog";
 import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
-import { maintainBrightnessLog } from "sharedHelpers/brightnessLog";
 import getCacheContents from "sharedHelpers/cacheContents";
 import {
   clearComputerVisionPhotos,
@@ -42,6 +40,7 @@ import { formatApiDatetime } from "sharedHelpers/dateAndTime";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
 import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
+import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
 import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
@@ -175,9 +174,6 @@ const useDeferredStartup = ( ) => {
       await deleteLeftoverClipAudio( );
       await retryLabelUploads( );
     } );
-    const idLogs = deferTask( "maintainFirebaseLogs", async ( ) => {
-      await Promise.all( [maintainAnimalCropLog( ), maintainBrightnessLog( )] );
-    } );
     const idTrim = deferTask( "trimMmkv", async ( ) => {
       // Before the trim, so it gives their space back
       clearRetiredLifeListCaches( );
@@ -229,7 +225,6 @@ const useDeferredStartup = ( ) => {
       clearTimeout( timesTimer );
       cancelIdleCallback( id0 );
       cancelIdleCallback( idTrim );
-      cancelIdleCallback( idLogs );
       cancelIdleCallback( id1 );
       cancelIdleCallback( id2 );
       cancelIdleCallback( id3 );
@@ -257,11 +252,14 @@ const useDeferredStartup = ( ) => {
     };
   }, [i18n, opened, realm] );
 
-  // Caches are evicted on leaving the app, not during startup. The ones still
-  // cleared above rely on nothing using their files yet.
+  // Caches are evicted and logs maintained on leaving the app, not during
+  // startup. The caches still cleared above rely on nothing using their files
+  // yet.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
-      if ( state === "background" ) evictCaches( );
+      if ( state !== "background" ) return;
+      evictCaches( );
+      maintainFirebaseLogs( );
     } );
     return ( ) => subscription.remove( );
   }, [] );
