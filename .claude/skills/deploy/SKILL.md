@@ -36,7 +36,7 @@ it through to the upload.
    working hours (15:00–22:00 UTC). The workflow handles it itself. On
    any image but the last, the `fallback` job waits 30 seconds for `attempt-1`
    to get a runner; if it hasn't, it dispatches a new run on the next image
-   (`xcode-27` → `macos-15` → `macos-26-intel`; a repack starts on `macos-15`) and cancels the original. So
+   (`xcode-27` → `macos-15` → `macos-26-intel`; a repack goes straight to `macos-26-intel`) and cancels the original. So
    when a run ends `cancelled` with `fallback` having run, follow the newer run on the same commit (`list_workflow_runs`)
    instead. Within a run, `attempt-2` tries the next image only if
    `attempt-1` never started after ~15 minutes. Judge the run by the attempt

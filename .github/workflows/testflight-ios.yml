@@ -39,10 +39,10 @@
 #
 # Runner fallback: the free pools often have no machine for this repo. Over
 # December 2026, xcode-27 gave one to 18% of jobs, macos-26 to 34% and
-# macos-26-intel to 94%; macos-15 gave one in seconds while the first two had
-# none. So a full build tries xcode-27, for its SDK, then macos-15, then
-# macos-26-intel (separate, slower hardware with its own caches), and a repack,
-# which any image can do, starts on macos-15 and then tries macos-26-intel.
+# macos-26-intel to 94%; macos-15 gave one in 1 of 3 tries. So a full build
+# tries xcode-27, for its SDK, then macos-15, which compiles about twice as fast
+# as Intel, then macos-26-intel (separate, slower hardware with its own caches).
+# A repack compiles nothing, so it goes straight to macos-26-intel.
 # A runner either turns up within seconds or not for 5-15 minutes, so when a
 # build hasn't got one 30 seconds after it was queued, the `fallback` job
 # dispatches a new run on the next image and cancels this one. Separately, if
@@ -138,7 +138,7 @@ jobs:
             fi
           fi
           runner="$REQUESTED"
-          [ -n "$reuse" ] && [ "$runner" = "xcode-27" ] && runner=macos-15
+          [ -n "$reuse" ] && [ "$runner" = "xcode-27" ] && runner=macos-26-intel
           case "$runner" in
             xcode-27) next=macos-15 retry=macos-15 ;;
             macos-26-intel) next="" retry=macos-15 ;;
