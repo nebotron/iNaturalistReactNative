@@ -21,7 +21,6 @@ import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import User from "realmModels/User";
 import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
-import getCacheContents from "sharedHelpers/cacheContents";
 import {
   clearComputerVisionPhotos,
   clearExpiredDeviceThumbnails,
@@ -40,13 +39,13 @@ import { formatApiDatetime } from "sharedHelpers/dateAndTime";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
 import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
+import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
 import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
-import getStorageMetrics from "sharedHelpers/storageMetrics";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -148,14 +147,6 @@ const useDeferredStartup = ( ) => {
       } );
     }, 30000 );
 
-    const id3 = deferTask( "logStorageMetrics", async () => {
-      const [metrics, contents] = await Promise.all( [
-        getStorageMetrics( realm?.path ),
-        getCacheContents( ),
-      ] );
-      logger.infoWithExtra( "storage_metrics", { ...metrics, ...contents } );
-    }, 30000 );
-
     // Each cache directory gets its own idle callback so that we can still have
     // user interactions between potentially slow filesystem operations.
     const id4 = deferTask( "clearRotatedOriginalPhotos", clearRotatedOriginalPhotosDirectory );
@@ -227,7 +218,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( idTrim );
       cancelIdleCallback( id1 );
       cancelIdleCallback( id2 );
-      cancelIdleCallback( id3 );
       cancelIdleCallback( id4 );
       cancelIdleCallback( id5 );
       cancelIdleCallback( id6 );
@@ -252,17 +242,17 @@ const useDeferredStartup = ( ) => {
     };
   }, [i18n, opened, realm] );
 
-  // Caches are evicted and logs maintained on leaving the app, not during
-  // startup. The caches still cleared above rely on nothing using their files
-  // yet.
+  // Caches are evicted, logs maintained and storage measured (once evicted) on
+  // leaving the app, not during startup. The caches still cleared above rely on
+  // nothing using their files yet.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
-      evictCaches( );
+      evictCaches( ).then( ( ) => logStorageMetrics( realm?.path ) );
       maintainFirebaseLogs( );
     } );
     return ( ) => subscription.remove( );
-  }, [] );
+  }, [realm] );
 };
 
 export default useDeferredStartup;
