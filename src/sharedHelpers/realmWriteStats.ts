@@ -1,6 +1,7 @@
 import { AppState } from "react-native";
 import { log } from "sharedHelpers/logger";
 import { memoryProfileContext } from "sharedHelpers/memoryWatermark";
+import { takeObservationRewriteStats } from "sharedHelpers/observationRewriteStats";
 import { realmListenerCount, realmListenersByType } from "sharedHelpers/realmListenerStats";
 
 const logger = log.extend( "realmWriteStats" );
@@ -93,6 +94,7 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
         .sort( ( a, b ) => b[1].beginMs - a[1].beginMs )
         .slice( 0, TOP_SCREENS ),
     ) ),
+    ...takeObservationRewriteStats( ),
   } );
   waitsByListeners = {};
   waitsByScreen = {};
