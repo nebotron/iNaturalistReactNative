@@ -13,7 +13,9 @@ import {
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 
 export interface CropLogEntry extends NormalizedCrop {
+  // A file's for an import crop, whose uncropped photo isn't on iNaturalist
   url: string;
+  savedAt: number;
 }
 
 // Mostly downloads; the detection queue limits how many are scored at once

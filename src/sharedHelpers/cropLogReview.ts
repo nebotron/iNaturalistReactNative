@@ -34,13 +34,18 @@ interface ReviewRecord {
 const store = createMmkvRecordStore<ReviewRecord>( CROP_LOG_REVIEW_MMKV_ID );
 // Ranking reads every record every few seconds, so each is only parsed once
 const records = new Map<string, ReviewRecord | undefined>( );
+// An import crop's photo is a file of this app's, whose folder moves with every
+// app update, so it goes by its name
+const recordKey = ( url: string ) => ( url.startsWith( "file://" )
+  ? url.slice( url.lastIndexOf( "/" ) + 1 )
+  : url );
 const getRecord = ( url: string ) => {
-  if ( !records.has( url ) ) records.set( url, store.get( url ) );
+  if ( !records.has( url ) ) records.set( url, store.get( recordKey( url ) ) );
   return records.get( url );
 };
 const putRecord = ( url: string, record: ReviewRecord ) => {
   records.set( url, record );
-  store.put( url, record );
+  store.put( recordKey( url ), record );
 };
 // Read and scored since launch, whether or not that gave a detection worth
 // keeping. A photo that couldn't be downloaded isn't, so it's tried again.
@@ -58,6 +63,14 @@ export const getCropLogDetection = ( url: string ): CropLogDetection | null => {
   return record?.version === DETECTOR_VERSION
     ? record.detection ?? null
     : null;
+};
+
+// For a photo the detector has already been through elsewhere. 0 is also what a
+// failed detection gives, so that one isn't kept.
+export const keepCropLogDetection = ( url: string, detection: CropLogDetection ) => {
+  if ( detection.confidence > 0 ) {
+    putRecord( url, { ...getRecord( url ), version: DETECTOR_VERSION, detection } );
+  }
 };
 
 export const isCropLogChecked = ( url: string ) => (
@@ -79,7 +92,7 @@ export const confirmLabel = ( url: string, {
 } );
 
 export const removeCropLogEntry = ( url: string ) => {
-  store.remove( url );
+  store.remove( recordKey( url ) );
   records.delete( url );
   deleteAnimalCrop( url );
 };
@@ -154,10 +167,7 @@ const detect = async (
     const detection = {
       crop, confidence, width, height,
     };
-    // 0 is also what a failed detection gives, so that one isn't kept
-    if ( confidence > 0 ) {
-      putRecord( url, { ...getRecord( url ), version: DETECTOR_VERSION, detection } );
-    }
+    keepCropLogDetection( url, detection );
     return detection;
   } catch {
     return null;
@@ -186,8 +196,8 @@ const downloadAndDetect = async (
     } );
   } finally {
     // Ranking goes through the whole log, which would otherwise leave hundreds
-    // of MB of downloads behind
-    unlink( stripFilePrefix( localUri ) ).catch( ( ) => {} );
+    // of MB of downloads behind. An import crop's photo isn't a download.
+    if ( localUri !== url ) unlink( stripFilePrefix( localUri ) ).catch( ( ) => {} );
   }
 };
 

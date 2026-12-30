@@ -1,21 +1,29 @@
 import { mkdir, readFile, unlink } from "@dr.pogodin/react-native-fs";
 import NetInfo from "@react-native-community/netinfo";
-import { importCropsPath } from "appConstants/paths";
+import { cropSourcesPath, importCropsPath } from "appConstants/paths";
 import { isCurrentUser } from "components/LoginSignUp/AuthenticationService";
 import { NativeModules } from "react-native";
 import Config from "react-native-config";
-import { DETECTOR_VERSION, visibleCrop } from "sharedHelpers/cropLogReview";
+import {
+  DETECTOR_VERSION, keepCropLogDetection, visibleCrop,
+} from "sharedHelpers/cropLogReview";
+import withCurrentContainerPaths from "sharedHelpers/currentContainerPaths";
+import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
+import imageFileSize from "sharedHelpers/imageFileSize";
 import { log } from "sharedHelpers/logger";
 import createMmkvRecordStore from "sharedHelpers/mmkvRecordStore";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { isSameCrop } from "sharedHelpers/normalizedCropTypes";
 import type { CropDetection } from "sharedHelpers/prepareCropSource";
+import stripFilePrefix from "sharedHelpers/stripFilePrefix";
+import { libraryUriForDevicePhoto } from "sharedHelpers/usbStaging";
 import * as uuid from "uuid";
 
 // ben142's crops of photos being imported, with a detection-sized copy of each
 // uncropped photo, to train the subject detector on (scripts/pull_logs.py). The
 // crop log can't have them: what iNaturalist gets is already cropped. They go
-// to Firebase paths that, unlike the crop log, can't be read publicly.
+// to Firebase paths that, unlike the crop log, can't be read publicly. The copy
+// stays on the phone too, for the crop log viewer to show, correct and delete.
 //
 // Only call saveImportCrop for a crop a person confirmed: one the detector made
 // by itself (frameUncroppedGroupPhotos) would train it on its own output.
@@ -46,6 +54,9 @@ interface Sample {
   takenAt?: number;
   croppedAt: number;
   imageSent?: boolean;
+  // Whether the photo's copy is on this phone. Batch 1's first ones were
+  // deleted once sent.
+  imageKept?: boolean;
 }
 
 // By the photo's uri on this device, so cropping it again corrects its sample.
@@ -53,15 +64,27 @@ interface Sample {
 const samples = createMmkvRecordStore<Sample>( "import-crop-samples" );
 // Keys of samples Firebase doesn't have yet, as they are now
 const unsent = createMmkvRecordStore<true>( "import-crop-unsent" );
+// Ids of samples deleted here that Firebase may still have
+const undeleted = createMmkvRecordStore<true>( "import-crop-undeleted" );
 const counts = createMmkvRecordStore<number>( "import-crop-counts" );
 
 const imagePath = ( id: string ) => `${importCropsPath}/${id}.jpg`;
+const imageUri = ( id: string ) => `file://${imagePath( id )}`;
+
+const listeners = new Set<( ) => void>( );
+const notify = ( ) => listeners.forEach( listener => listener( ) );
+export const subscribeImportCrops = ( listener: ( ) => void ): ( ) => void => {
+  listeners.add( listener );
+  return ( ) => listeners.delete( listener );
+};
+
 const countKey = ( kind: Kind ) => `${BATCH}/${kind}`;
 const addToCount = ( kind: Kind, n: number ) => {
   counts.put( countKey( kind ), ( counts.get( countKey( kind ) ) ?? 0 ) + n );
 };
 
-const put = async ( path: string, body: object ) => {
+// A null body deletes
+const put = async ( path: string, body: object | null ) => {
   // Silent, as an echo of what was written counts as a download
   const response = await fetch( `${Config.CROP_LOG_FIREBASE_URL}/${path}.json?print=silent`, {
     method: "PUT",
@@ -77,7 +100,9 @@ const sendSample = async ( key: string ) => {
     unsent.remove( key );
     return;
   }
-  const { id, imageSent, ...label } = sample;
+  const {
+    id, imageSent, imageKept: _imageKept, ...label
+  } = sample;
   if ( !imageSent ) {
     const imageBase64 = await readFile( imagePath( id ), "base64" ).catch( ( ) => null );
     if ( !imageBase64 ) {
@@ -88,12 +113,21 @@ const sendSample = async ( key: string ) => {
     }
     // Before the label, so a label always has its image
     await put( `import_crop_images/${id}`, { imageBase64 } );
-    samples.put( key, { ...( samples.get( key ) ?? sample ), imageSent: true } );
-    await unlink( imagePath( id ) ).catch( ( ) => undefined );
+    const latest = samples.get( key );
+    // Deleted meanwhile, which leaves its photo to sendDeletion
+    if ( latest?.id !== id ) return;
+    samples.put( key, { ...latest, imageSent: true, imageKept: true } );
   }
   await put( `import_crops/${id}`, label );
   // Unless it was cropped again meanwhile
   if ( samples.get( key )?.croppedAt === sample.croppedAt ) unsent.remove( key );
+};
+
+const sendDeletion = async ( id: string ) => {
+  // The label first, so a label always has its image
+  await put( `import_crops/${id}`, null );
+  await put( `import_crop_images/${id}`, null );
+  undeleted.remove( id );
 };
 
 let sending: Promise<void> | null = null;
@@ -101,11 +135,17 @@ let sending: Promise<void> | null = null;
 const sendUnsent = async ( ) => {
   if ( !Config.CROP_LOG_FIREBASE_URL ) return;
   const keys = Object.keys( unsent.loadAll( ) );
-  if ( !keys.length || ( await NetInfo.fetch( ) ).type !== "wifi" ) return;
+  const hasDeletions = Object.keys( undeleted.loadAll( ) ).length > 0;
+  if ( !( keys.length || hasDeletions ) || ( await NetInfo.fetch( ) ).type !== "wifi" ) return;
   // One at a time: each sends an image
   for ( const key of keys ) {
     // eslint-disable-next-line no-await-in-loop
     await sendSample( key );
+  }
+  // Read after the samples are sent, for any deleted while they were
+  for ( const id of Object.keys( undeleted.loadAll( ) ) ) {
+    // eslint-disable-next-line no-await-in-loop
+    await sendDeletion( id );
   }
 };
 
@@ -118,6 +158,94 @@ export const sendImportCrops = ( ): Promise<void> => {
       sending = null;
     } );
   return sending;
+};
+
+const relabel = ( key: string, sample: Sample, crop: NormalizedCrop ) => {
+  samples.put( key, {
+    ...sample,
+    crop,
+    kind: isSameCrop( visibleCrop( sample.startCrop ), crop )
+      ? "accepted"
+      : "corrected",
+    croppedAt: Date.now( ),
+  } );
+  unsent.put( key, true );
+  notify( );
+};
+
+const findByUri = ( uri: string ) => Object.entries( samples.loadAll( ) )
+  .find( ( [, { id }] ) => imageUri( id ) === uri );
+
+export const isImportCropUri = ( uri: string ) => uri.startsWith( `file://${importCropsPath}/` );
+
+// Those whose photo is on this phone, by its uri
+export const getImportCrops = ( ) => Object.values( samples.loadAll( ) )
+  .filter( ( { imageKept } ) => imageKept )
+  .map( ( { id, crop, croppedAt } ) => ( {
+    url: imageUri( id ), ...crop, savedAt: croppedAt,
+  } ) );
+
+export const relabelImportCrop = ( uri: string, crop: NormalizedCrop ) => {
+  const found = findByUri( uri );
+  if ( !found ) return;
+  relabel( ...found, crop );
+  sendImportCrops( );
+};
+
+export const deleteImportCrop = ( uri: string ) => {
+  const found = findByUri( uri );
+  if ( !found ) return;
+  const [key, { id, batch, kind }] = found;
+  undeleted.put( id, true );
+  samples.remove( key );
+  unsent.remove( key );
+  if ( batch === BATCH ) addToCount( kind, -1 );
+  unlink( imagePath( id ) ).catch( ( ) => undefined );
+  notify( );
+  sendImportCrops( );
+};
+
+interface SavesDetectionCopy {
+  saveDetectionCopy?: ( inputPath: string, outputPath: string ) => Promise<void>;
+}
+const nativeCropper = ( ) => ( NativeModules as {
+  ImageCropper?: SavesDetectionCopy;
+} ).ImageCropper;
+
+// Copies again a photo whose copy was deleted once sent, if it's still on the
+// phone
+const recoverImage = async ( key: string, { id, width, height }: Sample ) => {
+  const source = libraryUriForDevicePhoto( withCurrentContainerPaths( key ) );
+  const localUri = await ensureLocalImageForCrop( source, "original" );
+  try {
+    const size = await imageFileSize( localUri );
+    // Photos may only have it cropped, which its label wouldn't fit
+    if ( !size || Math.abs( size.w / size.h - width / height ) > 0.01 ) return;
+    await mkdir( importCropsPath );
+    await nativeCropper( )?.saveDetectionCopy?.( localUri, imagePath( id ) );
+  } finally {
+    const path = stripFilePrefix( localUri );
+    if ( path.startsWith( `${cropSourcesPath}/` ) ) await unlink( path ).catch( ( ) => undefined );
+  }
+  const latest = samples.get( key );
+  if ( latest?.id !== id ) return;
+  samples.put( key, { ...latest, imageKept: true } );
+  notify( );
+};
+
+let recovering = false;
+export const recoverImportCropImages = async ( ) => {
+  if ( recovering || !nativeCropper( )?.saveDetectionCopy ) return;
+  recovering = true;
+  for ( const [key, sample] of Object.entries( samples.loadAll( ) ) ) {
+    if ( !sample.imageKept ) {
+      // One at a time: each decodes a whole photo. One no longer on the phone
+      // fails, and stays out of the viewer.
+      // eslint-disable-next-line no-await-in-loop
+      await recoverImage( key, sample ).catch( ( ) => undefined );
+    }
+  }
+  recovering = false;
 };
 
 interface ImportCrop {
@@ -142,23 +270,11 @@ const save = async ( {
   const known = samples.get( photoKey );
   if ( known ) {
     if ( isSameCrop( known.crop, crop ) ) return;
-    samples.put( photoKey, {
-      ...known,
-      crop,
-      kind: isSameCrop( visibleCrop( known.startCrop ), crop )
-        ? "accepted"
-        : "corrected",
-      croppedAt: Date.now( ),
-    } );
-    unsent.put( photoKey, true );
+    relabel( photoKey, known, crop );
     return;
   }
-  const { ImageCropper } = NativeModules as {
-    ImageCropper?: {
-      saveDetectionCopy?: ( inputPath: string, outputPath: string ) => Promise<void>;
-    };
-  };
-  if ( !detection || !startCrop || !ImageCropper?.saveDetectionCopy ) return;
+  const cropper = nativeCropper( );
+  if ( !detection || !startCrop || !cropper?.saveDetectionCopy ) return;
   const kind: Kind = isSameCrop( visibleCrop( startCrop ), crop )
     ? "accepted"
     : "corrected";
@@ -166,7 +282,7 @@ const save = async ( {
   if ( !( await isCurrentUser( "ben142" ) ) ) return;
   const id = uuid.v4( );
   await mkdir( importCropsPath );
-  await ImageCropper.saveDetectionCopy( sourceUri, imagePath( id ) );
+  await cropper.saveDetectionCopy( sourceUri, imagePath( id ) );
   samples.put( photoKey, {
     id,
     batch: BATCH,
@@ -180,9 +296,20 @@ const save = async ( {
     session,
     takenAt,
     croppedAt: Date.now( ),
+    imageKept: true,
   } );
   unsent.put( photoKey, true );
   addToCount( kind, 1 );
+  // The viewer needn't detect it again
+  if ( detection.crop ) {
+    keepCropLogDetection( imageUri( id ), {
+      crop: detection.crop,
+      confidence: detection.confidence,
+      width: size.w,
+      height: size.h,
+    } );
+  }
+  notify( );
 };
 
 // One after another, so two crops can't both take a batch's last place

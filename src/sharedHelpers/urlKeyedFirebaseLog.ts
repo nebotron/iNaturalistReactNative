@@ -35,7 +35,8 @@ interface UrlKeyedFirebaseLogOptions<T> {
 }
 
 export interface UrlKeyedFirebaseLog<T> {
-  load: ( ) => Record<string, T>;
+  // Oldest first
+  list: ( ) => { url: string; value: T; savedAt: number }[];
   save: ( photoUrl: string, value: T ) => void;
   remove: ( photoUrl: string ) => void;
   get: ( url: string ) => T | null;
@@ -90,9 +91,8 @@ export const createUrlKeyedFirebaseLog = <T>(
     .filter( ( e ): e is readonly [string, LocalEntry<T>] => !!e[1] )
     .sort( ( a, b ) => a[1].t - b[1].t );
 
-  const load = ( ): Record<string, T> => Object.fromEntries(
-    entries( ).map( ( [key, entry] ) => [key, entry.v] ),
-  );
+  const list = ( ) => entries( )
+    .map( ( [url, entry] ) => ( { url, value: entry.v, savedAt: entry.t } ) );
 
   // Write a single entry to its own URL-keyed child. Keying by the photo URL
   // means re-saving a photo overwrites its entry instead of appending a
@@ -161,6 +161,6 @@ export const createUrlKeyedFirebaseLog = <T>(
   };
 
   return {
-    load, save, remove, get, subscribe, maintain,
+    list, save, remove, get, subscribe, maintain,
   };
 };
