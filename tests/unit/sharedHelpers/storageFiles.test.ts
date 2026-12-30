@@ -108,6 +108,8 @@ describe( "storageFileKind", ( ) => {
     expect( storageFileKind( "/a/b.m4a" ) ).toBe( "sound" );
     expect( storageFileKind( "/a.jpg/b" ) ).toBe( "other" );
     expect( storageFileKind( `${mockImageCache}/.data-cache-info` ) ).toBe( "other" );
+    expect( storageFileKind( `${mockImageCache}/0a1b` ) ).toBe( "image" );
+    expect( storageFileKind( `${mockImageCache}/0a1b.alias` ) ).toBe( "other" );
   } );
 } );
 

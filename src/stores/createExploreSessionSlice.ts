@@ -30,6 +30,10 @@ export interface ExploreSessionSlice {
   setExploreNearbyCoords: ( _coords: NearbyCoords | null ) => void;
   exploreMapView: ExploreMapView | null;
   setExploreMapView: ( _view: ExploreMapView ) => void;
+  // Where the Hotspots view's map was, for the observations map to open on.
+  // Cleared once it has, so it applies to one switch.
+  hotspotsMapView: ExploreMapView | null;
+  setHotspotsMapView: ( _view: ExploreMapView | null ) => void;
   // Keyed by list and the search it shows, so a different search starts at the top
   listScrollOffsets: Record<string, number>;
   setListScrollOffset: ( _key: string, _offset: number ) => void;
@@ -42,6 +46,8 @@ const createExploreSessionSlice: StateCreator<ExploreSessionSlice> = set => ( {
   setExploreNearbyCoords: exploreNearbyCoords => set( { exploreNearbyCoords } ),
   exploreMapView: null,
   setExploreMapView: exploreMapView => set( { exploreMapView } ),
+  hotspotsMapView: null,
+  setHotspotsMapView: hotspotsMapView => set( { hotspotsMapView } ),
   listScrollOffsets: {},
   setListScrollOffset: ( key, offset ) => set( state => {
     const { [key]: _previous, ...others } = state.listScrollOffsets;

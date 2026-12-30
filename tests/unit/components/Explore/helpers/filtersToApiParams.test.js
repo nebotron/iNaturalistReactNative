@@ -75,6 +75,16 @@ describe( "filtersToApiParams", ( ) => {
       expect( params.d2 ).toBe( "2024-12-31" );
     } );
 
+    it( "sends a time range as instants, through the end of the last minute", ( ) => {
+      const params = filtersToApiParams( makeFilters( {
+        d1: "2024-05-01T14:05",
+        d2: "2024-05-01T16:30",
+      } ) );
+
+      expect( params.d1 ).toBe( new Date( 2024, 4, 1, 14, 5 ).toISOString( ) );
+      expect( params.d2 ).toBe( new Date( 2024, 4, 1, 16, 30, 59, 999 ).toISOString( ) );
+    } );
+
     it( "maps selected months", ( ) => {
       const params = filtersToApiParams( makeFilters( { months: [3, 4, 5] } ) );
       expect( params.month ).toEqual( [3, 4, 5] );

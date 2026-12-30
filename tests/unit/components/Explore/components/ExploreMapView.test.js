@@ -2,6 +2,7 @@ import {
   act, screen, userEvent, waitFor,
 } from "@testing-library/react-native";
 import ExploreMapView from "components/Explore/components/ExploreMapView";
+import mapTargetKey from "components/Explore/helpers/mapTargetKey";
 import i18next from "i18next";
 import { EXPLORE_PLACE_MODE } from "providers/ExploreContext";
 import React from "react";
@@ -668,6 +669,53 @@ describe( "ExploreMapView", ( ) => {
       renderMapView( { ...placeSearch, restoreView: false } );
 
       expect( mapProps( ).initialRegion ).not.toEqual( pannedRegion );
+    } );
+
+    describe( "coming from the Hotspots view", ( ) => {
+      const hotspotsRegion = { ...pannedRegion, latitude: 37, longitude: -122 };
+      const leaveHotspots = ( ) => useStore.setState( {
+        hotspotsMapView: {
+          region: hotspotsRegion,
+          targetKey: mapTargetKey( mockQueryParams, 0 ),
+          panned: true,
+        },
+      } );
+
+      afterEach( ( ) => {
+        useStore.setState( { hotspotsMapView: null } );
+      } );
+
+      it.each( [true, false] )(
+        "opens where the Hotspots map was (restoreView: %s)",
+        async restoreView => {
+          await panAndLeave( );
+          leaveHotspots( );
+
+          renderMapView( { ...placeSearch, restoreView } );
+
+          expect( mapProps( ).initialRegion ).toEqual( hotspotsRegion );
+          expect( animateToRegion ).not.toHaveBeenCalled( );
+          expect( redoSearchButton( ) ).toBeVisible( );
+          expect( useStore.getState( ).hotspotsMapView ).toBeNull( );
+          expect( useStore.getState( ).exploreMapView.region ).toEqual(
+            restoreView
+              ? hotspotsRegion
+              : pannedRegion,
+          );
+        },
+      );
+
+      it( "ignores the Hotspots map's viewport for another search", async ( ) => {
+        leaveHotspots( );
+
+        renderMapView( {
+          ...placeSearch,
+          queryParams: { ...mockQueryParams, taxon_id: 7 },
+        } );
+
+        expect( mapProps( ).initialRegion ).not.toEqual( hotspotsRegion );
+        expect( useStore.getState( ).hotspotsMapView ).not.toBeNull( );
+      } );
     } );
   } );
 } );

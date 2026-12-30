@@ -15,7 +15,7 @@ import queueSubjectDetection, {
 // how unlikely its labels are downloads and scores each photo only once.
 
 // Bump when the detector's model changes, so photos are scored again
-const DETECTOR_VERSION = 2;
+export const DETECTOR_VERSION = 2;
 
 export interface CropLogDetection {
   crop: NormalizedCrop;

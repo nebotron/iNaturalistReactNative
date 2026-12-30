@@ -5,6 +5,11 @@
 # key. Prints no secrets: only whether the key material is well formed,
 # Apple's HTTP status and error codes, and each App ID's capabilities.
 #
+# Registers an App ID that doesn't exist yet, as for a target just added to the
+# project. The export's automatic signing is meant to, but fails with "cannot
+# register bundle identifier" and no reason, after the whole app has compiled.
+# Exits 1 when Apple refuses, since no build can be signed without it.
+#
 # Usage: ruby asc_diagnose.rb <path to AuthKey_*.p8> <bundle id>...
 # Reads ASC_KEY_ID and ASC_ISSUER_ID from the environment.
 
@@ -44,13 +49,43 @@ header = b64url( JSON.generate( alg: "ES256", kid: key_id, typ: "JWT" ) )
 payload = b64url( JSON.generate( iss: issuer_id, iat: now, exp: now + 600, aud: "appstoreconnect-v1" ) )
 token = "#{header}.#{payload}.#{b64url( es256( key, "#{header}.#{payload}" ) )}"
 
-def get( token, path )
-  uri = URI( "https://api.appstoreconnect.apple.com#{path}" )
-  request = Net::HTTP::Get.new( uri )
+def send_request( token, request )
+  attempts ||= 0
   request["Authorization"] = "Bearer #{token}"
+  uri = request.uri
   Net::HTTP.start( uri.host, uri.port, use_ssl: true, open_timeout: 20, read_timeout: 30 ) do | http |
     http.request( request )
   end
+rescue SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError
+  attempts += 1
+  raise if attempts > 2
+
+  sleep 5
+  retry
+end
+
+def get( token, path )
+  send_request( token, Net::HTTP::Get.new( URI( "https://api.appstoreconnect.apple.com#{path}" ) ) )
+end
+
+def post( token, path, body )
+  request = Net::HTTP::Post.new( URI( "https://api.appstoreconnect.apple.com#{path}" ) )
+  request["Content-Type"] = "application/json"
+  request.body = JSON.generate( body )
+  send_request( token, request )
+end
+
+# Named as Xcode names the ones it registers: only letters, digits and spaces
+def registered?( token, bundle_id )
+  attributes = { identifier: bundle_id, name: "XC #{bundle_id.gsub( /[^A-Za-z0-9]+/, ' ' )}", platform: "IOS" }
+  response = post( token, "/v1/bundleIds", { data: { type: "bundleIds", attributes: attributes } } )
+  puts "  POST /v1/bundleIds: HTTP #{response.code}"
+  return true if response.is_a?( Net::HTTPSuccess )
+
+  report_errors( response.body )
+  puts "::error::Apple refused to register the App ID #{bundle_id}, so this build can't be signed. " \
+    "The reason is in the log above."
+  false
 end
 
 def report_errors( body )
@@ -67,6 +102,7 @@ response = get( token, "/v1/apps?limit=1&fields[apps]=bundleId" )
 puts "GET /v1/apps: HTTP #{response.code}"
 report_errors( response.body ) unless response.is_a?( Net::HTTPSuccess )
 
+refused = false
 bundle_ids.each do | bundle_id |
   query = URI.encode_www_form(
     "filter[identifier]" => bundle_id,
@@ -83,7 +119,8 @@ bundle_ids.each do | bundle_id |
   # The filter matches prefixes too, so pick out the exact App ID
   app_id = ( body["data"] || [] ).find {| d | d.dig( "attributes", "identifier" ) == bundle_id }
   unless app_id
-    puts "  No App ID registered with exactly this identifier"
+    puts "  No App ID registered with exactly this identifier; registering it"
+    refused = true unless registered?( token, bundle_id )
     next
   end
   capability_ids = ( app_id.dig( "relationships", "bundleIdCapabilities", "data" ) || [] ).map {| c | c["id"] }
@@ -95,3 +132,4 @@ bundle_ids.each do | bundle_id |
     puts "  #{capability.dig( 'attributes', 'capabilityType' )} #{settings.join( ' ' )}".rstrip
   end
 end
+exit 1 if refused

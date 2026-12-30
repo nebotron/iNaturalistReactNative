@@ -47,6 +47,11 @@ export interface PreparedSourceFile {
   footprintMB?: number;
 }
 
+export interface CropDetection {
+  crop: NormalizedCrop | null;
+  confidence: number;
+}
+
 interface PreparedSource {
   // The file the cropper draws: the source itself for a HEIC or a JPEG,
   // which React Native decodes directly, else a JPEG decoded from it. The crop itself is
@@ -56,6 +61,8 @@ interface PreparedSource {
   // the crop is expressed in.
   size: { w: number; h: number };
   crop: NormalizedCrop;
+  // What the detector made of the photo, when it ran: a null crop is no subject
+  detection?: CropDetection;
   // Native stage durations (queue and lock waits, decode, encode, write,
   // detection), for telling a slow prepare's waiting from its work.
   stageMs?: Record<string, number>;
@@ -136,6 +143,12 @@ const prepareCropSource = async (
         size.w,
         size.h,
       ),
+      detection: knownCrop
+        ? undefined
+        : {
+          crop: prepared.bounds && subjectCropFromBounds( prepared.bounds, size.w, size.h ),
+          confidence: prepared.bounds?.confidence ?? 0,
+        },
       stageMs: prepared.stageMs && {
         ...prepared.stageMs,
         ...( prepared.bounds?.detectMs !== undefined && { detect: prepared.bounds.detectMs } ),

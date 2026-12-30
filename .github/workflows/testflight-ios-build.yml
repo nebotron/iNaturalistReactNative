@@ -50,6 +50,12 @@ jobs:
       id: start
       run: echo "started=true" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@v6
+    # It may have waited long enough for a runner to be overtaken
+    - name: Stop if a newer build is out (before building)
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/stop_if_outdated.sh
     # macos-15 defaults to Xcode 16, whose SDK App Store Connect refuses
     - name: Select Xcode 26 on macos-15
       if: inputs.runner == 'macos-15'
@@ -89,8 +95,23 @@ jobs:
         name: symbols-${{ env.BUILD_NUMBER }}
         path: ${{ runner.temp }}/symbols/${{ env.BUILD_NUMBER }}.*
         retention-days: 90
+    - name: Stop if a newer build is out (before uploading)
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/stop_if_outdated.sh
     - name: Export and upload to TestFlight
       run: .github/scripts/ios_release.sh export
+    # For stop_if_outdated.sh in other builds
+    - name: Mark this commit as uploaded
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: testflight-upload
+        path: .nvmrc
+        include-hidden-files: true
+        retention-days: 7
 
   testflight:
     if: inputs.reuse == ''
@@ -137,6 +158,13 @@ jobs:
 
     - name: Check out Git repository
       uses: actions/checkout@v6
+
+    # It may have waited long enough for a runner to be overtaken
+    - name: Stop if a newer build is out (before building)
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/stop_if_outdated.sh
 
     - name: Install Node.js and NPM
       uses: actions/setup-node@v6
@@ -416,8 +444,23 @@ jobs:
         path: ${{ runner.temp }}/symbols/${{ env.BUILD_NUMBER }}.*
         retention-days: 90
 
+    - name: Stop if a newer build is out (before uploading)
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/stop_if_outdated.sh
     - name: Export and upload to TestFlight
       run: .github/scripts/ios_release.sh export
+    # For stop_if_outdated.sh in other builds
+    - name: Mark this commit as uploaded
+      if: inputs.upload && github.ref == 'refs/heads/main'
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: testflight-upload
+        path: .nvmrc
+        include-hidden-files: true
+        retention-days: 7
 
     # Only once App Store Connect has taken it
     - name: Pack the native archive for later builds

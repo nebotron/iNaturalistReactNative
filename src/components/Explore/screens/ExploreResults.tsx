@@ -26,6 +26,7 @@ import type { NearbyCoords }
   from "components/Explore/helpers/buildQueryParams";
 import buildExploreQueryParams
   from "components/Explore/helpers/buildQueryParams";
+import mapTargetKey from "components/Explore/helpers/mapTargetKey";
 import useExcludedSpecies
   from "components/Explore/hooks/useExcludedSpecies";
 import { useExploreLayoutKey } from "components/Explore/hooks/useExploreDisplaySettings";
@@ -60,6 +61,7 @@ import { EXPLORE_ACTION, EXPLORE_PLACE_MODE, useExplore } from "providers/Explor
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
+import type { Region } from "react-native-maps";
 import { log } from "sharedHelpers/logger";
 import { setMemoryContext } from "sharedHelpers/memoryWatermark";
 import {
@@ -441,6 +443,18 @@ const ExploreResults = ( ) => {
     return { ...baseSearchParams, ...searchSettings };
   }, [baseSearchParams, hotspotSettings] );
 
+  // The observations map opens where the Hotspots map was, offering to redo the
+  // search there. This changes with the search, so Hotspots reports its viewport
+  // again under the new one.
+  const setHotspotsMapView = useStore( s => s.setHotspotsMapView );
+  const handleHotspotsViewportChange = useCallback( ( region: Region ) => {
+    setHotspotsMapView( {
+      region,
+      targetKey: mapTargetKey( queryParams, state.appliedSearchCount ),
+      panned: true,
+    } );
+  }, [setHotspotsMapView, queryParams, state.appliedSearchCount] );
+
   const speciesListParams = useMemo( ( ) => ( {
     ...baseSearchParams,
     ...speciesSortToSpeciesCountsParams( state.speciesSortBy ),
@@ -675,6 +689,7 @@ const ExploreResults = ( ) => {
             embedded
             filterParams={hotspotParams}
             exploreV2State={state}
+            onViewportChange={handleHotspotsViewportChange}
           />
         );
       case IDENTIFY_TAB:

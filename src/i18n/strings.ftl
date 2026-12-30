@@ -448,6 +448,10 @@ Change-date = Change date
 CHANGE-END-DATE = CHANGE END DATE
 # Label for a button that changes a selected end date
 Change-end-date = Change end date
+# Label for a button that changes the date and time a range ends
+CHANGE-END-TIME = CHANGE END TIME
+# Label for a button that changes the date and time a range ends
+Change-end-time = Change end time
 # Accessibility label for a button that opens settings for the Explore hotspots view
 Change-hotspot-settings = Change hotspot settings
 # Accessibility label for a button that changes how the Explore life list is sorted
@@ -467,6 +471,10 @@ Change-species-sort-order = Change species sort order
 CHANGE-START-DATE = CHANGE START DATE
 # Label for a button that changes a selected start date
 Change-start-date = Change start date
+# Label for a button that changes the date and time a range starts
+CHANGE-START-TIME = CHANGE START TIME
+# Label for a button that changes the date and time a range starts
+Change-start-time = Change start time
 # Button in settings that picks a different folder for USB photo import
 CHANGE-USB-FOLDER = CHANGE USB FOLDER
 # Accessibility label for the button that changes the selected user in Explore
@@ -1157,6 +1165,8 @@ FILTER-BY-A-USER = FILTER BY A USER
 Filter-by-life-stage = Filter by Life Stage
 # Description of the Date Range option for the date observed filter in Explore
 Filter-by-observed-between-dates = Filter by observations observed between two specific dates
+# Description of the Time Range option for the date observed filter in Explore
+Filter-by-observed-between-times = Filter by observations observed between two exact times
 # Description of the Months option for the date observed filter in Explore
 Filter-by-observed-during-months = Filter by observations observed during specific months
 # Description of the Exact Date option for the date observed filter in Explore
@@ -3275,6 +3285,9 @@ Start-location = Start location (e.g. New York, NY)
 # Error shown in the Explore date filter when the start date is after the end
 # date
 Start-must-be-before-end = The start date must be before the end date.
+# Error shown in the Explore date filter when the start time is after the end
+# time
+Start-time-must-be-before-end-time = The start time must be before the end time.
 # Accessibility label for the upload icon on an observation that has not been
 # uploaded yet
 Start-upload = Start upload
@@ -3490,6 +3503,10 @@ This-user-is-not-following-anyone = This user is not following anyone.
 # All-caps label on a chip under a species name on the Match screen, for a
 # species the IUCN lists globally as Near Threatened or Vulnerable
 THREATENED = THREATENED
+# Label for a filter over a range of exact times
+Time-Range = Time Range
+# Label for a filter over a range of exact times
+TIME-RANGE = TIME RANGE
 # Warning shown under a project on the Add to Projects screen (opened from the
 # observation editor) when the observation is missing required project fields
 To-add-to-this-project-all-required-fields-must-be-filled = To add to this project, all required fields must be filled

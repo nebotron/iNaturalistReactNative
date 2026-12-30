@@ -123,6 +123,9 @@ interface Props {
   onMapReady?: () => void;
   onPanDrag?: () => void;
   onRegionChangeComplete?: ( _r: Region, _b: BoundingBox | undefined ) => void;
+  // Unlike onRegionChangeComplete, also reports moves the user didn't make on
+  // Android, like fitToCoordinates. Leaves out the region the map opens on.
+  onViewportChange?: ( _r: Region ) => void;
   openMapScreen?: () => void;
   ref?: React.Ref<MapView>;
   regionToAnimate?: Region;
@@ -159,6 +162,7 @@ const Map = ( {
   onMapReady = ( ) => undefined,
   onPanDrag = ( ) => undefined,
   onRegionChangeComplete,
+  onViewportChange,
   openMapScreen,
   ref,
   regionToAnimate,
@@ -456,6 +460,8 @@ const Map = ( {
       if ( !onMapReadyHasFiredAndroid && onMapReady ) {
         setOnMapReadyHasFiredAndroid( true );
         onMapReady();
+      } else {
+        onViewportChange?.( newRegion );
       }
       shouldSkipRegionUpdate = true;
     }
@@ -464,6 +470,7 @@ const Map = ( {
       setIsUserDragging( false );
     }
     if ( !shouldSkipRegionUpdate ) {
+      onViewportChange?.( newRegion );
       if ( onRegionChangeComplete ) {
         const boundaries = await getMapBoundariesSafely( mapViewRef?.current );
         onRegionChangeComplete( newRegion, boundaries );
@@ -478,6 +485,7 @@ const Map = ( {
     onMapReadyHasFiredAndroid,
     onMapReady,
     onRegionChangeComplete,
+    onViewportChange,
     androidLocalRegion,
     isUserDragging,
     screenWidth,

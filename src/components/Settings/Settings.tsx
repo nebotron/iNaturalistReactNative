@@ -42,26 +42,26 @@ const Settings = ( ) => {
           )}
         {isUsbImportSupported( ) && (
           <Button
-            className="mt-[30px]"
+            className="mt-4"
             level="neutral"
             text={t( "USB-PHOTO-IMPORT" )}
             onPress={( ) => navigation.navigate( "UsbImportSettings" )}
           />
         )}
         <Button
-          className="mt-[15px]"
+          className="mt-4"
           level="neutral"
           text={t( "CAMERA-AND-LENS-NICKNAMES" )}
           onPress={( ) => navigation.navigate( "GearNicknamesSettings" )}
         />
         <Button
-          className="mt-[15px]"
+          className="mt-4"
           level="neutral"
           text={t( "TUNABLE-PARAMETERS" )}
           onPress={( ) => navigation.navigate( "TunableParams" )}
         />
         <Button
-          className="mt-[15px]"
+          className="mt-4"
           level="neutral"
           text={t( "STORAGE-USAGE" )}
           onPress={( ) => navigation.navigate( "StorageUsage" )}

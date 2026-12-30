@@ -100,6 +100,7 @@ export type AdvancedSearchAction =
   | { type: "SET_DATE_OBSERVED_ALL" }
   | { type: "SET_DATE_OBSERVED_EXACT"; observedOn: string }
   | { type: "SET_DATE_OBSERVED_RANGE"; d1: string; d2: string }
+  | { type: "SET_DATE_OBSERVED_TIME_RANGE"; d1: string; d2: string }
   | { type: "SET_DATE_OBSERVED_MONTHS"; months: number[] }
   | { type: "SET_DATE_UPLOADED_ALL" }
   | { type: "SET_DATE_UPLOADED_EXACT"; createdOn: string }
@@ -210,6 +211,14 @@ export const advancedSearchReducer = (
     case "SET_DATE_OBSERVED_RANGE":
       return withFilters( draft, {
         dateObserved: DATE_OBSERVED.DATE_RANGE,
+        observed_on: null,
+        d1: action.d1,
+        d2: action.d2,
+        months: null,
+      } );
+    case "SET_DATE_OBSERVED_TIME_RANGE":
+      return withFilters( draft, {
+        dateObserved: DATE_OBSERVED.TIME_RANGE,
         observed_on: null,
         d1: action.d1,
         d2: action.d2,

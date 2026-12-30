@@ -42,6 +42,18 @@ describe( "relativeSavedSearch", ( ) => {
     expect( filters.created_d2 ).toEqual( "2026-12-01" );
   } );
 
+  it( "keeps the times of day of a time range", ( ) => {
+    const search = withDates( {
+      d1: "2026-11-10T06:15",
+      d2: "2026-11-10T18:45",
+    }, { datesAsOf: "2026-11-10" } );
+
+    const { filters } = relativeSavedSearch( search, tomorrow );
+
+    expect( filters.d1 ).toEqual( "2026-11-11T06:15" );
+    expect( filters.d2 ).toEqual( "2026-11-11T18:45" );
+  } );
+
   it( "leaves a search opened the day it was saved alone", ( ) => {
     const search = withDates( { observed_on: "2026-11-10" }, { datesAsOf: "2026-11-11" } );
 

@@ -7,6 +7,7 @@ import WildlifeHotspotsScreen from "components/WildlifeHotspots/WildlifeHotspots
 import initI18next from "i18n/initI18next";
 import React from "react";
 import { Linking } from "react-native";
+import type { Region } from "react-native-maps";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 import { renderComponent } from "tests/helpers/render";
@@ -62,11 +63,18 @@ jest.mock( "sharedHelpers/fetchAccurateUserLocation", ( ) => ( {
   default: jest.fn( ( ) => Promise.resolve( null ) ),
 } ) );
 
+let mockMoveMap: ( region: Region ) => void;
 jest.mock( "components/SharedComponents/Map/Map", ( ) => {
   const { View } = jest.requireActual( "react-native" );
   return {
     __esModule: true,
-    default: ( { mapChildren }: { mapChildren: React.ReactNode } ) => <View>{mapChildren}</View>,
+    default: ( { mapChildren, onViewportChange }: {
+      mapChildren: React.ReactNode;
+      onViewportChange: ( region: Region ) => void;
+    } ) => {
+      mockMoveMap = onViewportChange;
+      return <View>{mapChildren}</View>;
+    },
   };
 } );
 
@@ -174,6 +182,26 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       answerFirst( { coords: routeThrough( mockHotspots[0] ), durationSec: 900 } );
     } );
     expect( drawnHotspotRoute( ) ).toBeNull( );
+  } );
+
+  it( "reports the map's viewport, and again when the search changes", async ( ) => {
+    const region = {
+      latitude: 37, longitude: -122, latitudeDelta: 1, longitudeDelta: 1,
+    };
+    const onViewportChange = jest.fn( );
+    const { rerender } = renderComponent(
+      <WildlifeHotspotsScreen onViewportChange={onViewportChange} />,
+    );
+    await act( async ( ) => mockMoveMap( region ) );
+    expect( onViewportChange ).toHaveBeenLastCalledWith( region );
+
+    const onViewportChangeForNewSearch = jest.fn( );
+    renderComponent(
+      <WildlifeHotspotsScreen onViewportChange={onViewportChangeForNewSearch} />,
+      rerender,
+    );
+    await act( async ( ) => undefined );
+    expect( onViewportChangeForNewSearch ).toHaveBeenCalledWith( region );
   } );
 
   it( "searches again from the first hotspot when the Explore tab is pressed", async ( ) => {
