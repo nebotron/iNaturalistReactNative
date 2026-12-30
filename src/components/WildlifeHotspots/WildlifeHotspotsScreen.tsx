@@ -123,6 +123,14 @@ function isAtPoint( hotspot: Hotspot, point: LatLng ): boolean {
     && hotspot.centerLongitude === point.longitude;
 }
 
+// Stops added from a hotspot are lettered in route order: A to Z, then AA, AB…
+function stopLetter( index: number ): string {
+  const letter = String.fromCharCode( 65 + ( index % 26 ) );
+  return index < 26
+    ? letter
+    : stopLetter( Math.floor( index / 26 ) - 1 ) + letter;
+}
+
 let stopIdCounter = 0;
 function makeStopId(): string {
   stopIdCounter += 1;
@@ -296,7 +304,29 @@ const styles = StyleSheet.create( {
   },
 } );
 
-const HOTSPOT_CIRCLE_CLASS = "w-6 h-6 rounded-full items-center justify-center border border-white";
+interface HotspotPinProps {
+  label: string;
+  selected?: boolean;
+}
+
+// The marker's tap area is its view's bounds, so the small circle sits in a
+// transparent 44pt square; a tap just off the circle would otherwise land on
+// the map and do nothing. collapsable keeps the wrapper from being flattened
+// away.
+const HotspotPin = ( { label, selected = false }: HotspotPinProps ) => (
+  <View collapsable={false} className="w-11 h-11 items-center justify-center">
+    <View
+      className="w-6 h-6 rounded-full items-center justify-center border border-white"
+      style={{
+        backgroundColor: selected
+          ? colors.inatGreen
+          : colors.warningYellow,
+      }}
+    >
+      <Body4 className="text-white font-bold">{label}</Body4>
+    </View>
+  </View>
+);
 
 const WildlifeHotspotsScreen = ( {
   filterParams: filterParamsProp, exploreV2State,
@@ -534,7 +564,9 @@ const WildlifeHotspotsScreen = ( {
   const handleStopTextChange = useCallback( ( id: string, text: string ) => {
     editedStopIdsRef.current.add( id );
     setStops( prev => prev.map( s => ( s.id === id
-      ? { ...s, text, point: null }
+      ? {
+        ...s, text, point: null, fromHotspot: false,
+      }
       : s ) ) );
   }, [] );
 
@@ -608,6 +640,7 @@ const WildlifeHotspotsScreen = ( {
             ? t( "Current-location" )
             : "",
           point: userLocation,
+          fromHotspot: false,
         }
         : s ) ) ) );
     setActiveSuggestions( null );
@@ -709,16 +742,27 @@ const WildlifeHotspotsScreen = ( {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, t] );
 
-  const hotspotStopPoints = useMemo(
-    () => stops.flatMap( s => ( s.fromHotspot && s.point
-      ? [s.point]
-      : [] ) ),
+  const hotspotStops = useMemo(
+    () => stops
+      .filter( s => s.fromHotspot && s.point )
+      .map( ( stop, index ) => ( { stop, letter: stopLetter( index ) } ) ),
     [stops],
   );
-  const isHotspotOnRoute = useCallback(
-    ( hotspot: Hotspot ) => hotspotStopPoints.some( pt => isAtPoint( hotspot, pt ) ),
-    [hotspotStopPoints],
+  const letterForStop = useCallback(
+    ( stop: Stop ) => hotspotStops.find( s => s.stop.id === stop.id )?.letter,
+    [hotspotStops],
   );
+  const letterForHotspot = useCallback(
+    ( hotspot: Hotspot ) => hotspotStops
+      .find( ( { stop } ) => !!stop.point && isAtPoint( hotspot, stop.point ) )?.letter,
+    [hotspotStops],
+  );
+  // What each hotspot's pin and card show: its stop's letter if it's on the
+  // route, or else its rank among the hotspots that aren't
+  const hotspotLabels = useMemo( () => {
+    const offRoute = hotspots.filter( h => !letterForHotspot( h ) );
+    return hotspots.map( h => letterForHotspot( h ) ?? String( offRoute.indexOf( h ) + 1 ) );
+  }, [hotspots, letterForHotspot] );
 
   const handleHotspotSwipe = useCallback( ( index: number ) => {
     if ( programmaticScrollIndexRef.current === index ) {
@@ -852,16 +896,13 @@ const WildlifeHotspotsScreen = ( {
     [openHotspotInExplore],
   );
 
-  // Hotspot stops are named by the number of their pin on the map
+  // Hotspot stops are named by the letter of their pin on the map
   const stopLabel = useCallback( ( stop: Stop ) => {
-    const { point } = stop;
-    const idx = stop.fromHotspot && point
-      ? hotspots.findIndex( h => isAtPoint( h, point ) )
-      : -1;
-    return idx >= 0
-      ? t( "Hotspot-number", { number: idx + 1 } )
+    const letter = letterForStop( stop );
+    return letter
+      ? t( "Hotspot-letter", { letter } )
       : stop.text;
-  }, [hotspots, t] );
+  }, [letterForStop, t] );
 
   const renderStopItem = useCallback( ( {
     item: stop, getIndex, drag, isActive,
@@ -1062,12 +1103,12 @@ const WildlifeHotspotsScreen = ( {
                 >
                   <Body3 numberOfLines={1}>
                     <Body3 style={{ color: stopDotColor( 0, stops.length ) }}>{"● "}</Body3>
-                    {firstStop.text || stopPlaceholder( 0, stops.length, t )}
+                    {stopLabel( firstStop ) || stopPlaceholder( 0, stops.length, t )}
                     {"  →  "}
                     <Body3 style={{ color: stopDotColor( stops.length - 1, stops.length ) }}>
                       {"● "}
                     </Body3>
-                    {lastStop.text || stopPlaceholder( stops.length - 1, stops.length, t )}
+                    {stopLabel( lastStop ) || stopPlaceholder( stops.length - 1, stops.length, t )}
                     {stops.length > 2
                       && `  ·  ${t( "Route-stop-count", { count: stops.length } )}`}
                   </Body3>
@@ -1105,9 +1146,23 @@ const WildlifeHotspotsScreen = ( {
               {stops.map( ( stop, index ) => {
                 const { point } = stop;
                 if ( !point ) return null;
-                // Hotspot stops are shown by the numbered hotspot pin instead
+                // Hotspot stops are shown by their hotspot's own pin instead
                 if ( stop.fromHotspot && hotspots.some( h => isAtPoint( h, point ) ) ) {
                   return null;
+                }
+                // Unless the current search didn't find that hotspot again
+                const letter = letterForStop( stop );
+                if ( letter ) {
+                  return (
+                    <Marker
+                      key={stop.id}
+                      coordinate={point}
+                      anchor={{ x: 0.5, y: 0.5 }}
+                      title={stopLabel( stop )}
+                    >
+                      <HotspotPin label={letter} />
+                    </Marker>
+                  );
                 }
                 return (
                   <Marker
@@ -1140,28 +1195,16 @@ const WildlifeHotspotsScreen = ( {
                     longitude: hotspot.centerLongitude,
                   }}
                   anchor={{ x: 0.5, y: 0.5 }}
-                  // Above the selected hotspot's observation dots, so its number stays visible
+                  // Above the selected hotspot's observation dots, so its label stays visible
                   zIndex={selectedHotspotId === hotspot.id
                     ? 2
                     : 1}
                   onPress={() => handleHotspotMarkerPress( hotspot, idx )}
                 >
-                  {/* The marker's tap area is its view's bounds, so the small
-                    circle sits in a transparent 44pt square; a tap just off
-                    the circle would otherwise land on the map and do nothing.
-                    collapsable keeps the wrapper from being flattened away. */}
-                  <View collapsable={false} className="w-11 h-11 items-center justify-center">
-                    <View
-                      className={HOTSPOT_CIRCLE_CLASS}
-                      style={{
-                        backgroundColor: selectedHotspotId === hotspot.id
-                          ? colors.inatGreen
-                          : colors.warningYellow,
-                      }}
-                    >
-                      <Body4 className="text-white font-bold">{idx + 1}</Body4>
-                    </View>
-                  </View>
+                  <HotspotPin
+                    label={hotspotLabels[idx]}
+                    selected={selectedHotspotId === hotspot.id}
+                  />
                 </Marker>
               ) )}
               {hotspots
@@ -1226,7 +1269,7 @@ const WildlifeHotspotsScreen = ( {
         >
           <HotspotListItem
             hotspot={tallestHotspot}
-            rank={1}
+            label="1"
             selected={false}
             onPress={() => null}
             onAddToRoute={() => null}
@@ -1266,10 +1309,10 @@ const WildlifeHotspotsScreen = ( {
                   <View className="flex-1">
                     <HotspotListItem
                       hotspot={hotspot}
-                      rank={index + 1}
+                      label={hotspotLabels[index]}
                       selected={selectedHotspotId === hotspot.id}
                       onPress={() => handleHotspotPress( hotspot )}
-                      onAddToRoute={isHotspotOnRoute( hotspot )
+                      onAddToRoute={letterForHotspot( hotspot )
                         ? undefined
                         : () => handleAddHotspotToRoute( hotspot )}
                       onSpeciesCountPress={species => handleSpeciesCountPress( hotspot, species )}
