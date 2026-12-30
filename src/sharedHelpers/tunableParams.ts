@@ -35,9 +35,9 @@ const def = (
 export const TUNABLE_PARAMS = {
   subjectCropFrameFraction: def( "ai", 0.8, 0.1, 1, false ),
 
-  audioIdDimAfterSeconds: def( "audio", 30, 1, 600 ),
-  audioIdNewCallGapSeconds: def( "audio", 6, 0.5, 60, false ),
-  audioIdRecentObsDays: def( "audio", 60, 0, 365 ),
+  audioIdDimAfterSeconds: def( "audio", 10, 1, 600 ),
+  audioIdNewCallGapSeconds: def( "audio", 3, 0.5, 60, false ),
+  audioIdRecentObsDays: def( "audio", 30, 0, 365 ),
   audioIdBirdGeoThreshold: def( "audio", 0.03, 0, 1, false ),
   audioIdNonBirdGeoThreshold: def( "audio", 0.0003, 0, 1, false ),
   audioIdCallPeakRange: def( "audio", 2, 0, 20, false ),
@@ -57,7 +57,7 @@ export const TUNABLE_PARAMS = {
   usbStagingRetentionDays: def( "usb", 3, 0, 365, false ),
 
   placeSearchMaxSuggestions: def( "explore", 5, 1, 20 ),
-  identifyPhotoPrefetchAhead: def( "explore", 5, 0, 30 ),
+  identifyPhotoPrefetchAhead: def( "explore", 10, 0, 30 ),
 } satisfies Record<string, TunableDefinition>;
 
 export type TunableKey = keyof typeof TUNABLE_PARAMS;
