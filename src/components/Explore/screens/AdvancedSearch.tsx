@@ -252,7 +252,6 @@ const AdvancedSearch = ( ) => {
     observed_on: observedOn,
     photoLicense,
     favedByMe,
-    superFavedByMe,
     project,
     researchGrade,
     reviewedFilter,
@@ -539,22 +538,11 @@ const AdvancedSearch = ( ) => {
                 )}
               </View>
               {currentUser && (
-                <>
-                  <Checkbox
-                    text={t( "Faved-by-me-observations-filter" )}
-                    isChecked={!!favedByMe}
-                    onPress={() => dispatch( { type: "TOGGLE_FAVED_BY_ME" } )}
-                  />
-                  {favedByMe && (
-                    <View className="ml-8 mt-3">
-                      <Checkbox
-                        text={t( "Only-super-faves-observations-filter" )}
-                        isChecked={!!superFavedByMe}
-                        onPress={() => dispatch( { type: "TOGGLE_SUPER_FAVED_BY_ME" } )}
-                      />
-                    </View>
-                  )}
-                </>
+                <Checkbox
+                  text={t( "Faved-by-me-observations-filter" )}
+                  isChecked={!!favedByMe}
+                  onPress={() => dispatch( { type: "TOGGLE_FAVED_BY_ME" } )}
+                />
               )}
             </View>
 

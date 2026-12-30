@@ -4,8 +4,6 @@ import { View } from "components/styledComponents";
 import type { PropsWithChildren } from "react";
 import React from "react";
 import type {
-  AccessibilityActionEvent,
-  AccessibilityActionInfo,
   GestureResponderEvent,
   ViewStyle,
 } from "react-native";
@@ -17,7 +15,6 @@ import colors from "styles/tailwindColors";
 import { twMerge } from "tailwind-merge";
 
 interface Props extends PropsWithChildren {
-  accessibilityActions?: AccessibilityActionInfo[];
   accessibilityHint?: string;
   accessibilityLabel: string;
   className?: string;
@@ -30,7 +27,6 @@ interface Props extends PropsWithChildren {
   icon?: string;
   // Only show the icon with all the same layout, don't make it a button
   iconOnly?: boolean;
-  onAccessibilityAction?: ( _event: AccessibilityActionEvent ) => void;
   onPress: ( _event: GestureResponderEvent ) => void;
   // Still fires while disabled, so a disabled button can offer a secondary action
   onLongPress?: ( _event: GestureResponderEvent ) => void;
@@ -67,7 +63,6 @@ const CONTAINED_WRAPPER_STYLE: ViewStyle = {
 // control over touchable area with `width` and `height` *and* the size of
 // the icon with `size`
 const INatIconButton = ( {
-  accessibilityActions,
   accessibilityHint,
   accessibilityLabel,
   children,
@@ -78,7 +73,6 @@ const INatIconButton = ( {
   height,
   icon,
   iconOnly,
-  onAccessibilityAction,
   onPress,
   onLongPress,
   onPressIn,
@@ -200,7 +194,6 @@ const INatIconButton = ( {
 
   return (
     <Pressable
-      accessibilityActions={accessibilityActions}
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
@@ -217,7 +210,6 @@ const INatIconButton = ( {
       onPress={disabled
         ? undefined
         : onPress}
-      onAccessibilityAction={onAccessibilityAction}
       onLongPress={onLongPress}
       onPressIn={onPressIn}
       onPressOut={onPressOut}

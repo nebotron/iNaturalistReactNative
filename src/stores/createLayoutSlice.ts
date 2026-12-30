@@ -33,7 +33,6 @@ export type HotspotMode =
 export interface HotspotSettings {
   hotspotMode: HotspotMode;
   hotspotClusterRadiusKm: number;
-  hotspotMaxDetourCandidates: number;
   hotspotObsPerPage: number;
   hotspotParkingMinutes: number;
   hotspotBboxPaddingKm: number;
@@ -43,7 +42,6 @@ export interface HotspotSettings {
 export const DEFAULT_HOTSPOT_SETTINGS: HotspotSettings = {
   hotspotMode: "none",
   hotspotClusterRadiusKm: 1.5,
-  hotspotMaxDetourCandidates: 200,
   hotspotObsPerPage: 200,
   hotspotParkingMinutes: 5,
   hotspotBboxPaddingKm: 80,

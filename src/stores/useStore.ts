@@ -19,8 +19,6 @@ import type { MyObservationsSlice } from "./createMyObservationsSlice";
 import createMyObservationsSlice from "./createMyObservationsSlice";
 import type { ObservationFlowSlice } from "./createObservationFlowSlice";
 import createObservationFlowSlice, { dropPendingGroupPhotos } from "./createObservationFlowSlice";
-import type { SuperFavesSlice } from "./createSuperFavesSlice";
-import createSuperFavesSlice from "./createSuperFavesSlice";
 import type { SyncObservationsSlice } from "./createSyncObservationsSlice";
 import createSyncObservationsSlice from "./createSyncObservationsSlice";
 import type { UploadObservationsSlice } from "./createUploadObservationsSlice";
@@ -36,7 +34,6 @@ type StoreState =
   & LayoutSlice
   & MyObservationsSlice
   & ObservationFlowSlice
-  & SuperFavesSlice
   & SyncObservationsSlice
   & UploadObservationsSlice;
 
@@ -119,7 +116,6 @@ const useStore = create<StoreState>()( persist(
       createLayoutSlice( ...args ),
       createMyObservationsSlice( ...args ),
       createObservationFlowSlice( ...args ),
-      createSuperFavesSlice( ...args ),
       createSyncObservationsSlice( ...args ),
       createUploadObservationsSlice( ...args ),
     ];
@@ -170,9 +166,6 @@ const useStore = create<StoreState>()( persist(
         defaultsAddedForUserIds: state.exploreSavedSearches.defaultsAddedForUserIds,
       },
       lastExploreSearch: state.lastExploreSearch,
-
-      // Only kept on this device: iNaturalist has no second level of fave
-      superFaves: state.superFaves,
 
       // Why these weren't uploaded still needs showing after a relaunch
       skippedUploadUuids: state.skippedUploadUuids,

@@ -62,7 +62,6 @@ const FIELDS: {
     min: 0.1,
     decimal: true,
   },
-  { key: "hotspotMaxDetourCandidates", label: t => t( "Hotspot-max-detour-candidates" ), min: 1 },
   { key: "hotspotObsPerPage", label: t => t( "Hotspot-obs-per-page" ), min: 1 },
   { key: "hotspotParkingMinutes", label: t => t( "Hotspot-parking-minutes" ), min: 0 },
   { key: "hotspotBboxPaddingKm", label: t => t( "Hotspot-bbox-padding-km" ), min: 0 },
