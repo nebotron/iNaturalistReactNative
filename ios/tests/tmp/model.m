@@ -4,7 +4,7 @@
 #include <onnxruntime_c_api.h>
 #include <coreml_provider_factory.h>
 static const OrtApi *ort;
-#define OK( e ) do { OrtStatus *s = ( e ); if ( s ) { printf( "ORT ERROR %s: %s\n", #e, ort->GetErrorMessage( s ) ); exit( 1 ); } } while ( 0 )
+#define OK( e ) do { OrtStatus *st_ = ( e ); if ( st_ ) { printf( "ORT ERROR %s: %s\n", #e, ort->GetErrorMessage( st_ ) ); exit( 1 ); } } while ( 0 )
 static double mb( BOOL peak ) { task_vm_info_data_t i; mach_msg_type_number_t c = TASK_VM_INFO_COUNT;
   task_info( mach_task_self( ), TASK_VM_INFO, (task_info_t)&i, &c ); return ( peak ? i.ledger_phys_footprint_peak : i.phys_footprint ) / 1e6; }
 int main( int argc, char **argv ) { @autoreleasepool {

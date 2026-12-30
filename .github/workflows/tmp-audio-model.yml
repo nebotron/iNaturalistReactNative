@@ -7,7 +7,7 @@ jobs:
   check:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-14, macos-15, macos-26-intel] }
+      matrix: { os: [macos-15, macos-26-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -39,7 +39,7 @@ jobs:
         P
         lib=$( find pod -type d -path "*macos-*" -name "onnxruntime.framework" | head -1 ); dir=$( dirname "$lib" )
         inc=$( dirname "$( find pod -name onnxruntime_c_api.h | head -1 )" )
-        clang++ -x objective-c++ -fobjc-arc -O1 -I "$inc" ios/tests/tmp/model.m -x none -F "$dir" -framework onnxruntime \
+        clang -fobjc-arc -O1 -I "$inc" ios/tests/tmp/model.m -lc++ -F "$dir" -framework onnxruntime \
           -framework Foundation -framework CoreML -framework Accelerate -Wl,-rpath,"$PWD/$dir" -o w/t
         for r in 1 2; do for m in old ios/iNaturalistReactNative; do for p in cpu coreml; do
           w/t $m/audio_id.onnx $p w/in.f32 w/$( basename $m )-$p.f32 2>w/err || { echo "FAILED $m $p"; tail -5 w/err; }
