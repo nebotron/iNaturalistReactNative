@@ -131,7 +131,7 @@ int main( void )
     CHECK( [INatLandCoverURL( 110, 41 ).lastPathComponent
              isEqualToString:@"ESA_WorldCover_10m_2021_v200_S36E150_Map.tif"], "Sydney's cell" );
 
-    NSRange range;
+    NSRange range = NSMakeRange( 0, 0 );
     CHECK( INatLandCoverFind( header( ), 1, 5, &range ), "found" );
     CHECK( range.location == kFirstBlock + ( 1296 + 5 ) * kBlockSpacing && range.length == 1302,
            "at %lu", (unsigned long)range.location );
