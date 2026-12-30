@@ -15,20 +15,23 @@ python3 predict.py DIR/out/species_range_model.npz map "Ensatina eschscholtzii" 
 
 ## In the app
 
-`ios/iNaturalistReactNative/species_ranges.bin` (18 MB) holds a ready-made range image for 47,006 species, which
-the species page shades on its map (`src/sharedHelpers/speciesRanges.ts`). iOS only. To rebuild it:
+`ios/iNaturalistReactNative/species_ranges.bin` (6.7 MB) holds a ready-made range image for 47,006 species, which
+the species page unpacks and shades on its map (`src/sharedHelpers/speciesRanges.ts`). iOS only. To rebuild it (the
+second step needs Node 22.18 or later, and checks that every image unpacks unchanged):
 
 ```bash
-python3 export_app.py DIR/out/species_range_model.npz ../../ios/iNaturalistReactNative/species_ranges.bin
+python3 export_app.py DIR/out/species_range_model.npz DIR/out/species_range_pngs.bin
+node pack_ranges.js DIR/out/species_range_pngs.bin ../../ios/iNaturalistReactNative/species_ranges.bin
 ```
 
 Pixels are 0.5° and use the average score of the land in them. That shades less than the point-by-point answers
 below: 59% of an IUCN range is shaded (52% on unsampled land) and 80% of what's shaded is right; for eBird, 70%
-(60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this.
+(60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this,
+on the images before they're packed.
 
 ## Hotspots
 
-`ios/iNaturalistReactNative/species_counts.bin` (14 MB) says how many more species a few visits would add at a place
+`ios/iNaturalistReactNative/species_counts.bin` (3.8 MB) says how many more species a few visits would add at a place
 with few records, for all species or any of 300 taxa with 150 species or more. Wildlife Hotspots adds it to the
 observations at each hotspot in its model prediction mode (`src/sharedHelpers/expectedSpecies.ts`). To rebuild it:
 
@@ -37,12 +40,14 @@ python3 export_counts.py DIR/out/species_range_model.npz taxa.csv.gz ../../ios/i
 ```
 
 It was fitted to, and tested on, what people found from 2023 on at 4,652 pieces of open US public land with under
-50 observations before then. On the half kept for testing it expected 20.0 more species per place, and 21.2 were
-found. It is a poor guide to which of several nearby places is best: picking the place with the most species expected
-found no more new species than picking the nearest one. Picking the place with the least recorded within 25 km found
-about 35% more species new to the area, which is what the public land mode does
-(`src/components/WildlifeHotspots/publicLands.ts`). Outside the US the counts are untested. The file is compressed:
-for the typical taxon it is off by 23% of the average count, for all species together by 7%.
+50 observations before then. On the half kept for testing, the file expects 18.6 more species per place, and 24.2
+were found; its rank correlation with the number found is 0.26. (Squares of 0.25° expected 21.4, with a correlation
+of 0.28, and made a 14 MB file.) Outside the US it is untested.
+
+It is a poor guide to which of several nearby places is best: picking the place with the most species expected found
+no more new species than picking the nearest one. Picking the place with the least recorded within 25 km found about
+35% more species new to the area, which is what the public land mode does
+(`src/components/WildlifeHotspots/publicLands.ts`).
 
 ## Attributes
 

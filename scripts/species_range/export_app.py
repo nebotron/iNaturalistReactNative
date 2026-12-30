@@ -1,6 +1,6 @@
-"""Pre-drawn range overlays for the app: one Web Mercator PNG per species, back to back in one file.
+"""Pre-drawn range overlays: one Web Mercator PNG per species, back to back in one file, for pack_ranges.js.
 
-Usage: export_app.py species_range_model.npz species_ranges.bin [--species N]
+Usage: export_app.py species_range_model.npz species_range_pngs.bin [--species N]
 
 A 0.5 degree pixel is shaded where the average score of its 0.1 degree land cells, minus the distance term,
 passes the species' threshold. Layout, little-endian:

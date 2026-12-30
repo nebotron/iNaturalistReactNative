@@ -4,7 +4,7 @@ import { Bytes } from "sharedHelpers/cr3Metadata";
 
 // How many more species a few visits would add at a place with few records,
 // predicted by scripts/species_range. The file holds a short list of numbers
-// per 0.25° of land and a matching list of weights per taxon, whose products
+// per 0.5° of land and a matching list of weights per taxon, whose products
 // add up to the count. The layout is described in
 // scripts/species_range/export_counts.py.
 const COUNTS_PATH = `${MainBundlePath}/species_counts.bin`;

@@ -5,7 +5,7 @@ taxon's species of the chance each turns up, given its model score there. The ch
 found from 2023 on at 2,313 little-recorded pieces of US public land (see "Hotspots" in README.md). taxa.csv.gz is
 from the iNaturalist open data (https://github.com/inaturalist/inaturalist-open-data).
 
-A layer per taxon would be large, so the file holds RANK numbers per 0.25 degree cell and RANK weights per taxon;
+A layer per taxon would be large, so the file holds RANK numbers per 0.5 degree cell and RANK weights per taxon;
 their products add up to the count. Little-endian:
   "SCNT", uint32 taxa, rank, rows, columns, 100 x top latitude
   taxa x (uint32 id, rank x float32 weight), sorted by id
@@ -23,7 +23,7 @@ import pandas as pd
 from predict import Model, xyz
 from scipy.spatial import cKDTree
 
-RANK, MIN_SPECIES, DEG, NORTH, SOUTH = 48, 150, 0.25, 84, -60
+RANK, MIN_SPECIES, DEG, NORTH, SOUTH = 48, 150, 0.5, 84, -60
 COLS, ROWS = int(360 / DEG), int((NORTH - SOUTH) / DEG)
 # Logistic regression on the score's margin over the species' threshold, distance to its nearest record, and group
 MARGIN, MARGIN2, DISTANCE, BASE = 0.5568, -0.0468, -5.4098, -4.2204
