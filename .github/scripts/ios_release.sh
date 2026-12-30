@@ -18,6 +18,7 @@ set -euo pipefail
 : "${ARCHIVE_PATH:?}" "${RUNNER_TEMP:?}"
 APP="$ARCHIVE_PATH/Products/Applications/iNaturalistReactNative.app"
 APPEX="$APP/PlugIns/iNaturalistReactNative-ShareExtension.appex"
+WIDGET="$APP/PlugIns/iNaturalistReactNative-ProgressWidget.appex"
 JS=ios/build/js
 NATIVE=ios/build/native
 SYMBOLS="$RUNNER_TEMP/symbols"
@@ -102,6 +103,7 @@ finish() {
 
   plist "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Info.plist"
   plist "Set :CFBundleVersion $BUILD_NUMBER" "$APPEX/Info.plist"
+  plist "Set :CFBundleVersion $BUILD_NUMBER" "$WIDGET/Info.plist"
   plist "Set :ApplicationProperties:CFBundleVersion $BUILD_NUMBER" "$ARCHIVE_PATH/Info.plist"
 
   # The export signs again for distribution, but reads the entitlements to ask
@@ -115,6 +117,11 @@ finish() {
   entitlements ios/iNaturalistReactNative-ShareExtension/iNaturalistReactNative-ShareExtension.entitlements \
     "$bundle_id" "$RUNNER_TEMP/appex.entitlements"
   codesign --force --sign "${identity:--}" --entitlements "$RUNNER_TEMP/appex.entitlements" "$APPEX"
+  # The widget has no entitlements beyond the ones every target gets
+  bundle_id=$( plist "Print :CFBundleIdentifier" "$WIDGET/Info.plist" )
+  echo '<plist version="1.0"><dict></dict></plist>' > "$RUNNER_TEMP/none.entitlements"
+  entitlements "$RUNNER_TEMP/none.entitlements" "$bundle_id" "$RUNNER_TEMP/widget.entitlements"
+  codesign --force --sign "${identity:--}" --entitlements "$RUNNER_TEMP/widget.entitlements" "$WIDGET"
   bundle_id=$( plist "Print :CFBundleIdentifier" "$APP/Info.plist" )
   entitlements ios/iNaturalistReactNative/iNaturalistReactNativeFork.entitlements \
     "$bundle_id" "$RUNNER_TEMP/app.entitlements"
@@ -177,7 +184,8 @@ PLIST
     codesign -d --verbose=2 "$target" 2>&1 | grep -E "^(Identifier|Authority|TeamIdentifier)"
     codesign -d --entitlements - --xml "$target" 2>/dev/null | plutil -convert xml1 -o "$out/signed.plist" -
     cat "$out/signed.plist"
-    grep -q com.apple.security.application-groups "$out/signed.plist"
+    [[ "$target" = *ProgressWidget.appex ]] \
+      || grep -q com.apple.security.application-groups "$out/signed.plist"
     [[ "$target" = *.appex ]] \
       || grep -q com.apple.developer.ubiquity-kvstore-identifier "$out/signed.plist"
   done
