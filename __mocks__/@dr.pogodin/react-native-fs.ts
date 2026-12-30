@@ -5,7 +5,9 @@ module.exports = {
   CachesDirectoryPath: "caches/directory/path",
   DocumentDirectoryPath: "document/directory/path",
   TemporaryDirectoryPath: "temporary/directory/path",
-  exists: jest.fn( async name => !name.includes( "sentinelFiles" ) ),
+  // No photo has been imported before, so each keeps its own name
+  exists: jest.fn( async name => !name.includes( "sentinelFiles" )
+    && !name.includes( "/galleryPhotos/" ) ),
   moveFile: async ( ) => "testdata",
   copyFile: jest.fn( async ( ) => "testdata" ),
   copyAssetsFileIOS: async ( ) => "testdata",

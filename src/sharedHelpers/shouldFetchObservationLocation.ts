@@ -1,9 +1,10 @@
 import { DocumentDirectoryPath } from "@dr.pogodin/react-native-fs";
-import { photoLibraryPhotosPath, rotatedOriginalPhotosPath } from "appConstants/paths";
+import { rotatedOriginalPhotosPath } from "appConstants/paths";
 import type { RealmObservation } from "realmModels/types";
 import {
   TARGET_POSITIONAL_ACCURACY,
 } from "sharedHelpers/accuratePositionWatcher";
+import { isImportedOriginal } from "sharedHelpers/importedOriginalPaths";
 
 // In theory all of these functions belong in Observation.js... but we often
 // map API responses to behave like Realm records, so they don't always have
@@ -22,7 +23,7 @@ function isNew( observation: RealmObservation ) {
 }
 
 function isFromGallery( observation: RealmObservation ) {
-  return originalPhotoUri( observation ).includes( photoLibraryPhotosPath );
+  return isImportedOriginal( originalPhotoUri( observation ) );
 }
 
 function isFromSharing( observation: RealmObservation ) {

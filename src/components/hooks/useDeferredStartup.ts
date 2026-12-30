@@ -34,6 +34,7 @@ import {
   clearSyncedMediaForUpload,
   clearVideoLibrary,
   evictCaches,
+  watchGalleryPhotos,
 } from "sharedHelpers/clearCaches";
 import { formatApiDatetime } from "sharedHelpers/dateAndTime";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
@@ -150,7 +151,7 @@ const useDeferredStartup = ( ) => {
     // Each cache directory gets its own idle callback so that we can still have
     // user interactions between potentially slow filesystem operations.
     const id4 = deferTask( "clearRotatedOriginalPhotos", clearRotatedOriginalPhotosDirectory );
-    const id5 = deferTask( "clearGalleryPhotos", clearGalleryPhotos );
+    const id5 = deferTask( "clearGalleryPhotos", ( ) => clearGalleryPhotos( realm ) );
     const id6 = deferTask( "clearComputerVisionPhotos", clearComputerVisionPhotos );
     const id7 = deferTask( "clearSyncedMediaForUpload", () => clearSyncedMediaForUpload( realm ) );
     const id8 = deferTask( "clearRollbackPhotos", clearRollbackPhotos );
@@ -246,12 +247,16 @@ const useDeferredStartup = ( ) => {
   // leaving the app, not during startup. The caches still cleared above rely on
   // nothing using their files yet.
   useEffect( ( ) => {
+    const galleryPhotos = watchGalleryPhotos( realm );
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
-      evictCaches( ).then( ( ) => logStorageMetrics( realm?.path ) );
+      galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
       maintainFirebaseLogs( );
     } );
-    return ( ) => subscription.remove( );
+    return ( ) => {
+      subscription.remove( );
+      galleryPhotos.stop( );
+    };
   }, [realm] );
 };
 

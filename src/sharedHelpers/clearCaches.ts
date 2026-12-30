@@ -15,8 +15,12 @@ import {
   soundUploadPath,
   videoLibraryPath,
 } from "appConstants/paths";
+import type Realm from "realm";
 import { UNSYNCED_FILTER } from "realmModels/Observation";
 import { CROP_SOURCE_TTL_MS } from "sharedHelpers/ensureLocalImageForCrop";
+import {
+  areImportedOriginalsHeld, importedOriginalsInUse,
+} from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import { persistedPreloadFileNames } from "sharedHelpers/persistedPreloads";
 import removeAllFilesFromDirectory from "sharedHelpers/removeAllFilesFromDirectory";
@@ -95,7 +99,57 @@ const clearUngroupedFiles = async ( dir: string ) => {
   );
 };
 
-const clearGalleryPhotos = ( ) => clearUngroupedFiles( photoLibraryPhotosPath );
+// Deletes the imported originals nothing uses any more
+const clearGalleryPhotos = async ( realm?: Realm | null ) => {
+  // Read once the folder has been listed, so a photo an import adds meanwhile
+  // is either in use or not on the list
+  let inUse: Set<string> | null = null;
+  await removeAllFilesFromDirectory( photoLibraryPhotosPath, name => {
+    if ( areImportedOriginalsHeld( ) ) return false;
+    inUse ??= importedOriginalsInUse( realm );
+    return !inUse.has( `galleryPhotos/${name}` );
+  } );
+};
+
+// An observation leaves the store as it's being saved, so its photos aren't
+// judged unused until its save has had time to reach Realm
+const GALLERY_CLEAR_DELAY_MS = 60 * 1000;
+
+// Clears galleryPhotos a minute after an import or an edit is finished or
+// discarded. clearNow, for when the app goes to the background, does it at once
+// unless one just was. It was only cleared on launch, and held up to 16.7 GB
+// (Oct 20) while the app stayed open.
+const watchGalleryPhotos = ( realm: Realm ) => {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clear = ( ) => clearGalleryPhotos( realm ).catch( error => {
+    logger.error( "Could not clear imported photos", error );
+  } );
+  const schedule = ( ) => {
+    if ( timer ) clearTimeout( timer );
+    timer = setTimeout( ( ) => {
+      timer = null;
+      // Still being saved: look again later
+      if ( areImportedOriginalsHeld( ) ) {
+        schedule( );
+        return;
+      }
+      void clear( );
+    }, GALLERY_CLEAR_DELAY_MS );
+  };
+  const unsubscribe = useStore.subscribe( ( state, previous ) => {
+    if (
+      ( previous.groupedPhotos.length > 0 && state.groupedPhotos.length === 0 )
+      || ( previous.observations.length > 0 && state.observations.length === 0 )
+    ) schedule( );
+  } );
+  return {
+    clearNow: async ( ) => { if ( !timer ) await clear( ); },
+    stop: ( ) => {
+      unsubscribe( );
+      if ( timer ) clearTimeout( timer );
+    },
+  };
+};
 
 // GIFs extracted from imported videos; Photo.new copies them into photoUploads.
 const clearVideoLibrary = ( ) => clearUngroupedFiles( videoLibraryPath );
@@ -305,4 +359,5 @@ export {
   clearVideoLibrary,
   evictCaches,
   trimRemoteImageCache,
+  watchGalleryPhotos,
 };

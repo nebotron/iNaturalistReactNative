@@ -23,6 +23,9 @@ For the upload pipeline after media is on disk, see `upload-system.md`.
 | `src/realmModels/ObservationSound.ts` | Create obs sounds, upload mapping, delete |
 | `src/sharedHelpers/resizeImage.ts` | Shared `@bam.tech/react-native-image-resizer` wrapper |
 | `src/sharedHelpers/clearCaches.ts` | Per-directory cleanup helpers |
+| `src/sharedHelpers/importedOriginalPaths.ts` | Where imported originals are, and storing their paths relative to the app container |
+| `src/sharedHelpers/importedOriginals.ts` | Which imported originals are still in use, and holding them while work uses them |
+| `src/sharedHelpers/usbStaging.ts` | Photos copied off a USB drive, and their expiry |
 | `src/sharedHelpers/removeSyncedFilesFromDirectory.ts` | Selective delete with keep-list and size cap |
 | `src/sharedHelpers/rollbackPhotos.ts` | Backup/restore of `photoUploads` during edit cancel |
 | `src/sharedHelpers/shouldFetchObservationLocation.ts` | Uses source URI to decide GPS fetch |
@@ -48,6 +51,7 @@ All paths are defined in `src/appConstants/paths.ts` and rooted at `DocumentDire
 | `rotatedOriginalPhotosPath` | `rotatedOriginalPhotos` | Staging for camera-captured photos before resize |
 | `photoLibraryPhotosPath` | `galleryPhotos` | Staging for photos imported from device gallery |
 | `computerVisionPath` | `computerVisionSuggestions` | Resized images for `score_image` / suggestions API |
+| `usbStagingPath` | `usbStaging` | Originals copied off a USB drive; imports use them in place |
 | `soundUploadPath` | `soundUploads` | Sound recordings for upload |
 | `rollbackPhotosPath` | `rollbackPhotos` | Temporary backup copies during observation edit cancel |
 | `sentinelFilePath` | `sentinelFiles` | Debug/sentinel files (not media) |
@@ -61,14 +65,16 @@ All paths are defined in `src/appConstants/paths.ts` and rooted at `DocumentDire
 ```mermaid
 flowchart TD
   camera[Vision Camera temp] -->|moveFile| rotated[rotatedOriginalPhotos]
-  gallery[ImagePicker temp] -->|moveFile| galleryDir[galleryPhotos]
+  gallery[Photos library] -->|copy original| galleryDir[galleryPhotos]
   share[Share extension URI] -->|no staging| resize
   rotated -->|on confirm Photo.resizeImageForUpload| resize[photoUploads]
   galleryDir -->|Photo.resizeImageForUpload| resize
   resize --> realmPhoto["Realm Photo.localFilePath"]
   resize --> upload[Upload via getLocalPhotoUri]
   rotated -.->|cleared on deferred startup| gone1[deleted]
-  galleryDir -.->|cleared on deferred startup| gone2[deleted]
+  usb[USB drive] -->|copy| usbDir[usbStaging]
+  usbDir -->|Photo.resizeImageForUpload| resize
+  galleryDir -.->|cleared once unused| gone2[deleted]
 ```
 
 **Camera flow** (`CameraContainer.tsx`, `savePhotoToDocumentsDirectory.ts`):
@@ -82,10 +88,8 @@ flowchart TD
 
 **Gallery flow** (`PhotoLibrary.tsx`):
 
-1. `launchImageLibrary` returns assets (iOS: temp dir; Android: picker URI).
-2. `moveImagesToDocumentsDirectory` moves files into `galleryPhotos`:
-   - **iOS:** `TemporaryDirectoryPath/${fileName}` → `galleryPhotos/${fileName}`
-   - **Android:** picker `uri` → `galleryPhotos/${fileName}`
+1. `PhotoGallery` hands over the picked photos: Photos library assets, and photos staged off a USB drive.
+2. `copyImagesFromCameraRoll` copies a library photo's original bytes into `galleryPhotos` (under a new name if one of that name is already there). A staged USB photo is already a file of the app's own, so it is used where it is, in `usbStaging`, and never copied.
 3. `Observation.createObservationWithPhotos` or `ObservationPhoto.createObsPhotosWithPosition(photos, { local: false })` reads `photo.image.uri`.
 4. Same resize path as camera: `Photo.new` → `photoUploadPath`.
 
@@ -95,17 +99,20 @@ flowchart TD
 2. `Observation.createObservationWithPhotos` → `ObservationPhoto.createObsPhotosWithPosition` with no intermediate staging.
 3. `Photo.resizeImageForUpload` copies directly into `photoUploadPath`.
 
-### Redundant copies (potential bloat)
+### Copies of the original
 
-Between capture/import and the next app launch:
+A crop keeps its untouched original for re-cropping (`cropOriginalLocalFilePath`). For an imported photo that is the imported file itself (`preserveCropOriginalPath`), referred to by a path relative to Documents; only other sources (downloads, exports in `inatCropSources`) are copied to `photoUploads/*-crop-original.jpg`. So nothing may edit, overwrite or delete a file in `galleryPhotos` or `usbStaging` on behalf of one photo.
+
+Until they are cleaned up:
 
 | Source | Copies on disk |
 |--------|----------------|
 | Camera | `rotatedOriginalPhotos` + `photoUploads` (original + resized) |
 | Gallery | `galleryPhotos` + `photoUploads` (original + resized) |
+| USB drive | `usbStaging` + `photoUploads` (original + resized) |
 | Share | `photoUploads` only (1 copy) |
 
-Staging dirs are cleared on every deferred startup (see below).
+`galleryPhotos` is cleared a minute after an import or edit ends, when the app goes to the background, and on deferred startup (`watchGalleryPhotos`, `clearGalleryPhotos`). A staged USB photo expires days after its upload or removal (`usbStaging.ts`). Both keep whatever `importedOriginalsInUse` lists: photos in Group Photos or its undo, on an observation being edited, or on one not yet uploaded. Work that uses originals nothing refers to (an import copying, or being saved after Group Photos closed) must wrap itself in `holdImportedOriginals`. `rotatedOriginalPhotos` is cleared on deferred startup.
 
 ### Display and upload
 
@@ -124,7 +131,7 @@ Staging dirs are cleared on every deferred startup (see below).
 | Source | Typical `originalPhotoUri` path |
 |--------|--------------------------------|
 | Camera | `rotatedOriginalPhotosPath` |
-| Gallery | `photoLibraryPhotosPath` (`galleryPhotos`) |
+| Gallery | `photoLibraryPhotosPath` (`galleryPhotos`), or `usbStagingPath` for a USB photo |
 | Share | App Group / shared URI (outside `DocumentDirectoryPath`) |
 
 `shouldFetchObservationLocation` uses this to decide whether to fetch GPS (camera photos without good accuracy may need location; gallery/share photos may already have EXIF location).
@@ -166,7 +173,7 @@ Media cache cleanup is **not** in `StartupService`. It runs from `useDeferredSta
 | Task | Action |
 |------|--------|
 | `clearRotatedOriginalPhotosDirectory` | Remove all files in `rotatedOriginalPhotosPath` |
-| `clearGalleryPhotos` | Remove all files in `photoLibraryPhotosPath` |
+| `clearGalleryPhotos` | Remove files in `photoLibraryPhotosPath` no longer in use (also runs after an import and in the background) |
 | `clearComputerVisionPhotos` | Remove all files in `computerVisionPath` |
 | `clearSyncedMediaForUpload` | Keep only files referenced by unsynced observations; delete rest in `photoUploadPath` and `soundUploadPath` |
 | `clearRollbackPhotos` | Remove all files in `rollbackPhotosPath` |
@@ -199,7 +206,7 @@ Used by `clearSyncedMediaForUpload` for `photoUploads` and `soundUploads`:
 
 ### Gallery
 
-`PhotoLibrary.showPhotoLibrary` → `launchImageLibrary` → `moveImagesToDocumentsDirectory` (move to `galleryPhotos`) → `Observation.createObservationWithPhotos` → `ObservationPhoto.createObsPhotosWithPosition({ local: false })` → `Photo.new(uri)` → `photoUploadPath`
+`PhotoLibrary.handleGalleryDone` → `copyImagesFromCameraRoll` (copy to `galleryPhotos`; USB photos stay in `usbStaging`) → `Observation.createObservationWithPhotos` → `ObservationPhoto.createObsPhotosWithPosition({ local: false })` → `Photo.new(uri)` → `photoUploadPath`
 
 ### Share
 

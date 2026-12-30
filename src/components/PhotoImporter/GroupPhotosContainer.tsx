@@ -36,6 +36,7 @@ import {
   forgetUploadedDevicePhotoUris,
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
+import { holdImportedOriginals } from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import mapWithConcurrency from "sharedHelpers/mapWithConcurrency";
 import { awaitPendingGroupPhotoCrops } from "sharedHelpers/pendingGroupPhotoCrops";
@@ -611,6 +612,8 @@ const GroupPhotosContainer = ( ) => {
     // creation, saving, CV prefetch, and the optional delete-originals prompt
     // all continue in the background below.
     resetMyObsOffsetToRestore( );
+    // Exiting drops the store's record of the files read below
+    const releaseOriginals = holdImportedOriginals( );
     exitObservationFlow( );
 
     // Process in batches to avoid spawning hundreds of concurrent native image
@@ -743,6 +746,7 @@ const GroupPhotosContainer = ( ) => {
         ) );
       }
     } finally {
+      releaseOriginals( );
       await endLocationWriteBatch( );
       endStep( "locationWritesMs" );
     }
