@@ -44,6 +44,7 @@ import { useTranslation } from "sharedHooks";
 
 import type { CropLogEntry } from "./useCropLogRanking";
 import useCropLogRanking from "./useCropLogRanking";
+import useCropOriginalsPreload from "./useCropOriginalsPreload";
 
 const LABEL_COLOR = "#22c55e";
 const DETECTOR_COLOR = "#eab308";
@@ -243,6 +244,7 @@ const CropLogViewer = ( ) => {
   const {
     checked, confirm, onScroll, ranked, restart,
   } = useCropLogRanking( entries, ranking && isFocused );
+  const onViewableItemsChanged = useCropOriginalsPreload( ranked, ranking && isFocused );
 
   useEffect( ( ) => {
     const reload = ( ) => setEntries( loadEntries( ) );
@@ -314,6 +316,9 @@ const CropLogViewer = ( ) => {
         keyExtractor={item => item.url}
         onScroll={ranking
           ? onScroll
+          : undefined}
+        onViewableItemsChanged={ranking
+          ? onViewableItemsChanged
           : undefined}
         renderItem={( { item } ) => (
           <Row

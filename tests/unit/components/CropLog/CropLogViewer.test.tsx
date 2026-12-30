@@ -21,6 +21,7 @@ jest.mock( "@react-navigation/native", ( ) => ( {
 } ) );
 
 jest.mock( "sharedHelpers/ensureLocalImageForCrop", ( ) => ( {
+  ...jest.requireActual( "sharedHelpers/ensureLocalImageForCrop" ),
   __esModule: true,
   default: jest.fn( uri => Promise.resolve( uri ) ),
 } ) );
