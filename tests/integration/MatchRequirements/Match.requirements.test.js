@@ -345,52 +345,36 @@ describe( "Choosing and saving", ( ) => {
     expect( savedObservation( observation.uuid ) ).toBeFalsy( );
   } );
 
-  // SUSPECTED BUG: addCameraRollUris pushes into the array it finds in the
-  // store, and resetObservationFlowSlice puts the same DEFAULT_STATE array
-  // back, so camera-roll copies pile up for the whole app session. Every Save
-  // on Match then stamps the new observation's location into the EXIF of
-  // every photo the app saved to the camera roll earlier.
-  // iOS only fills in photos that have no location of their own, which limits
-  // this to earlier photos saved without one.
-  it( "B-01 [bug] saving a second observation sets the location of the first one's "
-    + "camera-roll photo", async ( ) => {
+  it( "B-01 saving a second observation leaves the first one's camera-roll photo "
+    + "alone", async ( ) => {
     const { resetObservationFlowSlice, addCameraRollUris } = useStore.getState( );
-    applyLocationToDevicePhotoLibrary.mockClear( );
-    try {
-      // First observation: AI camera at the trailhead, saved from Match
-      resetObservationFlowSlice( ); // what the AI camera button does first
-      addCameraRollUris( ["ph://trailhead-photo"] ); // the camera's photo-library copy
-      const first = makeNewObservation( {
-        latitude: 41.5, longitude: -93.6, positional_accuracy: 5,
-      } );
-      const firstVisit = await showMatchWith( first, CONFIDENT_RESULTS );
-      await firstVisit.impl.pressSave( actor );
-      await waitFor( ( ) => expect( firstVisit.currentRoute( ).name ).toBe( "TabNavigator" ) );
-      expect( applyLocationToDevicePhotoLibrary ).toHaveBeenCalledTimes( 1 );
-      screen.unmount( );
+    // First observation: AI camera at the trailhead, saved from Match
+    resetObservationFlowSlice( ); // what the AI camera button does first
+    addCameraRollUris( ["ph://trailhead-photo"] ); // the camera's photo-library copy
+    const first = makeNewObservation( {
+      latitude: 41.5, longitude: -93.6, positional_accuracy: 5,
+    } );
+    const firstVisit = await showMatchWith( first, CONFIDENT_RESULTS );
+    await firstVisit.impl.pressSave( actor );
+    await waitFor( ( ) => expect( firstVisit.currentRoute( ).name ).toBe( "TabNavigator" ) );
+    screen.unmount( );
 
-      // Second observation, somewhere else
-      world.reset( );
-      applyLocationToDevicePhotoLibrary.mockClear( );
-      resetObservationFlowSlice( );
-      expect( useStore.getState( ).cameraRollUris ).toEqual( ["ph://trailhead-photo"] );
-      addCameraRollUris( ["ph://summit-photo"] );
-      const second = makeNewObservation( {
-        latitude: 44.2, longitude: -71.3, positional_accuracy: 5,
-      } );
-      const secondVisit = await showMatchWith( second, CONFIDENT_RESULTS );
-      await secondVisit.impl.pressSave( actor );
-      await waitFor( ( ) => expect( secondVisit.currentRoute( ).name ).toBe( "TabNavigator" ) );
-      expect( applyLocationToDevicePhotoLibrary ).toHaveBeenCalledTimes( 2 );
-      expect( applyLocationToDevicePhotoLibrary ).toHaveBeenCalledWith( "ph://trailhead-photo", expect.objectContaining( {
-        latitude: 44.2,
-        longitude: -71.3,
-      } ) );
-    } finally {
-      // The leaked array is module-level state; empty it for later scenarios
-      useStore.getState( ).resetObservationFlowSlice( );
-      useStore.getState( ).cameraRollUris.splice( 0 );
-    }
+    // Second observation, somewhere else
+    world.reset( );
+    applyLocationToDevicePhotoLibrary.mockClear( );
+    resetObservationFlowSlice( );
+    addCameraRollUris( ["ph://summit-photo"] );
+    const second = makeNewObservation( {
+      latitude: 44.2, longitude: -71.3, positional_accuracy: 5,
+    } );
+    const secondVisit = await showMatchWith( second, CONFIDENT_RESULTS );
+    await secondVisit.impl.pressSave( actor );
+    await waitFor( ( ) => expect( secondVisit.currentRoute( ).name ).toBe( "TabNavigator" ) );
+    expect( applyLocationToDevicePhotoLibrary ).toHaveBeenCalledTimes( 1 );
+    expect( applyLocationToDevicePhotoLibrary ).toHaveBeenCalledWith(
+      "ph://summit-photo",
+      expect.objectContaining( { latitude: 44.2, longitude: -71.3 } ),
+    );
   } );
 } );
 

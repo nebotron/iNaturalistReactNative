@@ -56,7 +56,7 @@ In `Match.requirements.test.js`.
 | R-SAVE-08 |  | Save writes the observation's location into photos also saved to the camera roll |
 | R-SAVE-09 |  | Discard while still analyzing: leaves, and the late answer is harmless |
 | R-SAVE-10 |  | With a stored copy of the taxon, Edit still gets the API's copy, readable after the re-save |
-| B-01 | **bug** | Saving a second observation sets the location of the first one's camera-roll photo |
+| B-01 |  | Saving a second observation leaves the first one's camera-roll photo alone |
 | R-SAVE-11 |  | Signed in and online: Save starts uploading the observation |
 | R-SAVE-12 |  | Signed in but the connection dropped: Save only saves |
 | R-SAVE-13 |  | Signed out: Save only saves |

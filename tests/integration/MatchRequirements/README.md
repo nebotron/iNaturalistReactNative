@@ -27,7 +27,7 @@ These are pinned as they behave today (see [Suspected bugs](#suspected-bugs)).
 | --- | --- |
 | Wrong or missing result: a confident match lost after GPS, no species photo offline for some stored taxa | R-CHOOSE-03, R-PHOTO-04 |
 | Location: overwritten after picking by hand, never used to ask the AI again, place name one fix behind | B-03, R-LOC-14, R-LOC-12 |
-| Saved data: earlier camera-roll photos saved without a location get the new one, a picked group goes to ObsEdit as an AI ID | B-01, R-NAV-05 |
+| Saved data: a picked group goes to ObsEdit as an AI ID | R-NAV-05 |
 | Round trips: Discard on a species page reached through Edit deletes the observation, backing out of Edit drops the place name it found, My Observations reopens scrolled down | J-01, J-03, J-04 |
 | Other screens after Match: species maps and Suggest ID show the last observation | S-01, S-02 |
 

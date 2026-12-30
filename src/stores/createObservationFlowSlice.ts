@@ -585,7 +585,8 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
     ? { groupPhotosUndoStack: [] }
     : state ) ),
   addCameraRollUris: ( uris: string[] ) => set( state => {
-    const savedUris = state.cameraRollUris;
+    // A copy, because the array may be DEFAULT_STATE's
+    const savedUris = [...state.cameraRollUris];
     // A placeholder uri means we don't know the real URI, probably b/c we
     // only had write permission so we were able to write the photo to the
     // camera roll but not read anything about it. Keep in mind this is just
