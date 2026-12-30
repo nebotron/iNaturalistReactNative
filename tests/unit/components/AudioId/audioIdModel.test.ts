@@ -1,4 +1,5 @@
 import { speciesOutput, splitTaxon } from "components/AudioId/audioIdModel";
+import SPECIES from "components/AudioId/audioIdSpecies.json";
 
 const SEATTLE = { latitude: 47.6, longitude: -122.3 };
 const BOSTON = { latitude: 42.36, longitude: -71.06 };
@@ -37,5 +38,19 @@ describe( "speciesOutput", ( ) => {
       taxonId: 1721810,
       modelName: "Cistothorus palustris",
     } ) ).toBe( original );
+  } );
+
+  it( "finds the output of every species the model knows", ( ) => {
+    const species = SPECIES as [string, string, number, number, number][];
+    const outputs = species.map( ( [name, commonName, taxonId] ) => (
+      speciesOutput( { name, commonName, taxonId } )
+    ) );
+    expect( outputs ).toEqual( species.map( ( _, output ) => output ) );
+  } );
+
+  it( "has none for a species the model lacks, or whose taxon differs", ( ) => {
+    const marshWren = { name: "Cistothorus palustris", commonName: "Marsh Wren", taxonId: 1 };
+    expect( speciesOutput( marshWren ) ).toBe( -1 );
+    expect( speciesOutput( { ...marshWren, name: "Not a species" } ) ).toBe( -1 );
   } );
 } );
