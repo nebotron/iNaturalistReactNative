@@ -147,10 +147,10 @@ describe( "useRouteHotspots", ( ) => {
 
     const tableUrls = mockFetch.mock.calls.map( ( [url] ) => url )
       .filter( url => url.includes( "/table/" ) );
-    // 98 candidates and the two stops fit in one request
+    // 40 candidates and the two stops
     expect( tableUrls ).toHaveLength( 1 );
     const coords = coordsIn( tableUrls[0] );
-    expect( coords ).toHaveLength( 100 );
+    expect( coords ).toHaveLength( 42 );
     expect( coords ).toContain( "-122.34500,37.78500" );
     expect( result.current.error ).toBeNull( );
     expect( result.current.hotspots ).toHaveLength( 10 );
