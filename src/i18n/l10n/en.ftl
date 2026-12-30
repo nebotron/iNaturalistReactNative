@@ -267,9 +267,6 @@ App--storage-description = The app itself, including its offline AI models
 # Section header in Settings and title of the language picker sheet, all caps as
 # a header style
 APP-LANGUAGE = APP LANGUAGE
-# Storage category: app preferences and saved state
-App-settings--storage = App settings
-App-settings--storage-description = Preferences and saved app state
 # Combine pieces of a person's name provided by Apple. See
 # https://developer.apple.com/documentation/foundation/nspersonnamecomponents
 # for documentation of what the variables mean. The JOIN function will
@@ -738,9 +735,6 @@ Data-quality-assessment-title-casual = This observation is Casual Grade
 Data-quality-assessment-title-needs-id = This observation Needs ID
 # Data Quality Assessment description of the final quality grade when Research Grade
 Data-quality-assessment-title-research = This observation is Research Grade!
-# Storage category: the app's local database of observations, taxa and users
-Database--storage = Database
-Database--storage-description = Observations, taxa and other records kept on this device
 # Section header on the observation detail screen's Details tab for observed and
 # uploaded dates, all caps style
 DATE = DATE

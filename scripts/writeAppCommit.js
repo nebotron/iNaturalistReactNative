@@ -5,7 +5,12 @@
 //
 // Runs on postinstall (for jest/lint/tsc) and from metro.config.js before every
 // bundle, so the stamp is never stale.
+//
+// Also stamps a fingerprint of the code that saves observations, so what the
+// app remembers of the ones it saved lasts until that code changes
+// (src/sharedHelpers/unchangedRemoteObservations.ts).
 const { execSync } = require( "child_process" );
+const { createHash } = require( "crypto" );
 const fs = require( "fs" );
 const path = require( "path" );
 
@@ -14,6 +19,21 @@ const git = command => execSync( command, {
   cwd: path.join( __dirname, ".." ),
   stdio: ["ignore", "pipe", "ignore"],
 } ).trim( );
+
+const srcPath = path.join( __dirname, "..", "src" );
+
+// Every file in realmModels, though not all save observations: missing one that
+// does would keep data saved the old way, and they change in few builds.
+function observationSavingFingerprint( src = srcPath ) {
+  const models = fs.readdirSync( path.join( src, "realmModels" ) ).sort( )
+    .map( name => path.join( "realmModels", name ) );
+  const digest = createHash( "sha1" );
+  [...models, path.join( "sharedHelpers", "unchangedRemoteObservations.ts" )].forEach( file => {
+    digest.update( `${file}\0` );
+    digest.update( fs.readFileSync( path.join( src, file ) ) );
+  } );
+  return digest.digest( "hex" ).slice( 0, 12 );
+}
 
 const outPath = path.join( __dirname, "..", "src", "sharedHelpers", "appCommit.ts" );
 
@@ -34,6 +54,9 @@ function writeAppCommit( ) {
 // edit or commit. The short git commit the bundle was built from.
 const APP_COMMIT = ${JSON.stringify( commit )};
 
+// Of the code that saves observations fetched from the server
+export const OBSERVATION_SAVING_FINGERPRINT = "${observationSavingFingerprint( )}";
+
 export default APP_COMMIT;
 `;
 
@@ -51,3 +74,4 @@ if ( require.main === module ) {
 }
 
 module.exports = writeAppCommit;
+module.exports.observationSavingFingerprint = observationSavingFingerprint;

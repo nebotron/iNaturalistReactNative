@@ -1,4 +1,4 @@
-"""Score the app's range images against IUCN and eBird ranges, for test species: check_app.py species_ranges.bin
+"""Score the app's range images against IUCN and eBird ranges, for test species: check_app.py species_range_pngs.bin
 
 Run in the data directory after evaluate.py, which caches the labels. Needs Pillow.
 """

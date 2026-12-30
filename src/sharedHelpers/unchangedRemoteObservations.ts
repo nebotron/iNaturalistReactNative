@@ -1,6 +1,6 @@
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
-import APP_COMMIT from "sharedHelpers/appCommit";
+import { OBSERVATION_SAVING_FINGERPRINT } from "sharedHelpers/appCommit";
 import hashString from "sharedHelpers/hashString";
 import type { RewriteReason } from "sharedHelpers/observationRewriteStats";
 import { recordObservationRewrite } from "sharedHelpers/observationRewriteStats";
@@ -37,17 +37,21 @@ const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation
 // the payloads themselves needn't be kept.
 // Kept on disk: held only in memory, the first list fetch after every launch
 // rewrote every observation again (My Observations was still writing
-// ~330 MB/min on build 1113). A different build may map payloads into Realm
-// differently, so the hashes are dropped whenever the build changes, and the
-// store is cleared rather than left to grow past MAX_HASHES.
-const COMMIT_KEY = "_commit";
+// ~330 MB/min on build 1113). Code that maps payloads into Realm differently
+// has to write them all again, so the hashes are dropped when it changes
+// (scripts/writeAppCommit.js), and the store is cleared rather than left to grow
+// past MAX_HASHES. They used to be dropped with every build, which left nothing
+// to compare with for 93% of the rewrites on the newest build (Dec 30).
+const FINGERPRINT_KEY = "_fingerprint";
 const MAX_HASHES = 20000;
 const lastWrittenHashes = new MMKV( { id: "unchanged-remote-observations" } );
 const resetHashes = ( ) => {
   lastWrittenHashes.clearAll( );
-  lastWrittenHashes.set( COMMIT_KEY, APP_COMMIT );
+  lastWrittenHashes.set( FINGERPRINT_KEY, OBSERVATION_SAVING_FINGERPRINT );
 };
-if ( lastWrittenHashes.getString( COMMIT_KEY ) !== APP_COMMIT ) resetHashes( );
+if ( lastWrittenHashes.getString( FINGERPRINT_KEY ) !== OBSERVATION_SAVING_FINGERPRINT ) {
+  resetHashes( );
+}
 // Counted once, then kept up to date, so a write needn't list every key
 let hashCount = lastWrittenHashes.getAllKeys( ).length;
 
