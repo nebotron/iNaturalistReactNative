@@ -1,12 +1,16 @@
 import { onlineManager } from "@tanstack/react-query";
 import { searchObservations } from "api/observations";
 import i18n from "i18next";
+import fetchExpectedSpecies from "sharedHelpers/expectedSpecies";
 import { distanceInKm, EARTH_RADIUS_KM } from "sharedHelpers/geoDistance";
 import { preferCachedResponse, wasServedFromCache } from "sharedHelpers/httpCache";
 import { log } from "sharedHelpers/logger";
 import { useAuthenticatedQuery } from "sharedHooks";
 import type { HotspotSettings } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
+
+import type { PublicLand } from "../publicLands";
+import { findPublicLands } from "../publicLands";
 
 export interface RoutePoint {
   latitude: number;
@@ -40,7 +44,15 @@ export interface Hotspot {
   speciesCount: number;
   topSpecies: HotspotSpecies[];
   observations: HotspotObservation[];
+  // How many more species a model expects here, when that's in the ranking
+  expectedSpecies?: number;
+  // Set for little-recorded public land, which has no cluster of observations.
+  // Its observationCount is of those nearby.
+  publicLand?: { name: string; manager: string | null };
 }
+
+// Why the search has less than the settings ask for
+export type HotspotNotice = "no_prediction" | "no_public_land" | "public_land_failed";
 
 const logger = log.extend( "useRouteHotspots" );
 
@@ -104,6 +116,20 @@ async function fetchOSRMDurationMatrix(
   if ( !data.durations ) throw new Error( "No travel times found between these locations" );
   const { durations } = data;
   return durations.map( row => row.map( d => d ?? Infinity ) );
+}
+
+// The nearest point on a road to each point
+async function fetchOnRoads( points: RoutePoint[], signal: AbortSignal ): Promise<RoutePoint[]> {
+  const response = await fetch(
+    `${OSRM_TABLE_BASE}/${osrmCoords( points )}?sources=0&annotations=duration`,
+    { signal },
+  );
+  if ( !response.ok ) throw new Error( `Routing service error: ${response.status}` );
+  const data: { destinations?: { location: [number, number] }[] } = await response.json();
+  if ( data.destinations?.length !== points.length ) throw new Error( "No roads found" );
+  return data.destinations.map( ( { location: [longitude, latitude] } ) => (
+    { latitude, longitude }
+  ) );
 }
 
 // Extra distance (km) incurred by visiting `candidate` between stops[idx] and stops[idx + 1]
@@ -447,7 +473,124 @@ function clusterByKMeans( observations: any[], maxRadiusKm: number ): Map<string
   return cells;
 }
 
+// The taxa a search is limited to, none if it isn't, or null if they can't be
+// told by id, as when it's for observations of unknown life
+function searchedTaxonIds( filterParams: Record<string, unknown> ): number[] | null {
+  if ( filterParams.iconic_taxa ) return null;
+  const { taxon_id: taxonId } = filterParams;
+  return taxonId
+    ? String( taxonId ).split( "," ).map( Number )
+    : [];
+}
+
+const MAX_PUBLIC_LANDS = 5;
+const MAX_PUBLIC_LAND_DETOUR_MINUTES = 60;
+// Land counts as little recorded with fewer observations than this around it
+const PUBLIC_LAND_RADIUS_KM = 5;
+const MAX_PUBLIC_LAND_OBSERVATIONS = 50;
+// Places to count the observations around, a few at a time
+const MAX_PUBLIC_LANDS_COUNTED = 30;
+const PUBLIC_LANDS_COUNTED_AT_ONCE = 6;
+// Suggested land is spread out: places this close are much the same
+const PUBLIC_LAND_SPACING_KM = 10;
+
+// Little-recorded public land worth a stop: where a road crosses it, best
+// first by what's left to find per minute it adds
+async function findPublicLandHotspots(
+  stops: RoutePoint[],
+  routePoints: RoutePoint[],
+  filterParams: Record<string, unknown>,
+  parkingMinutes: number,
+  signal: AbortSignal,
+): Promise<Hotspot[]> {
+  const taxonParams = Object.fromEntries( ["taxon_id", "iconic_taxa"]
+    .filter( key => filterParams[key] )
+    .map( key => [key, String( filterParams[key] )] ) );
+  const lands = await findPublicLands( routePoints, taxonParams, signal );
+  if ( lands.length === 0 ) return [];
+  // Much of this land has no road into it, or only one across private land
+  const onRoads = await fetchOnRoads( lands.map( ( { latitude, longitude } ) => (
+    { latitude, longitude }
+  ) ), signal );
+  const reachable: { land: PublicLand; point: RoutePoint }[] = [];
+  lands.forEach( ( land, i ) => {
+    const point = onRoads[i];
+    if ( distanceInKm(
+      land.latitude,
+      land.longitude,
+      point.latitude,
+      point.longitude,
+    ) <= PUBLIC_LAND_RADIUS_KM && land.isOpen( point ) ) reachable.push( { land, point } );
+  } );
+  const detoursSec = await fetchDetoursSec( stops, reachable.map( r => r.point ), signal );
+  const ranked = reachable
+    .map( ( { land, point }, i ) => ( { land, point, minutes: detoursSec[i] / 60 } ) )
+    .filter( ( { minutes } ) => minutes <= MAX_PUBLIC_LAND_DETOUR_MINUTES )
+    .map( place => ( { ...place, minutes: Math.max( 0, Math.round( place.minutes ) ) } ) )
+    .sort( ( a, b ) => ( a.minutes + parkingMinutes ) / a.land.promise
+      - ( b.minutes + parkingMinutes ) / b.land.promise );
+  const picked: ( typeof ranked[number] & { observationCount: number } )[] = [];
+  const isApart = ( place: typeof ranked[number], other: typeof ranked[number] ) => (
+    other.land.name !== place.land.name && distanceInKm(
+      other.point.latitude,
+      other.point.longitude,
+      place.point.latitude,
+      place.point.longitude,
+    ) >= PUBLIC_LAND_SPACING_KM
+  );
+  let candidates = ranked;
+  let counted = 0;
+  while (
+    candidates.length > 0
+    && picked.length < MAX_PUBLIC_LANDS
+    && counted < MAX_PUBLIC_LANDS_COUNTED
+  ) {
+    const next = candidates.slice( 0, PUBLIC_LANDS_COUNTED_AT_ONCE );
+    counted += next.length;
+    // eslint-disable-next-line no-await-in-loop
+    const pages = await Promise.allSettled( next.map( ( { point } ) => searchObservations( {
+      ...taxonParams,
+      lat: Number( point.latitude.toFixed( 4 ) ),
+      lng: Number( point.longitude.toFixed( 4 ) ),
+      radius: PUBLIC_LAND_RADIUS_KM,
+      verifiable: true,
+      per_page: 0,
+    }, { signal } ) ) );
+    // A place whose count fails is passed over
+    if ( pages.every( page => page.status === "rejected" ) ) {
+      throw ( pages[0] as PromiseRejectedResult ).reason;
+    }
+    next.forEach( ( place, i ) => {
+      const page = pages[i];
+      const observationCount = page.status === "fulfilled" && page.value?.total_results;
+      if (
+        typeof observationCount === "number"
+        && observationCount < MAX_PUBLIC_LAND_OBSERVATIONS
+        && picked.length < MAX_PUBLIC_LANDS
+        && picked.every( other => isApart( place, other ) )
+      ) picked.push( { ...place, observationCount } );
+    } );
+    candidates = candidates.slice( next.length )
+      .filter( place => picked.every( other => isApart( place, other ) ) );
+  }
+  return picked.map( ( {
+    land, point, minutes, observationCount,
+  } ) => ( {
+    id: `public-land-${point.latitude.toFixed( 5 )},${point.longitude.toFixed( 5 )}`,
+    centerLatitude: point.latitude,
+    centerLongitude: point.longitude,
+    area: { lat: point.latitude, lng: point.longitude, radiusKm: PUBLIC_LAND_RADIUS_KM },
+    observationCount,
+    detourMinutes: minutes,
+    speciesCount: 0,
+    topSpecies: [],
+    observations: [],
+    publicLand: { name: land.name, manager: land.manager },
+  } ) );
+}
+
 interface RouteHotspots {
+  notice: HotspotNotice | null;
   hotspots: Hotspot[];
   routeCoords: RoutePoint[];
   routeDurationSec: number;
@@ -584,15 +727,61 @@ async function findRouteHotspots(
     } );
   } );
 
-  // 6. Rank by ratio of added travel time to observations (lower = better)
-  withDetours.sort( ( a, b ) => {
-    const ratioA = ( a.detourMinutes + parkingMinutes ) / a.observationCount;
-    const ratioB = ( b.detourMinutes + parkingMinutes ) / b.observationCount;
-    return ratioA - ratioB;
-  } );
+  // 6. Add what the model expects to what's been recorded, in that mode
+  const mode = setting( "hotspotMode" );
+  let notice: HotspotNotice | null = null;
+  if ( mode === "model" ) {
+    const taxonIds = searchedTaxonIds( filterParams );
+    const expected = taxonIds && await fetchExpectedSpecies( withDetours.map( hotspot => ( {
+      latitude: hotspot.centerLatitude,
+      longitude: hotspot.centerLongitude,
+    } ) ), taxonIds );
+    if ( expected ) {
+      withDetours.forEach( ( hotspot, i ) => { hotspot.expectedSpecies = expected[i]; } );
+    } else {
+      notice = "no_prediction";
+    }
+  }
+
+  // 7. Rank by ratio of added travel time to observations, and expected
+  // species if any (lower = better)
+  const cost = ( hotspot: Hotspot ) => ( hotspot.detourMinutes + parkingMinutes )
+    / ( hotspot.observationCount + ( hotspot.expectedSpecies ?? 0 ) );
+  withDetours.sort( ( a, b ) => cost( a ) - cost( b ) );
+  let hotspots = withDetours.slice( 0, 10 );
+
+  // 8. In the public land mode, every other suggestion is little-recorded land,
+  // while there is some. A failed lookup leaves the hotspots as they are.
+  if ( mode === "publicLands" ) {
+    try {
+      const lands = await findPublicLandHotspots(
+        stops,
+        routePoints,
+        filterParams,
+        parkingMinutes,
+        signal,
+      );
+      if ( lands.length === 0 ) notice = "no_public_land";
+      hotspots = Array.from(
+        { length: Math.max( hotspots.length, lands.length ) },
+        ( _, i ) => [hotspots[i], lands[i]],
+      ).flat( ).filter( Boolean );
+    } catch ( landError ) {
+      if ( signal.aborted ) throw landError;
+      notice = "public_land_failed";
+      // No locations: the log can be read by anyone
+      logger.warn( `hotspot_public_land_failed ${JSON.stringify( {
+        offline: !onlineManager.isOnline( ),
+        error: landError instanceof Error
+          ? landError.message
+          : String( landError ),
+      } )}` );
+    }
+  }
 
   return {
-    hotspots: withDetours.slice( 0, 10 ),
+    hotspots,
+    notice,
     routeCoords: routePoints,
     routeDurationSec: directDurationSec,
   };
@@ -636,6 +825,7 @@ export function useRouteHotspots(
 
   return {
     hotspots: data?.hotspots ?? [],
+    notice: data?.notice ?? null,
     routeCoords: data?.routeCoords ?? [],
     routeDurationSec: data?.routeDurationSec ?? null,
     loading: isLoading,
