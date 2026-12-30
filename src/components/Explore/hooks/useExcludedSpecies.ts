@@ -19,7 +19,6 @@ import {
   readPersistedQuery,
   readPersistedQueryUpdatedAt,
 } from "sharedHelpers/persistedQueries";
-import { superFavedIds } from "stores/createSuperFavesSlice";
 import useStore from "stores/useStore";
 
 // Please don't change these to aliased paths or the e2e mocks will not get used
@@ -143,7 +142,6 @@ const useExcludedSpecies = (
           savedSearches,
           apiToken,
           currentUserId,
-          superFavedIds: superFavedIds( useStore.getState( ).superFaves ),
           offline,
           getNearbyCoords: async ( ) => nearbyCoords ?? fetchNearbyCoords( ),
         } );

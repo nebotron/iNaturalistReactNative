@@ -12,7 +12,6 @@ import { RealmContext } from "providers/contexts";
 import React, {
   useCallback, useMemo, useRef, useState,
 } from "react";
-import type { AccessibilityActionEvent } from "react-native";
 import type { RealmObservation } from "realmModels/types";
 import type { UserPojo } from "realmModels/User";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
@@ -21,7 +20,6 @@ import {
   useAuthenticatedMutation,
   useTranslation,
 } from "sharedHooks";
-import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 import withRetry from "uploaders/utils/retry";
 
@@ -104,12 +102,6 @@ const FaveButton = ( {
   ] );
 
   const [isFaved, setIsFavedState] = useState( observationFaved || false );
-  // A super-fave is kept on this device only and is always also a fave, so a
-  // stored super-fave on an observation that was unfaved elsewhere is ignored.
-  const storedSuperFave = useStore( state => !!uuid && !!state.superFaves[uuid] );
-  const setSuperFave = useStore( state => state.setSuperFave );
-  const clearSuperFave = useStore( state => state.clearSuperFave );
-  const isSuperFaved = isFaved && storedSuperFave;
   // Taps that queue up while the JS thread is busy all run before the button
   // re-renders, so they would all see the same `isFaved` and the spinner
   // wouldn't be up yet to block them. Each one then sent its own fave, and the
@@ -189,8 +181,6 @@ const FaveButton = ( {
       onError: error => {
         requestInFlightRef.current = false;
         showApiErrorAlert( error, t );
-        // Can't be a super-fave without being a fave
-        clearSuperFave( uuid );
         setIsFaved( false );
         writeLocalFave( false );
         setLoading( false );
@@ -201,9 +191,6 @@ const FaveButton = ( {
   const toggleFave = useCallback( ( ) => {
     if ( requestInFlightRef.current ) return;
     const newIsFaved = !isFavedRef.current;
-    // Unfaving drops a super-fave too, e.g. a stale one from before the
-    // observation was unfaved on another device
-    if ( !newIsFaved ) clearSuperFave( uuid );
     // Decide from Realm at tap time, not from the prop: an upload can finish
     // while this screen is open without the prop changing identity, and a
     // fave stored locally after the uploader's last look at it never reaches
@@ -250,35 +237,7 @@ const FaveButton = ( {
     isUnuploaded,
     writeLocalFave,
     afterToggleFave,
-    clearSuperFave,
   ] );
-
-  // Tapping a super-fave steps it down to a regular fave rather than
-  // unfaving, so one stray tap can't lose the more selective rating
-  const onPress = useCallback( ( ) => {
-    if ( requestInFlightRef.current ) return;
-    if ( isSuperFaved ) {
-      clearSuperFave( uuid );
-      return;
-    }
-    toggleFave( );
-  }, [clearSuperFave, isSuperFaved, toggleFave, uuid] );
-
-  // Long-pressing toggles the super-fave, faving the observation first if it
-  // isn't already
-  const toggleSuperFave = useCallback( ( ) => {
-    if ( requestInFlightRef.current || !uuid ) return;
-    if ( isSuperFaved ) {
-      clearSuperFave( uuid );
-      return;
-    }
-    setSuperFave( uuid, observation?.id );
-    if ( !isFavedRef.current ) toggleFave( );
-  }, [clearSuperFave, isSuperFaved, observation?.id, setSuperFave, toggleFave, uuid] );
-
-  const onAccessibilityAction = useCallback( ( event: AccessibilityActionEvent ) => {
-    if ( event.nativeEvent.actionName === "longpress" ) toggleSuperFave( );
-  }, [toggleSuperFave] );
 
   if ( !observation ) {
     return null;
@@ -311,13 +270,6 @@ const FaveButton = ( {
     );
   }
 
-  let accessibilityLabel = t( "Add-favorite" );
-  if ( isSuperFaved ) {
-    accessibilityLabel = t( "Remove-super-favorite" );
-  } else if ( isFaved ) {
-    accessibilityLabel = t( "Remove-favorite" );
-  }
-
   return (
     <INatIconButton
       icon={isFaved
@@ -326,24 +278,13 @@ const FaveButton = ( {
       size={iconSize}
       width={buttonWidth}
       height={buttonHeight}
-      onPress={onPress}
-      onLongPress={toggleSuperFave}
-      accessibilityActions={[{
-        name: "longpress",
-        label: isSuperFaved
-          ? t( "Remove-super-favorite" )
-          : t( "Add-super-favorite" ),
-      }]}
-      onAccessibilityAction={onAccessibilityAction}
-      color={isSuperFaved
-        ? colors.yellow
-        : colors.white}
+      onPress={toggleFave}
+      color={colors.white}
       dropShadow
       className={classNames( positionClassName )}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={isSuperFaved
-        ? t( "Makes-this-a-regular-favorite" )
-        : undefined}
+      accessibilityLabel={isFaved
+        ? t( "Remove-favorite" )
+        : t( "Add-favorite" )}
     />
   );
 };

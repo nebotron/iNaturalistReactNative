@@ -124,8 +124,6 @@ const ObsGridItem = ( {
   // Fave state after toggling here, so the count updates without a refetch
   const [faved, setFaved] = useState( initiallyFaved );
   const faveCount = faves.length + Number( faved ) - Number( initiallyFaved );
-  // Super-faves are only on this device and always also faves
-  const superFaved = useStore( state => !!state.superFaves[observation?.uuid] ) && faved;
   const displayTaxonName = useMemo( ( ) => {
     if ( !showCommon && !showScientific ) return null;
     // Outside Explore, show one name per the user's preference
@@ -258,9 +256,7 @@ const ObsGridItem = ( {
           <View className="flex-row items-center mt-1">
             <INatIcon
               name="star"
-              color={superFaved
-                ? colors.yellow
-                : colors.white}
+              color={colors.white}
               size={12}
             />
             <WhiteBody4 className="ml-1">{faveCount}</WhiteBody4>

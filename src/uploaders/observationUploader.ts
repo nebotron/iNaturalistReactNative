@@ -14,7 +14,6 @@ import { recordUploadedDevicePhotoUrisFromObservation } from
 import { log } from "sharedHelpers/logger";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { awaitObservationSaveFinished } from "sharedHelpers/saveObservation";
-import useStore from "stores/useStore";
 import uploadAnnotations from "uploaders/annotationsUploader";
 import prepareObservationForUpload from "uploaders/dataTransformation/prepareObservationForUpload";
 import {
@@ -236,13 +235,7 @@ async function uploadObservation(
   }
 
   // Server UUID
-  const { uuid: obsUUID, id: obsId } = response.results[0];
-
-  // A super-fave made before upload has no server id yet, and Explore's
-  // super-fave filter searches by id
-  if ( typeof obsId === "number" && useStore.getState( ).superFaves[observation.uuid] ) {
-    useStore.getState( ).setSuperFave( observation.uuid, obsId );
-  }
+  const { uuid: obsUUID } = response.results[0];
 
   // Step 3: attach media to observation with revalidated token
   let attachDuration = 0;
