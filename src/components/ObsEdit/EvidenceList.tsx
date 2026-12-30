@@ -11,7 +11,7 @@ import findIndex from "lodash/findIndex";
 import sortBy from "lodash/sortBy";
 import { RealmContext } from "providers/contexts";
 import React, {
-  useCallback, useMemo, useState,
+  useCallback, useEffect, useMemo, useState,
 } from "react";
 import { Alert } from "react-native";
 import type { DragEndParams, RenderItem } from "react-native-draggable-flatlist";
@@ -20,6 +20,10 @@ import ObservationPhoto from "realmModels/ObservationPhoto";
 import ObservationSound from "realmModels/ObservationSound";
 import Photo from "realmModels/Photo";
 import { log } from "sharedHelpers/logger";
+import {
+  discardPreparedObservationPhotos,
+  prepareObservationPhotoForCrop,
+} from "sharedHelpers/observationPhotoCropPreload";
 import { useAuthenticatedMutation } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
 import useInputImageTracking from "sharedHooks/useInputImageTracking";
@@ -99,6 +103,21 @@ const EvidenceList = ( {
     updateObservationKeys,
   ] );
 
+  const openPhoto = useCallback( ( obsPhotoUri: string ) => {
+    setSelectedMediaUri( obsPhotoUri );
+    const obsPhoto = observationPhotos.find(
+      candidate => Photo.displayLocalOrRemoteSquarePhoto( candidate.photo ) === obsPhotoUri,
+    );
+    if ( obsPhoto ) prepareObservationPhotoForCrop( obsPhoto );
+  }, [observationPhotos] );
+
+  const closeMediaViewer = useCallback( ( ) => {
+    setSelectedMediaUri( null );
+    discardPreparedObservationPhotos( );
+  }, [] );
+
+  useEffect( ( ) => ( ) => discardPreparedObservationPhotos( ), [] );
+
   const renderPhoto: RenderItem<string> = useCallback(
     ( { item: obsPhotoUri, drag } ) => (
       <ScaleDecorator>
@@ -106,9 +125,7 @@ const EvidenceList = ( {
           onLongPress={drag}
           accessibilityRole="button"
           accessibilityLabel={t( "Select-or-drag-media" )}
-          onPress={( ) => {
-            setSelectedMediaUri( obsPhotoUri );
-          }}
+          onPress={( ) => openPhoto( obsPhotoUri )}
           className={classnames( imageClass )}
           testID={`EvidenceList.${obsPhotoUri}`}
         >
@@ -120,7 +137,7 @@ const EvidenceList = ( {
         </Pressable>
       </ScaleDecorator>
     ),
-    [setSelectedMediaUri, t],
+    [openPhoto, t],
   );
 
   const renderFooter = useMemo( ( ) => (
@@ -187,12 +204,12 @@ const EvidenceList = ( {
       : deletedUri;
     const remainingMediaUris = mediaUris.filter( uri => uri !== effectiveDeletedUri );
     if ( remainingMediaUris.length === 0 ) {
-      setSelectedMediaUri( null );
+      closeMediaViewer( );
     } else {
       setSelectedMediaUri( remainingMediaUris[remainingMediaUris.length - 1] );
     }
     setDeleting( false );
-  }, [mediaUris, observationPhotos, setSelectedMediaUri] );
+  }, [closeMediaViewer, mediaUris, observationPhotos, setSelectedMediaUri] );
 
   const { mutate: deleteObservationSoundMutate } = useAuthenticatedMutation(
     ( params, optsWithAuth ) => deleteRemoteObservationSound( params, optsWithAuth ),
@@ -242,6 +259,7 @@ const EvidenceList = ( {
     }
 
     setSelectedMediaUri( null );
+    discardPreparedObservationPhotos( cropUri );
     navigation.navigate( "ImageCropEditor", {
       imageUri: cropUri,
       context: "observationEdit",
@@ -319,7 +337,7 @@ const EvidenceList = ( {
       <MediaViewerModal
         editable
         deleting={deleting}
-        onClose={( ) => setSelectedMediaUri( null )}
+        onClose={closeMediaViewer}
         onCropPhoto={onCropPhoto}
         onDeletePhoto={onDeletePhoto}
         onDeleteSound={onDeleteSound}

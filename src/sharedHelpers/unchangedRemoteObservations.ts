@@ -1,7 +1,9 @@
-/* eslint-disable no-bitwise */
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
 import APP_COMMIT from "sharedHelpers/appCommit";
+import hashString from "sharedHelpers/hashString";
+import type { RewriteReason } from "sharedHelpers/observationRewriteStats";
+import { recordObservationRewrite } from "sharedHelpers/observationRewriteStats";
 
 // A list refetch (My Observations pages, pull to refresh, every return to the
 // tab) mostly returns observations exactly as they were, and writing one anyway
@@ -18,24 +20,8 @@ interface RemoteObservation {
   uuid?: string;
 }
 
-// cyrb53: a fast, well-distributed 53-bit string hash, so the payloads
-// themselves needn't be kept
-const hashString = ( str: string ): number => {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for ( let i = 0; i < str.length; i += 1 ) {
-    const ch = str.charCodeAt( i );
-    h1 = Math.imul( h1 ^ ch, 2654435761 );
-    h2 = Math.imul( h2 ^ ch, 1597334677 );
-  }
-  h1 = Math.imul( h1 ^ ( h1 >>> 16 ), 2246822507 );
-  h1 ^= Math.imul( h2 ^ ( h2 >>> 13 ), 3266489909 );
-  h2 = Math.imul( h2 ^ ( h2 >>> 16 ), 2246822507 );
-  h2 ^= Math.imul( h1 ^ ( h1 >>> 13 ), 3266489909 );
-  return 4294967296 * ( 2097151 & h2 ) + ( h1 >>> 0 );
-};
-
-// Hash of the API payload each observation was last written from, by uuid.
+// Hash of the API payload each observation was last written from, by uuid, so
+// the payloads themselves needn't be kept.
 // Kept on disk: held only in memory, the first list fetch after every launch
 // rewrote every observation again (My Observations was still writing
 // ~330 MB/min on build 1113). A different build may map payloads into Realm
@@ -60,14 +46,23 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
   remoteObservations: T[],
   realm: Realm,
 ): [T[], ( ) => void] => {
-  const changed: [T, number][] = [];
+  const changed: [T, number, RewriteReason][] = [];
   remoteObservations.forEach( obs => {
     const payloadHash = hashString( JSON.stringify( obs ) );
-    const unchanged = !!obs.uuid
-      && lastWrittenHashes.getNumber( obs.uuid ) === payloadHash
-      // Deleted locally since (e.g. signed out, or removed while offline)
-      && !!realm.objectForPrimaryKey( "Observation", obs.uuid );
-    if ( !unchanged ) changed.push( [obs, payloadHash] );
+    const lastHash = obs.uuid
+      ? lastWrittenHashes.getNumber( obs.uuid )
+      : undefined;
+    // Not in Realm, though written before, if deleted locally since (e.g.
+    // signed out, or removed while offline)
+    if ( !obs.uuid || !realm.objectForPrimaryKey( "Observation", obs.uuid ) ) {
+      changed.push( [obs, payloadHash, "new"] );
+    } else if ( lastHash === payloadHash ) {
+      recordObservationRewrite( "unchanged", obs );
+    } else {
+      changed.push( [obs, payloadHash, lastHash === undefined
+        ? "unrecorded"
+        : "changed"] );
+    }
   } );
   // A caller's enclosing transaction could still be cancelled after the write
   const commitsItself = !realm.isInTransaction;
@@ -77,7 +72,8 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
       resetHashes( );
       hashCount = 1;
     }
-    changed.forEach( ( [obs, payloadHash] ) => {
+    changed.forEach( ( [obs, payloadHash, reason] ) => {
+      recordObservationRewrite( reason, obs );
       if ( !obs.uuid ) return;
       if ( lastWrittenHashes.getNumber( obs.uuid ) === undefined ) hashCount += 1;
       lastWrittenHashes.set( obs.uuid, payloadHash );

@@ -17,12 +17,15 @@ import {
 } from "appConstants/paths";
 import { UNSYNCED_FILTER } from "realmModels/Observation";
 import { CROP_SOURCE_TTL_MS } from "sharedHelpers/ensureLocalImageForCrop";
+import { log } from "sharedHelpers/logger";
 import { persistedPreloadFileNames } from "sharedHelpers/persistedPreloads";
 import removeAllFilesFromDirectory from "sharedHelpers/removeAllFilesFromDirectory";
 import removeSyncedFilesFromDirectory from "sharedHelpers/removeSyncedFilesFromDirectory";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { unlink } from "sharedHelpers/util";
 import useStore from "stores/useStore";
+
+const logger = log.extend( "clearCaches" );
 
 const REMOTE_IMAGE_CACHE_MAX_BYTES = getTunable( "remoteImageCacheMb" ) * 1024 * 1024;
 // Full-size exports of USB raws are ~50MB each, so the TTL alone let this reach
@@ -249,6 +252,27 @@ const trimRemoteImageCache = ( ) => trimDirectoryToSize(
   REMOTE_IMAGE_CACHE_MAX_BYTES,
 );
 
+// The image cache holds tens of thousands of files, and listing them on every
+// switch to another app would cost more than it frees
+const IMAGE_CACHE_TRIM_INTERVAL_MS = 60 * 60 * 1000;
+let lastImageCacheTrim: number | null = null;
+
+// For when the app goes to the background. iOS may suspend it partway, in which
+// case the rest is done when the app is next opened. Failures are only logged:
+// the next time tries again.
+const evictCaches = async ( ) => {
+  try {
+    await clearExpiredCropSources( );
+    const now = Date.now( );
+    if ( lastImageCacheTrim !== null
+      && now - lastImageCacheTrim < IMAGE_CACHE_TRIM_INTERVAL_MS ) return;
+    lastImageCacheTrim = now;
+    await trimRemoteImageCache( );
+  } catch ( error ) {
+    logger.error( "evictCaches failed", error );
+  }
+};
+
 // Explore results used to be downloadable for offline use; Explore now relies
 // on its results cache instead. Removes what earlier versions saved.
 const RETIRED_OFFLINE_EXPLORE_PATHS = [
@@ -269,7 +293,6 @@ const clearRetiredOfflineExplore = async ( ) => {
 
 export {
   clearComputerVisionPhotos,
-  clearExpiredCropSources,
   clearExpiredDeviceThumbnails,
   clearExpiredMediaCaches,
   clearExpiredTempFiles,
@@ -280,5 +303,6 @@ export {
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,
   clearVideoLibrary,
+  evictCaches,
   trimRemoteImageCache,
 };

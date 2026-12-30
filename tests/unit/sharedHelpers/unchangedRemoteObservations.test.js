@@ -1,4 +1,5 @@
 import Observation from "realmModels/Observation";
+import { takeObservationRewriteStats } from "sharedHelpers/observationRewriteStats";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import factory from "tests/factory";
 
@@ -36,6 +37,21 @@ describe( "upsertRemoteObservations of an unchanged payload", ( ) => {
     expect(
       global.realm.objectForPrimaryKey( "Observation", mockRemoteObservation.uuid ),
     ).not.toBeNull( );
+  } );
+} );
+
+describe( "rewrite stats", ( ) => {
+  it( "says whether an observation was new, unchanged or changed", ( ) => {
+    takeObservationRewriteStats( );
+    const mockRemoteObservation = factory( "RemoteObservation" );
+    Observation.upsertRemoteObservations( [mockRemoteObservation], global.realm );
+    Observation.upsertRemoteObservations( [mockRemoteObservation], global.realm );
+    Observation.upsertRemoteObservations(
+      [{ ...mockRemoteObservation, quality_grade: "research" }],
+      global.realm,
+    );
+    expect( JSON.parse( takeObservationRewriteStats( ).observations ) )
+      .toEqual( { new: 1, unchanged: 1, changed: 1 } );
   } );
 } );
 

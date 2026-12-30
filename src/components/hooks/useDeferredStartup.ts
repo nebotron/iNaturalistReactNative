@@ -20,13 +20,9 @@ import { RealmContext } from "providers/contexts";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import User from "realmModels/User";
-import { maintainAnimalCropLog } from "sharedHelpers/animalCropLog";
 import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
-import { maintainBrightnessLog } from "sharedHelpers/brightnessLog";
-import getCacheContents from "sharedHelpers/cacheContents";
 import {
   clearComputerVisionPhotos,
-  clearExpiredCropSources,
   clearExpiredDeviceThumbnails,
   clearExpiredMediaCaches,
   clearExpiredTempFiles,
@@ -37,18 +33,19 @@ import {
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,
   clearVideoLibrary,
-  trimRemoteImageCache,
+  evictCaches,
 } from "sharedHelpers/clearCaches";
 import { formatApiDatetime } from "sharedHelpers/dateAndTime";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
 import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
+import logStorageMetrics from "sharedHelpers/logStorageMetrics";
+import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
 import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
-import getStorageMetrics from "sharedHelpers/storageMetrics";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -150,14 +147,6 @@ const useDeferredStartup = ( ) => {
       } );
     }, 30000 );
 
-    const id3 = deferTask( "logStorageMetrics", async () => {
-      const [metrics, contents] = await Promise.all( [
-        getStorageMetrics( realm?.path ),
-        getCacheContents( ),
-      ] );
-      logger.infoWithExtra( "storage_metrics", { ...metrics, ...contents } );
-    }, 30000 );
-
     // Each cache directory gets its own idle callback so that we can still have
     // user interactions between potentially slow filesystem operations.
     const id4 = deferTask( "clearRotatedOriginalPhotos", clearRotatedOriginalPhotosDirectory );
@@ -165,21 +154,16 @@ const useDeferredStartup = ( ) => {
     const id6 = deferTask( "clearComputerVisionPhotos", clearComputerVisionPhotos );
     const id7 = deferTask( "clearSyncedMediaForUpload", () => clearSyncedMediaForUpload( realm ) );
     const id8 = deferTask( "clearRollbackPhotos", clearRollbackPhotos );
-    const id11 = deferTask( "clearExpiredCropSources", clearExpiredCropSources );
     const id13 = deferTask( "clearExpiredDeviceThumbnails", clearExpiredDeviceThumbnails );
     const id15 = deferTask( "clearExpiredTempFiles", clearExpiredTempFiles );
     const id16 = deferTask( "clearVideoLibrary", clearVideoLibrary );
     const id17 = deferTask( "clearExpiredMediaCaches", clearExpiredMediaCaches );
-    const id18 = deferTask( "trimRemoteImageCache", trimRemoteImageCache );
     const idOffline = deferTask( "clearRetiredOfflineExplore", clearRetiredOfflineExplore );
     const idSounds = deferTask( "clearRetiredSoundCopies", clearRetiredSoundCopies );
     const idClips = deferTask( "expireOldAudioIdClips", async ( ) => {
       expireOldClips( );
       await deleteLeftoverClipAudio( );
       await retryLabelUploads( );
-    } );
-    const idLogs = deferTask( "maintainFirebaseLogs", async ( ) => {
-      await Promise.all( [maintainAnimalCropLog( ), maintainBrightnessLog( )] );
     } );
     const idTrim = deferTask( "trimMmkv", async ( ) => {
       // Before the trim, so it gives their space back
@@ -232,10 +216,8 @@ const useDeferredStartup = ( ) => {
       clearTimeout( timesTimer );
       cancelIdleCallback( id0 );
       cancelIdleCallback( idTrim );
-      cancelIdleCallback( idLogs );
       cancelIdleCallback( id1 );
       cancelIdleCallback( id2 );
-      cancelIdleCallback( id3 );
       cancelIdleCallback( id4 );
       cancelIdleCallback( id5 );
       cancelIdleCallback( id6 );
@@ -243,7 +225,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id8 );
       cancelIdleCallback( id9 );
       cancelIdleCallback( id10 );
-      cancelIdleCallback( id11 );
       cancelIdleCallback( id12 );
       cancelIdleCallback( id13 );
       cancelIdleCallback( idRemoved );
@@ -251,7 +232,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id15 );
       cancelIdleCallback( id16 );
       cancelIdleCallback( id17 );
-      cancelIdleCallback( id18 );
       cancelIdleCallback( idOffline );
       cancelIdleCallback( idSounds );
       cancelIdleCallback( idClips );
@@ -262,13 +242,17 @@ const useDeferredStartup = ( ) => {
     };
   }, [i18n, opened, realm] );
 
-  // Crop sources expire after an hour, which a session can outlast.
+  // Caches are evicted, logs maintained and storage measured (once evicted) on
+  // leaving the app, not during startup. The caches still cleared above rely on
+  // nothing using their files yet.
   useEffect( ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
-      if ( state === "background" ) clearExpiredCropSources( );
+      if ( state !== "background" ) return;
+      evictCaches( ).then( ( ) => logStorageMetrics( realm?.path ) );
+      maintainFirebaseLogs( );
     } );
     return ( ) => subscription.remove( );
-  }, [] );
+  }, [realm] );
 };
 
 export default useDeferredStartup;

@@ -324,16 +324,22 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   (`sharedHelpers/heapProfile.ts`): JS objects still alive by the JS stack
   that allocated them. `native_heap_profile` samples malloc all the time
   (`ios/iNaturalistReactNative/HeapProfiler.mm`) and reports what's still
-  alive when the live estimate jumps, at each JS window and at each new memory
-  high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
+  alive at each JS window and at each new memory high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
   --top 30 --svg out.svg --fetch-symbols` adds them up, names the frames from
   the build's `symbols-<build>` artifact and draws a flame graph.
+- **What the app downloads and uploads**: `perf_net` lines
+  (`sharedHelpers/networkStats.ts`, counted natively in
+  `ios/iNaturalistReactNative/NetworkStats.h`) total requests and MB by source,
+  host and photo size or API resource, about every 10 minutes and on
+  backgrounding, with how many photos downloaded ahead were ever shown
+  (`python3 scripts/app_log.py --grep perf_net`).
 - **UI responsiveness markers**, written by `sharedHelpers/uiDelayTracker.ts`
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and
   `button_stuck_loading` cover a responsive thread and a control that has
   latched. On iOS, `perf_transition_js` names the JS functions sampled
-  during each slow transition and slow UI work, by `from > to` label.
+  during each slow transition, slow UI work and launch (`launch > screen`), by
+  `from > to` label.
 - **Sentinel files** (`sharedHelpers/sentinelFiles.ts`) - Debug difficult hardware issues:
   - Created at flow start, deleted on success
   - Log stages during flow (e.g., camera permissions, save photo, location fetch)

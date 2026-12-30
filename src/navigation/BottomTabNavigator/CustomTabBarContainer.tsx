@@ -96,9 +96,10 @@ const CustomTabBarContainer: React.FC<Props> = ( { navigation, state } ) => {
     }
 
     // Pressing the Me or Explore tab while it's active scrolls its list to the top
-    // (see useActiveTabPress), and only resets its stack when something sits above
-    // the list: a reset mounts a fresh list, which takes a second or two with a full
-    // library, and Explore puts a fresh list back where it was scrolled to.
+    // (see useActiveTabPress), reloading what Explore shows, and only resets its
+    // stack when something sits above the list: a reset mounts a fresh list, which
+    // takes a second or two with a full library, and Explore puts a fresh list back
+    // where it was scrolled to.
     // The Me tab always opens the observation list, even from another tab; an import
     // left in its stack resumes from +. Other tabs reset whenever pressed while active.
     const isActiveTab = targetTabName === activeTabName;

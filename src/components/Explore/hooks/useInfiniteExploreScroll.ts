@@ -56,6 +56,9 @@ interface UseInfiniteExploreScrollParams {
   // Keep showing the last search's results while a new search loads, flagged
   // by isPlaceholderData, instead of none
   keepPreviousResults?: boolean;
+  // With noCache, changing this loads the same search again from its first
+  // page, dropping the results shown
+  reloadCount?: number;
 }
 
 interface UseInfiniteExploreScrollReturn {
@@ -84,6 +87,7 @@ const useInfiniteExploreScroll = (
     enabled,
     noCache = false,
     keepPreviousResults = false,
+    reloadCount = 0,
   }: UseInfiniteExploreScrollParams,
 ): UseInfiniteExploreScrollReturn => {
   const favedBy = typeof newInputParams.faved_by === "number"
@@ -138,7 +142,7 @@ const useInfiniteExploreScroll = (
 
   // Kept apart from the cached query for the same search
   const queryKey = noCache
-    ? ["useInfiniteExploreScroll", "noCache", newInputParams]
+    ? ["useInfiniteExploreScroll", "noCache", newInputParams, reloadCount]
     : ["useInfiniteExploreScroll", newInputParams];
 
   const getNextPageParam = useCallback(

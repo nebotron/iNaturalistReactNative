@@ -2,6 +2,7 @@ import { AppState, NativeModules } from "react-native";
 import { httpCacheWrittenChars } from "sharedHelpers/httpCache";
 import { log } from "sharedHelpers/logger";
 import { memoryWorkCounts } from "sharedHelpers/memoryWatermark";
+import { logNetworkStats, startNetworkStats } from "sharedHelpers/networkStats";
 import { realmCommitsTotal } from "sharedHelpers/realmWriteStats";
 
 const logger = log.extend( "diskWriteStats" );
@@ -109,6 +110,8 @@ const flush = ( ) => {
   tallies = new Map( );
   windowStart = now;
   windowCounts = counts;
+  // On the same schedule, what the app downloaded
+  logNetworkStats( );
 };
 
 const read = ( then?: ( ) => void ) => {
@@ -129,6 +132,7 @@ export const startDiskWriteStats = ( screenName?: string ) => {
   if ( started || !ImageCropper?.diskWrites ) return;
   started = true;
   if ( screenName ) screen = screenName;
+  startNetworkStats( );
   read( );
   setInterval( ( ) => read( flush ), SUMMARY_INTERVAL_MS );
   // Backgrounding may be the last chance before the process is killed

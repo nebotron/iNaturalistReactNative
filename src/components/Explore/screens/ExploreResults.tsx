@@ -74,6 +74,7 @@ import {
   useSpeciesSortLabels,
 } from "sharedHelpers/speciesSort";
 import { useTranslation } from "sharedHooks";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import useLocationPermission from "sharedHooks/useLocationPermission";
 import useSpeciesCount from "sharedHooks/useSpeciesCount";
@@ -307,6 +308,7 @@ const ExploreResults = ( ) => {
     [state, nearbyCoords, currentUserId, excludedSpeciesIds, superFavedIds],
   );
 
+  const showsObservations = canFetch && state.activeTab === OBSERVATIONS_TAB;
   const {
     error: observationsError,
     fetchNextPage,
@@ -324,10 +326,17 @@ const ExploreResults = ( ) => {
   } = useInfiniteExploreScroll( {
     params: queryParams,
     // Only the observations view uses this search
-    enabled: canFetch && state.activeTab === OBSERVATIONS_TAB,
+    enabled: showsObservations,
     // The last results stay up, dimmed, rather than none, while a new search loads
     keepPreviousResults: true,
   } );
+
+  // Pressing the Explore tab again also loads the latest results from the first
+  // page, while the list scrolls itself to the top. The other views do the same.
+  const refreshObservations = useCallback( ( ) => {
+    if ( showsObservations ) handlePullToRefresh( );
+  }, [showsObservations, handlePullToRefresh] );
+  useActiveTabPress( refreshObservations );
 
   // Only the user's own local photos have a subject distance, so loaded results are
   // sorted on device and everyone else's come last

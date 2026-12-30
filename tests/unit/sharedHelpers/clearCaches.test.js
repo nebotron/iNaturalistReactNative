@@ -3,7 +3,7 @@ import {
   photoLibraryPhotosPath, photoUploadPath, remoteImageCachePath,
 } from "appConstants/paths";
 import {
-  clearGalleryPhotos, clearSyncedMediaForUpload, trimRemoteImageCache,
+  clearGalleryPhotos, clearSyncedMediaForUpload, evictCaches, trimRemoteImageCache,
 } from "sharedHelpers/clearCaches";
 import { unlink } from "sharedHelpers/util";
 import useStore from "stores/useStore";
@@ -163,5 +163,28 @@ describe( "trimRemoteImageCache", ( ) => {
     ] );
     await trimRemoteImageCache( );
     expect( unlink ).not.toHaveBeenCalled( );
+  } );
+} );
+
+describe( "evictCaches", ( ) => {
+  const imageCacheListings = ( ) => readDir.mock.calls
+    .filter( ( [dir] ) => dir === remoteImageCachePath ).length;
+
+  afterEach( ( ) => jest.restoreAllMocks( ) );
+
+  it( "trims the image cache at most once an hour", async ( ) => {
+    jest.clearAllMocks( );
+    const start = Date.now( );
+    const now = jest.spyOn( Date, "now" ).mockReturnValue( start );
+    await evictCaches( );
+    expect( imageCacheListings( ) ).toBe( 1 );
+
+    now.mockReturnValue( start + 59 * 60 * 1000 );
+    await evictCaches( );
+    expect( imageCacheListings( ) ).toBe( 1 );
+
+    now.mockReturnValue( start + 61 * 60 * 1000 );
+    await evictCaches( );
+    expect( imageCacheListings( ) ).toBe( 2 );
   } );
 } );

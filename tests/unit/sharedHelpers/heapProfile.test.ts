@@ -64,7 +64,7 @@ describe( "heapProfile", ( ) => {
     const profiler = makeBinding( );
     globals.__inatHeapProfiler = profiler;
     start( );
-    expect( profiler.startNative ).toHaveBeenCalledWith( 64, 300 );
+    expect( profiler.startNative ).toHaveBeenCalledWith( 64 );
     expect( profiler.startJs ).toHaveBeenCalledWith( 256 * 1024 );
 
     jest.advanceTimersByTime( 1 * MINUTE );

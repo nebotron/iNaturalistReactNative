@@ -40,12 +40,9 @@ import {
   resolveDevicePhotoUriFromGroupedPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
 import editLibraryPhoto from "sharedHelpers/editLibraryPhoto";
-import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
-import exportLibraryOriginalForCrop from "sharedHelpers/exportLibraryOriginalForCrop";
 import { copyFocusDistance } from "sharedHelpers/focusDistance";
 import type { PreloadResult } from "sharedHelpers/imageCropPreload";
 import {
-  enqueuePreload,
   PRELOAD_CONCURRENCY,
   PRELOAD_LOOKAHEAD,
   preloadCache,
@@ -55,6 +52,12 @@ import {
 import imageFileSize from "sharedHelpers/imageFileSize";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
+import type { ObservationPhotoCropSource } from "sharedHelpers/observationPhotoCropPreload";
+import {
+  loadObservationPhotoForCrop,
+  observationPhotoCropSource,
+  takePreparedObservationPhoto,
+} from "sharedHelpers/observationPhotoCropPreload";
 import { trackGroupPhotoCrop } from "sharedHelpers/pendingGroupPhotoCrops";
 import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
 import { addRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
@@ -174,11 +177,7 @@ const ImageCropEditor = ( ) => {
   // Resolve the crop source URI and any previously-saved crop for the current
   // image. Pure read of props/store, shared by the synchronous cache seed and
   // the async load effect below.
-  const resolveCropContext = useCallback( ( ): {
-    cropSourceUri: string;
-    existingSavedCrop: NormalizedCrop | null;
-    originalDevicePhotoUri?: string;
-  } => {
+  const resolveCropContext = useCallback( ( ): ObservationPhotoCropSource => {
     if ( !imageUri ) {
       return { cropSourceUri: "", existingSavedCrop: null };
     }
@@ -189,14 +188,7 @@ const ImageCropEditor = ( ) => {
       const obsPhoto = currentObservation.observationPhotos?.find(
         op => op.uuid === observationPhotoUuid,
       );
-      const photo = obsPhoto?.photo;
-      if ( photo ) {
-        return {
-          cropSourceUri: Photo.displayCropEditorSourcePhoto( photo ) || imageUri,
-          existingSavedCrop: Photo.savedNormalizedCrop( photo ),
-          originalDevicePhotoUri: obsPhoto.originalDevicePhotoUri,
-        };
-      }
+      if ( obsPhoto?.photo ) return observationPhotoCropSource( obsPhoto, imageUri );
     } else if ( context === "groupPhotos" ) {
       const groupedPhoto = findGroupedPhotoByDisplayUri( groupedPhotos, imageUri );
       if ( groupedPhoto ) {
@@ -211,9 +203,14 @@ const ImageCropEditor = ( ) => {
 
   // An observation's photo is loaded afresh each time it's opened: a load kept
   // from before may be of the upload-sized copy, from cropping it only for
-  // computer vision or from when its library original couldn't be had.
+  // computer vision or from when its library original couldn't be had. The
+  // exception is one prepared as the photo was opened just now (EvidenceList),
+  // unless the photo has changed since.
   useState( ( ) => {
-    if ( context === "observationEdit" && imageUri ) preloadCache.delete( imageUri );
+    if ( context !== "observationEdit" || !imageUri ) return;
+    if ( !takePreparedObservationPhoto( imageUri, resolveCropContext( ) ) ) {
+      preloadCache.delete( imageUri );
+    }
   } );
 
   const [localImageUri, setLocalImageUri] = useState<string | null>( null );
@@ -572,7 +569,8 @@ const ImageCropEditor = ( ) => {
       return ( ) => {};
     }
 
-    const { cropSourceUri, existingSavedCrop, originalDevicePhotoUri } = resolveCropContext( );
+    const source = resolveCropContext( );
+    const { cropSourceUri, existingSavedCrop } = source;
 
     // Always go through enqueuePreload, even for a URI the cache already holds
     // (it resolves from the cache without reloading anything). Bailing out on
@@ -587,16 +585,7 @@ const ImageCropEditor = ( ) => {
       try {
         // Reuse an in-flight or queued preload for this URI (kicked off before
         // navigation) instead of starting a second, contending load of it.
-        const result = await enqueuePreload( imageUri, cropSourceUri, existingSavedCrop, {
-          // The full-resolution original while the photo library still has it,
-          // rather than the observation's own upload-sized copy.
-          exportSource: originalDevicePhotoUri
-            ? async ( ) => await exportLibraryOriginalForCrop(
-              originalDevicePhotoUri,
-              existingSavedCrop && cropSourceUri,
-            ) ?? ensureLocalImageForCrop( cropSourceUri, "original" )
-            : undefined,
-        } );
+        const result = await loadObservationPhotoForCrop( imageUri, source );
         if ( cancelled ) {
           return;
         }

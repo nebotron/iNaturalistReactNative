@@ -20,6 +20,7 @@ import {
   EXPLORE_TAXONOMIC_SPECIES_LIMIT,
   sortByTaxonomyWithKey,
 } from "sharedHelpers/taxonomicSort";
+import useActiveTabPress from "sharedHooks/useActiveTabPress";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import useFetchPagesUpTo from "sharedHooks/useFetchPagesUpTo";
 import useGridLayout from "sharedHooks/useGridLayout";
@@ -103,6 +104,10 @@ const ExploreSpeciesView = ( {
       logger.warn( "Pull to refresh failed, keeping the species shown", error );
     }
   }, [onRefresh, refreshFirstPage] );
+  const handleTabPress = useCallback( ( ) => {
+    if ( enabled ) handleRefresh( );
+  }, [enabled, handleRefresh] );
+  useActiveTabPress( handleTabPress );
 
   useFetchPagesUpTo( {
     enabled: byTaxonomy && enabled,

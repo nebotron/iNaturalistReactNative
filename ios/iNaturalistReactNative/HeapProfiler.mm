@@ -856,13 +856,6 @@ static NSString *nativeFrameName( uintptr_t address,
 }
 
 static uint32_t hpWindowSeq = 1; // on hpQueue
-static uint64_t hpLowBytes = UINT64_MAX;
-static uint32_t hpLowSeq = 1;
-static double hpLastJumpAt = -1;
-static int hpJumps;
-static uint64_t hpJumpBytes;
-static const double kJumpCooldownSec = 10 * 60;
-static const int kMaxJumps = 6;
 
 // On hpQueue, so never during a report, which reads stacks unlocked: keeps
 // only the stacks some live sample uses, renumbered in order, and points the
@@ -972,9 +965,9 @@ static void reportNative( NSString *scope, uint32_t sinceSeq, NSDictionary *cont
   HP_LEAVE_HOOK();
 }
 
-// Every few seconds: a report when the live estimate has climbed jumpMB above
-// its lowest point since the last one, of what was allocated since that point
-static void watchForJump( void )
+// Every few seconds: frees stacks no live sample uses, once the table is
+// filling up
+static void compactStacksIfFull( void )
 {
   // Not again until a few thousand more stacks have come in, in case most of
   // them are still live
@@ -984,24 +977,9 @@ static void watchForJump( void )
     compactStacks();
     usedAfterCompacting = hpStacksUsed;
   }
-  uint64_t live = hpLiveBytes.load();
-  if ( live < hpLowBytes ) {
-    hpLowBytes = live;
-    hpLowSeq = hpNextSeq.load();
-  }
-  if ( live < hpLowBytes + hpJumpBytes || hpJumps >= kMaxJumps ) return;
-  double now = CACurrentMediaTime();
-  if ( hpLastJumpAt >= 0 && now - hpLastJumpAt < kJumpCooldownSec ) return;
-  hpLastJumpAt = now;
-  hpJumps++;
-  reportNative( @"jump", hpLowSeq, @{
-    @"grewMB": @( round( ( live - hpLowBytes ) / 1048576.0 ) ),
-  } );
-  hpLowBytes = live;
-  hpLowSeq = hpNextSeq.load();
 }
 
-static bool startNativeSampling( uint64_t sampleEvery, uint64_t jumpMB )
+static bool startNativeSampling( uint64_t sampleEvery )
 {
   if ( hpNativeStarted ) return true;
   if ( sampleEvery < 1 ) return false;
@@ -1027,14 +1005,13 @@ static bool startNativeSampling( uint64_t sampleEvery, uint64_t jumpMB )
   hpStackRemap = (uint32_t *) remap;
   hpSampleEvery = every;
   hpSampleMask = (uint32_t) ( every - 1 );
-  hpJumpBytes = jumpMB * 1048576;
   hpNativeStarted = true;
   hpPreviousLogger = malloc_logger;
   malloc_logger = hpMallocLogger;
   dispatch_source_t timer = dispatch_source_create( DISPATCH_SOURCE_TYPE_TIMER, 0, 0, hpQueue );
   dispatch_source_set_timer( timer, dispatch_time( DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC ),
                              5 * NSEC_PER_SEC, NSEC_PER_SEC );
-  dispatch_source_set_event_handler( timer, ^{ watchForJump(); } );
+  dispatch_source_set_event_handler( timer, ^{ compactStacksIfFull(); } );
   dispatch_resume( timer );
   // Kept for the life of the app
   static dispatch_source_t keptTimer;
@@ -1090,15 +1067,14 @@ void INatInstallHeapProfiler( jsi::Runtime &runtime )
                               size_t ) -> jsi::Value {
     return jsi::Value( jsSampling );
   } );
-  // startNative( sampleEvery, jumpMB ): whether the malloc hook is on
-  add( "startNative", 2, []( jsi::Runtime &, const jsi::Value &, const jsi::Value *args,
+  // startNative( sampleEvery ): whether the malloc hook is on
+  add( "startNative", 1, []( jsi::Runtime &, const jsi::Value &, const jsi::Value *args,
                              size_t count ) -> jsi::Value {
     double every = numberArg( args, count, 0 );
-    double jumpMB = numberArg( args, count, 1 );
     if ( every < 1 ) return jsi::Value( false );
     __block bool started = false;
     dispatch_sync( hpQueue, ^{
-      started = startNativeSampling( (uint64_t) every, (uint64_t) std::max( 50.0, jumpMB ) );
+      started = startNativeSampling( (uint64_t) every );
     } );
     return jsi::Value( started );
   } );

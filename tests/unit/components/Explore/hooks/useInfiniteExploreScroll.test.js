@@ -138,6 +138,29 @@ describe( "useInfiniteExploreScroll", ( ) => {
     expect( result.current.status ).toEqual( "success" );
   } );
 
+  it( "starts over from the first page when reloadCount changes", async ( ) => {
+    inatjs.observations.search.mockResolvedValueOnce( response( ["a", "b"] ) );
+    const client = queryClient;
+    const utils = renderHook(
+      ( { reloadCount } ) => useInfiniteExploreScroll( {
+        params: PARAMS, enabled: true, noCache: true, reloadCount,
+      } ),
+      {
+        initialProps: { reloadCount: 0 },
+        wrapper: ( { children } ) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    rendered.push( utils );
+    await waitFor( ( ) => expect( uuidsOf( utils.result ) ).toEqual( ["a", "b"] ) );
+
+    inatjs.observations.search.mockResolvedValueOnce( response( ["c", "a"] ) );
+    utils.rerender( { reloadCount: 1 } );
+    expect( uuidsOf( utils.result ) ).toEqual( [] );
+    await waitFor( ( ) => expect( uuidsOf( utils.result ) ).toEqual( ["c", "a"] ) );
+  } );
+
   it( "never shows saved results with noCache", async ( ) => {
     inatjs.observations.search.mockResolvedValue( response( ["a", "b"] ) );
     const { result: firstResult, unmount } = renderExploreScroll( );
