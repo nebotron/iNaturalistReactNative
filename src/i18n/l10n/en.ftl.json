@@ -563,7 +563,6 @@
   "Hotspot-max-detour-candidates": "Max detour candidates",
   "Hotspot-obs-per-page": "Total observations to fetch",
   "Hotspot-parking-minutes": "Parking estimate (min)",
-  "Hotspot-recent-addresses": "Recent addresses to remember",
   "HOTSPOT-SETTINGS": "HOTSPOT SETTINGS",
   "Hotspot-X-with-Y-observations": "{ $count ->\n  [one] Hotspot { $number }, { $count } observation\n *[other] Hotspot { $number }, { $count } observations\n}",
   "Hotspots": "Hotspots",

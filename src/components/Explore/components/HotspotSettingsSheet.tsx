@@ -41,7 +41,6 @@ const FIELDS: {
   { key: "hotspotObsPerPage", label: t => t( "Hotspot-obs-per-page" ), min: 1 },
   { key: "hotspotParkingMinutes", label: t => t( "Hotspot-parking-minutes" ), min: 0 },
   { key: "hotspotBboxPaddingKm", label: t => t( "Hotspot-bbox-padding-km" ), min: 0 },
-  { key: "hotspotRecentAddresses", label: t => t( "Hotspot-recent-addresses" ), min: 0 },
 ];
 
 const OPEN_TIMING = { duration: 300, easing: Easing.out( Easing.cubic ) };

@@ -64,6 +64,8 @@ const logger = log.extend( "WildlifeHotspotsScreen" );
 // Synthetic place_id marking the "current location" row in the dropdown, which
 // resolves to the device location rather than a searched address.
 const CURRENT_LOCATION_PLACE_ID = -1;
+// Most rows the address dropdown shows, since it doesn't scroll
+const MAX_SUGGESTIONS = 10;
 // Current location is snapped to a grid this fine, so GPS drift doesn't change
 // the route's requests and they keep coming from the cache, offline too
 const CURRENT_LOCATION_GRID_KM = 0.1;
@@ -232,10 +234,6 @@ const AddressInput = ( {
   addressHistory,
 }: AddressInputProps ) => {
   const [searching, setSearching] = useState( false );
-  // Number of recently entered addresses to offer
-  const recentAddressCount = useStore(
-    state => state.layout.hotspotSettings.hotspotRecentAddresses,
-  );
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>( null );
   // Guards against a stale, slow-to-resolve search (from earlier text, or from
   // before this field lost focus) clobbering the currently relevant suggestions.
@@ -254,8 +252,7 @@ const AddressInput = ( {
     }
     const lowerQuery = query.toLowerCase();
     const historyMatches = addressHistory
-      .filter( a => a.display_name.toLowerCase().includes( lowerQuery ) )
-      .slice( 0, recentAddressCount );
+      .filter( a => a.display_name.toLowerCase().includes( lowerQuery ) );
     onSuggestionsChange( historyMatches );
     if ( query.length < 3 ) return;
     debounceRef.current = setTimeout( async () => {
@@ -275,7 +272,6 @@ const AddressInput = ( {
     onSuggestionsChange,
     presetSuggestions,
     addressHistory,
-    recentAddressCount,
   ] );
 
   const handleClear = useCallback( () => {
@@ -486,9 +482,6 @@ const WildlifeHotspotsScreen = ( {
 
   const addressHistory = useStore( state => state.layout.hotspotAddressHistory );
   const addHotspotAddress = useStore( state => state.layout.addHotspotAddress );
-  const recentAddressCount = useStore(
-    state => state.layout.hotspotSettings.hotspotRecentAddresses,
-  );
 
   // Rows shown in the dropdown before the user types: current location first,
   // then the most recent addresses.
@@ -501,8 +494,8 @@ const WildlifeHotspotsScreen = ( {
         lon: String( userLocation.longitude ),
       }]
       : [] ),
-    ...addressHistory.slice( 0, recentAddressCount ),
-  ], [userLocation, addressHistory, recentAddressCount, t] );
+    ...addressHistory,
+  ], [userLocation, addressHistory, t] );
 
   const confirmedStopPoints = stops
     .filter( s => s.point )
@@ -687,7 +680,9 @@ const WildlifeHotspotsScreen = ( {
     suggestions: PlaceResult[],
   ) => {
     setActiveSuggestions( prev => {
-      if ( suggestions.length > 0 ) return { stopId, suggestions };
+      if ( suggestions.length > 0 ) {
+        return { stopId, suggestions: suggestions.slice( 0, MAX_SUGGESTIONS ) };
+      }
       return prev?.stopId === stopId
         ? null
         : prev;

@@ -434,11 +434,9 @@ const ExploreResults = ( ) => {
 
   const hotspotSettings = useStore( s => s.layout.hotspotSettings );
   const hotspotParams = useMemo( ( ) => {
-    // Only the settings that change the search, so editing the others doesn't
-    // rerun it. Picked by key, since settings removed from the app can linger
-    // in persisted state.
+    // Picked by key, since settings removed from the app can linger in persisted
+    // state.
     const searchSettings = Object.fromEntries( Object.keys( DEFAULT_HOTSPOT_SETTINGS )
-      .filter( key => key !== "hotspotRecentAddresses" )
       .map( key => [key, hotspotSettings[key as keyof HotspotSettings]] ) );
     return { ...baseSearchParams, ...searchSettings };
   }, [baseSearchParams, hotspotSettings] );

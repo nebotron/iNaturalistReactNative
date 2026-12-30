@@ -1339,8 +1339,6 @@ Hotspot-max-detour-candidates = Max detour candidates
 Hotspot-obs-per-page = Total observations to fetch
 # Label for the parking time estimate setting in the hotspot finder filter
 Hotspot-parking-minutes = Parking estimate (min)
-# Label for the setting for how many recent addresses Wildlife Hotspots remembers
-Hotspot-recent-addresses = Recent addresses to remember
 # Section header for hotspot finder algorithm settings in the Explore filters modal
 HOTSPOT-SETTINGS = HOTSPOT SETTINGS
 # Accessibility label for a hotspot in a list. $number is the label on its map pin: a number, or a

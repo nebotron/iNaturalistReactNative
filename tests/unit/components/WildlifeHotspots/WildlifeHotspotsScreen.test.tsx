@@ -361,6 +361,28 @@ describe( "WildlifeHotspotsScreen", ( ) => {
     } );
   } );
 
+  it( "lists at most 10 recent addresses, and finds older ones by typing", async ( ) => {
+    const { hotspotStops: stops, addHotspotAddress } = useStore.getState( ).layout;
+    // Oldest first, so 12 is the most recent
+    Array.from( { length: 12 }, ( _, i ) => i + 1 ).forEach( n => addHotspotAddress( {
+      place_id: `cap-${n}`, display_name: `${n} Cap Street`, lat: "37.8", lon: "-122.4",
+    } ) );
+    // A stop without a location opens the stop list
+    useStore.getState( ).layout.setHotspotStops( [
+      { id: "cap-start", text: "", point: null },
+      { id: "cap-end", text: "", point: null },
+    ] );
+    renderComponent( <WildlifeHotspotsScreen /> );
+    const input = ( await screen.findAllByLabelText( /./ ) )
+      .find( node => node.props.onChangeText );
+    fireEvent( input, "focus" );
+    expect( await screen.findAllByText( / Cap Street$/ ) ).toHaveLength( 10 );
+    expect( screen.queryByText( "2 Cap Street" ) ).toBeNull( );
+    fireEvent.changeText( input, "2 " );
+    expect( await screen.findByText( "2 Cap Street" ) ).toBeVisible( );
+    useStore.getState( ).layout.setHotspotStops( stops );
+  } );
+
   it( "opens an address typed over a hotspot stop as an address in Google Maps", async ( ) => {
     const address = "Muir Woods, 1 Muir Woods Rd, Mill Valley, CA";
     const openURL = jest.spyOn( Linking, "openURL" ).mockResolvedValue( true );
