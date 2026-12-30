@@ -592,6 +592,28 @@ describe( "AdvancedSearch screen", ( ) => {
       expect( mockPopTo ).not.toHaveBeenCalled( );
     } );
 
+    it( "turns a date range into a time range over the same days", async ( ) => {
+      setExploreState( {
+        filters: {
+          dateObserved: DATE_OBSERVED.DATE_RANGE,
+          d1: "2024-02-01",
+          d2: "2024-03-01",
+        },
+      } );
+      await renderScreen( );
+
+      await actor.press( screen.getByLabelText( t( "Date-observed" ) ) );
+      await actor.press( screen.getByText( t( "Time-Range" ) ) );
+      await actor.press( screen.getByText( t( "CONFIRM" ) ) );
+      await pressSearch( );
+
+      expect( committedFilters( ) ).toMatchObject( {
+        dateObserved: DATE_OBSERVED.TIME_RANGE,
+        d1: "2024-02-01T00:00",
+        d2: "2024-03-01T23:59",
+      } );
+    } );
+
     it( "blocks the search when months are being filtered but none are checked", async ( ) => {
       setExploreState( {
         filters: { dateObserved: DATE_OBSERVED.MONTHS, months: [] },

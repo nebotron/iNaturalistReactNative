@@ -1,5 +1,6 @@
 import type { EvidenceTypeApiParams } from "components/Explore/helpers/evidenceTypes";
 import { evidenceTypesToApiParams } from "components/Explore/helpers/evidenceTypes";
+import { endOfMinute, parseISO } from "date-fns";
 import type { ExploreFilters } from "providers/ExploreContext";
 import {
   ESTABLISHMENT_MEAN,
@@ -55,6 +56,17 @@ const PHOTO_LICENSE_PARAMS: Partial<Record<PHOTO_LICENSE, string>> = {
 // Super-faves are meant to be few; past this, the most recent ones are searched.
 export const MAX_SUPER_FAVE_IDS = 500;
 
+// The API reads a time without an offset as UTC, so the device-local times of a time range
+// go out as UTC instants. Days go out as they are, matching each observation's local day.
+const toApiDate = ( value: string, isRangeEnd = false ): string => {
+  if ( !value.includes( "T" ) ) { return value; }
+  const date = parseISO( value );
+  // Times are picked to the minute, and the last one is included in full
+  return ( isRangeEnd
+    ? endOfMinute( date )
+    : date ).toISOString( );
+};
+
 const filtersToApiParams = (
   filters: ExploreFilters,
   viewerId?: number | null,
@@ -73,8 +85,8 @@ const filtersToApiParams = (
   if ( filters.lrank ) { params.lrank = filters.lrank; }
 
   if ( filters.observed_on ) { params.observed_on = filters.observed_on; }
-  if ( filters.d1 ) { params.d1 = filters.d1; }
-  if ( filters.d2 ) { params.d2 = filters.d2; }
+  if ( filters.d1 ) { params.d1 = toApiDate( filters.d1 ); }
+  if ( filters.d2 ) { params.d2 = toApiDate( filters.d2, true ); }
   if ( filters.months && filters.months.length > 0 ) { params.month = filters.months; }
 
   if ( filters.created_on ) { params.created_on = filters.created_on; }

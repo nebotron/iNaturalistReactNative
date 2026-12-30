@@ -2191,6 +2191,37 @@ static UIImage *eagerlyDecodedImageAtPath(
   return image;
 }
 
+// Writes the photo as detectSubjectBounds sees it, to train the detector on: at
+// detection size, with none of the original's metadata (importCropSamples.ts).
+RCT_EXPORT_METHOD( saveDetectionCopy
+                  : ( NSString * )inputPath outputPath
+                  : ( NSString * )outputPath resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  dispatch_async( photoSaveQueue( ), ^{
+    NSString *input  = [inputPath  stringByReplacingOccurrencesOfString:@"file://" withString:@""];
+    NSString *output = [outputPath stringByReplacingOccurrencesOfString:@"file://" withString:@""];
+    __block NSData *data = nil;
+    withRawDecodeRetries( input, ^BOOL {
+      UIImage *image = downscaledImageAtPath( input, kSubjectDetectionMaxPixel, NULL );
+      data = image ? encodedThumbnailData( image, NULL ) : nil;
+      return data != nil;
+    } );
+    if ( !data ) {
+      reject( @"DETECTION_COPY_FAILED", @"Could not decode or encode image", nil );
+      return;
+    }
+    NSError *error = nil;
+    if ( ![data writeToFile:output options:NSDataWritingAtomic error:&error] ) {
+      reject( @"DETECTION_COPY_FAILED", error.localizedDescription, error );
+      return;
+    }
+    INatNoteFileWrite( @"detectionCopy", data.length );
+    resolve( nil );
+  } );
+}
+
 // Everything the crop editor needs from a photo, out of a single decode of it:
 // the pixel dimensions a decoder actually produces, a display-sized JPEG for
 // React Native to draw, and the subject bounds. The editor used to take these

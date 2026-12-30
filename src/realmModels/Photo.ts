@@ -259,7 +259,8 @@ class Photo extends Realm.Object {
   // uploaded file in the image cache under the sizes the app's photo-heavy
   // screens load: original (Identify and the media viewer), large
   // (observation details), medium (the Me tab's grids) and small (observation
-  // lists). The file is the
+  // lists). It is kept once, under the original, and the other sizes point at it.
+  // The file is the
   // upload itself, so it is the same picture the server serves. Must finish
   // before the photo is marked synced, or a screen can request the remote URL
   // first. iOS only; a no-op elsewhere.

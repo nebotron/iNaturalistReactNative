@@ -37,6 +37,7 @@ import {
   watchGalleryPhotos,
 } from "sharedHelpers/clearCaches";
 import { formatApiDatetime } from "sharedHelpers/dateAndTime";
+import { sendImportCrops } from "sharedHelpers/importCropSamples";
 import { LAST_CRASH_DATA, store as installDataMMKVStorage } from "sharedHelpers/installData";
 import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
@@ -252,6 +253,7 @@ const useDeferredStartup = ( ) => {
       if ( state !== "background" ) return;
       galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
       maintainFirebaseLogs( );
+      sendImportCrops( );
     } );
     return ( ) => {
       subscription.remove( );

@@ -61,6 +61,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument( "weights" )
     ap.add_argument( "--slice", default="-1500:" )
+    ap.add_argument( "--json", default=str( REPO_ROOT / "crop_training.json" ),
+                     help="which crops to score on; with import_crops_heldout.json also "
+                          "pass --slice= for all of them" )
     ap.add_argument( "--keep", default=None, help="where to keep the exported ONNX" )
     ap.add_argument( "--npz", default=None, help="where to keep the detection cache" )
     args = ap.parse_args()
@@ -74,7 +77,7 @@ def main() -> None:
     verify_export( weights, onnx_path )
 
     cmd = [sys.executable, str( REPO_ROOT / "scripts/cache_detections.py" ),
-           str( onnx_path ), str( npz )]
+           str( onnx_path ), str( npz ), args.json]
     if args.slice:
         cmd += [f"--slice={args.slice}"]  # a leading -1000: would read as a flag
     subprocess.run( cmd, check=True )
