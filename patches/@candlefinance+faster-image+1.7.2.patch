@@ -191,7 +191,7 @@ index a8401df..a05eadb 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..c5f7d82 100644
+index d653e1c..0fcaeaa 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -382,7 +382,7 @@ index d653e1c..c5f7d82 100644
  }
  
  struct BorderRadii {
-@@ -88,6 +245,142 @@ extension ImageRequest.Priority {
+@@ -88,6 +245,162 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -414,6 +414,26 @@ index d653e1c..c5f7d82 100644
 +    result["imageCacheMB"] = Double(ImageCache.shared.totalCost / 104857) / 10
 +    result["imageCacheCount"] = ImageCache.shared.totalCount
 +    return result as NSDictionary
++  }
++}
++
++// Bytes the disk cache has written since launch, for the app's disk write log,
++// which looks this up by name
++@objc(FasterImageCacheWrites)
++final class FasterImageCacheWrites: NSObject {
++  private static let lock = NSLock()
++  nonisolated(unsafe) private static var bytes = 0
++
++  static func add(_ count: Int) {
++    lock.lock()
++    defer { lock.unlock() }
++    bytes += count
++  }
++
++  @objc static func totalBytes() -> NSNumber {
++    lock.lock()
++    defer { lock.unlock() }
++    return NSNumber(value: bytes)
 +  }
 +}
 +
@@ -525,7 +545,7 @@ index d653e1c..c5f7d82 100644
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +390,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +410,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -533,7 +553,7 @@ index d653e1c..c5f7d82 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +400,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +420,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -546,7 +566,7 @@ index d653e1c..c5f7d82 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +417,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +437,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -564,7 +584,7 @@ index d653e1c..c5f7d82 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +487,8 @@ final class FasterImageView: UIView {
+@@ -176,6 +507,8 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -573,7 +593,7 @@ index d653e1c..c5f7d82 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +597,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +617,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -585,7 +605,7 @@ index d653e1c..c5f7d82 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +742,37 @@ final class FasterImageView: UIView {
+@@ -424,9 +762,37 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -624,7 +644,7 @@ index d653e1c..c5f7d82 100644
      }
    }
    
-@@ -436,15 +782,34 @@ final class FasterImageView: UIView {
+@@ -436,15 +802,34 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    
@@ -660,7 +680,7 @@ index d653e1c..c5f7d82 100644
          "error": error.localizedDescription,
        ])
 diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
-index 8a63cf1..3c34d5f 100644
+index 8a63cf1..c56fc22 100644
 --- a/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/Nuke/Caching/DataCache.swift
 @@ -65,6 +65,18 @@ public final class DataCache: DataCaching, @unchecked Sendable {
@@ -702,6 +722,14 @@ index 8a63cf1..3c34d5f 100644
      }
  
      /// Returns `true` if the cache contains the data for the given key.
+@@ -323,6 +346,7 @@ public final class DataCache: DataCaching, @unchecked Sendable {
+         case let .add(data):
+             do {
+                 try compressed(data).write(to: url)
++                FasterImageCacheWrites.add(data.count)
+             } catch let error as NSError {
+                 guard error.code == CocoaError.fileNoSuchFile.rawValue && error.domain == CocoaError.errorDomain else { return }
+                 try? FileManager.default.createDirectory(at: self.path, withIntermediateDirectories: true, attributes: nil)
 diff --git a/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift b/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift
 index adb40b8..8f17197 100644
 --- a/node_modules/@candlefinance/faster-image/ios/Nuke/Internal/Graphics.swift

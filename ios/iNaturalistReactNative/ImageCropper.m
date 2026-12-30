@@ -23,6 +23,7 @@
 #import "ExposurePreview.h"
 #import "GifClip.h"
 #import "CachedPhotoData.h"
+#import "FileWriteStats.h"
 #import "NetworkStats.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
@@ -1051,6 +1052,7 @@ RCT_EXPORT_METHOD( cropImage
         writeError.localizedDescription], nil );
       return;
     }
+    INatNoteFileWrite( @"crop", data.length );
     resolve( @{
       @"path": output,
     } );
@@ -1990,6 +1992,7 @@ RCT_EXPORT_METHOD( createThumbnail
       if ( ![data writeToFile:output atomically:YES] ) {
         reject( @"THUMBNAIL_FAILED", @"Could not write thumbnail", nil ); return;
       }
+      INatNoteFileWrite( @"thumbnail", data.length );
       resolve( [NSString stringWithFormat:@"file://%@", output] );
     };
     void (^writeThumbnail)( UIImage * ) = ^( UIImage *image ) {
@@ -2320,6 +2323,7 @@ RCT_EXPORT_METHOD( prepareCropSource
         writeError.localizedDescription], nil );
       return;
     }
+    if ( !drawsOriginal ) INatNoteFileWrite( @"cropDisplay", data.length );
     int writeMs = (int)( ( [NSDate timeIntervalSinceReferenceDate] - writeStarted ) * 1000 );
 
     // What was drawn, from the header alone (no second decode): draw is most of
@@ -2703,6 +2707,20 @@ RCT_EXPORT_METHOD( memoryStats
   } );
 }
 
+// Bytes written since launch by what wrote them: the photo files written here,
+// and faster-image's disk cache
+static NSDictionary<NSString *, NSNumber *> *fileWriterTotals( void )
+{
+  NSMutableDictionary<NSString *, NSNumber *> *totals = [INatFileWriteTotals( ) mutableCopy];
+  Class cacheWrites = NSClassFromString( @"FasterImageCacheWrites" );
+  SEL   total       = NSSelectorFromString( @"totalBytes" );
+  if ( [cacheWrites respondsToSelector:total] ) {
+    NSNumber *( *totalBytes )( id, SEL ) = (void *)[cacheWrites methodForSelector:total];
+    totals[@"imageCache"] = totalBytes( cacheWrites, total );
+  }
+  return totals;
+}
+
 // Bytes this process has written since launch, for perf_disk
 // (src/sharedHelpers/diskWriteStats.ts). MetricKit reports disk writes per
 // screen once a day and not what wrote them (My Observations 252 MB/min,
@@ -2730,6 +2748,7 @@ RCT_EXPORT_METHOD( diskWrites
   resolve( @{
     @"logicalMB": @( info.ri_logical_writes / 1048576.0 ),
     @"diskMB":    @( info.ri_diskio_byteswritten / 1048576.0 ),
+    @"writers":   fileWriterTotals( ),
   } );
 }
 
@@ -2972,6 +2991,7 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
         @"Could not convert the photo (type=%@, profile=%@, depth=%d)", type, profile, depth], nil );
       return;
     }
+    INatNoteFileWrite( @"share", data.length );
     resolve( @{ @"converted": @YES } );
   } );
 }
@@ -3088,6 +3108,7 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
     reject( @"RAW_DECODE_FAILED", @"Could not write the decoded raw", nil );
     return;
   }
+  INatNoteFileWrite( @"rawDecode", data.length );
 
   resolve( @{
     @"decoded":    @YES,
@@ -3221,6 +3242,7 @@ RCT_EXPORT_METHOD( resizeForUpload
         writeError.localizedDescription], nil );
       return;
     }
+    INatNoteFileWrite( @"uploadResize", data.length );
     resolve( @{
       @"path": output, @"reencoded": @YES, @"width": @( outWidth ), @"height": @( outHeight ),
     } );

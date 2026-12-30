@@ -1,5 +1,6 @@
 import type { DownloadFileOptionsT } from "@dr.pogodin/react-native-fs";
 import { downloadFile } from "@dr.pogodin/react-native-fs";
+import { countDiskWrite } from "sharedHelpers/diskWriters";
 
 // For perf_net (networkStats.ts), whose native counts don't see these
 let downloads = 0;
@@ -19,6 +20,7 @@ const downloadToFile = ( options: DownloadFileOptionsT ) => new Promise<{
   } ).promise.then( result => {
     downloads += 1;
     downloadedBytes += result.bytesWritten ?? 0;
+    countDiskWrite( "download", result.bytesWritten ?? 0 );
     resolve( result );
   }, reject );
 } );
