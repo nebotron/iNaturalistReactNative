@@ -1,0 +1,99 @@
+# Species range model
+
+Predicts where each of 47,375 land and coastal species may be found, from globally available attributes of a
+place (climate, water, terrain, soil, land cover). It is trained on iNaturalist records in a way that stops
+"few people looked here" from being learned as "the species is not here".
+
+```bash
+bash run.sh DIR      # downloads everything, trains, scores, exports. ~60 GB of disk, 16 GB of memory
+python3 predict.py DIR/out/species_range_model.npz at 47.6 -122.3 --top 20
+python3 predict.py DIR/out/species_range_model.npz at 47.6 -122.3 --species "Ensatina eschscholtzii"
+python3 predict.py DIR/out/species_range_model.npz map "Ensatina eschscholtzii" out.npy
+```
+
+`predict.py` needs only numpy. The bundle (60 MB) is not in git.
+
+## Attributes
+
+| Kind | Attribute | Source |
+|---|---|---|
+| Temperature | yearly mean, warmest-month high, coldest-month low, growing-season mean | CHELSA 2.1, 1981-2010, 1 km |
+| Moisture | yearly, summer and winter rain, rain seasonality, snow, humidity | CHELSA 2.1 |
+| Fresh water | distance to any (river of 1 m³/s or more, lake of 0.1 km² or more), to a large river (100 m³/s), to a large lake (10 km²) | HydroRIVERS, HydroLAKES |
+| Salt water | distance to the coast | Natural Earth 1:10m |
+| Terrain, soil | elevation, ruggedness, soil acidity | WorldClim, SoilGrids |
+| Land cover | trees, bare ground, permanent and seasonal water, in the 1 km cell and within ~5 km | Copernicus LC100, 2019 |
+
+Built-up land and crops were left out: they describe where people are. Removing them did not lower accuracy.
+
+## Handling sampling bias
+
+- One record per species per 1 km cell, at most 1,000 cells per species.
+- "Absences" come only from places where people recorded something (target-group background), so effort
+  is present on both sides and cancels out.
+- Heavily visited 1° blocks are down-weighted by the square root of their number of visited cells.
+- Final score = attribute score − 2 · ln(1 + km to the nearest record / 200). This keeps species off other
+  continents with a suitable climate. It uses raw records, so it brings back a little of the bias;
+  results are given with and without it.
+
+## Accuracy
+
+Scored on data that is not from iNaturalist, for species never used to choose the method. AP (average precision)
+is the strict score: 1 is perfect, and guessing scores the share of places occupied. AUC is the chance that an
+occupied place outranks an empty one. "Unsampled" means hexagons (~250 km²) with no iNaturalist record of
+anything, 76% of all land.
+
+Attribute scores, then the final score:
+
+| Test set | Species | Nearest record AUC / AP | Attributes only AUC / AP | Final AUC / AP |
+|---|---|---|---|---|
+| IUCN expert ranges | 1,218 | .992 / .759 | .986 / .655 | **.993 / .803** |
+| - unsampled land | | .991 / .735 | .983 / .614 | **.992 / .782** |
+| eBird Status & Trends | 268 | .912 / .733 | .950 / .833 | **.957 / .861** |
+| - unsampled land | | .906 / .703 | .939 / .796 | **.948 / .839** |
+| Vegetation plots (sPlotOpen) | 1,739 | .925 / .107 | .956 / .128 | **.956 / .136** |
+
+Within 500 km of real presences (telling apart nearby places), AUC goes from .837 (nearest record) to .881 on
+IUCN, .753 to .875 on eBird, and .708 to .800 on plots.
+
+**Effect of the bias correction.** Three models trained the same way on the same 2,464 species, AP on unsampled land,
+attribute scores without the distance term / with it:
+
+| Model | IUCN | eBird |
+|---|---|---|
+| Coordinates only, uncorrected | .694 / .753 | .711 / .738 |
+| Attributes, uncorrected | .483 / .737 | .694 / .780 |
+| Attributes, corrected | .594 / **.789** | .784 / **.837** |
+
+**Yes/no answers.** The cut-off is the 1st percentile of a species' attribute score at its own records:
+
+| Test set | Correct | Found (sensitivity) | Found on unsampled land | Yes answers that are right | Empty places rejected |
+|---|---|---|---|---|---|
+| IUCN | 98.4% | 69% | 60% | 75% | 99.5% |
+| eBird | 89.1% | 81% | 70% | 75% | 92.6% |
+
+"Correct" is flattered by most places being empty (97% for IUCN).
+
+**Every group**, on iNaturalist records from 2° blocks kept out of training, AUC within 500 km, nearest record
+then final: birds .63/.77, mammals .65/.74, reptiles .64/.72, amphibians .67/.73, ray-finned fishes .66/.85,
+insects .65/.74, arachnids .66/.77, molluscs .66/.88, plants .69/.82, fungi .74/.84. These records carry
+iNaturalist's own bias; they are the only check on insects, fungi and other groups without global range data.
+
+## Limits
+
+- The model misses parts of ranges where the species has few records: about 40% of unsampled IUCN range.
+  It leans towards saying no.
+- Suitable places the species never reached can still be predicted. The patas monkey map, for example,
+  wrongly includes parts of southern central Africa.
+- The score ranks places. It is not a probability of seeing the species.
+- IUCN ranges are drawn smooth and include unsuitable patches; plots miss species that were present.
+- Records run through about 2022 (the SINR training set). Open ocean is not covered.
+- `predict.py` looks attributes up on a 0.1° (~11 km) grid; scores above used 1 km attributes, so
+  its answers near coasts, rivers and mountains are coarser.
+- `run.sh` as a whole has not been run from an empty directory; its steps were run one at a time.
+- `species_subsets.py` draws a different sample of development species from the one first used to pick the
+  method. The test sample is identical.
+
+Code and training data follow SINR (Cole et al., 2023, "Spatial Implicit Neural Representations for Global-Scale
+Species Mapping"), which also packages the IUCN and eBird sets. Those two were only used
+for scoring. Check each source's licence before shipping anything built on it.
