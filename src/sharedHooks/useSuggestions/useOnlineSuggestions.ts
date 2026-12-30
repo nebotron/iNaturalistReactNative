@@ -6,6 +6,7 @@ import {
 } from "react";
 import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
+import compactSuggestions from "sharedHelpers/compactSuggestions";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
   getCachedSuggestions,
@@ -66,10 +67,10 @@ export const shimApiResponseForCommonAncestor
         combined_score: apiSuggestions.common_ancestor.score,
       }
       : undefined;
-    return {
+    return compactSuggestions( {
       results: apiSuggestions.results,
       common_ancestor: shimmedCommonAncestor,
-    };
+    } );
   };
 
 const useOnlineSuggestions = (

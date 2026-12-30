@@ -48,7 +48,7 @@ import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
-import { sweepSuggestionsCache } from "sharedHelpers/suggestionsCache";
+import { compactSuggestionsCache } from "sharedHelpers/suggestionsCache";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -253,7 +253,7 @@ const useDeferredStartup = ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
       galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
-      sweepSuggestionsCache( );
+      compactSuggestionsCache( );
       maintainFirebaseLogs( );
       sendImportCrops( );
     } );
