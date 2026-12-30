@@ -28,13 +28,11 @@ import flattenAndOrderSelectedPhotos from "./helpers/groupPhotoHelpers";
 
 const DROP_SHADOW = getShadow( { offsetHeight: -2 } );
 
-// Button (58) plus the toolbar's vertical padding
-const TOOLBAR_HEIGHT = 82;
+// Small enough for all seven to fit across a phone
+const BUTTON_SIZE = 46;
 
-// Floats over the grid's bottom right corner, just above the toolbar
-const SORT_BUTTON_STYLE = {
-  position: "absolute", bottom: TOOLBAR_HEIGHT + 12, right: 12, zIndex: 40,
-} as const;
+// Button plus the toolbar's vertical padding
+const TOOLBAR_HEIGHT = BUTTON_SIZE + 24;
 
 // The rotate-right glyph turned to point back, so it reads as undo
 const UNDO_ICON_STYLE = { transform: [{ scaleX: -1 }] };
@@ -80,7 +78,7 @@ interface Props {
   selectAllPhotos: ( ) => void;
   selectedObservations: Item[];
   separateItem: ( item: Item ) => void;
-  toggleByTaxon?: ( ) => void;
+  toggleByTaxon: ( ) => void;
   toggleSelected: ( item: Item ) => void;
   undo?: ( ) => void;
 }
@@ -277,41 +275,19 @@ const GroupPhotos = ( {
         renderItem={renderItem}
         testID="GroupPhotos.list"
       />
-      {groupedPhotos.length > 0 && toggleByTaxon && (
-        <View style={SORT_BUTTON_STYLE}>
-          <INatIconButton
-            icon="taxon-tree"
-            mode="contained"
-            size={24}
-            width={46}
-            height={46}
-            color={colors.white}
-            backgroundColor={byTaxon
-              ? colors.inatGreen
-              : colors.darkGray}
-            accessibilityLabel={byTaxon
-              ? t( "Sort-photos-by-date" )
-              : t( "Sort-photos-by-taxon" )}
-            onPress={toggleByTaxon}
-            testID="GroupPhotos.sortByTaxon"
-          >
-            {isPredictingTaxa && <ActivityIndicator size={24} color={colors.white} />}
-          </INatIconButton>
-        </View>
-      )}
       {groupedPhotos.length > 0 && (
         <View
           className="absolute bottom-0 w-full bg-white z-50 items-center px-2 pt-2 pb-4"
           style={DROP_SHADOW}
         >
-          <View className="flex-row w-full gap-2">
+          <View className="flex-row w-full">
             <View className="flex-1 items-center">
               <INatIconButton
                 icon="close"
                 mode="contained"
-                size={26}
-                width={58}
-                height={58}
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
                 color={colors.white}
                 backgroundColor={colors.darkGray}
                 accessibilityLabel={t( "DISCARD" )}
@@ -323,9 +299,9 @@ const GroupPhotos = ( {
               <INatIconButton
                 icon="rotate-right"
                 mode="contained"
-                size={26}
-                width={58}
-                height={58}
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
                 color={colors.white}
                 backgroundColor={colors.darkGray}
                 accessibilityLabel={t( "Undo-last-change" )}
@@ -337,11 +313,31 @@ const GroupPhotos = ( {
             </View>
             <View className="flex-1 items-center">
               <INatIconButton
+                icon="taxon-tree"
+                mode="contained"
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
+                color={colors.white}
+                backgroundColor={byTaxon
+                  ? colors.inatGreen
+                  : colors.darkGray}
+                accessibilityLabel={byTaxon
+                  ? t( "Sort-photos-by-date" )
+                  : t( "Sort-photos-by-taxon" )}
+                onPress={toggleByTaxon}
+                testID="GroupPhotos.sortByTaxon"
+              >
+                {isPredictingTaxa && <ActivityIndicator size={24} color={colors.white} />}
+              </INatIconButton>
+            </View>
+            <View className="flex-1 items-center">
+              <INatIconButton
                 icon="check"
                 mode="contained"
-                size={26}
-                width={58}
-                height={58}
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
                 color={colors.white}
                 backgroundColor={colors.darkGray}
                 accessibilityLabel={allPhotosSelected
@@ -355,9 +351,9 @@ const GroupPhotos = ( {
               <INatIconButton
                 icon="crop"
                 mode="contained"
-                size={26}
-                width={58}
-                height={58}
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
                 color={colors.white}
                 backgroundColor={colors.darkGray}
                 accessibilityLabel={t( "Crop-editor" )}
@@ -370,9 +366,9 @@ const GroupPhotos = ( {
               <INatIconButton
                 icon="combine"
                 mode="contained"
-                size={26}
-                width={58}
-                height={58}
+                size={24}
+                width={BUTTON_SIZE}
+                height={BUTTON_SIZE}
                 color={colors.white}
                 backgroundColor={colors.darkGray}
                 accessibilityLabel={t( "Combine-Photos" )}
@@ -383,14 +379,14 @@ const GroupPhotos = ( {
             </View>
             <View className="flex-1 items-center">
               {isCreatingObservations
-                ? <ActivityIndicator size={58} />
+                ? <ActivityIndicator size={BUTTON_SIZE} />
                 : (
                   <INatIconButton
                     icon="plus-bold"
                     mode="contained"
-                    size={26}
-                    width={58}
-                    height={58}
+                    size={24}
+                    width={BUTTON_SIZE}
+                    height={BUTTON_SIZE}
                     color={colors.white}
                     backgroundColor={colors.inatGreen}
                     accessibilityLabel={t( "IMPORT-X-OBSERVATIONS", {
