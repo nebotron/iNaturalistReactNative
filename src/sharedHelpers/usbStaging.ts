@@ -345,6 +345,15 @@ export const startStagingClocks = ( deviceUris: string[], now = Date.now( ) ) =>
   } );
 };
 
+// Whether a photo staged off a USB drive is scheduled for deletion, the only
+// reason the photo picker hides one. Null for any other device photo.
+export const isStagedPhotoScheduledForDeletion = ( uri: string ): boolean | null => {
+  const name = stagedNameFromUri( uri );
+  return name
+    ? store.getNumber( clockKey( name ) ) !== undefined
+    : null;
+};
+
 let expiring = false;
 
 // The day whose clocks are running out now, as last read, and when the next of

@@ -12,6 +12,7 @@ import {
   forgetUploadedDevicePhotoUris,
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
+import { startStagingClocks } from "sharedHelpers/usbStaging";
 import {
   mockInteractionManagerRunAfterInteractions,
   navigateToPhotoImporterFromMyObs,
@@ -362,6 +363,35 @@ describe( "Photo Import", ( ) => {
       expect( screen.queryByTestId( `PhotoGallery.${savedNode.image.uri}` ) ).toBeNull( );
     } );
     expect( screen.getByTestId( `PhotoGallery.${keptNode.image.uri}` ) ).toBeTruthy( );
+  } );
+
+  it( "should hide USB photos only once they're scheduled for deletion", async ( ) => {
+    const importedNode = makeMockNode( "usb_imported", 1234567890 );
+    const scheduledNode = makeMockNode( "usb_scheduled", 1234567891 );
+    [importedNode, scheduledNode].forEach( node => {
+      node.image.uri = "file://document/directory/path/usbStaging/"
+        + `1_${node.image.filename}`;
+    } );
+    recordUploadedDevicePhotoUris( global.mockRealms[__filename], [importedNode.image.uri] );
+    startStagingClocks( [scheduledNode.image.uri] );
+    jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
+      makeGetPhotosResult( [importedNode, scheduledNode] ),
+    );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    expect( await screen.findByTestId(
+      `PhotoGallery.${importedNode.image.uri}`,
+      {},
+      { timeout: 10_000 },
+    ) ).toBeVisible( );
+    expect( screen.queryByTestId( `PhotoGallery.${scheduledNode.image.uri}` ) ).toBeNull( );
+
+    // Marking it as saved schedules it, though it was imported before
+    fireEvent.press( screen.getByTestId( `PhotoGallery.${importedNode.image.uri}` ) );
+    fireEvent.press( screen.getByTestId( "PhotoGallery.markAsSaved" ) );
+    await waitFor( ( ) => {
+      expect( screen.queryByTestId( `PhotoGallery.${importedNode.image.uri}` ) ).toBeNull( );
+    } );
   } );
 
   it( "should ask for larger pages while every loaded photo is hidden", async ( ) => {
