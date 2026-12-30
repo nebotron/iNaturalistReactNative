@@ -7,11 +7,12 @@ const MOCK_MAP_BOUNDARIES = {
 };
 
 const animateToRegion = jest.fn();
+const getMapBoundaries = jest.fn( () => Promise.resolve( MOCK_MAP_BOUNDARIES ) );
 
 const MockMapView = React.forwardRef( ( { children, ...props }, ref ) => {
   React.useImperativeHandle( ref, () => ( {
     animateToRegion,
-    getMapBoundaries: () => Promise.resolve( MOCK_MAP_BOUNDARIES ),
+    getMapBoundaries,
   } ) );
   return React.createElement( View, props, children );
 } );
@@ -57,6 +58,7 @@ module.exports = {
   default: MockMapView,
   __esModule: true,
   animateToRegion,
+  getMapBoundaries,
   MOCK_MAP_BOUNDARIES,
   MAP_TYPES,
   Animated,
