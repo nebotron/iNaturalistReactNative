@@ -2,6 +2,7 @@ import { useRoute } from "@react-navigation/native";
 import { act, screen } from "@testing-library/react-native";
 import ImageCropEditor from "components/SharedComponents/ImageCrop/ImageCropEditor";
 import React from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { preloadCache } from "sharedHelpers/imageCropPreload";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
@@ -94,5 +95,16 @@ describe( "ImageCropEditor loading the image to crop", ( ) => {
       await screen.findByText( "This photo could not be opened, so there is nothing to crop." ),
     ).toBeVisible( );
     expect( screen.getByText( "Go back" ) ).toBeVisible( );
+  } );
+
+  // iOS keeps taps on the status bar, so a back button under it does nothing
+  it( "keeps the back button below the status bar", ( ) => {
+    useSafeAreaInsets.mockReturnValue( {
+      top: 59, bottom: 34, left: 0, right: 0,
+    } );
+
+    renderComponent( <ImageCropEditor /> );
+
+    expect( screen.getByTestId( "CropBackButton" ) ).toHaveStyle( { top: 59 } );
   } );
 } );

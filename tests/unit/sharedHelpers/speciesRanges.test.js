@@ -1,5 +1,6 @@
 import { read } from "@dr.pogodin/react-native-fs";
 import { Platform } from "react-native";
+import { RANGE_COLOR } from "sharedHelpers/speciesRangeImage";
 import zlib from "zlib";
 
 import packRanges from "../../../scripts/species_range/pack_ranges";
@@ -108,8 +109,8 @@ describe( "fetchSpeciesRange", ( ) => {
     expect( [IHDR.readUInt32BE( 0 ), IHDR.readUInt32BE( 4 )] ).toEqual( [BOX.width, BOX.height] );
     // 1 bit per pixel, from a palette
     expect( [...IHDR.subarray( 8 )] ).toEqual( [1, 3, 0, 0, 0] );
-    expect( [...PLTE] ).toEqual( [0, 0, 0, ...COLOR] );
-    expect( [...tRNS] ).toEqual( [0, ALPHA] );
+    expect( [...PLTE] ).toEqual( [0, 0, 0, ...RANGE_COLOR.slice( 0, 3 )] );
+    expect( [...tRNS] ).toEqual( [0, RANGE_COLOR[3]] );
     expect( zlib.inflateSync( IDAT ).equals( linesOf( nth - 1 ) ) ).toBe( true );
   } );
 

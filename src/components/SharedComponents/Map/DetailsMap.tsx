@@ -29,6 +29,7 @@ interface Props {
   headerTitle?: React.ReactNode;
   mapChildren?: React.ReactNode;
   observation?: MapObservation;
+  onViewportChange?: ( region: Region ) => void;
   initialRegion?: Region;
   tileMapParams: Record<string, string> | null;
 }
@@ -73,6 +74,7 @@ const DetailsMap = ( {
   observation,
   initialRegion,
   mapChildren,
+  onViewportChange,
   tileMapParams,
 }: Props ) => {
   const insets = useSafeAreaInsets();
@@ -122,6 +124,7 @@ const DetailsMap = ( {
           observation={observation}
           initialRegion={initialRegion}
           mapChildren={mapChildren}
+          onViewportChange={onViewportChange}
           showCurrentLocationButton
           showSwitchMapTypeButton
           tileMapParams={tileMapParams}

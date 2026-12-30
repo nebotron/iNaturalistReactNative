@@ -7,8 +7,9 @@ import {
   ZoomBrightnessSliders,
 } from "components/MediaViewer/IdentifyPhoto";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
-import { BackButton, INatIconButton } from "components/SharedComponents";
+import { INatIconButton } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
+import CropBackButton from "components/SharedComponents/ImageCrop/CropBackButton";
 import { View } from "components/styledComponents";
 import { useStackHost } from "navigation/StackHostContext";
 import React, {
@@ -613,11 +614,7 @@ const ImageCropView = ( {
           </>
         )}
 
-        {onBack && (
-          <View className="absolute top-8 left-0">
-            <BackButton color={colors.white} onPress={onBack} />
-          </View>
-        )}
+        {onBack && <CropBackButton onPress={onBack} />}
       </View>
 
       {/* Single bottom control panel: the zoom + brightness sliders sit
