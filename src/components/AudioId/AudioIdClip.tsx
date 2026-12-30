@@ -23,6 +23,7 @@ import useStore from "stores/useStore";
 import * as uuid from "uuid";
 
 import useAudioIdHistory from "./audioIdHistory";
+import { hasTaxon } from "./audioIdModel";
 import { AudioBirdId, scoreTrim } from "./audioIdSession";
 import ClipTrimmer, { useClipSpan } from "./ClipTrimmer";
 import useCommonName from "./useCommonName";
@@ -142,13 +143,13 @@ const AudioIdClip = ( ) => {
         observation.positional_accuracy = location.accuracy;
       }
       // The user's label wins over the model's ID; "no organism" leaves it blank,
-      // as does a clip saved by hand, which has no ID.
+      // as does a clip saved by hand, which has no ID, or of a species without a taxon.
       const { label, sp } = clip;
       if ( identify || clip.manual ) {
         // No taxon: it's chosen on Suggestions, or by the user on ObsEdit
-      } else if ( label?.taxonId ) {
+      } else if ( label?.taxonId && label.taxonId > 0 ) {
         observation.taxon = { id: label.taxonId, name: label.name };
-      } else if ( label?.taxonId !== null ) {
+      } else if ( label?.taxonId !== null && hasTaxon( sp ) ) {
         observation.taxon = { id: sp.taxonId, name: sp.name, preferred_common_name: commonName };
       }
       updateClip( id, { observationUuid: observation.uuid } );

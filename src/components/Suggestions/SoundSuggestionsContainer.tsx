@@ -1,6 +1,6 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
-import { prepareAudioId, soundPlaceAndDate } from "components/AudioId/audioIdModel";
+import { hasTaxon, prepareAudioId, soundPlaceAndDate } from "components/AudioId/audioIdModel";
 import { AudioBirdId, isHeard } from "components/AudioId/audioIdSession";
 import React, { useEffect, useState } from "react";
 import useStore from "stores/useStore";
@@ -25,6 +25,7 @@ const scoreSound = async (
   if ( !AudioBirdId ) throw new Error( "Audio ID is unavailable" );
   const setup = await prepareAudioId( AudioBirdId.geo, place, date );
   const scores = await AudioBirdId.scoreSound( uri, setup.outputs );
+  const listed = new Set<number>( );
   const ranked = setup.species
     .map( ( sp, i ) => ( {
       score: scores[i],
@@ -40,7 +41,11 @@ const scoreSound = async (
           : undefined,
       },
     } ) )
-    .sort( ( a, b ) => b.score - a.score );
+    // A suggestion has to be a taxon the observation can take
+    .filter( s => hasTaxon( { taxonId: s.taxon.id } ) )
+    .sort( ( a, b ) => b.score - a.score )
+    // The model has several outputs for some taxa; keep each one's best
+    .filter( s => !listed.has( s.taxon.id ) && listed.add( s.taxon.id ) );
   const topSuggestion = ranked[0] && isHeard( ranked[0].score )
     ? ranked[0]
     : null;
