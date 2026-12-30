@@ -11,7 +11,12 @@ import {
 import { View } from "components/styledComponents";
 import type { DATE_OBSERVED, DATE_UPLOADED } from "providers/ExploreContext";
 import React, { useState } from "react";
-import { formatObsFieldDate, parseDateForPicker } from "sharedHelpers/dateAndTime";
+import {
+  formatApiDatetime,
+  formatISONoSeconds,
+  formatObsFieldDate,
+  parseDateForPicker,
+} from "sharedHelpers/dateAndTime";
 import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
@@ -43,6 +48,8 @@ interface Props<TMode extends DateFilterMode> extends React.PropsWithChildren {
   rangeEndBeforeStart?: boolean;
   rangeMode: TMode;
   rangeStart?: string | null;
+  // A range between two times rather than two days
+  timeRangeMode?: TMode;
 }
 
 const DateFilterSection = <TMode extends DateFilterMode>( {
@@ -61,10 +68,21 @@ const DateFilterSection = <TMode extends DateFilterMode>( {
   rangeEndBeforeStart,
   rangeMode,
   rangeStart,
+  timeRangeMode,
 }: Props<TMode> ) => {
-  const { t } = useTranslation( );
+  const { i18n, t } = useTranslation( );
   const [openSheet, setOpenSheet] = useState<OpenSheet>( null );
   const closeSheet = ( ) => setOpenSheet( null );
+  const isTimeRange = mode === timeRangeMode;
+  const toRangeValue = isTimeRange
+    ? formatISONoSeconds
+    : toISODate;
+  const rangePickerMode = isTimeRange
+    ? "datetime"
+    : "date";
+  const displayRangeValue = ( value?: string | null ) => ( isTimeRange && value
+    ? formatApiDatetime( value, i18n, { literalTime: true } )
+    : value );
 
   return (
     <View className="mb-7">
@@ -94,7 +112,7 @@ const DateFilterSection = <TMode extends DateFilterMode>( {
           />
         </View>
       )}
-      {mode === rangeMode && (
+      {( mode === rangeMode || isTimeRange ) && (
         <View className="items-center">
           <Body1
             className={classNames(
@@ -102,22 +120,30 @@ const DateFilterSection = <TMode extends DateFilterMode>( {
               rangeEndBeforeStart && "color-warningRed",
             )}
           >
-            {rangeStart}
+            {displayRangeValue( rangeStart )}
           </Body1>
           <Button
             level="primary"
-            text={t( "CHANGE-START-DATE" )}
+            text={isTimeRange
+              ? t( "CHANGE-START-TIME" )
+              : t( "CHANGE-START-DATE" )}
             className="w-full mb-7"
             onPress={( ) => setOpenSheet( "start" )}
-            accessibilityLabel={t( "Change-start-date" )}
+            accessibilityLabel={isTimeRange
+              ? t( "Change-start-time" )
+              : t( "Change-start-date" )}
           />
-          <Body1 className="mb-5">{rangeEnd}</Body1>
+          <Body1 className="mb-5">{displayRangeValue( rangeEnd )}</Body1>
           <Button
             level="primary"
-            text={t( "CHANGE-END-DATE" )}
+            text={isTimeRange
+              ? t( "CHANGE-END-TIME" )
+              : t( "CHANGE-END-DATE" )}
             className="w-full mb-7"
             onPress={( ) => setOpenSheet( "end" )}
-            accessibilityLabel={t( "Change-end-date" )}
+            accessibilityLabel={isTimeRange
+              ? t( "Change-end-time" )
+              : t( "Change-end-date" )}
           />
           {rangeEndBeforeStart && (
             <View className="flex-row mb-5">
@@ -127,21 +153,25 @@ const DateFilterSection = <TMode extends DateFilterMode>( {
                 color={colors.warningRed}
               />
               <List2 className="ml-3">
-                {t( "Start-must-be-before-end" )}
+                {isTimeRange
+                  ? t( "Start-time-must-be-before-end-time" )
+                  : t( "Start-must-be-before-end" )}
               </List2>
             </View>
           )}
           <DateTimePicker
             date={parseDateForPicker( rangeStart )}
+            mode={rangePickerMode}
             isDateTimePickerVisible={openSheet === "start"}
             toggleDateTimePicker={closeSheet}
-            onDatePicked={date => onChangeRangeStart( toISODate( date ) )}
+            onDatePicked={date => onChangeRangeStart( toRangeValue( date ) )}
           />
           <DateTimePicker
             date={parseDateForPicker( rangeEnd )}
+            mode={rangePickerMode}
             isDateTimePickerVisible={openSheet === "end"}
             toggleDateTimePicker={closeSheet}
-            onDatePicked={date => onChangeRangeEnd( toISODate( date ) )}
+            onDatePicked={date => onChangeRangeEnd( toRangeValue( date ) )}
           />
         </View>
       )}

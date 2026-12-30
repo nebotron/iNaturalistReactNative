@@ -33,6 +33,7 @@ const MODE_VALUES = {
     value: "exact",
   },
   range: { label: "Date Range", labelCaps: "DATE RANGE", value: "range" },
+  time: { label: "Time Range", labelCaps: "TIME RANGE", value: "time" },
   months: { label: "Months", labelCaps: "MONTHS", value: "months" },
 };
 
@@ -48,6 +49,7 @@ const renderSection = ( props = {}, children = null ) => renderComponent(
     onChangeRangeEnd={jest.fn( )}
     onChangeRangeStart={jest.fn( )}
     rangeMode="range"
+    timeRangeMode="time"
     // eslint-disable-next-line react/jsx-props-no-spreading
     {...props}
   >
@@ -186,6 +188,35 @@ describe( "DateFilterSection", ( ) => {
       expect(
         screen.queryByText( "The start date must be before the end date." ),
       ).toBeNull( );
+    } );
+  } );
+
+  describe( "time range mode", ( ) => {
+    const TIME_PROPS = {
+      mode: "time",
+      rangeStart: "2024-01-15T14:05",
+      rangeEnd: "2024-01-15T16:30",
+    };
+
+    it( "shows the date and time of both ends", ( ) => {
+      renderSection( TIME_PROPS );
+
+      expect( screen.getByText( "2024-01-15 2:05 PM" ) ).toBeVisible( );
+      expect( screen.getByText( "2024-01-15 4:30 PM" ) ).toBeVisible( );
+    } );
+
+    it( "passes on the picked time along with the date", async ( ) => {
+      const onChangeRangeStart = jest.fn( );
+      const onChangeRangeEnd = jest.fn( );
+      renderSection( { ...TIME_PROPS, onChangeRangeStart, onChangeRangeEnd } );
+
+      await actor.press( screen.getByText( "CHANGE START TIME" ) );
+      await actor.press( screen.getByTestId( "mock-date-picker-confirm" ) );
+      expect( onChangeRangeStart ).toHaveBeenCalledWith( "2024-03-05T12:00" );
+
+      await actor.press( screen.getByText( "CHANGE END TIME" ) );
+      await actor.press( screen.getByTestId( "mock-date-picker-confirm" ) );
+      expect( onChangeRangeEnd ).toHaveBeenCalledWith( "2024-03-05T12:00" );
     } );
   } );
 } );
