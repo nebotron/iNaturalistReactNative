@@ -33,22 +33,18 @@ export type HotspotMode =
 export interface HotspotSettings {
   hotspotMode: HotspotMode;
   hotspotClusterRadiusKm: number;
-  hotspotMaxDetourCandidates: number;
   hotspotObsPerPage: number;
   hotspotParkingMinutes: number;
   hotspotBboxPaddingKm: number;
-  hotspotRecentAddresses: number;
 }
 
 // Configured only from the gear button on the Wildlife Hotspots map
 export const DEFAULT_HOTSPOT_SETTINGS: HotspotSettings = {
   hotspotMode: "none",
   hotspotClusterRadiusKm: 1.5,
-  hotspotMaxDetourCandidates: 200,
   hotspotObsPerPage: 200,
   hotspotParkingMinutes: 5,
   hotspotBboxPaddingKm: 80,
-  hotspotRecentAddresses: 10,
 };
 
 export interface ExploreGridOverlays {

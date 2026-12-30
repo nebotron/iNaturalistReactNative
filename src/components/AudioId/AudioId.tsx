@@ -30,6 +30,7 @@ import type { StoreApi, UseBoundStore } from "zustand";
 
 import useAudioIdHistory from "./audioIdHistory";
 import type { AudioIdSpecies } from "./audioIdModel";
+import { hasTaxon } from "./audioIdModel";
 import type { Heard } from "./audioIdSession";
 import useAudioIdSession, {
   isHeard, noteActivity, noteScreenRender, saveRecentClip, startDimming, stopDimming,
@@ -146,12 +147,15 @@ const useTaxonExtras = ( taxonIds: number[] ): Map<number, TaxonExtras> => {
   } ) );
 };
 
-const TaxonThumb = ( { url, onPress, children }: {
-  url?: string; onPress: ( ) => void; children?: React.ReactNode;
+const TaxonThumb = ( {
+  url, disabled, onPress, children,
+}: {
+  url?: string; disabled: boolean; onPress: ( ) => void; children?: React.ReactNode;
 } ) => {
   const { t } = useTranslation( );
   return (
     <Pressable
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityHint={t( "Opens-the-species-page" )}
       className="w-[80px] h-[80px]"
@@ -267,11 +271,18 @@ const AudioId = ( ) => {
       : null,
   ), [currentUser, seen, recent, setSeen] );
 
-  const outputOf = useMemo(
-    ( ) => new Map( species.map( ( sp, i ) => [sp.taxonId, i] ) ),
-    [species],
+  // By taxon ID; the model has several outputs for some taxa
+  const outputsOf = useMemo( ( ) => {
+    const outputs = new Map<number, number[]>( );
+    species.forEach( ( sp, i ) => {
+      outputs.set( sp.taxonId, [...( outputs.get( sp.taxonId ) || [] ), i] );
+    } );
+    return outputs;
+  }, [species] );
+  const scoreNow = ( taxonId: number ) => Math.max(
+    0,
+    ...( outputsOf.get( taxonId ) || [] ).map( i => current?.[i] || 0 ),
   );
-  const scoreNow = ( taxonId: number ) => current?.[outputOf.get( taxonId ) ?? -1] || 0;
   const hearingNow = ( taxonId: number ) => listening && isHeard( scoreNow( taxonId ) );
   const clips = useWhileBright( useAudioIdHistory, state => state.clips );
   const savedCount = useMemo(
@@ -308,7 +319,7 @@ const AudioId = ( ) => {
     return [...bySpecies.values( )].sort( ( a, b ) => b.lastHeard - a.lastHeard );
   }, [clips] );
   const taxonExtras = useTaxonExtras( useMemo(
-    ( ) => heardList.map( h => h.sp.taxonId ),
+    ( ) => heardList.map( h => h.sp ).filter( hasTaxon ).map( sp => sp.taxonId ),
     [heardList],
   ) );
   const clipList = useMemo( ( ) => Object.values( clips ), [clips] );
@@ -335,10 +346,11 @@ const AudioId = ( ) => {
     >
       <TaxonThumb
         url={taxonExtras.get( sp.taxonId )?.url}
+        disabled={!hasTaxon( sp )}
         onPress={( ) => openTaxon( sp.taxonId )}
       >
         {canAdd.has( sp.taxonId ) && <ThumbBadge icon="plus-bold" className="bg-inatGreen" />}
-        {currentUser && seen && !seen.has( sp.taxonId ) && (
+        {currentUser && seen && hasTaxon( sp ) && !seen.has( sp.taxonId ) && (
           <ThumbBadge icon="star" className="bg-warningYellow" />
         )}
       </TaxonThumb>

@@ -238,3 +238,46 @@ notes of what did and did not work at the end of this skill.
   to one call): recall 0.717 -> 0.566, net -35 per 100; 10-30 s: recall -1.6 to -2 points,
   wrong -26%, net +6/+7 per 100. Single-call birds are the cost; if field `unconfirmed` counts
   or new labels show right ones lost, revisit.
+
+### Session 8: species lost to naming (shipped)
+
+- A Pacific chorus frog observation went undetected because the species wasn't in the app:
+  BirdNET calls it *Hyliola regilla*, iNaturalist *Pseudacris regilla*, and `build_model.py`
+  matched exact names. The full model scores that clip 0.85. When a species is never detected,
+  check `audioIdSpecies.json` for it before tuning anything.
+- `build_model.py` now follows iNaturalist's synonyms (`/v1/taxa/<ids>?all_names=true`), then
+  the same epithet plus English name (session 9 replaced that with a hand-checked list). 148 species gained
+  that way (Hairy Woodpecker, Evening Grosbeak, 60-odd frogs), 89 with their first
+  research-grade sounds: 7,994 -> 8,230 outputs, 2 MB more weights.
+- 30 bundled taxon IDs had been retired by genus moves (Pacific, Winter and Eurasian Wren, the
+  buntings), so the local rarity filter saw no observations of them and dropped them. Rebuilding
+  fixed those. It will happen again: rebuild when iNaturalist moves common species.
+- 490 research-grade recordings (created from June 2026, 7 regions; threshold and confirm rule,
+  geomodel, runs every 2.5 s, no local rarity filter): right 260 -> 348, wrong species 139 -> 145.
+  Western US frogs 2 -> 60 of 70, eastern Australian frogs 28 -> 47, others +0 to +4. On 523
+  labeled field clips the new species add one detection (Hairy Woodpecker 0.56, on a clip whose
+  Wild Turkey ID was wrong).
+- (House Swift, merged into Little Swift, was left out here; session 9 restored it.)
+- `build_splits.py` was not re-run for the new species. Saved clips of the 30 retired taxa keep
+  their old ID, so their trim score no longer updates.
+- iNaturalist and Hugging Face both rate-limit; the synonym lookup takes ~5 minutes.
+
+### Session 9: name mismatches no longer drop a species (shipped)
+
+- `build_model.py` also asks iNaturalist where each BirdNET name that isn't a current taxon went
+  (252 of them; most were lumped). Several BirdNET names can now be one iNaturalist species: each
+  keeps its output (8,436 in all) and any of them reports it. Left out: 3,014 current species
+  without research-grade sounds, genera and families.
+- The user's rule: when there is no match, don't guess from similar or likely species; add a row
+  for the BirdNET species. So only links iNaturalist records count, plus the hand-checked `KNOWN`
+  pairs, and the 58 other names have rows with BirdNET's names and a negative taxon ID (`hasTaxon`
+  in `audioIdModel.ts`), with no location filter. They added no detection on the 523 field clips.
+- Most lumped names' outputs are dormant: on 14 recordings each, Audubon's Warbler, American
+  Green-winged Teal, Cordilleran Flycatcher and the western Fox Sparrows peaked at 0.02-0.14 while
+  the main name scored 0.9+. House Swift is the exception (*Apus nipalensis*, now in *A. affinis*):
+  0 -> 9 of 14 East Asian recordings. No detection changed on the 490 recordings or 523 field clips.
+- Taxon IDs retired after a build: `withCurrentTaxa` (`audioIdLocalSpecies.ts`) looks up species
+  with geomodel >= 0.1 here but no observations within 50 km, and follows a retired ID to its
+  single successor before the rarity filter runs. In 6 cities, with the old table, those at the top
+  were nearly all taxonomy mismatches (Pacific Wren 0.99 in Seattle, Eurasian Wren 1.0 in London).
+  Active ones are still dropped. Live listening only: Suggestions uses the bundled IDs.

@@ -13,9 +13,9 @@ import * as uuid from "uuid";
 import { create } from "zustand";
 
 import useAudioIdHistory, { clipPath, contextClipPath, NO_SPECIES } from "./audioIdHistory";
-import { localCounts, withoutLocallyRare } from "./audioIdLocalSpecies";
+import { localCounts, withCurrentTaxa, withoutLocallyRare } from "./audioIdLocalSpecies";
 import type { AudioIdSetup, AudioIdSpecies } from "./audioIdModel";
-import { prepareAudioId, speciesOutput } from "./audioIdModel";
+import { hasTaxon, prepareAudioId, speciesOutput } from "./audioIdModel";
 
 // The Audio ID listening session, kept outside the screen so it carries on
 // while the user is elsewhere in the app or the app is in the background. The
@@ -198,7 +198,8 @@ const saveCallClip = (
     ? clip.id
     : history.addClip( sp, score ).id;
   if ( clip ) {
-    history.updateClip( id, { confidence: score } );
+    // `sp` too, as another of the taxon's outputs may have scored it
+    history.updateClip( id, { confidence: score, sp } );
   } else {
     // Where it was heard, falling back to where listening started.
     fetchCoarseUserLocation( ).catch( ( ) => null ).then( loc => {
@@ -400,7 +401,9 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     try {
       const counts = await localCounts( settled.location.latitude, settled.location.longitude );
       if ( !counts || !current( ) ) return;
-      const local = withoutLocallyRare( settled, counts );
+      const renamed = await withCurrentTaxa( settled, counts );
+      if ( !current( ) ) return;
+      const local = withoutLocallyRare( renamed, counts );
       if ( local === settled ) return;
       const localGeneration = await AudioBirdId.setOutputs( local.outputs );
       if ( !current( ) ) return;
@@ -669,7 +672,8 @@ const onScores = ( event: ScoresEvent ) => {
       ? old.lastConfident ?? old.lastHeard
       : 0;
     if ( confident && ( !lastConfident || now - lastConfident > REALERT_MS
-      || ( now - lastConfident > NEW_CALL_GAP_MS && recent && !recent.has( sp.taxonId ) ) ) ) {
+      || ( now - lastConfident > NEW_CALL_GAP_MS && recent
+        && hasTaxon( sp ) && !recent.has( sp.taxonId ) ) ) ) {
       alerts.push( sp );
     }
     const entry: Heard = {

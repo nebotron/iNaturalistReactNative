@@ -23,16 +23,24 @@ const stops = [
   { latitude: 37.8, longitude: -122.27 },
 ];
 
+const coordsIn = ( url: string ) => ( url.split( "/" ).pop( ) ?? "" ).split( "?" )[0].split( ";" );
+
 const mockFetch = jest.fn( ( url: string ) => Promise.resolve( {
   ok: true,
   json: ( ) => Promise.resolve( url.includes( "/table/" )
-    ? { durations: [[0, 1], [1, 0]] }
+    ? {
+      durations: coordsIn( url ).map( ( _from, i ) => coordsIn( url ).map( ( _to, j ) => (
+        i === j
+          ? 0
+          : 60
+      ) ) ),
+    }
     : {
       routes: [{
         duration: 600,
         // A straight line through the requested waypoints
         geometry: {
-          coordinates: ( url.split( "/" ).pop( ) ?? "" ).split( "?" )[0].split( ";" )
+          coordinates: coordsIn( url )
             .map( pair => pair.split( "," ).map( Number ) ),
         },
       }],
@@ -106,5 +114,45 @@ describe( "useRouteHotspots", ( ) => {
     expect( swlat ).toBeGreaterThanOrEqual( -90 );
     expect( nelng ).toBeLessThanOrEqual( 180 );
     expect( result.current.error ).toBeNull( );
+  } );
+
+  it( "gets driving times for a quiet roadside spot before busier ones far away", async ( ) => {
+    const mockSearch = searchObservations as jest.Mock;
+    mockSearch.mockClear( );
+    mockFetch.mockClear( );
+    const observation = ( id: string, latitude: number, longitude: number, day: number ) => ( {
+      uuid: `${id}-${day}`,
+      geojson: { coordinates: [longitude, latitude] },
+      observed_on: `2026-01-0${day}`,
+      taxon: { id: 1, name: "Aves" },
+    } );
+    // 99 places with two observations each, over 50 km north of the route
+    const farAway = Array.from( { length: 99 }, ( _, i ) => [1, 2].map(
+      day => observation(
+        `far${i}`,
+        38.3 + Math.floor( i / 10 ) * 0.05,
+        -122.6 + ( i % 10 ) * 0.05,
+        day,
+      ),
+    ) ).flat( );
+    // Halfway along the route
+    const roadside = observation( "roadside", 37.785, -122.345, 1 );
+    mockSearch.mockResolvedValueOnce( { results: [...farAway, roadside] } );
+
+    const { result } = renderRouteHotspots( {
+      routeStops: stops, filterParams: { taxon_id: 5 },
+    } );
+    await waitFor( ( ) => expect( mockSearch ).toHaveBeenCalled( ) );
+    await waitFor( ( ) => expect( result.current.loading ).toBe( false ) );
+
+    const tableUrls = mockFetch.mock.calls.map( ( [url] ) => url )
+      .filter( url => url.includes( "/table/" ) );
+    // 40 candidates and the two stops
+    expect( tableUrls ).toHaveLength( 1 );
+    const coords = coordsIn( tableUrls[0] );
+    expect( coords ).toHaveLength( 42 );
+    expect( coords ).toContain( "-122.34500,37.78500" );
+    expect( result.current.error ).toBeNull( );
+    expect( result.current.hotspots ).toHaveLength( 10 );
   } );
 } );

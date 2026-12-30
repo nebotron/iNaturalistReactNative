@@ -86,7 +86,6 @@ import type {
   HotspotSettings, LifeListSort, ObserversSort,
 } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
-import { superFavedIds as toSuperFavedIds } from "stores/createSuperFavesSlice";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 
@@ -285,29 +284,14 @@ const ExploreResults = ( ) => {
   const excludedSpeciesReady = !excludedSpecies.active || !!excludedSpeciesIds;
   const canFetch = !needsPermission && nearbyResolved && excludedSpeciesReady;
 
-  // Only read for the super-fave filter, so super-faving from another search's
-  // results doesn't refetch it
-  const superFaves = useStore( storeState => (
-    state.filters.superFavedByMe
-      ? storeState.superFaves
-      : null
-  ) );
-  const superFavedIds = useMemo(
-    ( ) => ( superFaves
-      ? toSuperFavedIds( superFaves )
-      : undefined ),
-    [superFaves],
-  );
-
   const queryParams = useMemo(
     ( ) => buildExploreQueryParams(
       state,
       nearbyCoords,
       currentUserId,
       excludedSpeciesIds,
-      superFavedIds,
     ),
-    [state, nearbyCoords, currentUserId, excludedSpeciesIds, superFavedIds],
+    [state, nearbyCoords, currentUserId, excludedSpeciesIds],
   );
 
   const showsObservations = canFetch && state.activeTab === OBSERVATIONS_TAB;
@@ -434,11 +418,9 @@ const ExploreResults = ( ) => {
 
   const hotspotSettings = useStore( s => s.layout.hotspotSettings );
   const hotspotParams = useMemo( ( ) => {
-    // Only the settings that change the search, so editing the others doesn't
-    // rerun it. Picked by key, since settings removed from the app can linger
-    // in persisted state.
+    // Picked by key, since settings removed from the app can linger in persisted
+    // state.
     const searchSettings = Object.fromEntries( Object.keys( DEFAULT_HOTSPOT_SETTINGS )
-      .filter( key => key !== "hotspotRecentAddresses" )
       .map( key => [key, hotspotSettings[key as keyof HotspotSettings]] ) );
     return { ...baseSearchParams, ...searchSettings };
   }, [baseSearchParams, hotspotSettings] );

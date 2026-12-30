@@ -11,6 +11,7 @@ import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
 import useAudioIdHistory, { isClipCorrect } from "./audioIdHistory";
+import { hasTaxon } from "./audioIdModel";
 import { useOpenTopSounds } from "./AudioIdSoundsLink";
 import ClipPlayButton from "./ClipPlayButton";
 import useCommonName from "./useCommonName";
@@ -51,6 +52,7 @@ const AudioIdHistory = ( ) => {
     : sp && (
       <View className="flex-row items-center mb-3">
         <Pressable
+          disabled={!hasTaxon( sp )}
           accessibilityRole="link"
           accessibilityHint={t( "Opens-the-species-page" )}
           className="flex-1"
@@ -58,18 +60,26 @@ const AudioIdHistory = ( ) => {
             id: sp.taxonId, fromAudioId: true,
           } )}
         >
-          <Body1 className="color-inatGreen underline">{commonName}</Body1>
+          <Body1
+            className={hasTaxon( sp )
+              ? "color-inatGreen underline"
+              : ""}
+          >
+            {commonName}
+          </Body1>
           <List2 className="italic">{sp.name}</List2>
         </Pressable>
-        <INatIconButton
-          icon="sound-outline"
-          color={colors.inatGreen}
-          onPress={( ) => openTopSounds( {
-            id: sp.taxonId, name: sp.name, preferred_common_name: commonName,
-          } )}
-          accessibilityLabel={t( "Top-faved-sounds" )}
-          accessibilityHint={t( "Opens-top-faved-sound-observations-in-Explore" )}
-        />
+        {hasTaxon( sp ) && (
+          <INatIconButton
+            icon="sound-outline"
+            color={colors.inatGreen}
+            onPress={( ) => openTopSounds( {
+              id: sp.taxonId, name: sp.name, preferred_common_name: commonName,
+            } )}
+            accessibilityLabel={t( "Top-faved-sounds" )}
+            accessibilityHint={t( "Opens-top-faved-sound-observations-in-Explore" )}
+          />
+        )}
       </View>
     );
 
