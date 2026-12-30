@@ -14,8 +14,6 @@ const DATE_FIELDS = [
   "created_d2",
 ] as const satisfies readonly ( keyof ExploreFilters )[];
 
-const isoDay = ( date: Date | number ): string => format( date, "yyyy-MM-dd" );
-
 // Saved dates are relative to the day the search was saved, so a search saved for "today"
 // shows today's observations when it's opened tomorrow. Searches saved before datesAsOf
 // existed are anchored to the day they were saved. Also drops the removed
@@ -38,7 +36,10 @@ const relativeSavedSearch = (
     if ( !value ) { return; }
     const date = parseISO( value );
     if ( Number.isNaN( date.getTime( ) ) ) { return; }
-    filters[field] = isoDay( addDays( date, offset ) );
+    // A time range keeps its times of day
+    filters[field] = format( addDays( date, offset ), value.includes( "T" )
+      ? "yyyy-MM-dd'T'HH:mm"
+      : "yyyy-MM-dd" );
     shifted = true;
   } );
   return shifted

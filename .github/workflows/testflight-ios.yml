@@ -162,6 +162,10 @@ jobs:
 
   attempt-1:
     needs: [bundle, plan]
+    # actions: write lets an outdated build cancel its run
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit
     with:
@@ -215,6 +219,10 @@ jobs:
 
   attempt-2:
     needs: [bundle, plan, attempt-1]
+    # actions: write lets an outdated build cancel its run
+    permissions:
+      actions: write
+      contents: read
     if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.plan.result == 'success' && inputs.fallback != false && needs.attempt-1.result != 'success' && needs.attempt-1.outputs.started != 'true' }}
     uses: ./.github/workflows/testflight-ios-build.yml
     secrets: inherit

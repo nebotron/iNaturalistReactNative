@@ -34,6 +34,7 @@ import {
 } from "uploaders/utils/persistUploadError";
 import { trackObservationUpload } from "uploaders/utils/progressTracker";
 import markRecordUploaded from "uploaders/utils/realmSync";
+import releaseUploadedPhotos from "uploaders/utils/releaseUploadedPhotos";
 import withRetry from "uploaders/utils/retry";
 import { attachUploadFailureDetails } from "uploaders/utils/uploadFailureDetails";
 import {
@@ -405,6 +406,8 @@ async function uploadObservation(
       );
     }
   }
+
+  await releaseUploadedPhotos( realm, observation.uuid );
 
   const totalDuration = Date.now( ) - uploadStartTime;
   const { unsyncedObservationPhotos, unsyncedObservationSounds } = mediaItems;

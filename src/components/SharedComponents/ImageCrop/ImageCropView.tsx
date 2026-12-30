@@ -36,7 +36,9 @@ import {
   normalizedCropToImageZoomTransform,
 } from "sharedHelpers/normalizedCropToImageZoomTransform";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { computeContainRect, squareCropOfSide } from "sharedHelpers/normalizedCropTypes";
+import {
+  computeContainRect, isSameCrop, squareCropOfSide,
+} from "sharedHelpers/normalizedCropTypes";
 import { SNAP_SIDE_TOLERANCE_PX } from "sharedHelpers/pixelCropBounds";
 import {
   EXPOSURE_STOPS_MAX,
@@ -137,7 +139,13 @@ interface Props {
   // happens after the editor already has everything it needs.
   onDecoded?: ( ms: number ) => void;
   // brightness is the exposure gain to bake into the cropped file.
-  onConfirm: ( crop: NormalizedCrop, brightness: number ) => void | Promise<void>;
+  // uploadSized: the crop is still the size the upload-size button made it, so
+  // its size says nothing about the subject's.
+  onConfirm: (
+    crop: NormalizedCrop,
+    brightness: number,
+    uploadSized: boolean,
+  ) => void | Promise<void>;
   onCropChange?: ( crop: NormalizedCrop ) => void;
   onDelete?: () => void;
   onBack?: () => void;
@@ -165,6 +173,8 @@ const ImageCropView = ( {
   const zoomRef = useRef<SharedZoomableImageRef>( null );
   // One touch either pinches/pans the photo or drags a slider, never both.
   const gestureLock = useSharedValue( 0 );
+  // The crop the upload-size button last made, and of which photo
+  const uploadSizeCrop = useRef<{ sourceUri: string; crop: NormalizedCrop } | null>( null );
   const appliedInitialCropKey = useRef<string | null>( null );
   const [cropAreaHeight, setCropAreaHeight] = useState( 0 );
   const [saving, setSaving] = useState( false );
@@ -417,6 +427,7 @@ const ImageCropView = ( {
       ? shorterSide
       : UPLOAD_MAX_DIMENSION;
     const crop = squareCropOfSide( imageWidth, imageHeight, targetSide, currentCrop );
+    uploadSizeCrop.current = { sourceUri, crop };
     const transform = normalizedCropToImageZoomTransform(
       imageWidth,
       imageHeight,
@@ -441,6 +452,7 @@ const ImageCropView = ( {
     imageHeight,
     imageWidth,
     onCropChange,
+    sourceUri,
     windowWidth,
   ] );
 
@@ -459,7 +471,11 @@ const ImageCropView = ( {
         boxSize,
         transform,
       );
-      await onConfirm( crop, brightness );
+      const sized = uploadSizeCrop.current;
+      // Moved, it's still that size
+      const uploadSized = sized?.sourceUri === sourceUri
+        && isSameCrop( { ...crop, x: 0, y: 0 }, { ...sized.crop, x: 0, y: 0 } );
+      await onConfirm( crop, brightness, uploadSized );
     } finally {
       setSaving( false );
     }
@@ -471,6 +487,7 @@ const ImageCropView = ( {
     imageWidth,
     onConfirm,
     saving,
+    sourceUri,
     windowWidth,
   ] );
 

@@ -76,6 +76,12 @@ export const getDateObservedValues = ( t: TFunction ) => ( {
     text: t( "Filter-by-observed-between-dates" ),
     value: DATE_OBSERVED.DATE_RANGE,
   },
+  [DATE_OBSERVED.TIME_RANGE]: {
+    label: t( "Time-Range" ),
+    labelCaps: t( "TIME-RANGE" ),
+    text: t( "Filter-by-observed-between-times" ),
+    value: DATE_OBSERVED.TIME_RANGE,
+  },
   [DATE_OBSERVED.MONTHS]: {
     label: t( "Months" ),
     labelCaps: t( "MONTHS" ),
