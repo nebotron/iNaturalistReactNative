@@ -31,6 +31,20 @@ describe( "getNextPageParamForExplore", ( ) => {
         { date: "2026-07-21", page: 3 },
       ) ).toEqual( { date: "2026-07-20", page: 1 } );
     } );
+    it( "should page a time range by number, keeping its times", ( ) => {
+      const timeRange = {
+        ...params,
+        d1: "2026-07-20T08:00:00.000Z",
+        d2: "2026-07-21T09:30:59.999Z",
+      };
+      const fullPage = pageOf( "2026-07-21", "2026-07-20" );
+      // A smaller first page is loaded again in full
+      expect( getNextPageParamForExplore( pageOf( "2026-07-21" ), timeRange ) ).toEqual( 1 );
+      expect( getNextPageParamForExplore( fullPage, timeRange ) ).toEqual( 2 );
+      expect( getNextPageParamForExplore( fullPage, timeRange, 2 ) ).toEqual( 3 );
+      expect( addPageParamsForExplore( { ...timeRange, pageParam: 2 } ) )
+        .toMatchObject( { d1: timeRange.d1, d2: timeRange.d2, page: 2 } );
+    } );
     it( "should end at an obs without a date", ( ) => {
       expect( getNextPageParamForExplore( pageOf( "2026-07-21", null ), params ) ).toBeNull( );
     } );

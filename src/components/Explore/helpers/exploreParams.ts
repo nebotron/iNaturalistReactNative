@@ -62,6 +62,17 @@ function getNextPageParamForExplore(
   // id_below / id_above can't break ties here, as they'd leave out everything
   // observed earlier but uploaded later.
   if ( orderBy === "observed_on" ) {
+    const perPage = params.per_page ?? DEFAULT_PER_PAGE;
+
+    // The API ignores the times of a time range if either end is only a day,
+    // so its ends are left as they are and all of it is paged by number. The
+    // first page can be smaller than the rest, and is then loaded again in full.
+    if ( [params.d1, params.d2].some( bound => bound?.includes( "T" ) ) ) {
+      return typeof ( lastPageParam ) === "number"
+        ? lastPageParam + 1
+        : Math.floor( lastPage.results.length / perPage ) + 1;
+    }
+
     const date = lastObs.observed_on;
     // Observations without a date come last, and no date range includes them
     if ( !date ) return null;
@@ -74,7 +85,6 @@ function getNextPageParamForExplore(
     }
     // Skip the first page of this day if all of it was just loaded
     const loadedFromDay = lastPage.results.filter( obs => obs.observed_on === date ).length;
-    const perPage = params.per_page ?? DEFAULT_PER_PAGE;
     return { date, page: Math.floor( loadedFromDay / perPage ) + 1 };
   }
 
