@@ -36,7 +36,7 @@ const FAVED_BY_MAX_PAGES_PER_BATCH = 10;
 
 // The first page is smaller, so something shows sooner on a slow connection;
 // the rest load at the full size as the list scrolls. Only for searches paged
-// by id or date: page-numbered ones need every page the same size.
+// by id: page-numbered ones need every page the same size.
 const FIRST_PAGE_SIZE = 12;
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -185,8 +185,7 @@ const useInfiniteExploreScroll = (
         pageParam,
       } );
       const pagedByCursor = baseParams.order_by == null
-        || baseParams.order_by === "created_at"
-        || baseParams.order_by === "observed_on";
+        || baseParams.order_by === "created_at";
       // Only the first page asks for the results' bounds
       if (
         pageParams.return_bounds
