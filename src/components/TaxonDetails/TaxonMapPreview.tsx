@@ -12,13 +12,14 @@ import {
   View,
 } from "components/styledComponents";
 import React, { useState } from "react";
-import { Overlay } from "react-native-maps";
+import type { Region } from "react-native-maps";
 import type { RealmTaxon } from "realmModels/types";
 import fetchSpeciesRange from "sharedHelpers/speciesRanges";
 import { useQuery, useTranslation } from "sharedHooks";
 import useAuthenticatedQuery from "sharedHooks/useAuthenticatedQuery";
 import useStore from "stores/useStore";
 
+import PredictedRangeOverlay from "./PredictedRangeOverlay";
 import PredictedRangeToggle from "./PredictedRangeToggle";
 import TaxonDetailsTitle from "./TaxonDetailsTitle";
 
@@ -38,6 +39,8 @@ const TaxonMapPreview = ( {
 }: Props ) => {
   const { t } = useTranslation( );
   const [showMapModal, setShowMapModal] = useState( false );
+  // Where the expanded map has been moved to
+  const [movedRegion, setMovedRegion] = useState<Region | null>( null );
   const obsParams = {
     taxon_id: taxon.id,
     verifiable: true,
@@ -79,10 +82,16 @@ const TaxonMapPreview = ( {
       staleTime: Infinity,
     },
   );
-  const rangeOverlay = !!range && showPredictedRange && (
-    <Overlay bounds={range.bounds} image={{ uri: range.uri }} />
+  const renderRange = ( region: Region ) => !!range && showPredictedRange && (
+    <PredictedRangeOverlay range={range} region={region} taxonId={taxon.id} />
   );
   const rangeToggle = !!range && <PredictedRangeToggle />;
+
+  const closeMap = ( ) => {
+    setShowMapModal( false );
+    // It opens where it first did
+    setMovedRegion( null );
+  };
 
   const hasObservationResults = obsSearchResponse?.total_results > 0;
   const hasBounds = obsSearchResponse?.total_bounds;
@@ -107,7 +116,7 @@ const TaxonMapPreview = ( {
           observation={observation}
           openMapScreen={() => setShowMapModal( true )}
           initialRegion={region}
-          mapChildren={rangeOverlay}
+          mapChildren={renderRange( region )}
           scrollEnabled={false}
           tileMapParams={obsParams}
           withObsTiles
@@ -127,7 +136,7 @@ const TaxonMapPreview = ( {
           animationIn="fadeIn"
           animationOut="fadeOut"
           showModal={showMapModal}
-          closeModal={( ) => setShowMapModal( false )}
+          closeModal={closeMap}
           disableSwipeDirection
           // eslint-disable-next-line react-native/no-inline-styles
           style={{ margin: 0 }}
@@ -135,8 +144,9 @@ const TaxonMapPreview = ( {
             <DetailsMap
               initialRegion={region}
               observation={observation}
-              closeModal={( ) => setShowMapModal( false )}
-              mapChildren={rangeOverlay}
+              closeModal={closeMap}
+              mapChildren={renderRange( movedRegion ?? region )}
+              onViewportChange={setMovedRegion}
               tileMapParams={obsParams}
               headerTitle={(
                 <TaxonDetailsTitle

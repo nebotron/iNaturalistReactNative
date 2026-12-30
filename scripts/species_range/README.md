@@ -29,6 +29,46 @@ below: 59% of an IUCN range is shaded (52% on unsampled land) and 80% of what's 
 (60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this,
 on the images before they're packed.
 
+## Habitat detail
+
+0.5° pixels can't show that a great blue heron keeps to shorelines, or a pika to high ground. Once the map is about 1°
+wide or less, the app shades only the parts of a range whose land cover and terrain suit the species
+(`src/sharedHelpers/speciesHabitats.ts`). For the tiles in view it downloads ESA WorldCover's 10 m map and elevation
+(Terrain Tiles on AWS, zoom 10, ~80 KB a tile) and scores each pixel, natively, with 30 numbers per species from
+`ios/iNaturalistReactNative/species_habitats.bin` (1.4 MB):
+
+- what's there, how far the water's edge is, and what's within 500 m
+- yearly mean temperature against the species' usual one: a 1° grid of what it would be at sea level (ERA5), less
+  6.5 °C per km up
+- slope, and height above or below the surroundings within 1 km (ridge or valley)
+
+Offline, or for a species not in the file, the whole range stays shaded.
+
+To rebuild it, in the data directory (~15 GB for the records, 17 GB of downloads that aren't kept, half an hour;
+needs a C compiler, and `pip install rapidgzip rasterio opencv-python-headless requests numcodecs`):
+
+```bash
+curl -O https://inaturalist-open-data.s3.amazonaws.com/observations.csv.gz
+python3 habitat_points.py ../../ios/iNaturalistReactNative/species_ranges.bin observations.csv.gz
+python3 habitat_features.py
+python3 habitat_terrain.py
+python3 habitat_fit.py test
+python3 habitat_fit.py export ../../ios/iNaturalistReactNative/species_habitats.bin
+```
+
+Each species' records are compared with other places people recorded something in the same 0.25° block. In the half of
+the world kept out of the fit, a species' records outscore those places 65% of the time on average (10th to 90th
+percentile of species: 56% to 78%), 72% of them are on shaded habitat, and so are 49% of the other places. For the
+great blue heron it's 74%, 78% and 42%. The file has the 38,674 species that score 55% or more.
+
+Temperature, slope and ridge or valley matter in mountains and hardly at all elsewhere. In a trial with WorldClim
+temperatures, they took 1,998 species, scored only in blocks with over 300 m of relief, from 62% to 68%, and species of
+flat areas from 64.4% to 65.0%. WorldClim itself can't be redistributed without permission, so the app has ERA5's.
+
+The records are iNaturalist's own, so this isn't an independent test. Places nobody records in are guesses: pikas are
+shaded on Mount Rainier's summit ice. Wide views miss some small ponds. The land cover doesn't tell salt water from
+fresh, or one kind of forest from another.
+
 ## Hotspots
 
 `ios/iNaturalistReactNative/species_counts.bin` (3.8 MB) says how many more species a few visits would add at a place

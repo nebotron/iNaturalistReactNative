@@ -27,7 +27,7 @@ fi
 # These need UIKit, ActivityKit or React Native, so they are only compiled, not
 # run, with stand-ins for the few React Native macros they use
 if [[ -z "${1:-}" ]]; then
-  echo "== Background progress, location and video trimming modules against the iOS SDK"
+  echo "== Background progress, habitat map, location and video trimming modules against the iOS SDK"
   mkdir -p "$out/stubs/React"
   cat > "$out/stubs/React/RCTBridgeModule.h" <<'STUB'
 #import <Foundation/Foundation.h>
@@ -57,7 +57,7 @@ STUB
     "$src/ProgressActivity.swift" "$src/ProgressActivityAttributes.swift"; then
     status=1
   fi
-  for module in ContinuedTask LocationRelaunch VideoTrimViews; do
+  for module in ContinuedTask HabitatMap LocationRelaunch VideoTrimViews; do
     if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new \
       -Werror=incomplete-implementation -Werror=objc-method-access -fobjc-arc -fmodules \
       -target arm64-apple-ios15.1 -I "$out/stubs" "$src/$module.m"; then

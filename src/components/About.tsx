@@ -109,7 +109,9 @@ const About = ( ) => {
               {t( "iNaturalist-helps-you-identify" )}
             </Body2>
             <Body2 className="mb-5">{t( "Whats-more-by-recording" )}</Body2>
-            <Body2 className="mb-8">{t( "iNaturalist-is-supported-by" )}</Body2>
+            <Body2 className="mb-5">{t( "iNaturalist-is-supported-by" )}</Body2>
+            <Body2 className="mb-5">{t( "Habitat-map-attribution" )}</Body2>
+            <Body2 className="mb-8">{t( "Elevation-attribution" )}</Body2>
             <UnderlinedLink
               className="mb-5"
               onPress={() => onTermsPressed()}
