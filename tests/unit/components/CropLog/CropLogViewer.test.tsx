@@ -4,7 +4,9 @@ import {
 import CropLogViewer from "components/CropLog/CropLogViewer";
 import initI18next from "i18n/initI18next";
 import React from "react";
-import { Alert, Image, NativeModules } from "react-native";
+import {
+  Dimensions, Image, NativeModules, StyleSheet,
+} from "react-native";
 import {
   deleteAnimalCrop, getAnimalCrop, getAnimalCropLogAsArray, saveAnimalCrop,
 } from "sharedHelpers/animalCropLog";
@@ -103,12 +105,20 @@ describe( "CropLogViewer", ( ) => {
     expect( getAnimalCrop( wrongUrl )?.notForGrid ).toBeFalsy( );
   } );
 
-  it( "deletes an entry once confirmed", async ( ) => {
-    const alert = jest.spyOn( Alert, "alert" ).mockImplementation( ( ) => undefined );
+  it( "frames the photo on both the label and the AI crop", async ( ) => {
+    await showLeastLikely( );
+    const { width } = Dimensions.get( "window" );
+
+    // The first label is far from the AI crop, together covering 3/4 of the
+    // photo; the second matches it, so the photo is framed on that 1/4
+    const [wrong, right] = screen.getAllByTestId( "CropLogViewer.photo" );
+    expect( StyleSheet.flatten( wrong.props.style ).width ).toBeCloseTo( width / 0.75 );
+    expect( StyleSheet.flatten( right.props.style ).width ).toBeCloseTo( width / 0.25 );
+  } );
+
+  it( "deletes an entry without asking", async ( ) => {
     await showLeastLikely( );
     fireEvent.press( screen.getAllByLabelText( "Delete entry" )[0] );
-    expect( getAnimalCrop( wrongUrl ) ).not.toBeNull( );
-    act( ( ) => alert.mock.calls[0][2]?.[1].onPress?.( ) );
 
     expect( getAnimalCrop( wrongUrl ) ).toBeNull( );
   } );

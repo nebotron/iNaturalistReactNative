@@ -11,7 +11,6 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   StyleSheet,
   useWindowDimensions,
@@ -31,6 +30,7 @@ import {
   visibleCrop,
 } from "sharedHelpers/cropLogReview";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
+import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
 
 import type { CropLogEntry } from "./useCropLogRanking";
@@ -38,6 +38,9 @@ import useCropLogRanking from "./useCropLogRanking";
 
 const LABEL_COLOR = "#22c55e";
 const DETECTOR_COLOR = "#eab308";
+const WHOLE_PHOTO: NormalizedCrop = {
+  x: 0, y: 0, w: 1, h: 1,
+};
 
 const styles = StyleSheet.create( {
   cropBox: {
@@ -96,38 +99,47 @@ const Row = ( {
     return ( ) => { cancelled = true; };
   }, [entry.url] );
 
-  const displayWidth = screenWidth;
-  const displayHeight = detection
-    ? ( detection.height / detection.width ) * screenWidth
-    : screenWidth;
+  // Framed on both boxes. The photo's shape isn't known until it's been
+  // through the detector, so until then all of it fills the square.
+  const label = visibleCrop( entry );
+  const detected = detection && visibleCrop( detection.crop );
+  const region = detection && detected
+    ? squareAroundCrops( [label, detected], detection.width, detection.height )
+    : WHOLE_PHOTO;
+  const { imageStyle, wrapperStyle } = computeCropStyles(
+    region,
+    screenWidth,
+    detection?.width ?? 1,
+    detection?.height ?? 1,
+  );
 
-  const toRect = ( crop: NormalizedCrop ) => {
-    const visible = visibleCrop( crop );
-    return {
-      height: visible.h * displayHeight,
-      left: visible.x * displayWidth,
-      top: visible.y * displayHeight,
-      width: visible.w * displayWidth,
-    };
-  };
+  const toRect = ( crop: NormalizedCrop ) => ( {
+    height: crop.h * imageStyle.height,
+    left: ( crop.x - region.x ) * imageStyle.width,
+    top: ( crop.y - region.y ) * imageStyle.height,
+    width: crop.w * imageStyle.width,
+  } );
 
   return (
-    <View style={{ height: displayHeight, width: displayWidth }}>
-      <CachedImage
-        source={{ uri: entry.url }}
-        style={{ height: displayHeight, width: displayWidth }}
-        resizeMode="fill"
-      />
-      <View
-        pointerEvents="none"
-        style={[styles.cropBox, { borderColor: LABEL_COLOR }, toRect( entry )]}
-      />
-      {detection && (
+    <View style={{ height: screenWidth, width: screenWidth }}>
+      <View style={wrapperStyle}>
+        <CachedImage
+          source={{ uri: entry.url }}
+          style={imageStyle}
+          resizeMode="fill"
+          testID="CropLogViewer.photo"
+        />
         <View
           pointerEvents="none"
-          style={[styles.cropBox, { borderColor: DETECTOR_COLOR }, toRect( detection.crop )]}
+          style={[styles.cropBox, { borderColor: LABEL_COLOR }, toRect( label )]}
         />
-      )}
+        {detected && (
+          <View
+            pointerEvents="none"
+            style={[styles.cropBox, { borderColor: DETECTOR_COLOR }, toRect( detected )]}
+          />
+        )}
+      </View>
       {detecting && (
         <ActivityIndicator size="small" style={styles.spinner} />
       )}
@@ -231,21 +243,6 @@ const CropLogViewer = ( ) => {
     ( ) => setEntries( getAnimalCropLogAsArray( ) ),
   ), [] );
 
-  const handleDelete = useCallback( ( url: string ) => {
-    Alert.alert(
-      t( "Delete-entry" ),
-      t( "Remove-this-crop-from-the-log" ),
-      [
-        { style: "cancel", text: t( "Cancel" ) },
-        {
-          onPress: ( ) => removeCropLogEntry( url ),
-          style: "destructive",
-          text: t( "Delete" ),
-        },
-      ],
-    );
-  }, [t] );
-
   const relabel = useCallback( ( url: string, crop: NormalizedCrop, notForGrid?: boolean ) => {
     const label = visibleCrop( crop );
     saveAnimalCrop( url, label, { notForGrid } );
@@ -308,7 +305,7 @@ const CropLogViewer = ( ) => {
         renderItem={( { item } ) => (
           <Row
             entry={item}
-            onDelete={handleDelete}
+            onDelete={removeCropLogEntry}
             onEdit={handleEdit}
             onKeep={ranking
               ? handleKeep

@@ -806,7 +806,6 @@ Dead-organism--evidence = Dead organism
 December = December
 # Confirm button in sheets for deleting an observation or a comment (verb)
 DELETE = DELETE
-Delete = Delete
 # Menu item in the observation editor's menu, when editing several observations,
 # that discards all of them
 Delete-all-observations = Delete all observations
@@ -2835,7 +2834,6 @@ Remove-super-favorite = Remove super-favorite
 Remove-taxon-filter = Remove taxon filter
 # Accessibility label for the button that takes one taxon out of a comparison of several
 Remove-taxon-from-comparison = Remove { $taxon } from comparison
-Remove-this-crop-from-the-log = Remove this crop from the log?
 # Accessibility label for the button that removes the selected user filter on
 # the Explore filters screen
 Remove-user-filter = Remove user filter

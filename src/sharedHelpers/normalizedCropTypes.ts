@@ -219,3 +219,26 @@ export function squareCropOfSide(
     h,
   } );
 }
+
+// The smallest square (in pixels) around all of these crops, moved to stay
+// inside the image. Where the image is shorter than the square, it spans that
+// whole side instead.
+export function squareAroundCrops(
+  crops: NormalizedCrop[],
+  imageWidth: number,
+  imageHeight: number,
+): NormalizedCrop {
+  const left = Math.min( ...crops.map( crop => crop.x ) );
+  const top = Math.min( ...crops.map( crop => crop.y ) );
+  const right = Math.max( ...crops.map( crop => crop.x + crop.w ) );
+  const bottom = Math.max( ...crops.map( crop => crop.y + crop.h ) );
+  const sidePx = Math.max( ( right - left ) * imageWidth, ( bottom - top ) * imageHeight );
+  const w = Math.min( 1, sidePx / imageWidth );
+  const h = Math.min( 1, sidePx / imageHeight );
+  return clampCropPosition( {
+    x: ( left + right - w ) / 2,
+    y: ( top + bottom - h ) / 2,
+    w,
+    h,
+  } );
+}
