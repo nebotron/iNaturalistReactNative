@@ -12,7 +12,7 @@ import {
   forgetUploadedDevicePhotoUris,
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
-import { startStagingClocks } from "sharedHelpers/usbStaging";
+import { isStagedPhotoScheduledForDeletion, startStagingClocks } from "sharedHelpers/usbStaging";
 import {
   mockInteractionManagerRunAfterInteractions,
   navigateToPhotoImporterFromMyObs,
@@ -385,13 +385,29 @@ describe( "Photo Import", ( ) => {
       { timeout: 10_000 },
     ) ).toBeVisible( );
     expect( screen.queryByTestId( `PhotoGallery.${scheduledNode.image.uri}` ) ).toBeNull( );
+  } );
 
-    // Marking it as saved schedules it, though it was imported before
-    fireEvent.press( screen.getByTestId( `PhotoGallery.${importedNode.image.uri}` ) );
+  it( "should do nothing to USB photos marked as saved", async ( ) => {
+    const usbNode = makeMockNode( "usb_marked_as_saved", 1234567890 );
+    usbNode.image.uri = "file://document/directory/path/usbStaging/1_usb_marked.jpg";
+    const libraryNode = makeMockNode( "library_marked_as_saved", 1234567891 );
+    jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
+      makeGetPhotosResult( [libraryNode, usbNode] ),
+    );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    await screen.findByTestId( `PhotoGallery.${usbNode.image.uri}`, {}, { timeout: 10_000 } );
+    fireEvent.press( screen.getByTestId( `PhotoGallery.${usbNode.image.uri}` ) );
+    fireEvent.press( screen.getByTestId( `PhotoGallery.${libraryNode.image.uri}` ) );
     fireEvent.press( screen.getByTestId( "PhotoGallery.markAsSaved" ) );
+
     await waitFor( ( ) => {
-      expect( screen.queryByTestId( `PhotoGallery.${importedNode.image.uri}` ) ).toBeNull( );
+      expect( screen.queryByTestId( `PhotoGallery.${libraryNode.image.uri}` ) ).toBeNull( );
     } );
+    expect( screen.getByTestId( `PhotoGallery.${usbNode.image.uri}` ) ).toBeVisible( );
+    expect( isStagedPhotoScheduledForDeletion( usbNode.image.uri ) ).toBe( false );
+    expect( global.mockRealms[__filename]
+      .objectForPrimaryKey( "UploadedDevicePhotoUri", usbNode.image.uri ) ).toBeNull( );
   } );
 
   it( "should ask for larger pages while every loaded photo is hidden", async ( ) => {

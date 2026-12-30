@@ -18,7 +18,7 @@ const logger = log.extend( "usbStaging" );
 // the ones the user doesn't fave never need deleting from it. A staged photo
 // is deleted usbStagingRetentionDays after its upload to iNaturalist finished
 // (faved or not) or it was removed in the photo picker, Group Photos or the
-// cropper, marked as saved there, or found to have been on an observation that
+// cropper, or found to have been on an observation that
 // no longer has it. One never uploaded or removed is kept indefinitely. A photo on a
 // faved observation is also saved to Photos (into an album the user moves to
 // their Shared Library) as soon as the observation is faved, and is never
