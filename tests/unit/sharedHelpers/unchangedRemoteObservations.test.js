@@ -77,11 +77,15 @@ describe( "unchanged payloads across launches", ( ) => {
 
   // Loads the module afresh, as a new launch does: whatever it held only in
   // memory is gone, what it stored is still there.
-  const launch = ( commit = "abc123" ) => {
+  const launch = ( { commit = "abc123", fingerprint = "models1" } = {} ) => {
     let withoutUnchanged;
     jest.isolateModules( ( ) => {
       jest.doMock( "react-native-mmkv", ( ) => ( { MMKV: SharedMMKV } ) );
-      jest.doMock( "sharedHelpers/appCommit", ( ) => ( { __esModule: true, default: commit } ) );
+      jest.doMock( "sharedHelpers/appCommit", ( ) => ( {
+        __esModule: true,
+        default: commit,
+        OBSERVATION_SAVING_FINGERPRINT: fingerprint,
+      } ) );
       // eslint-disable-next-line global-require
       withoutUnchanged = require( "sharedHelpers/unchangedRemoteObservations" ).default;
     } );
@@ -117,9 +121,15 @@ describe( "unchanged payloads across launches", ( ) => {
     expect( withoutUnchanged( [empty], realm )[0] ).toEqual( [empty] );
   } );
 
-  it( "writes everything again after an update to a new build", ( ) => {
-    launch( "abc123" )( [payload], realm )[1]( );
+  it( "still skips it after an update to a new build", ( ) => {
+    launch( )( [payload], realm )[1]( );
 
-    expect( launch( "def456" )( [payload], realm )[0] ).toEqual( [payload] );
+    expect( launch( { commit: "def456" } )( [payload], realm )[0] ).toEqual( [] );
+  } );
+
+  it( "writes everything again once the code that saves observations changed", ( ) => {
+    launch( )( [payload], realm )[1]( );
+
+    expect( launch( { fingerprint: "models2" } )( [payload], realm )[0] ).toEqual( [payload] );
   } );
 } );
