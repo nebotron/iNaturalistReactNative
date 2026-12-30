@@ -120,9 +120,6 @@ const noop = ( ) => undefined;
 
 const logger = log.extend( "ExploreResults" );
 
-// How long the observations tab may sit empty after a view switch before we log it
-const EMPTY_AFTER_SWITCH_MS = 8000;
-
 const DROP_SHADOW = getShadow( {
   offsetHeight: 4,
   elevation: 6,
@@ -299,7 +296,6 @@ const ExploreResults = ( ) => {
   const {
     error: observationsError,
     fetchNextPage,
-    fetchStatus: observationsFetchStatus,
     isFetchingNextPage,
     isLoading,
     handlePullToRefresh,
@@ -351,61 +347,11 @@ const ExploreResults = ( ) => {
     setPowerProfileView( "ExploreResults", `Explore.${state.activeTab}` );
   }, [state.activeTab] ) );
 
-  // Diagnostics: observations sometimes show nothing after switching from
-  // another view (e.g. Hotspots) or opening a hotspot in Explore, until a reload
-  const diagnosticsRef = useRef<Record<string, unknown>>( {} );
-  const errorStatus = ( observationsError as { status?: number } | null )?.status;
-  const withoutTaxonIds = String( queryParams.without_taxon_id ?? "" ).split( "," );
-  const diagnostics = {
-    activeTab: state.activeTab,
-    layout,
-    canFetch,
-    needsPermission,
-    isNearby,
-    hasNearbyCoords: !!nearbyCoords,
-    isConnected,
-    status: observationsStatus,
-    fetchStatus: observationsFetchStatus,
-    isLoading,
-    error: observationsError
-      ? `${errorStatus ?? ""} ${( observationsError as Error ).message ?? observationsError}`
-      : null,
-    observationCount: sortedObservations.length,
-    totalResults,
-    hasTotalBounds: !!totalBounds,
-    queryParams: {
-      ...queryParams,
-      // The My Lifers exclusion can list hundreds of IDs
-      without_taxon_id: withoutTaxonIds.length > 20
-        ? `${withoutTaxonIds.length} ids`
-        : queryParams.without_taxon_id,
-    },
-  };
   useEffect( ( ) => {
-    diagnosticsRef.current = diagnostics;
-  } );
-  // null on mount, so opening Explore on the observations tab is checked too
-  const previousTabRef = useRef<ExploreTab | null>( null );
-  useEffect( ( ) => {
-    const fromTab = previousTabRef.current;
-    previousTabRef.current = state.activeTab;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if ( state.activeTab === OBSERVATIONS_TAB && fromTab !== OBSERVATIONS_TAB ) {
-      timer = setTimeout( ( ) => {
-        const latest = diagnosticsRef.current;
-        if ( latest.activeTab === OBSERVATIONS_TAB && latest.observationCount === 0 ) {
-          const details = JSON.stringify( { fromTab, ...latest } );
-          logger.error( "explore_empty_after_tab_switch", details );
-        }
-      }, EMPTY_AFTER_SWITCH_MS );
+    if ( observationsError ) {
+      logger.error( "explore_observations_query_error", observationsError );
     }
-    return ( ) => clearTimeout( timer );
-  }, [state.activeTab] );
-
-  useEffect( ( ) => {
-    if ( observationsStatus !== "error" ) return;
-    logger.error( "explore_observations_query_error", JSON.stringify( diagnosticsRef.current ) );
-  }, [observationsStatus] );
+  }, [observationsError] );
 
   const reload = useCallback( async ( ) => {
     // only refresh results if we're now connected
