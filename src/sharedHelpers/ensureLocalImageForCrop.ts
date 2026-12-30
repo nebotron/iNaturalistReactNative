@@ -132,10 +132,8 @@ const imageCache = ( ) => ( NativeModules as {
   FasterImageViewManager?: CachedPhotoCopier;
 } ).FasterImageViewManager;
 
-export const canCopyCachedOriginal = ( ) => !!imageCache( )?.copyCached;
-
 // The URL a remote photo is downloaded from at that size, and cached under
-export const cropDownloadUrl = ( uri: string, targetSize: "large" | "original" ) => uri
+const cropDownloadUrl = ( uri: string, targetSize: "large" | "original" ) => uri
   .replace( /(square|small|medium|large|original)/i, targetSize );
 
 // Writes the original the image cache holds (iOS): of a photo shown at full

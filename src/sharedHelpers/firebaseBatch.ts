@@ -128,6 +128,10 @@ export const queueFirebaseWrite = (
   }
 };
 
+// How many persisted writes under this path the database hasn't confirmed yet
+export const countPendingFirebaseWrites = ( path: string ): number => pending.getAllKeys( )
+  .filter( id => id.startsWith( `${path}/` ) ).length;
+
 // Send what a previous launch queued but never got out
 const restore = ( store: MMKV, pathAndKey: ( id: string ) => [string, string] ) => {
   store.getAllKeys( ).forEach( id => {
