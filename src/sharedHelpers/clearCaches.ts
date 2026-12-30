@@ -304,5 +304,6 @@ export {
   clearSyncedMediaForUpload,
   clearVideoLibrary,
   evictCaches,
+  groupedPhotoFileNamesToKeep,
   trimRemoteImageCache,
 };

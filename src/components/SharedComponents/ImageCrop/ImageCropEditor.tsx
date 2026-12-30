@@ -50,6 +50,7 @@ import {
   takeCropRequestedAt,
 } from "sharedHelpers/imageCropPreload";
 import imageFileSize from "sharedHelpers/imageFileSize";
+import { saveImportCrop } from "sharedHelpers/importCropSamples";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import type { ObservationPhotoCropSource } from "sharedHelpers/observationPhotoCropPreload";
@@ -65,6 +66,7 @@ import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
 import useTranslation from "sharedHooks/useTranslation";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
+import * as uuid from "uuid";
 
 type Route = RouteProp<SharedStackParamList, "ImageCropEditor">;
 
@@ -273,6 +275,9 @@ const ImageCropEditor = ( ) => {
   // When this screen first rendered, for how much of the first photo's wait
   // was the screen change itself
   const [mountedAt] = useState( ( ) => Date.now( ) );
+  // Tells photos cropped together apart from others in the detector's training
+  // data
+  const [sessionId] = useState( ( ) => uuid.v4( ) );
 
   // Seed state from the preload cache during render, before the first paint of
   // each image, so mounting the editor (and advancing to the next photo in a
@@ -938,7 +943,11 @@ const ImageCropEditor = ( ) => {
       );
   }, [currentObservation, imageUri, observationPhotoUuid, replaceObservationPhoto] );
 
-  const handleConfirm = useCallback( ( crop: NormalizedCrop, brightness: number ) => {
+  const handleConfirm = useCallback( (
+    crop: NormalizedCrop,
+    brightness: number,
+    uploadSized: boolean,
+  ) => {
     if ( !localImageUri || !imageUri || !imageSize ) {
       return Promise.resolve( );
     }
@@ -975,6 +984,8 @@ const ImageCropEditor = ( ) => {
       const displayUri = imageUri;
       const sourceUri = localImageUri;
       const size = imageSize;
+      const preload = preloadCache.get( imageUri );
+      const groupedPhoto = findGroupedPhotoByDisplayUri( groupedPhotos, imageUri );
       trackGroupPhotoCrop( ( async ( ) => {
         await new Promise<void>( resolve => {
           InteractionManager.runAfterInteractions( ( ) => resolve( ) );
@@ -990,7 +1001,18 @@ const ImageCropEditor = ( ) => {
           markVisited,
           brightness,
         );
-        releaseCropSource( displayUri, sourceUris );
+        // The import doesn't wait for this, only the source file does
+        saveImportCrop( {
+          photoKey: groupedPhoto?.originalDevicePhotoUri || displayUri,
+          sourceUri,
+          size,
+          crop,
+          startCrop: preload?.crop,
+          detection: preload?.detection,
+          uploadSized,
+          session: sessionId,
+          takenAt: Number( groupedPhoto?.image.timestamp ) || undefined,
+        } ).finally( ( ) => releaseCropSource( displayUri, sourceUris ) );
       } )( ).catch( ( ) => {
         Alert.alert( t( "Something-went-wrong" ) );
       } ) );
@@ -1029,12 +1051,14 @@ const ImageCropEditor = ( ) => {
     cvOnly,
     displayImageUri,
     finishOrAdvance,
+    groupedPhotos,
     imageSize,
     imageUri,
     localImageUri,
     markVisited,
     observationPhotoUuid,
     replaceObservationPhoto,
+    sessionId,
     t,
   ] );
 

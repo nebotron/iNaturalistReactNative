@@ -44,6 +44,7 @@ const DOCUMENT_PREFIXES: [string, StorageCategory][] = [
   ["galleryPhotos", "temporaryPhotos"],
   ["rollbackPhotos", "temporaryPhotos"],
   ["computerVisionSuggestions", "temporaryPhotos"],
+  ["importCrops", "temporaryPhotos"],
   // Android copies its models out of the APK into Documents; iOS reads them
   // from the app bundle
   ...[
