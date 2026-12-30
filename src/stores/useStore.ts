@@ -1,4 +1,5 @@
 import mergeWith from "lodash/mergeWith";
+import withCurrentContainerPaths from "sharedHelpers/currentContainerPaths";
 import { holdKeepAwake, releaseKeepAwake } from "sharedHelpers/keepAwake";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { create } from "zustand";
@@ -86,6 +87,21 @@ export const withoutTaxonomicSort = ( persisted?: Partial<StoreState> ) => {
     ...( lastExploreSearch && { lastExploreSearch: withKnownSort( lastExploreSearch ) } ),
     ...( layout?.hotspotLinkView && {
       layout: { ...layout, hotspotLinkView: withKnownSort( layout.hotspotLinkView ) },
+    } ),
+  };
+};
+
+// The saved Group Photos import names its files by absolute path, which an app
+// update leaves pointing at the old container: every photo failed to load.
+export const withCurrentGroupPhotoPaths = ( persisted?: Partial<StoreState> ) => {
+  if ( !persisted ) return persisted;
+  const { groupedPhotos, groupCropResume, pendingGroupPhotoDeletionUris } = persisted;
+  return {
+    ...persisted,
+    ...( groupedPhotos && { groupedPhotos: withCurrentContainerPaths( groupedPhotos ) } ),
+    ...( groupCropResume && { groupCropResume: withCurrentContainerPaths( groupCropResume ) } ),
+    ...( pendingGroupPhotoDeletionUris && {
+      pendingGroupPhotoDeletionUris: withCurrentContainerPaths( pendingGroupPhotoDeletionUris ),
     } ),
   };
 };
@@ -182,7 +198,9 @@ const useStore = create<StoreState>()( persist(
     // Photos import) is shorter than what's currently in memory.
     merge: ( persisted, current ) => mergeWith(
       current,
-      withoutTaxonomicSort( persisted as Partial<StoreState> | undefined ),
+      withCurrentGroupPhotoPaths(
+        withoutTaxonomicSort( persisted as Partial<StoreState> | undefined ),
+      ),
       ( _objValue, srcValue ) => (
         Array.isArray( srcValue )
           ? srcValue
