@@ -21,7 +21,17 @@ export enum MAP_TYPES {
   HYBRID = "hybrid",
 }
 
+// What Wildlife Hotspots suggests stops from, besides recorded observations
+export type HotspotMode =
+  // Nothing else
+  | "none"
+  // How many more species a model expects at each hotspot
+  | "model"
+  // Public land near the route where little has been recorded
+  | "publicLands";
+
 export interface HotspotSettings {
+  hotspotMode: HotspotMode;
   hotspotClusterRadiusKm: number;
   hotspotMaxDetourCandidates: number;
   hotspotObsPerPage: number;
@@ -32,6 +42,7 @@ export interface HotspotSettings {
 
 // Configured only from the gear button on the Wildlife Hotspots map
 export const DEFAULT_HOTSPOT_SETTINGS: HotspotSettings = {
+  hotspotMode: "none",
   hotspotClusterRadiusKm: 1.5,
   hotspotMaxDetourCandidates: 200,
   hotspotObsPerPage: 200,

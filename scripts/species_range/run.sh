@@ -52,3 +52,5 @@ python3 "$S/export.py" final 2 1
 python3 "$S/maps.py"
 python3 "$S/export_app.py" out/species_range_model.npz out/species_ranges.bin
 python3 "$S/check_app.py" out/species_ranges.bin
+curl -sS -o taxa.csv.gz https://inaturalist-open-data.s3.amazonaws.com/taxa.csv.gz
+python3 "$S/export_counts.py" out/species_range_model.npz taxa.csv.gz out/species_counts.bin

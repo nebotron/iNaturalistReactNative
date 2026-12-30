@@ -55,7 +55,7 @@ import {
   findBestInsertion,
   useRouteHotspots,
 } from "./hooks/useRouteHotspots";
-import HotspotListItem from "./HotspotListItem";
+import HotspotListItem, { hotspotCardRows, hotspotPinColor } from "./HotspotListItem";
 import type { PlaceResult } from "./placeSearch";
 import { searchPlaces } from "./placeSearch";
 
@@ -355,6 +355,8 @@ const styles = StyleSheet.create( {
 } );
 
 interface HotspotPinProps {
+  // Missing for a stop added from a hotspot the search didn't find again
+  hotspot?: Hotspot;
   label: string;
   selected?: boolean;
 }
@@ -363,14 +365,12 @@ interface HotspotPinProps {
 // transparent 44pt square; a tap just off the circle would otherwise land on
 // the map and do nothing. collapsable keeps the wrapper from being flattened
 // away.
-const HotspotPin = ( { label, selected = false }: HotspotPinProps ) => (
+const HotspotPin = ( { hotspot, label, selected = false }: HotspotPinProps ) => (
   <View collapsable={false} className="w-11 h-11 items-center justify-center">
     <View
       className="w-6 h-6 rounded-full items-center justify-center border border-white"
       style={{
-        backgroundColor: selected
-          ? colors.inatGreen
-          : colors.warningYellow,
+        backgroundColor: hotspotPinColor( hotspot, selected ),
       }}
     >
       <Body4 className="text-white font-bold">{label}</Body4>
@@ -513,7 +513,7 @@ const WildlifeHotspotsScreen = ( {
 
   const routeReady = confirmedStopPoints.length === stops.length && stops.length >= 2;
   const {
-    hotspots: foundHotspots, routeCoords, routeDurationSec, loading, error, refetch,
+    hotspots: foundHotspots, notice, routeCoords, routeDurationSec, loading, error, refetch,
   } = useRouteHotspots(
     routeReady
       ? confirmedStopPoints
@@ -914,11 +914,11 @@ const WildlifeHotspotsScreen = ( {
   }, [routeReady, hotspots, selectedHotspotId, handleHotspotMarkerPress, refetch] );
   useActiveTabPress( handleTabPress );
 
-  // Card height is driven by the number of top-species rows, so the hotspot
+  // Card height is driven by the number of rows of text, so the hotspot
   // with the most rows is the tallest. Measuring that one (rather than the
   // visible one) keeps the bottom panel a fixed height as the user swipes.
   const tallestHotspot = useMemo( () => hotspots.reduce(
-    ( tallest, hotspot ) => ( hotspot.topSpecies.length > tallest.topSpecies.length
+    ( tallest, hotspot ) => ( hotspotCardRows( hotspot ) > hotspotCardRows( tallest )
       ? hotspot
       : tallest ),
     hotspots[0],
@@ -1136,6 +1136,13 @@ const WildlifeHotspotsScreen = ( {
     return Math.max( 0, Math.round( ( hotspotRouteDurationSec - routeDurationSec ) / 60 ) );
   };
 
+  // Why there's less here than the settings ask for
+  const noticeText = notice && {
+    no_prediction: t( "No-prediction-for-these-filters" ),
+    no_public_land: t( "No-little-recorded-public-land-near-this-route" ),
+    public_land_failed: t( "Public-land-could-not-be-looked-up" ),
+  }[notice];
+
   const collapseStops = useCallback( () => {
     Keyboard.dismiss();
     setActiveSuggestions( null );
@@ -1347,6 +1354,7 @@ const WildlifeHotspotsScreen = ( {
                   testID={`WildlifeHotspotsScreen.hotspotMarker.${hotspot.id}`}
                 >
                   <HotspotPin
+                    hotspot={hotspot}
                     label={hotspotLabels[idx]}
                     selected={selectedHotspotId === hotspot.id}
                   />
@@ -1379,6 +1387,17 @@ const WildlifeHotspotsScreen = ( {
                 ? t( "Searching-for-hotspots" )
                 : t( "Loading-route" )}
             </Body2>
+          </View>
+        )}
+
+        {noticeText && !loading && (
+          <View
+            className="absolute top-2 left-2 right-14 items-start"
+            pointerEvents="none"
+          >
+            <View className="bg-white rounded-lg px-3 py-2">
+              <Body4>{noticeText}</Body4>
+            </View>
           </View>
         )}
 

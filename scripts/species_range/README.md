@@ -26,6 +26,24 @@ Pixels are 0.5° and use the average score of the land in them. That shades less
 below: 59% of an IUCN range is shaded (52% on unsampled land) and 80% of what's shaded is right; for eBird, 70%
 (60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this.
 
+## Hotspots
+
+`ios/iNaturalistReactNative/species_counts.bin` (14 MB) says how many more species a few visits would add at a place
+with few records, for all species or any of 300 taxa with 150 species or more. Wildlife Hotspots adds it to the
+observations at each hotspot in its model prediction mode (`src/sharedHelpers/expectedSpecies.ts`). To rebuild it:
+
+```bash
+python3 export_counts.py DIR/out/species_range_model.npz taxa.csv.gz ../../ios/iNaturalistReactNative/species_counts.bin
+```
+
+It was fitted to, and tested on, what people found from 2023 on at 4,652 pieces of open US public land with under
+50 observations before then. On the half kept for testing it expected 20.0 more species per place, and 21.2 were
+found. It is a poor guide to which of several nearby places is best: picking the place with the most species expected
+found no more new species than picking the nearest one. Picking the place with the least recorded within 25 km found
+about 35% more species new to the area, which is what the public land mode does
+(`src/components/WildlifeHotspots/publicLands.ts`). Outside the US the counts are untested. The file is compressed:
+for the typical taxon it is off by 23% of the average count, for all species together by 7%.
+
 ## Attributes
 
 | Kind | Attribute | Source |
