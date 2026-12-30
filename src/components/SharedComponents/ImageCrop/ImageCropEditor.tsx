@@ -2,12 +2,12 @@ import type { RouteProp } from "@react-navigation/native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { applyGroupPhotosCrop } from "components/PhotoImporter/helpers/groupPhotoCrops";
 import {
-  BackButton,
   Body2,
   Button,
   ViewWrapper,
 } from "components/SharedComponents";
 import { holdFullSizeImages } from "components/SharedComponents/CachedImage";
+import CropBackButton from "components/SharedComponents/ImageCrop/CropBackButton";
 import findGroupedPhotoByDisplayUri
   from "components/SharedComponents/ImageCrop/findGroupedPhotoByDisplayUri";
 import { isCroppable } from "components/SharedComponents/ImageCrop/groupCropResume";
@@ -1100,9 +1100,7 @@ const ImageCropEditor = ( ) => {
   if ( !imageUri && cropImport ) {
     return (
       <View className="flex-1 bg-black">
-        <View className="absolute top-8 left-0">
-          <BackButton color={colors.white} onPress={( ) => navigation.goBack( )} />
-        </View>
+        <CropBackButton onPress={( ) => navigation.goBack( )} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator color={colors.white} />
         </View>
@@ -1146,9 +1144,7 @@ const ImageCropEditor = ( ) => {
   if ( loadingSource || !localImageUri || !displayImageUri || !imageSize || !activeInitialCrop ) {
     return (
       <View className="flex-1 bg-black">
-        <View className="absolute top-8 left-0">
-          <BackButton color={colors.white} onPress={( ) => navigation.goBack( )} />
-        </View>
+        <CropBackButton onPress={( ) => navigation.goBack( )} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator color={colors.white} />
         </View>
