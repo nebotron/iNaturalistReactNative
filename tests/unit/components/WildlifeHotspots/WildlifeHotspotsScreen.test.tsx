@@ -83,6 +83,27 @@ jest.mock( "react-native-reanimated-carousel", ( ) => {
   };
 } );
 
+// The stop list, with the getIndex the shared mock of this library leaves out
+jest.mock( "react-native-draggable-flatlist", ( ) => {
+  const { View } = jest.requireActual( "react-native" );
+  return {
+    __esModule: true,
+    NestableDraggableFlatList: View,
+    NestableScrollContainer: View,
+    ScaleDecorator: ( { children }: { children: React.ReactNode } ) => children,
+    default: ( { data, renderItem }: {
+      data: { id: string }[];
+      renderItem: ( info: object ) => React.ReactNode;
+    } ) => data.map( ( item, index ) => (
+      <View key={item.id}>
+        {renderItem( {
+          item, getIndex: ( ) => index, drag: jest.fn( ), isActive: false,
+        } )}
+      </View>
+    ) ),
+  };
+} );
+
 const mockFetchRoute = fetchOSRMRoute as jest.MockedFunction<typeof fetchOSRMRoute>;
 
 const routeThrough = ( { centerLatitude, centerLongitude }: Hotspot ): RoutePoint[] => [
@@ -157,5 +178,49 @@ describe( "WildlifeHotspotsScreen", ( ) => {
     expect( mockRefetch ).toHaveBeenCalledTimes( 1 );
     expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 );
     expect( mockFetchRoute.mock.lastCall ).toEqual( mockFetchRoute.mock.calls[0] );
+  } );
+
+  describe( "hotspots added to the route", ( ) => {
+    const hotspotStop = ( id: string, latitude: number ) => ( {
+      id, text: "Hotspot", point: { latitude, longitude: -122.3 }, fromHotspot: true,
+    } );
+    const [start, end] = mockPlainRoute.map( ( point, i ) => ( {
+      id: `stop-${i}`, text: `Stop ${i}`, point,
+    } ) );
+
+    beforeEach( ( ) => {
+      mockFetchRoute.mockRejectedValue( new Error( "Network request failed" ) );
+    } );
+
+    it( "changes from a number to a letter on the map, card and stop list", async ( ) => {
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+      // One on the pin and one on the card
+      expect( screen.getAllByText( "2" ) ).toHaveLength( 2 );
+
+      fireEvent.press( screen.getAllByTestId( "HotspotListItem.addToRoute" )[1] );
+      // The carousel is only shown while a hotspot is selected
+      expect( screen.getAllByText( "A" ).length ).toBeGreaterThan( 0 );
+      expect( screen.queryByText( "2" ) ).toBeNull( );
+      fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+      expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
+    } );
+
+    it( "letters stops in route order and numbers the other hotspots from 1", async ( ) => {
+      useStore.getState( ).layout.setHotspotStops( [
+        // Not among the hotspots found
+        start, hotspotStop( "gone", 37.775 ), hotspotStop( "added", 37.78 ), end,
+      ] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+
+      expect( screen.getAllByText( "A" ) ).toHaveLength( 1 );
+      expect( screen.getAllByText( "B" ) ).toHaveLength( 2 );
+      expect( screen.getByLabelText( "Hotspot B, 11 observations" ) ).toBeVisible( );
+      expect( screen.getByLabelText( "Hotspot 1, 22 observations" ) ).toBeVisible( );
+      fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+      expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
+      expect( screen.getByDisplayValue( "Hotspot B" ) ).toBeVisible( );
+    } );
   } );
 } );
