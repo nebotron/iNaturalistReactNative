@@ -9,7 +9,8 @@
 #import <UIKit/UIKit.h>
 
 // MetricKit keeps only a limited number of custom signposts per day, so the
-// names are bounded: route names, "Background", and the few activities.
+// names are bounded: route names, Explore's views ("Explore.species"),
+// "Background", and the few activities.
 static const NSUInteger kMaxCategories = 80;
 
 static os_unfair_lock ppLock = OS_UNFAIR_LOCK_INIT;

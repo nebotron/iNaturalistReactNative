@@ -14,9 +14,13 @@ interface SuggestionTaxon {
   taxonPhotos?: { photo: SuggestionPhoto }[];
 }
 
-interface Suggestions<T extends { taxon: SuggestionTaxon }> {
-  results: T[];
-  common_ancestor?: T;
+interface HasTaxon {
+  taxon: SuggestionTaxon;
+}
+
+interface Suggestions<Result extends HasTaxon, Ancestor extends HasTaxon> {
+  results: Result[];
+  common_ancestor?: Ancestor;
 }
 
 const TAXON_KEYS = [
@@ -51,8 +55,8 @@ const compactTaxon = ( taxon: SuggestionTaxon ) => ( {
 // taxon comes with everything (a copy of itself in each photo, listed taxa,
 // etc.), and inaturalistjs repeats the photos under a second name. Together
 // they made a response 72 KB on average (cv_cache_sweep, Dec 30).
-const compactSuggestions = <T extends { taxon: SuggestionTaxon }>(
-  { results, common_ancestor: commonAncestor }: Suggestions<T>,
+const compactSuggestions = <Result extends HasTaxon, Ancestor extends HasTaxon>(
+  { results, common_ancestor: commonAncestor }: Suggestions<Result, Ancestor>,
 ) => ( {
     results: results.map( result => ( { ...result, taxon: compactTaxon( result.taxon ) } ) ),
     common_ancestor: commonAncestor && {

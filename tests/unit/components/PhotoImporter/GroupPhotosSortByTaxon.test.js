@@ -3,11 +3,11 @@ import GroupPhotosContainer from "components/PhotoImporter/GroupPhotosContainer"
 import { CustomFlashList } from "components/SharedComponents";
 import initI18next from "i18n/initI18next";
 import React from "react";
-import { predictOffline } from "sharedHooks/useSuggestions/useOfflineSuggestions";
+import { predictOffline } from "sharedHooks/useSuggestions/predictOffline";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
-jest.mock( "sharedHooks/useSuggestions/useOfflineSuggestions", ( ) => ( {
+jest.mock( "sharedHooks/useSuggestions/predictOffline", ( ) => ( {
   __esModule: true,
   predictOffline: jest.fn( ),
 } ) );

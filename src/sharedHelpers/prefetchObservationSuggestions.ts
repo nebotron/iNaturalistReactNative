@@ -8,6 +8,7 @@ import ObservationPhoto from "realmModels/ObservationPhoto";
 import type { RealmObservationPojo } from "realmModels/types";
 import User from "realmModels/User";
 import { usesLocationByDefault } from "sharedHelpers/captive";
+import compactSuggestions from "sharedHelpers/compactSuggestions";
 import {
   createRequestTimeoutSignal, handleRetryDelay, reactQueryRetry,
 } from "sharedHelpers/logging";
@@ -18,15 +19,15 @@ import {
   setCachedSuggestions,
 } from "sharedHelpers/suggestionsCache";
 import { onlineSuggestionsQueryKey } from "sharedHelpers/suggestionsQueryKey";
-import type { OfflineSuggestionsResponse } from "sharedHooks/useSuggestions/useOfflineSuggestions";
-import { predictOffline } from "sharedHooks/useSuggestions/useOfflineSuggestions";
 import type {
   OnlineSuggestionsApiResponse,
   OnlineSuggestionsQueryResponse,
-} from "sharedHooks/useSuggestions/useOnlineSuggestions";
+} from "sharedHooks/useSuggestions/onlineSuggestions";
 import {
   shimApiResponseForCommonAncestor,
-} from "sharedHooks/useSuggestions/useOnlineSuggestions";
+} from "sharedHooks/useSuggestions/onlineSuggestions";
+import type { OfflineSuggestionsResponse } from "sharedHooks/useSuggestions/predictOffline";
+import { predictOffline } from "sharedHooks/useSuggestions/predictOffline";
 
 // Mirror the Suggestions screen: the evidence location is only used when the
 // observation has one and isn't captive, and that choice is baked into both cache keys.
@@ -160,7 +161,9 @@ const prefetchOnlineSuggestions = async (
         clear( );
       }
 
-      const shimmed = shimApiResponseForCommonAncestor( suggestionsResponse );
+      const shimmed = compactSuggestions(
+        shimApiResponseForCommonAncestor( suggestionsResponse ),
+      );
       setCachedSuggestions( onlineKey, shimmed );
       return shimmed;
     },

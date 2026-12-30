@@ -7,7 +7,7 @@ import { log } from "sharedHelpers/logger";
 import prefetchObservationSuggestions, {
   prefetchOfflineSuggestions,
 } from "sharedHelpers/prefetchObservationSuggestions";
-import type { OfflineSuggestionsResponse } from "sharedHooks/useSuggestions/useOfflineSuggestions";
+import type { OfflineSuggestionsResponse } from "sharedHooks/useSuggestions/predictOffline";
 import useStore from "stores/useStore";
 
 const { useRealm } = RealmContext;

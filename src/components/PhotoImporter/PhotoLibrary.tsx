@@ -61,7 +61,7 @@ import {
   updatePhotoImportProgress,
 } from "sharedHelpers/photoImportMarker";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
-import { useInputImageTracking, useLayoutPrefs, useTranslation } from "sharedHooks";
+import { useLayoutPrefs, useTranslation } from "sharedHooks";
 import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
 import type { GroupedPhoto, GroupedPhotoResolution } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
@@ -183,7 +183,6 @@ const PhotoLibrary = ( ) => {
   const numOfObsPhotos: number = currentObservation?.observationPhotos?.length || 0;
   const exitObservationFlow = useExitObservationFlow( );
   const realm = useRealm( );
-  const { trackImagesLoaded } = useInputImageTracking( );
   const { t } = useTranslation( );
   const { isDefaultMode } = useLayoutPrefs( );
 
@@ -497,9 +496,6 @@ const PhotoLibrary = ( ) => {
       clearPhotoImportMarker( );
     }
 
-    if ( importedUris.length > 0 ) {
-      trackImagesLoaded( importedUris, "photoLibrary" );
-    }
     const ms = Date.now( ) - startedAt;
     if ( ms > 3000 ) {
       // What limits the copy: slow per photo with local files would gain from
@@ -542,7 +538,6 @@ const PhotoLibrary = ( ) => {
     realm,
     resolveGroupedPhotoPlaceholder,
     t,
-    trackImagesLoaded,
   ] );
 
   const handleGalleryDone = useCallback( async (
@@ -648,10 +643,6 @@ const PhotoLibrary = ( ) => {
             deviceUri: photo.originalDevicePhotoUri,
           } ) ),
         );
-        trackImagesLoaded(
-          selectedPhotos.map( ( { image } ) => image.uri ).filter( Boolean ) as string[],
-          "photoLibrary",
-        );
       }
 
       // Every copy failing leaves nothing to hand on, and returning to ObsEdit
@@ -725,7 +716,6 @@ const PhotoLibrary = ( ) => {
     setPhotoImporterState,
     skipGroupPhotos,
     t,
-    trackImagesLoaded,
     updateObservations,
   ] );
 

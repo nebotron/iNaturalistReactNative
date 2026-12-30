@@ -137,8 +137,11 @@ notes of what did and did not work at the end of this skill.
   as int8 per species (`scripts/onnx_weights.py`, called by `build_model.py`) took the
   weights from 210 to 135 MB with no detection change at 0.5 on 400 recordings or 327
   field clips; the geomodel went to int8 too (14 to 7.4 MB, no detection change).
-- Not shipped: int8 on the encoder as well (scores moved up to 0.18 on field clips, -3/+1
-  detections) and int4 heads (-9/+4). ORT folds the int8 weights back to fp16 at load
+- **Shipped** later: int4 heads with GPTQ rounding (131 to 101 MB; plain rounding was -9/+4),
+  then int8 on the encoder at the user's call (101 to 76 MB; field clips 194 to 192 right, 138
+  to 137 wrong; recordings unchanged at 476 right). Most of that change comes from the
+  encoder's first quarter, which could go back to fp16 for 6 MB. Finer int8 scales (per 16-64
+  weights) were no better, and 6 bits lost more. ORT folds the int8 weights back to fp16 at load
   (`session.disable_quant_qdq` in `AudioBirdId.m`), so CoreML and power use see the same
   graph; the cost is ~0.4 s more session load and ~100 MB more peak memory while loading.
   Cast/Mul nodes instead of DequantizeLinear needed no setting but peaked ~370 MB higher.

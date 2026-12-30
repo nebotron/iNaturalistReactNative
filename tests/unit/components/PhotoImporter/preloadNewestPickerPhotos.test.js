@@ -27,8 +27,12 @@ jest.mock( "sharedHelpers/removedGroupPhotoUris", ( ) => ( {
 } ) );
 
 const mockStaged = [];
+const mockScheduled = new Set( );
 jest.mock( "sharedHelpers/usbStaging", ( ) => ( {
   devicePhotoKey: uri => uri,
+  isStagedPhotoScheduledForDeletion: uri => ( uri.startsWith( "file:///usb/" )
+    ? mockScheduled.has( uri )
+    : null ),
   listStagedPhotoNodes: async ( ) => mockStaged,
 } ) );
 
@@ -61,6 +65,7 @@ describe( "preloadNewestPickerPhotos", ( ) => {
     mockUploaded.clear( );
     mockRemoved.length = 0;
     mockStaged.length = 0;
+    mockScheduled.clear( );
     iosReadGalleryPermission.mockResolvedValue( "granted" );
     CameraRoll.getPhotos.mockResolvedValue( {
       edges: [
@@ -93,6 +98,20 @@ describe( "preloadNewestPickerPhotos", ( ) => {
     await preloadNewestPickerPhotos( realm );
     expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) )
       .toEqual( ["ph://NEWEST", "file:///usb/A.JPG"] );
+  } );
+
+  it( "skips staged photos only if they're scheduled for deletion", async ( ) => {
+    ["IMPORTED", "SCHEDULED"].forEach( name => mockStaged.push( {
+      id: "",
+      timestamp: 400,
+      type: "image",
+      image: { uri: `file:///usb/${name}.JPG`, filename: `${name}.JPG` },
+    } ) );
+    mockUploaded.add( "file:///usb/IMPORTED.JPG" );
+    mockScheduled.add( "file:///usb/SCHEDULED.JPG" );
+    await preloadNewestPickerPhotos( realm );
+    expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) )
+      .toEqual( ["file:///usb/IMPORTED.JPG", "ph://NEWEST"] );
   } );
 
   it( "doesn't read the library without access, and never asks for it", async ( ) => {

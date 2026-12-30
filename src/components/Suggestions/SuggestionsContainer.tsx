@@ -29,11 +29,10 @@ import {
   useCurrentUser,
   useLastScreen,
   useLocationPermission,
-  useSuggestions,
 } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
-import useInputImageTracking from "sharedHooks/useInputImageTracking";
 import type { TopSuggestionType } from "sharedHooks/useSuggestions/types";
+import useProgressiveSuggestions from "sharedHooks/useSuggestions/useProgressiveSuggestions";
 import useTranslation from "sharedHooks/useTranslation";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import useStore from "stores/useStore";
@@ -223,7 +222,6 @@ const SuggestionsContainer = ( ) => {
   const replacePhotoInObservation = useStore( state => state.replacePhotoInObservation );
   const photoEditingEnabled = useFeatureFlag( FeatureFlag.PhotoEditingEnabled );
   const deletePhotoFromObservation = useStore( state => state.deletePhotoFromObservation );
-  const { trackImageDeleted } = useInputImageTracking( );
 
   const observationPhotos = useMemo(
     ( ) => currentObservation?.observationPhotos || [],
@@ -339,7 +337,7 @@ const SuggestionsContainer = ( ) => {
     suggestions,
     usingOfflineSuggestions,
     tryOfflineSuggestions,
-  } = useSuggestions( selectedPhotoUri, {
+  } = useProgressiveSuggestions( selectedPhotoUri, {
     shouldFetchOnlineSuggestions,
     onFetchError,
     onFetched,
@@ -714,7 +712,6 @@ const SuggestionsContainer = ( ) => {
       return;
     }
     deletePhotoFromObservation( uriToDelete );
-    trackImageDeleted( uriToDelete );
     afterMediaDeleted( );
   }, [
     afterMediaDeleted,
@@ -722,7 +719,6 @@ const SuggestionsContainer = ( ) => {
     deletePhotoFromObservation,
     realm,
     t,
-    trackImageDeleted,
   ] );
 
   // Adding an ID from ObsDetails doesn't save the observation, so there's

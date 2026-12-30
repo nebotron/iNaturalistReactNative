@@ -71,7 +71,7 @@ import {
   getRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import {
-  devicePhotoKey, listStagedPhotoNodes, startStagingClocks,
+  devicePhotoKey, isStagedPhotoScheduledForDeletion, listStagedPhotoNodes,
 } from "sharedHelpers/usbStaging";
 import { useGridLayout, useTranslation } from "sharedHooks";
 import useUsbImportProgress from "stores/usbImportProgress";
@@ -243,6 +243,10 @@ const PhotoGallery = ( {
   const [removedGroupPhotoUris, setRemovedGroupPhotoUris] = useState( readRemovedGroupPhotoUris );
   useFocusEffect( useCallback( ( ) => {
     setRemovedGroupPhotoUris( readRemovedGroupPhotoUris( ) );
+    // Checked again for ones scheduled for deletion meanwhile
+    setStagedPhotos( prev => ( prev.length > 0
+      ? [...prev]
+      : prev ) );
   }, [] ) );
 
   // Back from Group Photos, only what is still in the batch stays selected.
@@ -608,18 +612,21 @@ const PhotoGallery = ( {
   // Record the selected photos as already saved without importing them, so the
   // hide saved photos button hides them from now on. Useful for photos the user has
   // already uploaded some other way, or never wants offered for import again.
+  // Does nothing to photos off a USB drive, which stay selected: they're only
+  // hidden once scheduled for deletion, and this doesn't schedule them.
   const markSelectedAsSaved = useCallback( ( ) => {
-    const deviceUris = photos
-      .filter( node => selectedUris.has( getSelectionKey( node ) ) )
+    const isStaged = ( node: PhotoNode ) => (
+      isStagedPhotoScheduledForDeletion( node.image.uri ) !== null
+    );
+    const selected = photos.filter( node => selectedUris.has( getSelectionKey( node ) ) );
+    const deviceUris = selected
+      .filter( node => !isStaged( node ) )
       .map( getDeviceUriFromNode )
       .filter( ( uri ): uri is string => !!uri );
     recordUploadedDevicePhotoUris( realm, deviceUris );
-    // Copies off a USB drive go like removed ones do, but for any already
-    // imported: its observation may not have uploaded yet.
-    startStagingClocks( deviceUris.filter( uri => !importedUris.has( devicePhotoKey( uri ) ) ) );
     setImportedUris( prev => new Set( [...prev, ...deviceUris.map( devicePhotoKey )] ) );
-    setSelectedUris( new Set( ) );
-  }, [importedUris, photos, realm, selectedUris] );
+    setSelectedUris( new Set( selected.filter( isStaged ).map( getSelectionKey ) ) );
+  }, [photos, realm, selectedUris] );
 
   // Queue the selected photos for the imported album (see
   // removedGroupPhotoUris.ts) and hide them from the picker.
@@ -639,6 +646,10 @@ const PhotoGallery = ( {
     if ( !uri ) {
       return false;
     }
+    // A photo off a USB drive is only hidden once it's scheduled for deletion,
+    // so that none is kept in the app out of sight
+    const scheduled = isStagedPhotoScheduledForDeletion( uri );
+    if ( scheduled !== null ) return scheduled;
     const key = devicePhotoKey( uri );
     return importedUris.has( key ) || removedGroupPhotoUris.has( key );
   }, [importedUris, removedGroupPhotoUris] );

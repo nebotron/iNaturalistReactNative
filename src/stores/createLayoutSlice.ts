@@ -378,7 +378,8 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       },
     } ) ),
     // Wildlife Hotspots settings, edited from the gear button on its map
-    hotspotSettings: DEFAULT_HOTSPOT_SETTINGS,
+    // A copy, as loading the saved settings writes them into this object
+    hotspotSettings: { ...DEFAULT_HOTSPOT_SETTINGS },
     setHotspotSetting: ( key, value ) => set( state => ( {
       layout: {
         ...state.layout,

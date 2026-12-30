@@ -8,10 +8,7 @@ import Observation from "realmModels/Observation";
 import ObservationPhoto from "realmModels/ObservationPhoto";
 import { log } from "sharedHelpers/logger";
 import { trackUiWork } from "sharedHelpers/uiDelayTracker";
-import {
-  useInputImageTracking,
-  useLayoutPrefs,
-} from "sharedHooks";
+import { useLayoutPrefs } from "sharedHooks";
 import useStore from "stores/useStore";
 
 // Relative import so MOCK_MODE=e2e resolves fetchPlaceName.e2e-mock (Metro sourceExts).
@@ -39,7 +36,6 @@ const usePrepareStoreAndNavigate = ( ) => {
   const setCameraState = useStore( state => state.setCameraState );
   const setSentinelFileName = useStore( state => state.setSentinelFileName );
   const { screenAfterPhotoEvidence, isDefaultMode } = useLayoutPrefs( );
-  const { trackImageLoaded } = useInputImageTracking( );
 
   const { deviceStorageFull, showStorageFullAlert } = useDeviceStorageFull( );
 
@@ -116,7 +112,6 @@ const usePrepareStoreAndNavigate = ( ) => {
         position: 0,
         local: true,
       } );
-    uris.forEach( ( uri: string ) => trackImageLoaded( uri, "camera" ) );
     setObservations( [newObservation] );
     // Not awaited so navigation isn't blocked; .finally() keeps this after
     // the stages logged above.
@@ -134,7 +129,6 @@ const usePrepareStoreAndNavigate = ( ) => {
     setObservations,
     setSentinelFileName,
     handleSavingToPhotoLibrary,
-    trackImageLoaded,
   ] );
 
   const updateObsWithCameraPhotos = useCallback( async (
@@ -149,7 +143,6 @@ const usePrepareStoreAndNavigate = ( ) => {
         local: true,
       },
     );
-    evidenceToAdd.forEach( ( uri: string ) => trackImageLoaded( uri, "camera" ) );
     const updatedCurrentObservation = Observation
       .appendObsPhotos( obsPhotos, currentObservation );
 
@@ -177,7 +170,6 @@ const usePrepareStoreAndNavigate = ( ) => {
     updateObservations,
     setSentinelFileName,
     handleSavingToPhotoLibrary,
-    trackImageLoaded,
   ] );
 
   const prepareStoreAndNavigate = useCallback( async ( {

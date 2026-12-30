@@ -17,7 +17,6 @@ export { default as useInfiniteNotificationsScroll } from "./useInfiniteNotifica
 export { default as useInfiniteObservationsScroll } from "./useInfiniteObservationsScroll";
 export { default as useInfiniteScroll } from "./useInfiniteScroll";
 export { default as useInfiniteUserScroll } from "./useInfiniteUserScroll";
-export { default as useInputImageTracking } from "./useInputImageTracking";
 export { default as useInterval } from "./useInterval";
 export { default as useKeyboardInfo } from "./useKeyboardInfo";
 export { default as useLastScreen } from "./useLastScreen";
@@ -33,7 +32,6 @@ export { default as useScrollToOffset } from "./useScrollToOffset";
 export { default as useShare } from "./useShare";
 export { default as useStateResetOn } from "./useStateResetOn";
 export { default as useStoredLayout } from "./useStoredLayout";
-export { default as useSuggestions } from "./useSuggestions/useSuggestions";
 export { default as useTaxon } from "./useTaxon";
 export { default as useTaxonSearch } from "./useTaxonSearch";
 export { default as useTranslation } from "./useTranslation";

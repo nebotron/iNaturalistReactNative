@@ -1,6 +1,7 @@
 import { AppState } from "react-native";
 import type { PerformanceEntry } from "react-native-performance";
 import performance from "react-native-performance";
+import changedDisplaySettings from "sharedHelpers/changedDisplaySettings";
 import { log } from "sharedHelpers/logger";
 import { markSlowSpan } from "sharedHelpers/powerProfile";
 import { overriddenTunablesSummary } from "sharedHelpers/tunableParams";
@@ -100,6 +101,7 @@ class StartupPerformanceTracker {
         targetScreen: metaData.targetScreen,
         loggedIn: metaData.loggedIn,
         tunableOverrides: overriddenTunablesSummary( ),
+        displaySettings: changedDisplaySettings( ),
       } );
     } catch ( e ) {
       logger.error( "startup_tti collection failed", e );
