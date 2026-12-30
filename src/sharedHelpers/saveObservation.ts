@@ -1,5 +1,6 @@
 import type { ExifTags } from "@lodev09/react-native-exify";
 import * as Exify from "@lodev09/react-native-exify";
+import { deleteSavedClipOf } from "components/AudioId/audioIdHistory";
 import { Platform } from "react-native";
 import type Realm from "realm";
 import Observation from "realmModels/Observation";
@@ -119,6 +120,7 @@ const saveObservation = async (
     observation,
     realm,
   ) as RealmObservation | null | undefined;
+  if ( savedObservation ) deleteSavedClipOf( observation );
   const { uuid } = observation;
   const finished = finishSave( observation, cameraRollUris, realm, savedObservation );
   if ( uuid ) {

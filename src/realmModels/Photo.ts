@@ -19,6 +19,7 @@ import {
 } from "sharedHelpers/cropPhotoMetadata";
 import { copyFocusDistance } from "sharedHelpers/focusDistance";
 import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
+import { isStagedOriginal } from "sharedHelpers/importedOriginalPaths";
 import { log } from "sharedHelpers/logger";
 import { isWithinUploadSize, resizeNativelyForUpload } from "sharedHelpers/nativeUploadResize";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -356,6 +357,8 @@ class Photo extends Realm.Object {
   }
 
   static async deletePhotoFromDeviceStorage( path: string ) {
+    // The only copy of a photo off a USB drive, which has its own expiry
+    if ( isStagedOriginal( path ) ) return;
     const localPhoto = Photo.getLocalPhotoUri( path );
     // localPhoto is null for rotatedOriginalPhotos paths; fall back to the
     // original path so those files are also cleaned up

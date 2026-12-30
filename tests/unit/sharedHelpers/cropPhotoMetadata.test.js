@@ -1,6 +1,10 @@
+import { copyFile } from "@dr.pogodin/react-native-fs";
+import { photoLibraryPhotosPath, usbStagingPath } from "appConstants/paths";
 import {
+  cropOriginalPathFromUri,
   cropOriginalUriFromPath,
   normalizedCropToStorage,
+  preserveCropOriginalPath,
   savedNormalizedCrop,
 } from "sharedHelpers/cropPhotoMetadata";
 
@@ -46,6 +50,30 @@ describe( "cropPhotoMetadata", ( ) => {
       const uri = cropOriginalUriFromPath( "photoUploads/original.jpg" );
       expect( uri ).toMatch( /^file:\/\// );
       expect( uri ).toContain( "original.jpg" );
+    } );
+
+    it( "finds an imported original after an app update moved the container", ( ) => {
+      const stored = cropOriginalPathFromUri( "file:///old/Documents/usbStaging/1_IMG.JPG" );
+      expect( stored ).toBe( "usbStaging/1_IMG.JPG" );
+      expect( cropOriginalUriFromPath( stored ) ).toBe( `file://${usbStagingPath}/1_IMG.JPG` );
+    } );
+  } );
+
+  describe( "preserveCropOriginalPath", ( ) => {
+    beforeEach( ( ) => copyFile.mockClear( ) );
+
+    it( "uses an imported file where it is", async ( ) => {
+      expect( await preserveCropOriginalPath( `file://${usbStagingPath}/1_IMG.JPG` ) )
+        .toBe( "usbStaging/1_IMG.JPG" );
+      expect( await preserveCropOriginalPath( `file://${photoLibraryPhotosPath}/a.jpg` ) )
+        .toBe( "galleryPhotos/a.jpg" );
+      expect( copyFile ).not.toHaveBeenCalled( );
+    } );
+
+    it( "copies any other file, which may not last", async ( ) => {
+      expect( await preserveCropOriginalPath( "file:///caches/inatCropSources/a.jpg" ) )
+        .toMatch( /^photoUploads\/.*-crop-original\.jpg$/ );
+      expect( copyFile ).toHaveBeenCalledTimes( 1 );
     } );
   } );
 } );

@@ -1,5 +1,5 @@
 import {
-  copyFile, mkdir, unlink,
+  copyFile, exists, mkdir,
 } from "@dr.pogodin/react-native-fs";
 import type { PhotoIdentifier } from "@react-native-camera-roll/camera-roll";
 import { useNavigation, useRoute } from "@react-navigation/native";
@@ -51,6 +51,8 @@ import {
   summarizeTypes,
   totalMegabytes,
 } from "sharedHelpers/importedFileTypes";
+import { isStagedOriginal, newGalleryPhotoPath } from "sharedHelpers/importedOriginalPaths";
+import { holdImportedOriginals } from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import mapWithConcurrency from "sharedHelpers/mapWithConcurrency";
 import {
@@ -58,6 +60,7 @@ import {
   markPhotoImportStarted,
   updatePhotoImportProgress,
 } from "sharedHelpers/photoImportMarker";
+import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { useInputImageTracking, useLayoutPrefs, useTranslation } from "sharedHooks";
 import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
 import type { GroupedPhoto, GroupedPhotoResolution } from "stores/createObservationFlowSlice";
@@ -227,20 +230,11 @@ const PhotoLibrary = ( ) => {
       timing: CopyTiming,
     ) => void,
   ) => {
-    const path = photoLibraryPhotosPath;
-    await mkdir( path );
+    await mkdir( photoLibraryPhotosPath );
 
-    // Every node for a given asset resolves to the same destination path, so
-    // copying one twice in a batch has the two writes racing over the same
-    // file (each unlinking what the other just wrote) and both fail with
-    // "PHPhotosErrorDomain error -1", dropping the photo from the import.
     const uniqueNodes = [...new Map(
       nodes.map( node => [node.image.uri, node] ),
     ).values( )];
-
-    // Distinct assets can still collide on a destination, since two of them
-    // can carry the same filename (e.g. IMG_0001.JPG from two cameras).
-    const claimedFileNames = new Set<string>( );
 
     // Which kinds of file the copy could not produce. An import that loses
     // photos loses particular ones — an iCloud-offloaded HEIC behaves nothing
@@ -248,13 +242,22 @@ const PhotoLibrary = ( ) => {
     const failedExtensions: string[] = [];
 
     const copyNode = async ( node: PhotoNode ): Promise<CopiedPhoto & { attempts: number }> => {
-      let attempts = 1;
-      let fileName = node.image.filename ?? `${uuid.v4()}.jpg`;
-      if ( claimedFileNames.has( fileName ) ) {
-        fileName = `${uuid.v4()}-${fileName}`;
+      const sourceAsset = nodeToSourceAsset( node );
+      // A photo off a USB drive is already a file of the app's own, so the
+      // import uses it where it is
+      if ( isStagedOriginal( node.image.uri ) ) {
+        if ( !await exists( stripFilePrefix( node.image.uri ) ) ) {
+          throw new Error( "Staged photo is missing" );
+        }
+        return {
+          image: { ...sourceAsset, uri: node.image.uri },
+          sourceAsset,
+          attempts: 1,
+        };
       }
-      claimedFileNames.add( fileName );
-      const destPath = `${path}/${fileName}`;
+      let attempts = 1;
+      // Copies run one at a time, so an earlier one of the same name is seen
+      const destPath = await newGalleryPhotoPath( node.image.filename ?? `${uuid.v4()}.jpg` );
       if ( Platform.OS === "ios" && !node.image.uri.startsWith( "file://" ) ) {
         // Use PHAssetResourceManager.writeData (via ImageCropper.exportPHAsset)
         // to write the original file bytes verbatim — no decode/re-encode,
@@ -283,19 +286,12 @@ const PhotoLibrary = ( ) => {
           logger.info( `Exported a photo after ${attempts} attempt(s)` );
         }
       } else {
-        // Remove any file left by a previous import of the same asset, since
-        // copyFile fails if the destination already exists. iOS needs the same
-        // clearing, but exportPHAsset already does it before every attempt —
-        // doing it from here too was a bridge round trip and a filesystem hit
-        // per photo that bought nothing.
-        await unlink( destPath ).catch( ( ) => undefined );
         // On Android 10+, content:// URIs served by MediaStore strip GPS EXIF
         // from the byte stream. Using the actual file path (filepath) bypasses
         // the MediaStore provider and preserves all EXIF metadata.
         const sourceUri = node.image.filepath ?? node.image.uri;
         await copyFile( sourceUri, destPath );
       }
-      const sourceAsset = nodeToSourceAsset( node );
       return {
         image: {
           ...sourceAsset,
@@ -367,6 +363,7 @@ const PhotoLibrary = ( ) => {
     photoNodes: PhotoNode[],
     videoNodes: PhotoNode[],
   ) => {
+    const releaseOriginals = holdImportedOriginals( );
     const startedAt = Date.now( );
     const total = photoNodes.length + videoNodes.length;
     const fileTypes = summarizeTypes( [
@@ -493,6 +490,7 @@ const PhotoLibrary = ( ) => {
       logger.error( "Error importing photos from camera roll", error );
       unsettled.forEach( node => settle( node, null ) );
     } finally {
+      releaseOriginals( );
       clearTimeout( stallTimer );
       // The import reached an end, however badly, so it is not one of the ones
       // that vanish with the process.
@@ -551,6 +549,7 @@ const PhotoLibrary = ( ) => {
     nodes: PhotoNode[],
     onProgress?: ( completed: number, failed: number ) => void,
   ) => {
+    const releaseOriginals = holdImportedOriginals( );
     try {
       // Every node for a given asset resolves to the same destination path, so
       // copying one twice in a batch has the two writes racing over the same
@@ -701,6 +700,8 @@ const PhotoLibrary = ( ) => {
       );
       exitObservationFlow( );
       return { continuesInBackground: false };
+    } finally {
+      releaseOriginals( );
     }
   }, [
     addImportedPhotoDeviceUriMappings,

@@ -8,6 +8,9 @@ import {
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
+import {
+  areImportedOriginalsHeld, importedOriginalsInUse,
+} from "sharedHelpers/importedOriginals";
 import addPhotosToImportedAlbum, {
   removePhotosFromImportedAlbum,
 } from "sharedHelpers/importedPhotoAlbum";
@@ -281,11 +284,18 @@ const unfileFromAlbum = async ( realm: Realm, entries: OutboxEntry[] ) => {
   inLibrary.filter( entry => !retry.includes( entry.uri ) ).forEach( done );
 };
 
-// A faved staged photo stays until it's been saved to Photos.
-const keepStaged = ( stagedName: string ) => {
-  const uri = `usbStaging/${stagedName}`;
-  return !!readJson<PhotoRecord>( state, `photo/${uri}` )?.faved
-    && isUnsavedStagedPhoto( `/${uri}` );
+// A faved staged photo stays until it's been saved to Photos, and any staged
+// photo while an import or an observation not yet uploaded uses it: a photo
+// uploaded or removed before can be imported again with its clock running.
+const stagedKeeper = ( realm: Realm ) => {
+  // Read only once something is due, which is rare
+  let inUse: Set<string> | null = null;
+  return ( stagedName: string ) => {
+    const uri = `usbStaging/${stagedName}`;
+    inUse ??= importedOriginalsInUse( realm );
+    return inUse.has( uri ) || ( !!readJson<PhotoRecord>( state, `photo/${uri}` )?.faved
+      && isUnsavedStagedPhoto( `/${uri}` ) );
+  };
 };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -327,10 +337,12 @@ const flushOnce = async ( ) => {
   if ( !realm || realm.isClosed ) return;
   const entries = readOutbox( );
   // Expiry runs on the clock, not on a change, so it goes here too.
-  await expireStagedPhotos(
-    keepStaged,
-    ( stagedName, stagedAt ) => whyStagedIsKept( realm, stagedName, stagedAt ),
-  );
+  if ( !areImportedOriginalsHeld( ) ) {
+    await expireStagedPhotos(
+      stagedKeeper( realm ),
+      ( stagedName, stagedAt ) => whyStagedIsKept( realm, stagedName, stagedAt ),
+    );
+  }
   if ( entries.length === 0 ) return;
   await fileInAlbum( entries.filter( entry => entry.want === "file" ) );
   await unfileFromAlbum( realm, entries.filter( entry => entry.want === "unfile" ) );

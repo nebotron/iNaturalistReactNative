@@ -1,5 +1,8 @@
 import { copyFile, exists, mkdir } from "@dr.pogodin/react-native-fs";
 import { photoUploadPath } from "appConstants/paths";
+import {
+  currentOriginalPath, isImportedOriginal, relativeOriginalPath,
+} from "sharedHelpers/importedOriginalPaths";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import * as uuid from "uuid";
@@ -55,14 +58,11 @@ export function normalizedCropToStorage(
 
 const toLocalFilePath = ( uri: string ) => {
   const stripped = stripFilePrefix( uri );
-  if ( stripped.includes( "photoUploads/" ) ) {
-    return stripped.slice( stripped.indexOf( "photoUploads/" ) );
-  }
-  return stripped;
+  return relativeOriginalPath( stripped ) ?? stripped;
 };
 
 // The inverse of cropOriginalUriFromPath: turns the file:// uri of a preserved
-// crop original back into the relative "photoUploads/..." path we store, so it
+// crop original back into the relative path we store ("photoUploads/..."), so it
 // still resolves after an app update moves the container.
 export function cropOriginalPathFromUri( uri?: string | null ): string | null {
   if ( !uri ) {
@@ -71,18 +71,21 @@ export function cropOriginalPathFromUri( uri?: string | null ): string | null {
   return toLocalFilePath( uri );
 }
 
+// Where the untouched original of a photo about to be cropped is kept: the
+// imported file itself when that's what is being cropped, else a copy.
 export async function preserveCropOriginalPath(
   sourceUri: string,
   existingOriginalPath?: string | null,
 ): Promise<string> {
   if ( existingOriginalPath ) {
-    const existingAbsolutePath = existingOriginalPath.includes( "photoUploads/" )
-      ? `${photoUploadPath}/${existingOriginalPath.split( "photoUploads/" ).pop( )}`
-      : stripFilePrefix( existingOriginalPath );
+    const existingAbsolutePath = currentOriginalPath( existingOriginalPath )
+      ?? stripFilePrefix( existingOriginalPath );
     if ( await exists( existingAbsolutePath ) ) {
       return existingOriginalPath;
     }
   }
+
+  if ( isImportedOriginal( sourceUri ) ) return toLocalFilePath( sourceUri );
 
   await mkdir( photoUploadPath );
   const sourcePath = stripFilePrefix(
@@ -110,5 +113,6 @@ export function cropOriginalUriFromPath(
     return `file://${cropOriginalLocalFilePath}`;
   }
 
-  return `file://${photoUploadPath}/${cropOriginalLocalFilePath.split( "photoUploads/" ).pop( )}`;
+  return `file://${currentOriginalPath( cropOriginalLocalFilePath )
+    ?? `${photoUploadPath}/${cropOriginalLocalFilePath}`}`;
 }
