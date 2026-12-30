@@ -3775,9 +3775,6 @@ USB-imports--storage = USB imports
 USB-imports--storage-description = Originals copied off a USB drive, kept until faved or expired
 # Section header in settings for photo import from a USB drive
 USB-PHOTO-IMPORT = USB PHOTO IMPORT
-# Accessibility label for the button that replaces a crop log label with the
-# crop the AI detected
-Use-AI-crop = Use AI crop
 # Large intro text on the empty My Observations screen; tapping it opens the
 # camera
 Use-iNaturalist-to-identify-any-living-thing = Use iNaturalist to identify any living thing
