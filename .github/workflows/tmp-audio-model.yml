@@ -9,14 +9,20 @@ jobs:
     timeout-minutes: 20
     steps:
     - uses: actions/checkout@v6
-      with: { fetch-depth: 3 }
+      with: { fetch-depth: 4 }
+    - uses: actions/cache/restore@v4
+      with:
+        path: ~/Library/Caches/CocoaPods
+        key: cocoapods-downloads-${{ runner.os }}-${{ hashFiles( 'ios/Podfile.lock' ) }}
+        restore-keys: |
+          cocoapods-downloads-${{ runner.os }}-
     - run: |
         set -euo pipefail
-        curl -fsSL https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/3/a/a/onnxruntime-c/1.26.0/onnxruntime-c.podspec.json || true
-        mkdir w pod && curl -fsSL -o p.zip https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.26.0.zip
-        unzip -q p.zip -d pod; find pod -maxdepth 3; shasum -a 256 p.zip
+        mkdir w; find ~/Library/Caches/CocoaPods -maxdepth 5 -ipath "*onnx*" | head
+        src=$( find ~/Library/Caches/CocoaPods -type d -path "*onnxruntime-c/1.26.0*" -name onnxruntime.xcframework | head -1 )
+        [ -n "$src" ]; cp -R "$( dirname "$src" )" pod; find pod -maxdepth 3
         for f in $( find pod -type f -size +5M ); do echo "$f"; lipo -info "$f"; nm "$f" 2>/dev/null | c++filt | grep -E "DequantizeLinear" | grep -E "Int4|kMSDomain" | grep -v "U " | sort -u -k3 | head -6 || true; done
-        mkdir old; for f in audio_id.onnx audio_id.data0 audio_id.data1; do git show HEAD~2:ios/iNaturalistReactNative/$f > old/$f; done
+        mkdir old; for f in audio_id.onnx audio_id.data0 audio_id.data1; do git show HEAD~3:ios/iNaturalistReactNative/$f > old/$f; done
         ls -l old ios/iNaturalistReactNative/audio_id.*
         python3 - <<'P'
         import math,random,struct
