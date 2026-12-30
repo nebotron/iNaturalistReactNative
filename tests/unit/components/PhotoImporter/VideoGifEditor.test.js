@@ -6,6 +6,7 @@ import GroupPhotosContainer from "components/PhotoImporter/GroupPhotosContainer"
 import initI18next from "i18n/initI18next";
 import React from "react";
 import { Alert, NativeModules } from "react-native";
+import { getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
@@ -32,7 +33,30 @@ const openEditor = async ( ) => {
   renderComponent( <GroupPhotosContainer /> );
   fireEvent.press( screen.getByTestId( `GroupPhotos.editGif.${GIF_URI}` ) );
   await screen.findByTestId( "VideoGifEditor.start.time" );
+  // 10 points a second for the 30 s video, between two 16 point handles
+  fireEvent( screen.getByTestId( "VideoTrimmer" ), "layout", {
+    nativeEvent: { layout: { width: 332 } },
+  } );
+  // The gesture is re-registered, now enabled, in a microtask
+  await act( async ( ) => undefined );
 };
+
+const FRAME_MS = 32;
+const wait = ms => act( ( ) => new Promise( resolve => { setTimeout( resolve, ms ); } ) );
+
+const touch = async ( handlerName, x ) => {
+  await act( async ( ) => getByGestureTestId( "VideoTrimmer" ).handlers[handlerName]( { x } ) );
+  await wait( FRAME_MS );
+};
+
+const nudge = ( testID, actionName ) => fireEvent(
+  screen.getByTestId( testID ),
+  "accessibilityAction",
+  { nativeEvent: { actionName } },
+);
+
+const player = ( ) => screen.getByTestId( "VideoGifEditor.player" ).props;
+const filmstrip = ( ) => screen.getByTestId( "VideoTrimmer.filmstrip" ).props;
 
 describe( "VideoGifEditor", ( ) => {
   beforeAll( async ( ) => {
@@ -76,14 +100,14 @@ describe( "VideoGifEditor", ( ) => {
   it( "replaces the GIF with one of the chosen range and frame rate", async ( ) => {
     await openEditor( );
 
-    fireEvent.press( screen.getByTestId( "VideoGifEditor.start.later" ) );
-    fireEvent.press( screen.getByTestId( "VideoGifEditor.end.earlier" ) );
+    nudge( "VideoTrimmer.start", "increment" );
+    nudge( "VideoTrimmer.end", "decrement" );
     fireEvent.press( screen.getByTestId( "VideoGifEditor.fps.10" ) );
     fireEvent.press( screen.getByTestId( "VideoGifEditor.save" ) );
 
     await waitFor( ( ) => expect( gifInStore( ).image.uri ).not.toBe( GIF_URI ) );
-    const [uri, dest, options] = mockConvertVideoToGif.mock.calls
-      .find( call => !call[2].maxDimension );
+    expect( mockConvertVideoToGif ).toHaveBeenCalledTimes( 1 );
+    const [uri, dest, options] = mockConvertVideoToGif.mock.calls[0];
     expect( uri ).toBe( VIDEO_URI );
     expect( options.start ).toBeCloseTo( 0.1 );
     expect( options.duration ).toBeCloseTo( 9.8 );
@@ -101,38 +125,81 @@ describe( "VideoGifEditor", ( ) => {
     await waitFor( ( ) => expect( screen.queryByTestId( "VideoGifEditor.save" ) ).toBeNull( ) );
   } );
 
-  it( "previews the changed clip without changing the photo", async ( ) => {
+  it( "plays the changed clip without changing the photo", async ( ) => {
     await openEditor( );
-    expect( mockConvertVideoToGif ).not.toHaveBeenCalled( );
+    expect( player( ) ).toMatchObject( {
+      uri: VIDEO_URI, clipStart: 0, clipEnd: 10, frameRate: 2, playing: true,
+    } );
 
     fireEvent.press( screen.getByTestId( "VideoGifEditor.fps.5" ) );
 
-    await waitFor( ( ) => expect( mockConvertVideoToGif ).toHaveBeenCalledTimes( 1 ) );
-    expect( mockConvertVideoToGif.mock.calls[0][2] )
-      .toMatchObject( { fps: 5, maxDimension: 320 } );
-    await act( async ( ) => undefined );
+    expect( player( ) ).toMatchObject( { frameRate: 5, playing: true } );
     fireEvent.press( screen.getByTestId( "VideoGifEditor.cancel" ) );
+    expect( mockConvertVideoToGif ).not.toHaveBeenCalled( );
     expect( gifInStore( ) ).toBe( gifPhoto );
   } );
 
-  it( "makes one preview at a time, skipping to the latest clip", async ( ) => {
-    let finishFirst;
-    mockConvertVideoToGif.mockImplementationOnce( ( _uri, dest ) => new Promise( resolve => {
-      finishFirst = ( ) => resolve( `file://${dest}` );
-    } ) );
+  it( "shows the frame at a handle while it's dragged, then plays the clip", async ( ) => {
     await openEditor( );
-    const pressAndWait = async testID => {
-      fireEvent.press( screen.getByTestId( testID ) );
-      await act( ( ) => new Promise( resolve => { setTimeout( resolve, 350 ); } ) );
-    };
-    await pressAndWait( "VideoGifEditor.fps.5" );
-    await pressAndWait( "VideoGifEditor.fps.10" );
-    await pressAndWait( "VideoGifEditor.fps.15" );
-    expect( mockConvertVideoToGif ).toHaveBeenCalledTimes( 1 );
 
-    await act( async ( ) => finishFirst( ) );
+    // On the start handle, 6 points left of the clip's edge
+    await touch( "onStart", 10 );
+    expect( player( ) ).toMatchObject( { playing: false, seconds: 0 } );
+    await touch( "onUpdate", 40 );
+    expect( player( ) ).toMatchObject( { playing: false } );
+    expect( player( ).seconds ).toBeCloseTo( 3 );
+    expect( screen.getByTestId( "VideoGifEditor.start.time" ) ).toHaveTextContent( "0:03.0" );
+    expect( screen.getByTestId( "VideoGifEditor.duration" ) ).toHaveTextContent( "0:07.0" );
+    await touch( "onFinalize", 40 );
+    expect( player( ).playing ).toBe( true );
+    expect( player( ).clipStart ).toBeCloseTo( 3 );
 
-    expect( mockConvertVideoToGif.mock.calls.map( call => call[2].fps ) ).toEqual( [5, 15] );
+    await touch( "onStart", 116 );
+    await touch( "onUpdate", 96 );
+    expect( player( ).seconds ).toBeCloseTo( 8 );
+    expect( screen.getByTestId( "VideoGifEditor.end.time" ) ).toHaveTextContent( "0:08.0" );
+    await touch( "onFinalize", 96 );
+  } );
+
+  it( "scrubs within the clip, leaving it as it was", async ( ) => {
+    await openEditor( );
+
+    await touch( "onStart", 66 );
+    expect( player( ) ).toMatchObject( { playing: false, seconds: 5 } );
+    await touch( "onUpdate", 300 );
+    expect( player( ) ).toMatchObject( {
+      playing: false, seconds: 10, clipStart: 0, clipEnd: 10,
+    } );
+    await touch( "onFinalize", 300 );
+  } );
+
+  it( "zooms the strip in around a handle that's held still", async ( ) => {
+    await openEditor( );
+    expect( filmstrip( ) ).toMatchObject( { windowStart: 0, windowEnd: 30 } );
+
+    await touch( "onStart", 116 );
+    await wait( 550 );
+    const { windowStart, windowEnd } = filmstrip( );
+    expect( windowEnd - windowStart ).toBeCloseTo( 5 );
+    // 60 points a second now, from the same place under the finger
+    await touch( "onUpdate", 110 );
+    expect( player( ).seconds ).toBeCloseTo( 9.9 );
+
+    await touch( "onFinalize", 110 );
+    expect( filmstrip( ) ).toMatchObject( { windowStart: 0, windowEnd: 30 } );
+  } );
+
+  it( "pauses on the frame it has reached, and stays paused after a drag", async ( ) => {
+    await openEditor( );
+    act( ( ) => player( ).onClipTime( { nativeEvent: { seconds: 4 } } ) );
+    await wait( FRAME_MS );
+
+    fireEvent.press( screen.getByTestId( "VideoGifEditor.play" ) );
+    expect( player( ) ).toMatchObject( { playing: false, seconds: 4 } );
+
+    await touch( "onStart", 86 );
+    await touch( "onFinalize", 86 );
+    expect( player( ) ).toMatchObject( { playing: false, seconds: 7 } );
   } );
 
   it( "keeps the GIF and stays open when the new one can't be made", async ( ) => {

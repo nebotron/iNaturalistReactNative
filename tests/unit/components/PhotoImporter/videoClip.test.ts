@@ -2,6 +2,7 @@ import {
   formatClipTime,
   moveClipEnd,
   moveClipStart,
+  zoomedWindow,
 } from "components/PhotoImporter/helpers/videoClip";
 
 const clip = { start: 5, end: 10, fps: 5 };
@@ -29,6 +30,17 @@ describe( "videoClip", ( ) => {
     expect( moveClipEnd( clip, 99, 12 ).end ).toBe( 12 );
     expect( moveClipEnd( { start: 0, end: 0.4, fps: 2 }, 0, 0.4 ) )
       .toEqual( { start: 0, end: 0.4, fps: 2 } );
+  } );
+
+  it( "zooms in without moving the moment it's zoomed in on", ( ) => {
+    [0, 12, 60].forEach( seconds => {
+      const { start, end } = zoomedWindow( seconds, 60 )!;
+      expect( end - start ).toBeCloseTo( 5 );
+      expect( ( seconds - start ) / 5 ).toBeCloseTo( seconds / 60 );
+      expect( start ).toBeGreaterThanOrEqual( 0 );
+      expect( end ).toBeLessThanOrEqual( 60 );
+    } );
+    expect( zoomedWindow( 2, 6 ) ).toBeNull( );
   } );
 
   it( "formats times to a tenth of a second", ( ) => {

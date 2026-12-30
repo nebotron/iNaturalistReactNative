@@ -27,7 +27,7 @@ fi
 # These need UIKit, ActivityKit or React Native, so they are only compiled, not
 # run, with stand-ins for the few React Native macros they use
 if [[ -z "${1:-}" ]]; then
-  echo "== Background progress and location modules against the iOS SDK"
+  echo "== Background progress, location and video trimming modules against the iOS SDK"
   mkdir -p "$out/stubs/React"
   cat > "$out/stubs/React/RCTBridgeModule.h" <<'STUB'
 #import <Foundation/Foundation.h>
@@ -38,6 +38,18 @@ typedef void ( ^RCTPromiseRejectBlock )( NSString *code, NSString *message, NSEr
 #define RCT_EXPORT_MODULE( name ) + (NSString *)moduleName { return @""; }
 #define RCT_EXPORT_METHOD( method ) - (void)method
 STUB
+  cat > "$out/stubs/React/RCTComponent.h" <<'STUB'
+#import <Foundation/Foundation.h>
+typedef void ( ^RCTDirectEventBlock )( NSDictionary *body );
+STUB
+  cat > "$out/stubs/React/RCTViewManager.h" <<'STUB'
+#import <React/RCTBridgeModule.h>
+#import <UIKit/UIKit.h>
+@interface RCTViewManager : NSObject <RCTBridgeModule>
+- (UIView *)view;
+@end
+#define RCT_EXPORT_VIEW_PROPERTY( name, type ) + (NSArray *)propConfig_##name { return @[@#type]; }
+STUB
   if ! xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios15.1 \
     -swift-version 5 -module-name iNaturalistReactNative \
     -import-objc-header ../iNaturalistReactNative-Bridging-Header.h \
@@ -45,7 +57,7 @@ STUB
     "$src/ProgressActivity.swift" "$src/ProgressActivityAttributes.swift"; then
     status=1
   fi
-  for module in ContinuedTask LocationRelaunch; do
+  for module in ContinuedTask LocationRelaunch VideoTrimViews; do
     if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new \
       -Werror=incomplete-implementation -Werror=objc-method-access -fobjc-arc -fmodules \
       -target arm64-apple-ios15.1 -I "$out/stubs" "$src/$module.m"; then

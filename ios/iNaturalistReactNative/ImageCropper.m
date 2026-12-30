@@ -22,6 +22,7 @@
 #include "onnxruntime_c_api.h"
 #import "ExposurePreview.h"
 #import "GifClip.h"
+#import "VideoAsset.h"
 #import "CachedPhotoData.h"
 #import "FileWriteStats.h"
 #import "NetworkStats.h"
@@ -3310,44 +3311,6 @@ RCT_EXPORT_METHOD( writeSubjectDistance
 
 // ─── Video helpers ───────────────────────────────────────────────────────────
 
-// Resolves a ph:// or file:// video URI to an AVAsset asynchronously.
-static void resolveVideoAsset(
-  NSString *videoUri,
-  void (^completion)(AVAsset * _Nullable asset, NSError * _Nullable error)
-) {
-  if ( [videoUri hasPrefix:@"ph://"] ) {
-    NSString *localIdentifier = [videoUri substringFromIndex:5];
-    PHFetchResult<PHAsset *> *result =
-      [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier] options:nil];
-    PHAsset *phAsset = result.firstObject;
-    if ( !phAsset ) {
-      completion( nil, [NSError errorWithDomain:@"ImageCropper"
-                                          code:-1
-                                      userInfo:@{NSLocalizedDescriptionKey: @"PHAsset not found"}] );
-      return;
-    }
-    PHVideoRequestOptions *opts = [[PHVideoRequestOptions alloc] init];
-    opts.networkAccessAllowed = YES;
-    opts.version = PHVideoRequestOptionsVersionOriginal;
-    [[PHImageManager defaultManager]
-      requestAVAssetForVideo:phAsset
-      options:opts
-      resultHandler:^( AVAsset *avAsset, AVAudioMix *__unused mix, NSDictionary *__unused info ) {
-        if ( avAsset ) {
-          completion( avAsset, nil );
-        } else {
-          completion( nil, [NSError errorWithDomain:@"ImageCropper"
-                                              code:-1
-                                          userInfo:@{NSLocalizedDescriptionKey: @"Could not load video asset"}] );
-        }
-      }];
-  } else {
-    NSString *path = [videoUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
-    NSURL *url = [NSURL fileURLWithPath:path];
-    completion( [AVURLAsset URLAssetWithURL:url options:nil], nil );
-  }
-}
-
 RCT_EXPORT_METHOD( extractAudioFromVideo
                   : ( NSString * )videoUri destPath
                   : ( NSString * )destPath resolver
@@ -3359,7 +3322,7 @@ RCT_EXPORT_METHOD( extractAudioFromVideo
     createDirectoryAtPath:[outputPath stringByDeletingLastPathComponent]
     withIntermediateDirectories:YES attributes:nil error:nil];
 
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
     if ( !asset ) {
       reject( @"AUDIO_EXTRACT_FAILED", error.localizedDescription, error );
       return;
@@ -3390,7 +3353,7 @@ RCT_EXPORT_METHOD( videoDuration
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
     Float64 seconds = asset ? CMTimeGetSeconds( asset.duration ) : 0;
     if ( isfinite( seconds ) && seconds > 0 ) {
       resolve( @( seconds ) );
@@ -3416,7 +3379,7 @@ RCT_EXPORT_METHOD( convertVideoToGif
     createDirectoryAtPath:[outputPath stringByDeletingLastPathComponent]
     withIntermediateDirectories:YES attributes:nil error:nil];
 
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *resolveError ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *resolveError ) {
     if ( !asset ) {
       reject( @"GIF_FAILED", resolveError.localizedDescription, resolveError );
       return;

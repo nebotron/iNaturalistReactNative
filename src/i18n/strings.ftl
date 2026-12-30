@@ -1257,9 +1257,9 @@ Get-the-mouth-eyes-and-any-markings-on-the-head = Get the mouth, eyes, and any m
 Get-your-identification-verified-by-real-people = Get your identification verified by real people in the iNaturalist community
 # Badge on an animated GIF in the photo picker
 GIF-badge = ▶ GIF
-# Label for a slider that sets where in a video a GIF ends
+# Accessibility label for the handle that sets where in a video a GIF ends
 GIF-end = End
-# Label for a slider that sets where in a video a GIF starts
+# Accessibility label for the handle that sets where in a video a GIF starts
 GIF-start = Start
 # Settings text explaining camera and lens nicknames
 Give-your-cameras-and-lenses-nicknames = Give your cameras and lenses nicknames of your own. Nicknames are shown everywhere the app names a camera or lens.
@@ -1908,11 +1908,6 @@ Most-recent-photo = Most recent photo
 Most-Species = Most Species
 # Onboarding Impact screen: title of a story about a moth rediscovered in New Zealand
 Moth-presumed-extinct-for-decades-rediscovered-by-tourist = Moth presumed extinct for decades rediscovered by tourist
-# Accessibility labels for buttons that adjust which part of a video a GIF shows
-Move-GIF-end-earlier = Move end earlier
-Move-GIF-end-later = Move end later
-Move-GIF-start-earlier = Move start earlier
-Move-GIF-start-later = Move start later
 must-be-captive-cultivated = must be captive / cultivated
 # Bulleted item in the list of observation requirements on a project's details
 # screen; lowercase fragment; means observation must have coordinates
@@ -2378,6 +2373,8 @@ Overwrite-saved-filter = Overwrite saved filter
 PASSWORD = PASSWORD
 # Accessibility label for a button that pauses audio
 Pause--audio = Pause
+# Accessibility label for a button that pauses a GIF while it's being edited
+Pause-GIF = Pause GIF
 # Shown in the Dynamic Island and on the Lock Screen when an upload or import has
 # stopped because the app is no longer running
 Paused-open-the-app-to-continue = Paused. Open the app to continue.
@@ -2435,6 +2432,8 @@ Plants = Plants
 PLAY = PLAY
 # Accessibility label for a button that plays audio
 Play--audio = Play
+# Accessibility label for a button that plays a GIF while it's being edited
+Play-GIF = Play GIF
 Play-species-identification-game = Play species identification game
 Plays-the-clip = Plays the clip.
 Plays-the-sound = Plays the sound.
