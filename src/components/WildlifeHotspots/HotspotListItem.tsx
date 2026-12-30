@@ -12,6 +12,22 @@ import colors from "styles/tailwindColors";
 
 import type { Hotspot, HotspotSpecies } from "./hooks/useRouteHotspots";
 
+// The rows of text under a card's heading, which set its height
+export const hotspotCardRows = ( hotspot: Hotspot ) => hotspot.topSpecies.length
+  + ( hotspot.expectedSpecies === undefined
+    ? 0
+    : 1 )
+  + ( hotspot.publicLand
+    ? 3
+    : 0 );
+
+export const hotspotPinColor = ( hotspot: Hotspot | undefined, selected: boolean ) => {
+  if ( selected ) return colors.inatGreen;
+  return hotspot?.publicLand
+    ? colors.publicLandBrown
+    : colors.warningYellow;
+};
+
 interface Props {
   hotspot: Hotspot;
   // Null when not known, e.g. before the route to a moved hotspot loads
@@ -55,9 +71,7 @@ const HotspotListItem = ( {
           <View
             className="w-6 h-6 rounded-full items-center justify-center mr-2 border border-white"
             style={{
-              backgroundColor: selected
-                ? colors.inatGreen
-                : colors.warningYellow,
+              backgroundColor: hotspotPinColor( hotspot, selected ),
             }}
           >
             <Body4 className="text-white font-bold">{label}</Body4>
@@ -74,7 +88,9 @@ const HotspotListItem = ( {
               >
                 {t( "X-observations--lowercase", { count: hotspot.observationCount } )}
               </Body2>
-              {t( "comma-X-species", { count: hotspot.speciesCount } )}
+              {hotspot.publicLand
+                ? t( "comma-nearby" )
+                : t( "comma-X-species", { count: hotspot.speciesCount } )}
             </Body2>
           </View>
           {detourText && (
@@ -95,6 +111,26 @@ const HotspotListItem = ( {
             />
           )}
         </View>
+
+        {hotspot.expectedSpecies !== undefined && (
+          <Body3 className="mt-1 text-darkGray" numberOfLines={1}>
+            {t( "About-X-more-species-predicted", {
+              count: Math.round( hotspot.expectedSpecies ),
+            } )}
+          </Body3>
+        )}
+
+        {hotspot.publicLand && (
+          <View className="mt-1">
+            <Body3 className="font-bold" numberOfLines={1}>{hotspot.publicLand.name}</Body3>
+            <Body3 className="text-darkGray" numberOfLines={1}>
+              {hotspot.publicLand.manager ?? t( "Open-to-the-public" )}
+            </Body3>
+            <Body3 className="text-darkGray" numberOfLines={1}>
+              {t( "Little-recorded-Check-local-rules" )}
+            </Body3>
+          </View>
+        )}
 
         {hotspot.topSpecies.length > 0 && (
           <View className="mt-1">
