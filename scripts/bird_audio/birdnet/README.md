@@ -5,7 +5,7 @@ Conservation Bioacoustics, Cornell University; Chemnitz University of
 Technology; Museum für Naturkunde Berlin), "Powered by BirdNET", licensed
 CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), from the full
 fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
-Changes: the classifier heads are sliced to the 8,230 species that iNaturalist
+Changes: the classifier heads are sliced to the 8,393 outputs for species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
 per-species heads (~76M of the 105M weights) are stored as int8 with one scale
 per species, and the weights are split across `audio_id.data0-1` to stay under
@@ -56,16 +56,30 @@ CPU.
 ## Species iNaturalist names differently
 
 BirdNET and iNaturalist often use different scientific names, and matching on
-the name alone silently left out 148 species, among them the Pacific chorus
-frog (*Hyliola regilla* / *Pseudacris regilla*), most of the West Coast's frog
-recordings, and the Hairy Woodpecker. `build_model.py` therefore also matches
-iNaturalist's synonyms, then the same epithet with the same English name. A
-synonym of several iNaturalist species is left out. Its log lists every pair.
+the name alone silently left out over 300 of them, among them the Pacific
+chorus frog (*Hyliola regilla* / *Pseudacris regilla*), most of the West
+Coast's frog recordings, the Hairy Woodpecker and the Cordilleran Flycatcher.
+`build_model.py` matches, in order:
 
-iNaturalist also retires taxon IDs when it moves a species to another genus (30
-bundled ones by December 2026: the *Nannus* wrens, the *Schoeniclus* and other
-buntings). Audio ID then reports an inactive taxon, and the local rarity filter
-drops it as never observed, so rebuild now and then.
+1. the name itself;
+2. iNaturalist's synonyms of each species it has sounds of;
+3. the same epithet with the same English name (iNaturalist doesn't list
+   *Hyliola*);
+4. where iNaturalist says a retired name went.
+
+Where that makes several BirdNET names one iNaturalist species (iNaturalist
+lumped them), each keeps its output and the app reports the species when any of
+them is heard; those rows of `audioIdSpecies.json` end with BirdNET's name. The
+build prints every name it matched this way and every one it left out, with why:
+read its UNRESOLVED lines after a rebuild. In December 2026 they were 41,
+mostly hybrids, domestic forms, undescribed species and names split since.
+
+iNaturalist also retires taxon IDs after a build (30 by December 2026, such as
+the Pacific Wren's). The local rarity filter used to drop those species, as
+nobody observes the old ID. `withCurrentTaxa` in `audioIdLocalSpecies.ts` now
+looks up species the geomodel finds likely that have no observations nearby,
+and uses the taxon each has become. Rebuilding still fixes them everywhere,
+including offline.
 
 ## Species iNaturalist has split
 

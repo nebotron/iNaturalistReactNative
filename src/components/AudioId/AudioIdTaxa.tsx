@@ -18,14 +18,17 @@ const AudioIdTaxa = ( ) => {
   const [query, setQuery] = useState( "" );
   const filtered = useMemo( ( ) => {
     const q = query.trim( ).toLowerCase( );
-    // Most likely at the user's place and week first.
+    const listed = new Set<number>( );
+    // Most likely at the user's place and week first, and each taxon once,
+    // though the model can have several outputs for it.
     return ( setup?.species || [] )
       .map( ( sp, i ) => ( { sp, p: setup?.occurrence?.[i] ?? -1 } ) )
       .filter( ( { sp } ) => !q
         || sp.commonName.toLowerCase( ).includes( q )
         || sp.name.toLowerCase( ).includes( q ) )
       .sort( ( a, b ) => b.p - a.p || a.sp.commonName.localeCompare( b.sp.commonName ) )
-      .map( ( { sp } ) => sp );
+      .map( ( { sp } ) => sp )
+      .filter( sp => !listed.has( sp.taxonId ) && listed.add( sp.taxonId ) );
   }, [setup, query] );
 
   const renderItem = ( { item }: { item: AudioIdSpecies } ) => (

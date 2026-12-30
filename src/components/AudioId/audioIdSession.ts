@@ -13,7 +13,7 @@ import * as uuid from "uuid";
 import { create } from "zustand";
 
 import useAudioIdHistory, { clipPath, contextClipPath, NO_SPECIES } from "./audioIdHistory";
-import { localCounts, withoutLocallyRare } from "./audioIdLocalSpecies";
+import { localCounts, withCurrentTaxa, withoutLocallyRare } from "./audioIdLocalSpecies";
 import type { AudioIdSetup, AudioIdSpecies } from "./audioIdModel";
 import { prepareAudioId, speciesOutput } from "./audioIdModel";
 
@@ -198,7 +198,8 @@ const saveCallClip = (
     ? clip.id
     : history.addClip( sp, score ).id;
   if ( clip ) {
-    history.updateClip( id, { confidence: score } );
+    // `sp` too, as another of the taxon's outputs may have scored it
+    history.updateClip( id, { confidence: score, sp } );
   } else {
     // Where it was heard, falling back to where listening started.
     fetchCoarseUserLocation( ).catch( ( ) => null ).then( loc => {
@@ -400,7 +401,9 @@ const useAudioIdSession = create<AudioIdState>( )( ( set, get ) => ( {
     try {
       const counts = await localCounts( settled.location.latitude, settled.location.longitude );
       if ( !counts || !current( ) ) return;
-      const local = withoutLocallyRare( settled, counts );
+      const renamed = await withCurrentTaxa( settled, counts );
+      if ( !current( ) ) return;
+      const local = withoutLocallyRare( renamed, counts );
       if ( local === settled ) return;
       const localGeneration = await AudioBirdId.setOutputs( local.outputs );
       if ( !current( ) ) return;

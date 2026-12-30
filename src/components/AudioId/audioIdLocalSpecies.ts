@@ -1,4 +1,5 @@
 import { fetchSpeciesCounts } from "api/observations";
+import { fetchTaxaBasics } from "api/taxa";
 import type { ApiCount } from "api/types";
 import { MMKV } from "react-native-mmkv";
 import { log } from "sharedHelpers/logger";
@@ -86,6 +87,102 @@ export const localCounts = async (
   }
 };
 
+// iNaturalist retires a taxon's ID when it moves the species to another genus
+// or lumps it, and then nobody seems to observe the ID the app was built with:
+// it looks locally rare and would be dropped (Pacific Wren in Seattle). The
+// giveaway is a species the geomodel finds likely here with no observations at
+// all, so ask iNaturalist about those and use the taxon each has become. In
+// six cities 14 to 40-odd species qualified, retired ones near the top.
+const LIKELY_OCCURRENCE = 0.1;
+const MAX_LOOKUPS = 30; // the most /taxa/:ids takes
+interface Current { id: number; name: string }
+const currentTaxaStore = new MMKV( { id: "audio-id-current-taxa" } );
+
+const fetchCurrentTaxa = async ( ids: number[] ) => {
+  const fetchTaxa = async ( taxonIds: number[] ) => {
+    const taxa = await fetchTaxaBasics( taxonIds, {}, {
+      fields: {
+        id: true, name: true, is_active: true, current_synonymous_taxon_ids: true,
+      },
+    } );
+    if ( !Array.isArray( taxa ) ) throw new Error( "no taxa" );
+    return taxa as {
+      id: number; name: string; is_active?: boolean;
+      current_synonymous_taxon_ids?: number[] | null;
+    }[];
+  };
+  const became = new Map<number, number>( );
+  const taxa = await fetchTaxa( ids );
+  taxa.forEach( taxon => {
+    const synonyms = taxon.current_synonymous_taxon_ids || [];
+    // More than one is a split, which doesn't say which species this is
+    if ( taxon.is_active === false && synonyms.length === 1 ) {
+      became.set( taxon.id, synonyms[0] );
+    }
+  } );
+  const current = became.size > 0
+    ? await fetchTaxa( [...new Set( became.values( ) )] )
+    : [];
+  taxa.forEach( ( { id } ) => {
+    const now = current.find( taxon => taxon.id === became.get( id ) );
+    currentTaxaStore.set( String( id ), JSON.stringify( {
+      at: Date.now( ),
+      current: now
+        ? { id: now.id, name: now.name }
+        : null,
+    } ) );
+  } );
+};
+
+// The setup with retired taxa replaced by what they've become. Offline, those
+// not looked up before stay as they are.
+export const withCurrentTaxa = async (
+  setup: AudioIdSetup,
+  counts: LocalCounts,
+): Promise<AudioIdSetup> => {
+  const suspects = setup.species
+    .map( ( sp, i ) => ( { sp, p: setup.occurrence[i] } ) )
+    .filter( ( { sp, p } ) => p >= LIKELY_OCCURRENCE && !sp.split
+      && !GROUPS.some( g => counts[g]?.[sp.taxonId] != null ) )
+    .sort( ( a, b ) => b.p - a.p )
+    .slice( 0, MAX_LOOKUPS )
+    .map( ( { sp } ) => sp.taxonId );
+  const cached = ( taxonId: number ) => {
+    const value = currentTaxaStore.getString( String( taxonId ) );
+    return value
+      ? JSON.parse( value ) as { at: number; current: Current | null }
+      : null;
+  };
+  const stale = [...new Set( suspects )]
+    .filter( id => Date.now( ) - ( cached( id )?.at ?? 0 ) > MAX_AGE_MS );
+  if ( stale.length > 0 ) {
+    try {
+      await fetchCurrentTaxa( stale );
+    } catch ( e ) {
+      logger.info( `current taxa unavailable: ${( e as Error ).message}` );
+    }
+  }
+  const replacements = new Map<number, Current>( );
+  suspects.forEach( id => {
+    const current = cached( id )?.current;
+    if ( current ) replacements.set( id, current );
+  } );
+  if ( replacements.size === 0 ) return setup;
+  logger.info( `retired taxa replaced: ${[...replacements.entries( )]
+    .map( ( [id, now] ) => `${id} -> ${now.id} ${now.name}` ).join( ", " )}` );
+  return {
+    ...setup,
+    species: setup.species.map( sp => {
+      const now = replacements.get( sp.taxonId );
+      return now
+        ? {
+          ...sp, name: now.name, taxonId: now.id, modelName: sp.modelName || sp.name,
+        }
+        : sp;
+    } ),
+  };
+};
+
 const sum = ( counts: Record<string, number> ) => Object.values( counts )
   .reduce( ( a, b ) => a + b, 0 );
 
@@ -118,7 +215,7 @@ const isLocallyRare = ( taxonId: number, bird: boolean, counts: LocalCounts ) =>
 // through an iNaturalist split are kept: their taxon may be a genus, or a
 // daughter species counted differently from BirdNET's.
 export const withoutLocallyRare = ( setup: AudioIdSetup, counts: LocalCounts ): AudioIdSetup => {
-  const keep = setup.species.map( sp => !!sp.modelName
+  const keep = setup.species.map( sp => !!sp.split
     || !isLocallyRare( sp.taxonId, !!sp.bird, counts ) );
   const dropped = setup.species.filter( ( _sp, i ) => !keep[i] );
   if ( dropped.length === 0 ) return setup;

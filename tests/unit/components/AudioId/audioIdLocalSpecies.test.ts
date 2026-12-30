@@ -1,11 +1,19 @@
 import { fetchSpeciesCounts } from "api/observations";
-import { localCounts, withoutLocallyRare } from "components/AudioId/audioIdLocalSpecies";
+import { fetchTaxaBasics } from "api/taxa";
+import {
+  localCounts, withCurrentTaxa, withoutLocallyRare,
+} from "components/AudioId/audioIdLocalSpecies";
 import type { AudioIdSetup } from "components/AudioId/audioIdModel";
 
 jest.mock( "api/observations", ( ) => ( {
   fetchSpeciesCounts: jest.fn( ),
 } ) );
 
+jest.mock( "api/taxa", ( ) => ( {
+  fetchTaxaBasics: jest.fn( ),
+} ) );
+
+const mockFetchTaxa = fetchTaxaBasics as jest.Mock;
 const mockFetch = fetchSpeciesCounts as jest.Mock;
 
 const setupOf = ( species: AudioIdSetup["species"] ): AudioIdSetup => ( {
@@ -16,8 +24,8 @@ const setupOf = ( species: AudioIdSetup["species"] ): AudioIdSetup => ( {
   location: null,
 } );
 
-const bird = ( taxonId: number, modelName?: string ) => ( {
-  name: `bird ${taxonId}`, commonName: "", taxonId, bird: true, modelName,
+const bird = ( taxonId: number, modelName?: string, split = false ) => ( {
+  name: `bird ${taxonId}`, commonName: "", taxonId, bird: true, modelName, split,
 } );
 const mammal = ( taxonId: number ) => ( {
   name: `mammal ${taxonId}`, commonName: "", taxonId, bird: false,
@@ -52,8 +60,14 @@ describe( "withoutLocallyRare", ( ) => {
   } );
 
   it( "keeps species mapped through an iNaturalist split", ( ) => {
-    const local = withoutLocallyRare( setupOf( [bird( 2, "Split name" )] ), COUNTS );
+    const local = withoutLocallyRare( setupOf( [bird( 2, "Split name", true )] ), COUNTS );
     expect( local.species ).toHaveLength( 1 );
+  } );
+
+  it( "checks a species BirdNET has under several names like any other", ( ) => {
+    const setup = setupOf( [bird( 1, "Lumped name" ), bird( 2, "Rare lumped name" )] );
+    const local = withoutLocallyRare( setup, COUNTS );
+    expect( local.species.map( sp => sp.taxonId ) ).toEqual( [1] );
   } );
 
   it( "keeps a species missing from a full page unless even the last one is rare", ( ) => {
@@ -64,6 +78,53 @@ describe( "withoutLocallyRare", ( ) => {
     expect( withoutLocallyRare( setup, counts ) ).toBe( setup );
     full[1000] = 1;
     expect( withoutLocallyRare( setup, counts ).species ).toHaveLength( 0 );
+  } );
+} );
+
+describe( "withCurrentTaxa", ( ) => {
+  const taxa = [
+    {
+      id: 101, name: "Troglodytes pacificus", is_active: false, current_synonymous_taxon_ids: [1],
+    },
+    {
+      id: 102, name: "Split up", is_active: false, current_synonymous_taxon_ids: [1, 2],
+    },
+    {
+      id: 103, name: "Just not here", is_active: true, current_synonymous_taxon_ids: null,
+    },
+    { id: 1, name: "Nannus pacificus", is_active: true },
+  ];
+  beforeEach( ( ) => {
+    mockFetchTaxa.mockReset( );
+    mockFetchTaxa.mockImplementation( ( ids: number[] ) => Promise.resolve(
+      taxa.filter( taxon => ids.includes( taxon.id ) ),
+    ) );
+  } );
+
+  it( "leaves species alone when offline", async ( ) => {
+    mockFetchTaxa.mockResolvedValue( null );
+    const setup = setupOf( [bird( 101 )] );
+    expect( await withCurrentTaxa( setup, COUNTS ) ).toBe( setup );
+  } );
+
+  it( "keeps a likely species whose taxon was retired, under its current one", async ( ) => {
+    const setup = setupOf( [bird( 1 ), bird( 101 ), bird( 102 ), bird( 103 )] );
+    const current = await withCurrentTaxa( setup, COUNTS );
+    expect( mockFetchTaxa.mock.calls[0][0] ).toEqual( [101, 102, 103] );
+    expect( current.species[1] ).toMatchObject( {
+      taxonId: 1, name: "Nannus pacificus", modelName: "bird 101",
+    } );
+    expect( withoutLocallyRare( current, COUNTS ).outputs ).toEqual( [0, 10] );
+
+    mockFetchTaxa.mockClear( );
+    await withCurrentTaxa( setup, COUNTS );
+    expect( mockFetchTaxa ).not.toHaveBeenCalled( );
+  } );
+
+  it( "doesn't look up species unlikely here", async ( ) => {
+    const setup = { ...setupOf( [bird( 101 )] ), occurrence: [0.05] };
+    expect( await withCurrentTaxa( setup, COUNTS ) ).toBe( setup );
+    expect( mockFetchTaxa ).not.toHaveBeenCalled( );
   } );
 } );
 

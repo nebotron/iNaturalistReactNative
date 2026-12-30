@@ -9,7 +9,10 @@ import SPLITS from "./audioIdSplits.json";
 // Which species Audio ID reports. The bundled model (see
 // scripts/bird_audio/birdnet/build_model.py) has one output per species in
 // audioIdSpecies.json: [iNaturalist name, common name, iNaturalist taxon ID,
-// geomodel index or -1, 1 if a bird]. When the user's location is known,
+// geomodel index or -1, 1 if a bird], and BirdNET's name where that taxon also
+// has another output (iNaturalist lumps species BirdNET keeps apart, such as
+// the Cordilleran Flycatcher). A detection by any of a taxon's outputs is a
+// detection of the taxon. When the user's location is known,
 // species the BirdNET geomodel puts below a threshold at their place and week
 // are left out. Other taxa score lower than birds, so they get a much lower
 // threshold that only drops species from the wrong region. Their scores are
@@ -31,8 +34,11 @@ const NON_BIRD_GEO_THRESHOLD = getTunable( "audioIdNonBirdGeoThreshold" );
 
 export interface AudioIdSpecies {
   name: string; commonName: string; taxonId: number; bird?: boolean;
-  // BirdNET's name for the species, when the taxon was picked for a split one
+  // BirdNET's name for the species, when its output isn't found by `name`: the
+  // taxon was picked for a split one, or has several outputs
   modelName?: string;
+  // The taxon was picked for one iNaturalist has split
+  split?: boolean;
 }
 
 // [taxon ID, scientific name, English common name]
@@ -115,7 +121,7 @@ export interface AudioIdSetup {
   location: UserLocation | null; // the user's, when no place was given
 }
 
-const MODEL_SPECIES = SPECIES as [string, string, number, number, number][];
+const MODEL_SPECIES = SPECIES as [string, string, number, number, number, string?][];
 // Each species' output by the model's name for it, which no two share. Made
 // the first time one is looked up: the clip page looks its species up on every
 // render, and searching the list there took 10% of its JS time.
@@ -123,7 +129,9 @@ let outputsByName: Map<string, number> | null = null;
 
 // The model output that scores `sp`, or -1 if the model no longer has it.
 export const speciesOutput = ( sp: AudioIdSpecies ) => {
-  outputsByName ||= new Map( MODEL_SPECIES.map( ( [name], output ) => [name, output] ) );
+  outputsByName ||= new Map( MODEL_SPECIES.map(
+    ( [name, , , , , lumpedName], output ) => [lumpedName || name, output],
+  ) );
   const output = outputsByName.get( sp.modelName || sp.name ) ?? -1;
   if ( output < 0 || sp.modelName ) return output;
   return MODEL_SPECIES[output][2] === sp.taxonId
@@ -184,20 +192,31 @@ export const prepareAudioId = async (
   const outputs: number[] = [];
   const species: AudioIdSpecies[] = [];
   const occ: number[] = [];
-  ( SPECIES as [string, string, number, number, number][] ).forEach(
-    ( [name, commonName, taxonId, geoIndex, bird], output ) => {
+  MODEL_SPECIES.forEach(
+    ( [name, commonName, taxonId, geoIndex, bird, lumpedName], output ) => {
       if ( occurrence && geoIndex >= 0 && occurrence[geoIndex]
         < ( bird
           ? GEO_THRESHOLD
           : NON_BIRD_GEO_THRESHOLD ) ) return;
       outputs.push( output );
       const sp = {
-        name, commonName, taxonId, bird: !!bird,
+        name,
+        commonName,
+        taxonId,
+        bird: !!bird,
+        ...( lumpedName
+          ? { modelName: lumpedName }
+          : {} ),
       };
       const split = splitTaxon( name, location );
       species.push( split
         ? {
-          ...sp, name: split[1], commonName: split[2], taxonId: split[0], modelName: name,
+          ...sp,
+          name: split[1],
+          commonName: split[2],
+          taxonId: split[0],
+          modelName: lumpedName || name,
+          split: true,
         }
         : sp );
       occ.push( occurrence && geoIndex >= 0

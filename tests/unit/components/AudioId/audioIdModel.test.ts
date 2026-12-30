@@ -1,4 +1,4 @@
-import { speciesOutput, splitTaxon } from "components/AudioId/audioIdModel";
+import { prepareAudioId, speciesOutput, splitTaxon } from "components/AudioId/audioIdModel";
 import SPECIES from "components/AudioId/audioIdSpecies.json";
 
 const SEATTLE = { latitude: 47.6, longitude: -122.3 };
@@ -41,9 +41,11 @@ describe( "speciesOutput", ( ) => {
   } );
 
   it( "finds the output of every species the model knows", ( ) => {
-    const species = SPECIES as [string, string, number, number, number][];
-    const outputs = species.map( ( [name, commonName, taxonId] ) => (
-      speciesOutput( { name, commonName, taxonId } )
+    const species = SPECIES as [string, string, number, number, number, string?][];
+    const outputs = species.map( ( [name, commonName, taxonId, , , modelName] ) => (
+      speciesOutput( {
+        name, commonName, taxonId, modelName,
+      } )
     ) );
     expect( outputs ).toEqual( species.map( ( _, output ) => output ) );
   } );
@@ -65,8 +67,19 @@ describe( "audioIdSpecies", ( ) => {
     expect( speciesOutput( { name, commonName: "", taxonId } ) ).toBeGreaterThanOrEqual( 0 );
   } );
 
-  it( "has each taxon once", ( ) => {
-    const ids = SPECIES.map( s => s[2] );
-    expect( new Set( ids ).size ).toBe( ids.length );
+  it( "tells the outputs of a species BirdNET has under several names apart", async ( ) => {
+    const setup = await prepareAudioId( jest.fn( ), null );
+    const flycatchers = setup.species.filter( sp => sp.name === "Empidonax difficilis" );
+    expect( flycatchers.map( sp => sp.modelName ).sort( ) )
+      .toEqual( ["Empidonax occidentalis", undefined] );
+    expect( new Set( flycatchers.map( sp => sp.taxonId ) ).size ).toBe( 1 );
+    setup.species.forEach( ( sp, i ) => {
+      if ( sp.modelName ) expect( speciesOutput( sp ) ).toBe( setup.outputs[i] );
+    } );
+  } );
+
+  it( "names BirdNET's name for all but one output of a taxon", ( ) => {
+    const main = ( SPECIES as ( string | number )[][] ).filter( s => !s[5] ).map( s => s[2] );
+    expect( new Set( main ).size ).toBe( main.length );
   } );
 } );

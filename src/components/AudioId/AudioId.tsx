@@ -267,11 +267,18 @@ const AudioId = ( ) => {
       : null,
   ), [currentUser, seen, recent, setSeen] );
 
-  const outputOf = useMemo(
-    ( ) => new Map( species.map( ( sp, i ) => [sp.taxonId, i] ) ),
-    [species],
+  // By taxon ID; the model has several outputs for some taxa
+  const outputsOf = useMemo( ( ) => {
+    const outputs = new Map<number, number[]>( );
+    species.forEach( ( sp, i ) => {
+      outputs.set( sp.taxonId, [...( outputs.get( sp.taxonId ) || [] ), i] );
+    } );
+    return outputs;
+  }, [species] );
+  const scoreNow = ( taxonId: number ) => Math.max(
+    0,
+    ...( outputsOf.get( taxonId ) || [] ).map( i => current?.[i] || 0 ),
   );
-  const scoreNow = ( taxonId: number ) => current?.[outputOf.get( taxonId ) ?? -1] || 0;
   const hearingNow = ( taxonId: number ) => listening && isHeard( scoreNow( taxonId ) );
   const clips = useWhileBright( useAudioIdHistory, state => state.clips );
   const savedCount = useMemo(
