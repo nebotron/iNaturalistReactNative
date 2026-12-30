@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {
+  deleteAnimalCrop,
   getAnimalCrop,
   getAnimalCropLogAsArray,
   saveAnimalCrop,
@@ -29,6 +30,14 @@ import {
   removeCropLogEntry,
   visibleCrop,
 } from "sharedHelpers/cropLogReview";
+import {
+  deleteImportCrop,
+  getImportCrops,
+  isImportCropUri,
+  recoverImportCropImages,
+  relabelImportCrop,
+  subscribeImportCrops,
+} from "sharedHelpers/importCropSamples";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
@@ -71,10 +80,18 @@ const BUTTON_BACKGROUND = "rgba(0, 0, 0, 0.6)";
 
 type SortMode = "recent" | "leastLikely";
 
+const loadEntries = ( ): CropLogEntry[] => [...getAnimalCropLogAsArray( ), ...getImportCrops( )]
+  .sort( ( a, b ) => b.savedAt - a.savedAt );
+
+const handleDelete = ( url: string ) => {
+  if ( isImportCropUri( url ) ) deleteImportCrop( url );
+  removeCropLogEntry( url );
+};
+
 interface RowProps {
   entry: CropLogEntry;
   onDelete: ( url: string ) => void;
-  onEdit: ( url: string ) => void;
+  onEdit: ( entry: CropLogEntry ) => void;
   // Only while ranking, where it takes the label out of the list
   onKeep?: ( entry: CropLogEntry ) => void;
   onUseDetected: ( url: string, crop: NormalizedCrop ) => void;
@@ -172,7 +189,7 @@ const Row = ( {
           color="white"
           icon="crop"
           mode="contained"
-          onPress={( ) => onEdit( entry.url )}
+          onPress={( ) => onEdit( entry )}
           size={22}
         />
         <INatIconButton
@@ -232,20 +249,29 @@ const CropLogViewer = ( ) => {
   const isFocused = useIsFocused( );
   // The app never reads the remote log back (write-only sync), so the viewer
   // shows this device's local log — the same entries it synced up.
-  const [entries, setEntries] = useState<CropLogEntry[]>( ( ) => getAnimalCropLogAsArray( ) );
+  const [entries, setEntries] = useState<CropLogEntry[]>( loadEntries );
   const [sortMode, setSortMode] = useState<SortMode>( "recent" );
   const ranking = sortMode === "leastLikely";
   const {
     checked, confirm, onScroll, ranked, restart,
   } = useCropLogRanking( entries, ranking && isFocused );
 
-  useEffect( ( ) => subscribeAnimalCropLog(
-    ( ) => setEntries( getAnimalCropLogAsArray( ) ),
-  ), [] );
+  useEffect( ( ) => {
+    const reload = ( ) => setEntries( loadEntries( ) );
+    const unsubscribers = [subscribeAnimalCropLog( reload ), subscribeImportCrops( reload )];
+    void recoverImportCropImages( );
+    return ( ) => unsubscribers.forEach( unsubscribe => unsubscribe( ) );
+  }, [] );
 
   const relabel = useCallback( ( url: string, crop: NormalizedCrop, notForGrid?: boolean ) => {
     const label = visibleCrop( crop );
-    saveAnimalCrop( url, label, { notForGrid } );
+    if ( isImportCropUri( url ) ) {
+      relabelImportCrop( url, label );
+      // Only there for the editor
+      deleteAnimalCrop( url );
+    } else {
+      saveAnimalCrop( url, label, { notForGrid } );
+    }
     confirm( url, label );
   }, [confirm] );
 
@@ -253,7 +279,10 @@ const CropLogViewer = ( ) => {
     relabel( url, crop, getAnimalCrop( url )?.notForGrid )
   ), [relabel] );
 
-  const handleEdit = useCallback( ( url: string ) => {
+  const handleEdit = useCallback( ( entry: CropLogEntry ) => {
+    const { url } = entry;
+    // Where the editor looks for the label to open on
+    if ( isImportCropUri( url ) ) saveAnimalCrop( url, entry );
     const notForGrid = getAnimalCrop( url )?.notForGrid;
     navigation.navigate( "ImageCropEditor", {
       imageUri: url,
@@ -305,7 +334,7 @@ const CropLogViewer = ( ) => {
         renderItem={( { item } ) => (
           <Row
             entry={item}
-            onDelete={removeCropLogEntry}
+            onDelete={handleDelete}
             onEdit={handleEdit}
             onKeep={ranking
               ? handleKeep
