@@ -6,7 +6,8 @@
 # The JS bundle comes from a Linux runner (ios-js-bundle.yml). When nothing the
 # native code is made from has changed since an earlier build (`plan`, by
 # .github/scripts/ios_native_fingerprint.sh), that build's native archive is
-# reused and the Mac only puts in the new bundle, signs and uploads. One
+# reused and the Mac only puts in the new bundle, fonts and models, signs and
+# uploads. One
 # made with the iOS 27 SDK is preferred, and from April 2027 required.
 #
 # Fork-only: signs with Ben's own Apple team and the com.benhannel.inat.dev
@@ -72,11 +73,9 @@ on:
         type: boolean
         default: false
 
-# One run at a time per starting image, so builds on different images can
-# run side by side. Their timestamp build numbers keep uploads distinct.
-concurrency:
-  group: testflight-ios-${{ inputs.runner || 'xcode-27' }}
-  cancel-in-progress: false
+# No concurrency group: builds run side by side, since waiting for an earlier
+# one to finish cost up to an hour. Their timestamp build numbers keep uploads
+# distinct, and stop_if_outdated.sh stops one that a newer commit overtook.
 
 jobs:
   bundle:

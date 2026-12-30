@@ -19,7 +19,7 @@ it through to the upload.
    the new run (`gh run list --workflow testflight-ios.yml -L 1`, or
    `actions_list` / `list_workflow_runs`) and report its URL and head commit.
 
-3. **Wait.** When only JS changed, the run repacks an earlier native archive in
+3. **Wait.** When only JS, fonts or bundled models changed, the run repacks an earlier native archive in
    a few minutes. A full run is ~15 minutes with warm caches on Arm; an Intel
    (`macos-26-intel`) build is slower. Full builds start on `xcode-27`, the only image
    with the iOS 27 SDK that App Store Connect requires from April 2027; a build

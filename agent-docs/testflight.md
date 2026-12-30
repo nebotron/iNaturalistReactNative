@@ -20,7 +20,8 @@ up in TestFlight.
 2. `plan` hashes everything the native code is made from
    (`.github/scripts/ios_native_fingerprint.sh`; `--list` shows the files).
 3. If an earlier build's native archive has that hash, the `repack` job puts the
-   new bundle and build number into it, signs and uploads, compiling nothing.
+   new bundle, fonts, models and build number into it, signs and uploads,
+   compiling nothing.
    Otherwise the `testflight` job compiles an archive, unsigned and without
    JavaScript, finishes it the same way, and caches it (encrypted, since `.env`
    values are compiled in) for later builds.
@@ -28,11 +29,14 @@ up in TestFlight.
 A build from `main` cancels itself if a newer commit's build has already been
 uploaded (`.github/scripts/stop_if_outdated.sh`, checked when a Mac picks it up
 and again before uploading), since a slow build of older code would otherwise
-get the later build number.
+get the later build number. Builds don't wait for each other.
 
 A file the fingerprint doesn't know counts as native, so an unknown file costs a
 full build rather than shipping a stale binary. Add a path to its `js_only` list
-only if it can't affect anything but `main.jsbundle` and `assets/`.
+only if it can't affect anything but `main.jsbundle` and `assets/`. Fonts and the
+`.onnx`, `.data*` and `.bin` files in `ios/iNaturalistReactNative` count by name
+only (`--resources` lists them): the repack copies in the current ones, so only
+adding, renaming or removing one needs a full build.
 
 `-f native=true` compiles even when an archive could be reused. `-f upload=false`
 is a dry run, which exports the `.ipa` and checks its signature, entitlements and

@@ -34,8 +34,8 @@ env:
   UPLOAD: ${{ inputs.upload }}
 
 jobs:
-  # Only JavaScript changed: put this commit's bundle into the native archive an
-  # earlier build cached. Nothing is compiled, so this needs no node_modules,
+  # Only JavaScript, fonts or bundled models changed: put this commit's into the
+  # native archive an earlier build cached. Nothing is compiled, so this needs no node_modules,
   # Pods or Ruby, and the native unit tests already passed on this code.
   repack:
     if: inputs.reuse != ''
@@ -231,9 +231,26 @@ jobs:
           ios/vendor/InatLosslessJpeg/libjpeg-turbo
         key: deps-pods-${{ env.CACHE_OS }}-${{ env.XCODE_ID }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**', 'react-native.config.js', 'Gemfile.lock', 'ios/Podfile', 'ios/Podfile.lock', 'ios/vendor/InatLosslessJpeg/*', 'ios/vendor/InatLosslessJpeg/libjpeg-turbo/config/**', 'ios/iNaturalistReactNative.xcodeproj/project.pbxproj' ) }}
 
-    - name: Install Dependencies
+    # When only the Pods' inputs changed (often just project.pbxproj), this
+    # spares npm ci, about 7 minutes on Intel. Saved before pod install, which
+    # is free to write into node_modules.
+    - name: Restore node_modules alone
+      id: node_modules
       if: steps.deps.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: node_modules
+        key: node-modules-${{ env.CACHE_OS }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**' ) }}
+    - name: Install Dependencies
+      if: steps.deps.outputs.cache-hit != 'true' && steps.node_modules.outputs.cache-hit != 'true'
       run: npm ci
+    - name: Save node_modules alone
+      if: steps.deps.outputs.cache-hit != 'true' && steps.node_modules.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: node_modules
+        key: ${{ steps.node_modules.outputs.cache-primary-key }}
 
     - name: Note whether the Pods are installed
       run: echo "PODS_CACHED=${{ steps.deps.outputs.cache-hit }}" >> "$GITHUB_ENV"
@@ -364,15 +381,19 @@ jobs:
     # restore-keys fall back to the newest one built against the same
     # dependencies. It doesn't depend on the host's architecture, so Arm and
     # Intel share it: Intel's own would often be stale or evicted, leaving the
-    # archive to compile all ~2000 files (~80 minutes).
+    # archive to compile all ~2000 files (~80 minutes). Each Xcode has its own,
+    # since objects from another are never hits. The last restore-key finds
+    # caches saved before the key named the Xcode (Dec 30, 2026); they expire
+    # within days, and then it can go.
     - name: Restore the ccache
       uses: actions/cache@v4
       with:
         path: ~/.ccache
-        key: ccache-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-${{ github.run_id }}
+        key: ccache-${{ env.XCODE_ID }}-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-${{ github.run_id }}
         restore-keys: |
+          ccache-${{ env.XCODE_ID }}-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-
+          ccache-${{ env.XCODE_ID }}-
           ccache-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-
-          ccache-
 
     - name: Set up signing
       env:
