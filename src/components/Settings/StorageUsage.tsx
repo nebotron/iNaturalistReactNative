@@ -24,8 +24,6 @@ const CATEGORY_COLORS: Record<StorageCategory, string> = {
   videos: "#9467BD",
   usbImports: "#8C564B",
   audioId: "#17BECF",
-  database: "#FF7F0E",
-  appSettings: "#BCBD22",
   temporaryPhotos: "#E377C2",
   aiModels: "#D62728",
   cache: "#7F7F7F",

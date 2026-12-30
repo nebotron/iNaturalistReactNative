@@ -8,8 +8,6 @@ const storageCategoryText = ( t: TFunction ): Record<StorageCategory, [string, s
   videos: [t( "Videos--storage" ), t( "Videos--storage-description" )],
   usbImports: [t( "USB-imports--storage" ), t( "USB-imports--storage-description" )],
   audioId: [t( "Audio-ID-clips--storage" ), t( "Audio-ID-clips--storage-description" )],
-  database: [t( "Database--storage" ), t( "Database--storage-description" )],
-  appSettings: [t( "App-settings--storage" ), t( "App-settings--storage-description" )],
   temporaryPhotos: [
     t( "Temporary-photos--storage" ),
     t( "Temporary-photos--storage-description" ),

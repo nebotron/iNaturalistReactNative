@@ -13,6 +13,7 @@ interface CropLogEntry {
   y: number;
   w: number;
   h: number;
+  savedAt: number;
 }
 
 // Only remote photo URLs are worth syncing: local `file://`/`ph://` paths are
@@ -35,11 +36,10 @@ const animalCropLog = createUrlKeyedFirebaseLog<LoggedCrop>( {
 } );
 
 // Viewers show the local log, which contains everything this device labeled.
-export const getAnimalCropLogAsArray = ( ): CropLogEntry[] => Object
-  .entries( animalCropLog.load( ) )
-  .filter( ( [url] ) => url.startsWith( "http" ) )
-  .map( ( [url, crop] ) => ( {
-    url, x: crop.x, y: crop.y, w: crop.w, h: crop.h,
+export const getAnimalCropLogAsArray = ( ): CropLogEntry[] => animalCropLog.list( )
+  .filter( ( { url } ) => url.startsWith( "http" ) )
+  .map( ( { url, value: crop, savedAt } ) => ( {
+    url, x: crop.x, y: crop.y, w: crop.w, h: crop.h, savedAt,
   } ) )
   .reverse( );
 

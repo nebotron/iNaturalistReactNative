@@ -39,7 +39,6 @@ import React, {
 import { Dimensions, StyleSheet } from "react-native";
 import Photo from "realmModels/Photo";
 import Taxon from "realmModels/Taxon";
-import { log } from "sharedHelpers/logger";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueue";
 import { getTunable } from "sharedHelpers/tunableParams";
@@ -56,8 +55,6 @@ import {
 } from "sharedHooks/useIdentifyPhotoBrightness";
 import useIdentifyPhotoControls from "sharedHooks/useIdentifyPhotoControls";
 import colors from "styles/tailwindColors";
-
-const logger = log.extend( "IdentifyView" );
 
 // Fetch the next page once we're within this many observations of the end.
 const PAGINATION_THRESHOLD = 5;
@@ -392,19 +389,8 @@ const IdentifyView = ( {
   const isOwnObs = observation.user?.id != null && observation.user.id === currentUser?.id;
   const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !isSpeciesOrFiner( taxon );
 
-  const logAction = ( button: string ) => {
-    logger.infoWithExtra( "identify_action", {
-      observationId: observation.id,
-      observationUuid,
-      taxonId: taxon?.id,
-      isCVSuggestion: !!topSpeciesSuggestion,
-      button,
-    } );
-  };
-
   const handleAgree = ( ) => {
     if ( !observationUuid || !taxon?.id ) return;
-    logAction( "agree" );
     agreeMutate( {
       identification: { observation_id: observationUuid, taxon_id: taxon.id },
     } );
@@ -412,12 +398,10 @@ const IdentifyView = ( {
   };
   const handleReview = ( ) => {
     if ( !observationUuid ) return;
-    logAction( "reviewed" );
     reviewMutate( { uuid: observationUuid } );
     goToNext( );
   };
   const handleNext = ( ) => {
-    logAction( "next" );
     goToNext( );
   };
 

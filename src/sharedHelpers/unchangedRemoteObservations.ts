@@ -18,7 +18,20 @@ import { recordObservationRewrite } from "sharedHelpers/observationRewriteStats"
 
 interface RemoteObservation {
   uuid?: string;
+  observation_sounds?: unknown[] | null;
 }
+
+// Realm is written the same way from an empty observation_sounds as from none,
+// so the two count as the same payload. The field was in only one of the two
+// payloads in up to 59% of the rewrites compared on Dec 30. Whether it was empty
+// then isn't known (the public API leaves an empty one out), so if
+// realm_write_summary still lists observation_sounds, real sounds are missing
+// from some responses.
+const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation_sounds"> | T => {
+  if ( !( "observation_sounds" in obs ) || obs.observation_sounds?.length ) return obs;
+  const { observation_sounds: _none, ...rest } = obs;
+  return rest;
+};
 
 // Hash of the API payload each observation was last written from, by uuid, so
 // the payloads themselves needn't be kept.
@@ -48,7 +61,7 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
 ): [T[], ( ) => void] => {
   const changed: [T, number, RewriteReason][] = [];
   remoteObservations.forEach( obs => {
-    const payloadHash = hashString( JSON.stringify( obs ) );
+    const payloadHash = hashString( JSON.stringify( comparable( obs ) ) );
     const lastHash = obs.uuid
       ? lastWrittenHashes.getNumber( obs.uuid )
       : undefined;
@@ -73,7 +86,7 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
       hashCount = 1;
     }
     changed.forEach( ( [obs, payloadHash, reason] ) => {
-      recordObservationRewrite( reason, obs );
+      recordObservationRewrite( reason, comparable( obs ) );
       if ( !obs.uuid ) return;
       if ( lastWrittenHashes.getNumber( obs.uuid ) === undefined ) hashCount += 1;
       lastWrittenHashes.set( obs.uuid, payloadHash );
