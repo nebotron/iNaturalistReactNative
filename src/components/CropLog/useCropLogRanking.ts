@@ -1,7 +1,6 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
-import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import {
   confirmLabel,
   detectForCropLog,
@@ -35,31 +34,14 @@ const rank = ( entries: CropLogEntry[] ): string[] => entries
   .map( ( { url } ) => url );
 
 // Orders the log by how unlikely each label is, checking photos not checked
-// yet for as long as it's enabled. The order only takes in newly checked photos
-// while the list is at its top, so rows don't move under someone further down.
+// yet for as long as it's enabled.
 const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
   const [order, setOrder] = useState<string[]>( [] );
   const [checked, setChecked] = useState( 0 );
-  const atTop = useRef( true );
   const latestEntries = useRef( entries );
   useEffect( ( ) => { latestEntries.current = entries; }, [entries] );
 
-  const refreshAtTop = useCallback( ( ) => {
-    if ( atTop.current ) setOrder( rank( latestEntries.current ) );
-  }, [] );
-
-  const onScroll = useCallback( ( event: NativeSyntheticEvent<NativeScrollEvent> ) => {
-    const nowAtTop = event.nativeEvent.contentOffset.y <= 0;
-    if ( nowAtTop === atTop.current ) return;
-    atTop.current = nowAtTop;
-    refreshAtTop( );
-  }, [refreshAtTop] );
-
-  // For switching to this order, which starts from the top
-  const restart = useCallback( ( ) => {
-    atTop.current = true;
-    refreshAtTop( );
-  }, [refreshAtTop] );
+  const refresh = useCallback( ( ) => setOrder( rank( latestEntries.current ) ), [] );
 
   useEffect( ( ) => {
     if ( !enabled ) return ( ) => undefined;
@@ -77,7 +59,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
         done += 1;
         if ( !stopped && done === entries.length ) {
           setChecked( done );
-          refreshAtTop( );
+          refresh( );
         }
       }
     };
@@ -90,7 +72,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
         clearInterval( timer );
       } else if ( ticks % RANK_EVERY === 0 && done > rankedAt ) {
         rankedAt = done;
-        refreshAtTop( );
+        refresh( );
       }
       ticks += 1;
     }, PROGRESS_MS );
@@ -98,7 +80,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
       stopped = true;
       clearInterval( timer );
     };
-  }, [enabled, entries, refreshAtTop] );
+  }, [enabled, entries, refresh] );
 
   // Marks a label as right, which takes it out of the ranking
   const confirm = useCallback( ( url: string, label: NormalizedCrop ) => {
@@ -112,7 +94,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
   }, [entries, order] );
 
   return {
-    checked, confirm, onScroll, ranked, restart,
+    checked, confirm, ranked, refresh,
   };
 };
 

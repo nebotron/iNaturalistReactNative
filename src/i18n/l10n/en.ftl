@@ -188,6 +188,8 @@ ALL = ALL
 # Option in Explore filters meaning no restriction (e.g. all dates, all media
 # types, wild and captive)
 All = All
+# Shown in the crop log once every label has been kept, corrected or deleted
+All-crop-log-labels-reviewed = All labels reviewed
 # Radio button option in Settings advanced options: the add-observation button
 # shows all of the listed ways to observe
 All-observation-options--list = All observation options: iNaturalist AI Camera, Standard Camera, Uploading from Photo Library, and Sound Recorder
@@ -1652,8 +1654,6 @@ Keep-in-mind-that-project-curators = Keep in mind that project curators will sti
 Keep-it-sharp = Keep it sharp
 # Title of a camera tip about echinoderms
 Keep-it-underwater = Keep it underwater
-# Accessibility label for the button that marks a crop log label as correct
-Keep-label = Keep label
 # Settings option to keep imported photos on the USB drive or SD card
 Keep-on-drive = Keep on Drive
 # Display name for the iconic taxa category chromista

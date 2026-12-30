@@ -1,5 +1,9 @@
 import { MMKV } from "react-native-mmkv";
-import { flushFirebaseWrites, queueFirebaseWrite } from "sharedHelpers/firebaseBatch";
+import {
+  countPendingFirebaseWrites,
+  flushFirebaseWrites,
+  queueFirebaseWrite,
+} from "sharedHelpers/firebaseBatch";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
 // Firebase is the record; the device keeps an entry only long enough to show
@@ -12,10 +16,12 @@ interface LocalEntry<T> { v: T; t: number; synced?: boolean }
 // Normalise photo URLs to the "large" size so an entry saved against one size
 // (e.g. the large URL the crop tool stores) is found when looked up under
 // another (e.g. the original-size URL the explore page uses), and vice-versa.
-const normalizePhotoUrl = ( url: string ): string => url.replace(
+const PHOTO_SIZES = ["square", "small", "medium", "large", "original"];
+const photoUrlAtSize = ( url: string, size: string ): string => url.replace(
   /\/(square|small|medium|large|original)(\.(?:jpe?g|png|webp|gif))/i,
-  "/large$2",
+  `/${size}$2`,
 );
+const normalizePhotoUrl = ( url: string ): string => photoUrlAtSize( url, "large" );
 
 // Firebase keys can't contain . $ # [ ] / — encodeURIComponent escapes all of
 // those except the dot, which we handle explicitly.
@@ -41,6 +47,8 @@ export interface UrlKeyedFirebaseLog<T> {
   remove: ( photoUrl: string ) => void;
   get: ( url: string ) => T | null;
   subscribe: ( listener: ( ) => void ) => ( ) => void;
+  // Saves and removals Firebase hasn't confirmed yet
+  countUnsent: ( ) => number;
   // Retries entries Firebase never got, and drops synced ones past LOCAL_TTL_MS
   maintain: ( ) => Promise<void>;
 }
@@ -129,13 +137,14 @@ export const createUrlKeyedFirebaseLog = <T>(
   };
 
   const remove = ( photoUrl: string ) => {
-    const key = normalizeKeyOnSave
-      ? normalizePhotoUrl( photoUrl )
-      : photoUrl;
-    store.delete( key );
+    // Entries from before keys were normalized are under other sizes, and would
+    // stand in for the one removed
+    const keys = normalizeKeyOnSave
+      ? [...new Set( PHOTO_SIZES.map( size => photoUrlAtSize( photoUrl, size ) ) )]
+      : [photoUrl];
+    keys.forEach( key => store.delete( key ) );
     listeners.forEach( l => l( ) );
-    if ( !shouldSync( key ) ) return;
-    deleteFromFirebase( key );
+    keys.filter( shouldSync ).forEach( deleteFromFirebase );
   };
 
   const get = ( url: string ): T | null => (
@@ -160,7 +169,11 @@ export const createUrlKeyedFirebaseLog = <T>(
     return ( ) => listeners.delete( listener );
   };
 
+  const countUnsent = ( ) => entries( )
+    .filter( ( [key, entry] ) => shouldSync( key ) && !entry.synced ).length
+    + countPendingFirebaseWrites( firebasePath );
+
   return {
-    list, save, remove, get, subscribe, maintain,
+    list, save, remove, get, subscribe, countUnsent, maintain,
   };
 };
