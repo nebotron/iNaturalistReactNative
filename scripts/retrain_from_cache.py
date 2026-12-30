@@ -50,6 +50,9 @@ def main() -> None:
                         help="Early stopping patience (default: 20)")
     parser.add_argument("--json", default=str(REPO_ROOT / "crop_training.json"),
                         help="Path to crop_training.json")
+    parser.add_argument("--imports", default=None,
+                        help="Also train on these crops made while importing photos: "
+                             "import_crops_train.json, from pull_logs.py")
     parser.add_argument("--no-install", action="store_true",
                         help="Skip installing the exported ONNX over the deployed model")
     parser.add_argument("--heldout-urls", default=None,
@@ -90,8 +93,12 @@ def main() -> None:
 
     print(f"Loaded {len(entries)} entries from {json_path}")
 
+    import_entries = json.loads(Path(args.imports).read_text()) if args.imports else []
+    if any(e["held_out"] for e in import_entries):
+        sys.exit(f"{args.imports} has held-out crops in it; use import_crops_train.json.")
+
     resolved = []
-    for entry in entries:
+    for entry in entries + import_entries:
         if isinstance(entry, dict) and "x" in entry:
             c = entry
         elif isinstance(entry, dict) and "crop" in entry:
@@ -120,6 +127,10 @@ def main() -> None:
         sys.exit(f"Too few images ({len(resolved)}). Run evaluate_subject_detector.py first "
                  "to populate the cache at /tmp/inat_eval_cache.")
 
+    # Kept out of the split below, which is of the crop log alone
+    imports = [r for r in resolved if r[5].startswith("import:")]
+    resolved = [r for r in resolved if not r[5].startswith("import:")]
+
     random.seed(SEED)
     if args.heldout_tail:
         # Split before shuffling — the log's order is its chronology.
@@ -139,6 +150,10 @@ def main() -> None:
         split = int(len(resolved) * 0.85)
         train_entries = resolved[:split]
         val_entries = resolved[split:]
+    if imports:
+        train_entries = train_entries + imports
+        random.shuffle(train_entries)
+        print(f"Added {len(imports)} import crops to train on")
     if args.small_oversample:
         small = []
         for r in train_entries:

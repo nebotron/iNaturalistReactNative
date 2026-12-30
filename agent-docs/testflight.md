@@ -25,6 +25,11 @@ up in TestFlight.
    JavaScript, finishes it the same way, and caches it (encrypted, since `.env`
    values are compiled in) for later builds.
 
+A build from `main` cancels itself if a newer commit's build has already been
+uploaded (`.github/scripts/stop_if_outdated.sh`, checked when a Mac picks it up
+and again before uploading), since a slow build of older code would otherwise
+get the later build number.
+
 A file the fingerprint doesn't know counts as native, so an unknown file costs a
 full build rather than shipping a stale binary. Add a path to its `js_only` list
 only if it can't affect anything but `main.jsbundle` and `assets/`.

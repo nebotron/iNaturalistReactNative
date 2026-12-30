@@ -14,7 +14,7 @@ import {
   readPersistedPreloads,
   writePersistedPreload,
 } from "sharedHelpers/persistedPreloads";
-import type { PreparedSourceFile } from "sharedHelpers/prepareCropSource";
+import type { CropDetection, PreparedSourceFile } from "sharedHelpers/prepareCropSource";
 import prepareCropSource from "sharedHelpers/prepareCropSource";
 import removeAllFilesFromDirectory from "sharedHelpers/removeAllFilesFromDirectory";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
@@ -48,6 +48,7 @@ export interface PreloadResult {
   displayUri: string;
   size: { w: number; h: number };
   crop: NormalizedCrop;
+  detection?: CropDetection;
   timing: PreloadTiming;
 }
 
@@ -152,6 +153,7 @@ async function loadImageData(
     displayUri: prepared.displayUri,
     size: prepared.size,
     crop: prepared.crop,
+    detection: prepared.detection,
     timing: {
       requestedAt,
       queuedMs: startedAt - requestedAt,

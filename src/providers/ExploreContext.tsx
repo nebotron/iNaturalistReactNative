@@ -77,6 +77,7 @@ export enum DATE_OBSERVED {
   ALL = "ALL",
   EXACT_DATE = "EXACT_DATE",
   DATE_RANGE = "DATE_RANGE",
+  TIME_RANGE = "TIME_RANGE",
   MONTHS = "MONTHS",
 }
 
@@ -202,6 +203,8 @@ export interface ExploreFilters {
   // Date observed
   dateObserved: DATE_OBSERVED;
   observed_on?: string | null;
+  // Days (yyyy-MM-dd) for a date range, or device-local times (yyyy-MM-ddTHH:mm) for a
+  // time range
   d1?: string | null;
   d2?: string | null;
   months?: number[] | null;

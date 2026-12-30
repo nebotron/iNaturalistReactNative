@@ -88,6 +88,13 @@ type PickerKind = "taxon" | "user" | "project" | "location";
 
 const isoToday = ( ) => formatObsFieldDate( new Date( ) );
 
+// Between the days of a date range and the times of a time range, so switching between the
+// two keeps the dates
+const toDay = ( value: string ) => value.slice( 0, 10 );
+const toTime = ( value: string, timeOfDay: string ) => ( value.includes( "T" )
+  ? value
+  : `${value}T${timeOfDay}` );
+
 const AdvancedSearch = ( ) => {
   const navigation
     = useNavigation<ExploreStackScreenProps<"AdvancedSearch">["navigation"]>();
@@ -298,8 +305,14 @@ const AdvancedSearch = ( ) => {
     } else if ( newDateObserved === DATE_OBSERVED.DATE_RANGE ) {
       dispatch( {
         type: "SET_DATE_OBSERVED_RANGE",
-        d1: newD1 || today,
-        d2: newD2 || today,
+        d1: toDay( newD1 || today ),
+        d2: toDay( newD2 || today ),
+      } );
+    } else if ( newDateObserved === DATE_OBSERVED.TIME_RANGE ) {
+      dispatch( {
+        type: "SET_DATE_OBSERVED_TIME_RANGE",
+        d1: toTime( newD1 || today, "00:00" ),
+        d2: toTime( newD2 || today, "23:59" ),
       } );
     } else if ( newDateObserved === DATE_OBSERVED.MONTHS ) {
       dispatch( {
@@ -623,16 +636,17 @@ const AdvancedSearch = ( ) => {
                 newObservedOn,
               } )}
               rangeMode={DATE_OBSERVED.DATE_RANGE}
+              timeRangeMode={DATE_OBSERVED.TIME_RANGE}
               rangeStart={d1}
               rangeEnd={d2}
               rangeEndBeforeStart={observedEndBeforeStart}
               onChangeRangeStart={newD1 => updateDateObserved( {
-                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newDateObserved: dateObserved,
                 newD1,
                 newD2: d2,
               } )}
               onChangeRangeEnd={newD2 => updateDateObserved( {
-                newDateObserved: DATE_OBSERVED.DATE_RANGE,
+                newDateObserved: dateObserved,
                 newD1: d1,
                 newD2,
               } )}

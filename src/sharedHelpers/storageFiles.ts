@@ -29,8 +29,9 @@ export const storageFileKind = ( path: string ): StorageFileKind => {
   if ( IMAGE_EXTENSION.test( name ) ) return "image";
   if ( SOUND_EXTENSION.test( name ) ) return "sound";
   // The image cache names each image by a hash of its URL, with no extension.
-  // Its own bookkeeping is in dot files.
-  return isCachedRemoteImage( path ) && !name.startsWith( "." )
+  // Its own bookkeeping is in dot files, and an .alias file only names the image
+  // that also serves another URL (DataCache.storeAlias in our faster-image patch).
+  return isCachedRemoteImage( path ) && !name.startsWith( "." ) && !name.endsWith( ".alias" )
     ? "image"
     : "other";
 };

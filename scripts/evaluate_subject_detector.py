@@ -455,6 +455,11 @@ def resolve_image(key: str, photos_dir: Optional[Path], cache_dir: Path) -> Opti
                 return str(candidate)
         return None
 
+    # A crop made while importing; pull_logs.py fetches its photo
+    if key.startswith("import:"):
+        cached = cache_dir / f"import-{key[len('import:'):]}.jpg"
+        return str(cached) if cached.is_file() else None
+
     if key.startswith("/") and os.path.isfile(key):
         return key
 
