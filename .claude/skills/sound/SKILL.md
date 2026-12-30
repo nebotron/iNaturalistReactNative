@@ -238,3 +238,25 @@ notes of what did and did not work at the end of this skill.
   to one call): recall 0.717 -> 0.566, net -35 per 100; 10-30 s: recall -1.6 to -2 points,
   wrong -26%, net +6/+7 per 100. Single-call birds are the cost; if field `unconfirmed` counts
   or new labels show right ones lost, revisit.
+
+### Session 8: species lost to naming (shipped)
+
+- A Pacific chorus frog observation went undetected because the species wasn't in the app:
+  BirdNET calls it *Hyliola regilla*, iNaturalist *Pseudacris regilla*, and `build_model.py`
+  matched exact names. The full model scores that clip 0.85. When a species is never detected,
+  check `audioIdSpecies.json` for it before tuning anything.
+- `build_model.py` now follows iNaturalist's synonyms (`/v1/taxa/<ids>?all_names=true`), then
+  the same epithet plus English name (iNaturalist doesn't list *Hyliola*). 148 species gained
+  that way (Hairy Woodpecker, Evening Grosbeak, 60-odd frogs), 89 with their first
+  research-grade sounds: 7,994 -> 8,230 outputs, 2 MB more weights.
+- 30 bundled taxon IDs had been retired by genus moves (Pacific, Winter and Eurasian Wren, the
+  buntings), so the local rarity filter saw no observations of them and dropped them. Rebuilding
+  fixed those. It will happen again: rebuild when iNaturalist moves common species.
+- 490 research-grade recordings (created from June 2026, 7 regions; threshold and confirm rule,
+  geomodel, runs every 2.5 s, no local rarity filter): right 260 -> 348, wrong species 139 -> 145.
+  Western US frogs 2 -> 60 of 70, eastern Australian frogs 28 -> 47, others +0 to +4. On 523
+  labeled field clips the new species add one detection (Hairy Woodpecker 0.56, on a clip whose
+  Wild Turkey ID was wrong).
+- `build_splits.py` was not re-run for the new species. Saved clips of the 30 retired taxa keep
+  their old ID, so their trim score no longer updates.
+- iNaturalist and Hugging Face both rate-limit; the synonym lookup takes ~5 minutes.

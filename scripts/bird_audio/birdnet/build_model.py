@@ -2,14 +2,16 @@
 #  - BirdNET v3.0 (full, fp16, from a pinned revision of
 #    tphakala/BirdNET-v3.0-Models) with its per-class tensors sliced to the
 #    species iNaturalist has research-grade sound observations of, matched by
-#    scientific name. Weights go in ios/iNaturalistReactNative/audio_id.data<N>
+#    scientific name, or by a synonym where the two use
+#    different names (BirdNET's Hyliola regilla is iNaturalist's Pseudacris
+#    regilla). Weights go in ios/iNaturalistReactNative/audio_id.data<N>
 #    files under 95 MB each (GitHub's limit is 100 MB) next to audio_id.onnx;
 #    the Xcode project bundles audio_id.data0-1, so update it if the count changes.
 #    The per-species head weights (~76M of the model's 105M) are stored as
 #    int8 per class, which ORT turns back into fp16 at load (onnx_weights.py):
 #    no detection changed on 400 recordings or 327 labeled field clips.
 #    Its spectrogram Conv is replaced by an FFT (fft_frontend.py).
-#  - src/components/AudioId/audioIdSpecies.json: [scientific name, common name,
+#  - src/components/AudioId/audioIdSpecies.json: [iNaturalist's scientific name, common name,
 #    taxon ID, geomodel index or -1, 1 if a bird] per model output. The app's
 #    geomodel cutoff is 0.03 for birds; at that cutoff it dropped the true
 #    species for 17% of insect and 3% of frog recordings, so other taxa use
@@ -17,7 +19,7 @@
 #  - ios/iNaturalistReactNative/audio_geo.onnx: the BirdNET geomodel, its
 #    weights stored as int8 (no Audio ID detection changed on 400 recordings).
 # Usage (from this directory): python3 build_model.py <repo root>
-import json, os, sys, time, urllib.request
+import json, os, re, sys, time, urllib.request
 import numpy as np, onnx
 from onnx import numpy_helper
 from huggingface_hub import hf_hub_download
@@ -40,18 +42,69 @@ if not os.path.exists("inat_sound_species.json"):  # ~25 requests
                      iconic=x["taxon"].get("iconic_taxon_name")) for x in r]
         time.sleep(1.5)
     json.dump(out, open("inat_sound_species.json", "w"))
-inat = {s["name"]: s for s in json.load(open("inat_sound_species.json"))}
+sounds = json.load(open("inat_sound_species.json"))
+inat = {s["name"]: s for s in sounds}
 labels = [l.strip().split("_", 1) for l in open(hf_hub_download(HF, "full/birdnet-v3.0-preview3.1-labels-b1.txt", revision=REV))]
-geo = {l.split("\t")[1]: i for i, l in enumerate(open(hf_hub_download(GEO, f"{GEO_FILE}_Labels.txt")))}
+geo_labels = [l.split("\t") for l in open(hf_hub_download(GEO, f"{GEO_FILE}_Labels.txt"))]
+geo_name = {l[1]: i for i, l in enumerate(geo_labels)}; geo_id = {int(l[0]): i for i, l in enumerate(geo_labels) if l[0].isdigit()}
+
+# iNaturalist species whose name BirdNET doesn't have: look for their synonyms
+# in its labels.
+label_names = {name for name, _ in labels}
+if not os.path.exists("inat_synonyms.json"):  # ~155 requests
+    ids = [s["id"] for s in sounds if s["name"] not in label_names]; out = {}
+    for i in range(0, len(ids), 30):
+        url = f"https://api.inaturalist.org/v1/taxa/{','.join(map(str, ids[i:i + 30]))}?all_names=true"
+        for attempt in range(8):
+            try: r = json.loads(urllib.request.urlopen(url, timeout=120).read())["results"]; break
+            except Exception as e: print("retry", e); time.sleep(6 * (attempt + 1))
+        else: sys.exit(f"failed: {url}")
+        for t in r: out[t["id"]] = [n["name"] for n in t.get("names") or [] if n.get("locale") == "sci"]
+        time.sleep(1.5)
+    json.dump(out, open("inat_synonyms.json", "w"))
+synonyms = json.load(open("inat_synonyms.json")); found = {}
+for s in sounds:
+    if s["name"] in label_names: continue
+    for name in set(synonyms.get(str(s["id"]), [])) & label_names - set(inat): found.setdefault(name, []).append(s)
+# iNaturalist doesn't list every genus a species has been in (it lacks Hyliola
+# for Pseudacris regilla), so also match those left whose epithet, but for its
+# ending, and English name are both the same.
+def key(name, common): return re.sub("(us|um|is|a|e|i|m)$", "", name.split()[-1]), re.sub("[^a-z]", "", (common or "").lower())
+matched = {s["id"] for ms in found.values() for s in ms}
+left = {}
+for name, common in labels:
+    if name not in inat and name not in found and common != name: left.setdefault(key(name, common), []).append(name)
+for s in sounds:
+    if s["name"] in label_names or s["id"] in matched or not s["common"]: continue
+    for name in left.get(key(s["name"], s["common"]), []): found.setdefault(name, []).append(s)
+for name, matches in sorted(found.items()):
+    # A name that belongs to several iNaturalist species says too little
+    if len(matches) > 1: print("ambiguous, left out:", name, [s["name"] for s in matches]); continue
+    inat[name] = matches[0]; print("synonym:", name, "->", matches[0]["name"])
 geo_model = onnx.load(hf_hub_download(GEO, f"{GEO_FILE}_FP16.onnx"))
 store_int8(geo_model); onnx.save(geo_model, f"{ios}/audio_geo.onnx")
 
-idx, species = [], []
+# Species the last build had that iNaturalist has no such sounds of any more
+# (most after a taxon change) stay, if their taxon is still active.
+bundled = {s[2]: s for s in json.load(open(f"{repo}/src/components/AudioId/audioIdSpecies.json"))}
+have = {s["id"] for s in inat.values()}
+gone = [s for s in bundled.values() if s[2] not in have and s[0] in label_names and s[0] not in inat]
+for i in range(0, len(gone), 30):
+    url = "https://api.inaturalist.org/v1/taxa/" + ",".join(str(s[2]) for s in gone[i:i + 30])
+    for t in json.loads(urllib.request.urlopen(url, timeout=120).read())["results"]:
+        old = bundled[t["id"]]
+        if t["is_active"]: inat[old[0]] = dict(id=old[2], name=old[0], common=old[1], iconic=t["iconic_taxon_name"])
+        print("kept:" if t["is_active"] else "retired:", old[0])
+
+idx, species, used = [], [], set()
 for i, (name, common) in enumerate(labels):
     s = inat.get(name)
     if not s: continue
-    idx.append(i)
-    species.append([name, s["common"] or common, s["id"], geo.get(name, -1), int(s["iconic"] == "Aves")])
+    # Two BirdNET names for one iNaturalist species: keep the first
+    if s["id"] in used: print("duplicate, left out:", name, "->", s["name"]); continue
+    idx.append(i); used.add(s["id"])
+    g = next((g for g in (geo_id.get(s["id"]), geo_name.get(s["name"]), geo_name.get(name)) if g is not None), -1)
+    species.append([s["name"], s["common"] or common, s["id"], g, int(s["iconic"] == "Aves")])
 json.dump(species, open(f"{repo}/src/components/AudioId/audioIdSpecies.json", "w"), separators=(",", ":"))
 
 m = onnx.load(hf_hub_download(HF, "full/birdnet-v3.0-preview3.1-fp16-b1.onnx", revision=REV)); g = m.graph

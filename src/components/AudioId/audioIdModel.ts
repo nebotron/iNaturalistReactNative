@@ -8,7 +8,7 @@ import SPLITS from "./audioIdSplits.json";
 
 // Which species Audio ID reports. The bundled model (see
 // scripts/bird_audio/birdnet/build_model.py) has one output per species in
-// audioIdSpecies.json: [scientific name, common name, iNaturalist taxon ID,
+// audioIdSpecies.json: [iNaturalist name, common name, iNaturalist taxon ID,
 // geomodel index or -1, 1 if a bird]. When the user's location is known,
 // species the BirdNET geomodel puts below a threshold at their place and week
 // are left out. Other taxa score lower than birds, so they get a much lower

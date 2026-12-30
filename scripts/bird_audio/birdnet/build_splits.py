@@ -74,6 +74,7 @@ def fetch_points(taxon_id):
 species = json.load(open(f"{repo}/src/components/AudioId/audioIdSpecies.json"))
 by_id = {s[2]: s for s in species}
 birdnet = {line.split("_", 1)[0] for line in urllib.request.urlopen(LABELS).read().decode().splitlines()}
+birdnet |= {s[0] for s in species}  # and those it has under a synonym
 splits = cached("inat_splits.json", fetch_splits)
 
 daughters = {}  # taxon ID in audioIdSpecies.json -> daughter IDs BirdNET lacks

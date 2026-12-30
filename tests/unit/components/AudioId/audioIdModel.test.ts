@@ -1,4 +1,5 @@
 import { speciesOutput, splitTaxon } from "components/AudioId/audioIdModel";
+import SPECIES from "components/AudioId/audioIdSpecies.json";
 
 const SEATTLE = { latitude: 47.6, longitude: -122.3 };
 const BOSTON = { latitude: 42.36, longitude: -71.06 };
@@ -37,5 +38,21 @@ describe( "speciesOutput", ( ) => {
       taxonId: 1721810,
       modelName: "Cistothorus palustris",
     } ) ).toBe( original );
+  } );
+} );
+
+describe( "audioIdSpecies", ( ) => {
+  // BirdNET calls these Hyliola regilla, Dryobates villosus and Troglodytes pacificus
+  it.each( [
+    ["Pseudacris regilla", 24259],
+    ["Leuconotopicus villosus", 1651487],
+    ["Nannus pacificus", 1720021],
+  ] )( "has %s, which BirdNET lists under another name", ( name, taxonId ) => {
+    expect( speciesOutput( { name, commonName: "", taxonId } ) ).toBeGreaterThanOrEqual( 0 );
+  } );
+
+  it( "has each taxon once", ( ) => {
+    const ids = SPECIES.map( s => s[2] );
+    expect( new Set( ids ).size ).toBe( ids.length );
   } );
 } );

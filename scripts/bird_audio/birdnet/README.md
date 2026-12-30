@@ -5,7 +5,7 @@ Conservation Bioacoustics, Cornell University; Chemnitz University of
 Technology; Museum für Naturkunde Berlin), "Powered by BirdNET", licensed
 CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), from the full
 fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
-Changes: the classifier heads are sliced to the 7,994 species that iNaturalist
+Changes: the classifier heads are sliced to the 8,230 species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
 per-species heads (~76M of the 105M weights) are stored as int8 with one scale
 per species, and the weights are split across `audio_id.data0-1` to stay under
@@ -53,10 +53,24 @@ took the front end from 26 to 17 ms per run; ONNX Runtime's FFT is not fast
 would cut more. CoreML has no STFT, so with CoreML the front end stays on the
 CPU.
 
+## Species iNaturalist names differently
+
+BirdNET and iNaturalist often use different scientific names, and matching on
+the name alone silently left out 148 species, among them the Pacific chorus
+frog (*Hyliola regilla* / *Pseudacris regilla*), most of the West Coast's frog
+recordings, and the Hairy Woodpecker. `build_model.py` therefore also matches
+iNaturalist's synonyms, then the same epithet with the same English name. A
+synonym of several iNaturalist species is left out. Its log lists every pair.
+
+iNaturalist also retires taxon IDs when it moves a species to another genus (30
+bundled ones by December 2026: the *Nannus* wrens, the *Schoeniclus* and other
+buntings). Audio ID then reports an inactive taxon, and the local rarity filter
+drops it as never observed, so rebuild now and then.
+
 ## Species iNaturalist has split
 
 BirdNET's taxonomy predates some of iNaturalist's splits, and build_model.py
-matches the two by scientific name, so a split species maps to the daughter
+matches the two by name, so a split species maps to the daughter
 that kept its name: every Marsh Wren became an Eastern Marsh Wren, every
 Warbling Vireo an Eastern Warbling Vireo. `build_splits.py` lists each BirdNET
 species with a committed iNaturalist split whose daughter species BirdNET
