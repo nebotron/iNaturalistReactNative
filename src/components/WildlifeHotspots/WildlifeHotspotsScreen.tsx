@@ -123,6 +123,10 @@ function isAtPoint( hotspot: Hotspot, point: LatLng ): boolean {
     && hotspot.centerLongitude === point.longitude;
 }
 
+// A tap can be reported along with the end of a short drag. Marker taps this
+// soon after a drag are ignored, so they don't deselect the dragged hotspot.
+const TAP_AFTER_DRAG_MS = 500;
+
 let stopIdCounter = 0;
 function makeStopId(): string {
   stopIdCounter += 1;
@@ -423,13 +427,22 @@ const WildlifeHotspotsScreen = ( {
 
   const routeReady = confirmedStopPoints.length === stops.length && stops.length >= 2;
   const {
-    hotspots, routeCoords, routeDurationSec, loading, error, refetch,
+    hotspots: foundHotspots, routeCoords, routeDurationSec, loading, error, refetch,
   } = useRouteHotspots(
     routeReady
       ? confirmedStopPoints
       : null,
     filterParams,
   );
+  // Hotspots the user has dragged are where they were dropped
+  const movedHotspots = useStore( state => state.layout.movedHotspots );
+  const moveHotspot = useStore( state => state.layout.moveHotspot );
+  const hotspots = useMemo( () => foundHotspots.map( hotspot => {
+    const moved = movedHotspots[hotspot.id];
+    return moved
+      ? { ...hotspot, centerLatitude: moved.latitude, centerLongitude: moved.longitude }
+      : hotspot;
+  } ), [foundHotspots, movedHotspots] );
 
   useEffect( () => {
     const initializeLocation = async () => {
@@ -644,15 +657,12 @@ const WildlifeHotspotsScreen = ( {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, filterParams] );
 
-  const handleHotspotPress = useCallback( async ( hotspot: Hotspot ) => {
-    const isDeselecting = selectedHotspotId === hotspot.id;
-    setSelectedHotspotId( isDeselecting
-      ? null
-      : hotspot.id );
+  const selectHotspot = useCallback( async ( hotspot: Hotspot ) => {
+    setSelectedHotspotId( hotspot.id );
     // The last hotspot's route goes right away, so it isn't left on the map if
     // this one's can't be fetched (e.g. offline)
     clearHotspotRoute();
-    if ( isDeselecting || confirmedStopPoints.length < 2 ) return;
+    if ( confirmedStopPoints.length < 2 ) return;
     const requestId = hotspotRouteRequestRef.current;
     setHotspotRouteLoading( true );
     try {
@@ -673,18 +683,27 @@ const WildlifeHotspotsScreen = ( {
       if ( requestId === hotspotRouteRequestRef.current ) setHotspotRouteLoading( false );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedHotspotId, stops] );
+  }, [stops] );
+
+  const handleHotspotPress = useCallback( ( hotspot: Hotspot ) => {
+    if ( selectedHotspotId === hotspot.id ) {
+      setSelectedHotspotId( null );
+      clearHotspotRoute();
+    } else {
+      selectHotspot( hotspot );
+    }
+  }, [selectedHotspotId, selectHotspot, clearHotspotRoute] );
 
   // Each newly loaded set of hotspots opens with the hotspot selected before,
-  // if it's still among them, or else hotspot 1. Keyed on the array itself,
-  // so deselecting doesn't immediately reselect it.
+  // if it's still among them, or else hotspot 1. Keyed on the array the search
+  // returned, so deselecting or moving one doesn't reselect.
   const handleHotspotPressRef = useRef( handleHotspotPress );
   handleHotspotPressRef.current = handleHotspotPress;
   const autoSelectedHotspotsRef = useRef<Hotspot[] | null>( null );
   useEffect( () => {
     if ( loading || hotspots.length === 0 ) return;
-    if ( autoSelectedHotspotsRef.current === hotspots ) return;
-    autoSelectedHotspotsRef.current = hotspots;
+    if ( autoSelectedHotspotsRef.current === foundHotspots ) return;
+    autoSelectedHotspotsRef.current = foundHotspots;
     const savedId = selectionRestoredRef.current
       ? selectedHotspotId
       : useStore.getState( ).layout.hotspotSelectedId;
@@ -694,7 +713,7 @@ const WildlifeHotspotsScreen = ( {
     if ( selectedHotspotId === target.id ) return;
     handleHotspotPressRef.current( target );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, hotspots] );
+  }, [loading, foundHotspots] );
 
   const handleAddHotspotToRoute = useCallback( ( hotspot: Hotspot ) => {
     if ( confirmedStopPoints.length < 2 ) return;
@@ -732,21 +751,49 @@ const WildlifeHotspotsScreen = ( {
     }
   }, [hotspots, selectedHotspotId, handleHotspotPress] );
 
+  const scrollToHotspotCard = useCallback( ( index: number ) => {
+    // With nothing selected the carousel isn't mounted; it opens at the
+    // selected index instead
+    // scrollTo is a no-op, with no snap callback, when the carousel is
+    // already at that index, so only expect a snap when it will move.
+    // Otherwise the stale index would swallow a later swipe to it.
+    if ( carouselRef.current && carouselRef.current.getCurrentIndex( ) !== index ) {
+      programmaticScrollIndexRef.current = index;
+      carouselRef.current.scrollTo( { index, animated: true } );
+    }
+  }, [] );
+
   // Tapping a hotspot marker slides the card carousel to that hotspot's pane.
   const handleHotspotMarkerPress = useCallback( ( hotspot: Hotspot, index: number ) => {
-    if ( selectedHotspotId !== hotspot.id ) {
-      // With nothing selected the carousel isn't mounted; it opens at the
-      // selected index instead
-      // scrollTo is a no-op, with no snap callback, when the carousel is
-      // already at that index, so only expect a snap when it will move.
-      // Otherwise the stale index would swallow a later swipe to it.
-      if ( carouselRef.current && carouselRef.current.getCurrentIndex( ) !== index ) {
-        programmaticScrollIndexRef.current = index;
-        carouselRef.current.scrollTo( { index, animated: true } );
-      }
-    }
+    if ( selectedHotspotId !== hotspot.id ) scrollToHotspotCard( index );
     handleHotspotPress( hotspot );
-  }, [selectedHotspotId, handleHotspotPress] );
+  }, [selectedHotspotId, scrollToHotspotCard, handleHotspotPress] );
+
+  const lastDragEndRef = useRef( 0 );
+  // Dropping a hotspot routes through where it was dropped. Its observations
+  // stay where they are.
+  const handleHotspotDragEnd = useCallback( (
+    hotspot: Hotspot,
+    index: number,
+    { latitude, longitude }: LatLng,
+  ) => {
+    lastDragEndRef.current = Date.now( );
+    const point = { latitude, longitude };
+    if ( !isAtPoint( hotspot, point ) ) {
+      moveHotspot( hotspot.id, point );
+      if ( isHotspotOnRoute( hotspot ) ) {
+        // The new route is searched like any other change of stops
+        setStops( prev => prev.map( s => ( s.fromHotspot && s.point && isAtPoint( hotspot, s.point )
+          ? { ...s, point }
+          : s ) ) );
+        return;
+      }
+    } else if ( selectedHotspotId === hotspot.id ) {
+      return;
+    }
+    scrollToHotspotCard( index );
+    selectHotspot( { ...hotspot, centerLatitude: latitude, centerLongitude: longitude } );
+  }, [moveHotspot, isHotspotOnRoute, selectedHotspotId, scrollToHotspotCard, selectHotspot] );
 
   // Pressing the Explore tab again goes back to the first hotspot and searches
   // the route again
@@ -970,6 +1017,18 @@ const WildlifeHotspotsScreen = ( {
     ? null
     : Math.round( selectedDurationSec / 60 );
 
+  // The search's detour is to where it found the hotspot, so a moved hotspot's
+  // comes from the route through it, known only while it's selected
+  const detourMinutesFor = ( hotspot: Hotspot ) => {
+    if ( !movedHotspots[hotspot.id] ) return hotspot.detourMinutes;
+    if (
+      hotspot.id !== selectedHotspotId
+      || hotspotRouteDurationSec === null
+      || routeDurationSec === null
+    ) return null;
+    return Math.max( 0, Math.round( ( hotspotRouteDurationSec - routeDurationSec ) / 60 ) );
+  };
+
   const collapseStops = useCallback( () => {
     Keyboard.dismiss();
     setActiveSuggestions( null );
@@ -1144,7 +1203,18 @@ const WildlifeHotspotsScreen = ( {
                   zIndex={selectedHotspotId === hotspot.id
                     ? 2
                     : 1}
-                  onPress={() => handleHotspotMarkerPress( hotspot, idx )}
+                  onPress={() => {
+                    if ( Date.now( ) - lastDragEndRef.current < TAP_AFTER_DRAG_MS ) return;
+                    handleHotspotMarkerPress( hotspot, idx );
+                  }}
+                  // Touch and hold to pick it up
+                  draggable
+                  onDragEnd={( { nativeEvent } ) => handleHotspotDragEnd(
+                    hotspot,
+                    idx,
+                    nativeEvent.coordinate,
+                  )}
+                  testID={`WildlifeHotspotsScreen.hotspotMarker.${hotspot.id}`}
                 >
                   {/* The marker's tap area is its view's bounds, so the small
                     circle sits in a transparent 44pt square; a tap just off
@@ -1226,6 +1296,7 @@ const WildlifeHotspotsScreen = ( {
         >
           <HotspotListItem
             hotspot={tallestHotspot}
+            detourMinutes={tallestHotspot.detourMinutes}
             rank={1}
             selected={false}
             onPress={() => null}
@@ -1266,6 +1337,7 @@ const WildlifeHotspotsScreen = ( {
                   <View className="flex-1">
                     <HotspotListItem
                       hotspot={hotspot}
+                      detourMinutes={detourMinutesFor( hotspot )}
                       rank={index + 1}
                       selected={selectedHotspotId === hotspot.id}
                       onPress={() => handleHotspotPress( hotspot )}

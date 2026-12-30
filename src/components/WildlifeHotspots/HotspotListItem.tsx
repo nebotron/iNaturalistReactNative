@@ -14,6 +14,8 @@ import type { Hotspot, HotspotSpecies } from "./hooks/useRouteHotspots";
 
 interface Props {
   hotspot: Hotspot;
+  // Null when not known, e.g. before the route to a moved hotspot loads
+  detourMinutes: number | null;
   rank: number;
   selected: boolean;
   onPress: () => void;
@@ -24,6 +26,7 @@ interface Props {
 
 const HotspotListItem = ( {
   hotspot,
+  detourMinutes,
   rank,
   selected,
   onPress,
@@ -32,9 +35,9 @@ const HotspotListItem = ( {
   onObservationCountPress,
 }: Props ) => {
   const { t } = useTranslation();
-  const detourText = hotspot.detourMinutes < 1
+  const detourText = detourMinutes !== null && ( detourMinutes < 1
     ? t( "On-route" )
-    : t( "X-min-detour", { minutes: hotspot.detourMinutes } );
+    : t( "X-min-detour", { minutes: detourMinutes } ) );
 
   return (
     <Pressable
@@ -73,10 +76,12 @@ const HotspotListItem = ( {
               {t( "comma-X-species", { count: hotspot.speciesCount } )}
             </Body2>
           </View>
-          <View className="flex-row items-center">
-            <INatIcon name="location" size={12} color={colors.darkGray} />
-            <Body3 className="ml-1 text-darkGray">{detourText}</Body3>
-          </View>
+          {detourText && (
+            <View className="flex-row items-center">
+              <INatIcon name="location" size={12} color={colors.darkGray} />
+              <Body3 className="ml-1 text-darkGray">{detourText}</Body3>
+            </View>
+          )}
           {onAddToRoute && (
             <INatIconButton
               className="w-8 h-8 ml-1"

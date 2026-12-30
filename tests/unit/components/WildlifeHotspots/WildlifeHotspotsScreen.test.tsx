@@ -100,6 +100,16 @@ const pressCard = ( observationCount: number ) => fireEvent.press(
   screen.getByLabelText( new RegExp( `^Hotspot .*${observationCount} observations` ) ),
 );
 
+const hotspotMarker = ( id: string ) => screen.getByTestId(
+  `WildlifeHotspotsScreen.hotspotMarker.${id}`,
+);
+
+const dragMarker = ( id: string, coordinate: RoutePoint ) => fireEvent(
+  hotspotMarker( id ),
+  "dragEnd",
+  { nativeEvent: { coordinate } },
+);
+
 describe( "WildlifeHotspotsScreen", ( ) => {
   beforeAll( async ( ) => {
     await initI18next( );
@@ -111,6 +121,7 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       id: `stop-${i}`, text: `Stop ${i}`, point,
     } ) ) );
     useStore.getState( ).layout.setHotspotSelectedId( null );
+    useStore.setState( state => ( { layout: { ...state.layout, movedHotspots: {} } } ) );
   } );
 
   it( "shows no hotspot route when the newly selected one's can't be fetched", async ( ) => {
@@ -157,5 +168,58 @@ describe( "WildlifeHotspotsScreen", ( ) => {
     expect( mockRefetch ).toHaveBeenCalledTimes( 1 );
     expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 );
     expect( mockFetchRoute.mock.lastCall ).toEqual( mockFetchRoute.mock.calls[0] );
+  } );
+
+  describe( "dragging a hotspot", ( ) => {
+    const dropPoint = { latitude: 37.785, longitude: -122.35 };
+
+    it( "selects it and routes through where it was dropped", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 1320 } );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+
+      dragMarker( "second", dropPoint );
+      // Reported by the same touch, so it must not deselect the hotspot
+      fireEvent( hotspotMarker( "second" ), "press" );
+
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 2 ) );
+      expect( mockFetchRoute.mock.lastCall?.[0] )
+        .toEqual( [mockPlainRoute[0], dropPoint, mockPlainRoute[1]] );
+      expect( hotspotMarker( "second" ).props.coordinate ).toEqual( dropPoint );
+      // 1320 s through the hotspot, against 600 s without it
+      expect( await screen.findByText( /12 min/ ) ).toBeVisible( );
+      expect( useStore.getState( ).layout.hotspotSelectedId ).toBe( "second" );
+    } );
+
+    it( "keeps it where it was dropped when the screen reopens", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 900 } );
+      const { unmount } = renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+      dragMarker( "second", dropPoint );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 2 ) );
+      unmount( );
+
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 ) );
+      expect( hotspotMarker( "second" ).props.coordinate ).toEqual( dropPoint );
+    } );
+
+    it( "moves its stop when it's on the route", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 900 } );
+      const [start, end] = useStore.getState( ).layout.hotspotStops ?? [];
+      useStore.getState( ).layout.setHotspotStops( [start, {
+        id: "hotspot-stop",
+        text: "Hotspot",
+        point: { latitude: 37.79, longitude: -122.3 },
+        fromHotspot: true,
+      }, end] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+
+      await act( async ( ) => { dragMarker( "second", dropPoint ); } );
+
+      expect( useStore.getState( ).layout.hotspotStops?.map( s => s.point ) )
+        .toEqual( [mockPlainRoute[0], dropPoint, mockPlainRoute[1]] );
+    } );
   } );
 } );
