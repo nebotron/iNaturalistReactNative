@@ -1,0 +1,46 @@
+# Temporary check on a dev branch; not for main
+name: Audio model check (temporary)
+on:
+  push:
+    paths: [".github/workflows/tmp-audio-model.yml"]
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v6
+      with: { fetch-depth: 3 }
+    - run: |
+        set -euo pipefail
+        curl -fsSL https://raw.githubusercontent.com/CocoaPods/Specs/master/Specs/3/a/a/onnxruntime-c/1.26.0/onnxruntime-c.podspec.json || true
+        mkdir w pod && curl -fsSL -o p.zip https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.26.0.zip
+        unzip -q p.zip -d pod; find pod -maxdepth 3; shasum -a 256 p.zip
+        for f in $( find pod -type f -size +5M ); do echo "$f"; lipo -info "$f"; nm "$f" 2>/dev/null | c++filt | grep -E "DequantizeLinear" | grep -E "Int4|kMSDomain" | grep -v "U " | sort -u -k3 | head -6 || true; done
+        mkdir old; for f in audio_id.onnx audio_id.data0 audio_id.data1; do git show HEAD~2:ios/iNaturalistReactNative/$f > old/$f; done
+        ls -l old ios/iNaturalistReactNative/audio_id.*
+        python3 - <<'P'
+        import math,random,struct
+        random.seed(1); o=open("w/in.f32","wb")
+        for w in range(12):
+            f0=1500+500*w; x=[0.0]*160000
+            for i in range(160000):
+                t=i/32000; on=(t*(1+w%4))%1<.35; u=(t*(1+w%4))%1
+                x[i]=.01*random.gauss(0,1)+(.3*math.sin(2*math.pi*(f0*t+300*math.sin(2*math.pi*(6+w)*t)/(6+w)))*math.sin(math.pi*u/.35) if on else 0)
+            o.write(struct.pack("160000f",*x))
+        P
+        lib=$( find pod -type d -path "*macos-*" -name "onnxruntime.framework" | head -1 ); dir=$( dirname "$lib" )
+        inc=$( dirname "$( find pod -name onnxruntime_c_api.h | head -1 )" )
+        clang++ -x objective-c++ -fobjc-arc -O1 -I "$inc" ios/tests/tmp/model.m -x none -F "$dir" -framework onnxruntime \
+          -framework Foundation -framework CoreML -framework Accelerate -Wl,-rpath,"$PWD/$dir" -o w/t
+        for r in 1 2; do for m in old ios/iNaturalistReactNative; do for p in cpu coreml; do
+          w/t $m/audio_id.onnx $p w/in.f32 w/$( basename $m )-$p.f32 2>w/err || { echo "FAILED $m $p"; tail -5 w/err; }
+          grep -i "fold\|CoreMLExecutionProvider::GetCapability" w/err | cut -c1-300 | tail -3 || true
+        done; done; done
+        python3 - <<'P'
+        import array
+        r=lambda n:(lambda a:a)(array.array("f",open(f"w/{n}.f32","rb").read()))
+        d={n:r(n) for n in("old-cpu","old-coreml","iNaturalistReactNative-cpu","iNaturalistReactNative-coreml")}
+        b=d["old-cpu"]; print("COMPARE windows",len(b)//7994,"max score",max(b),"over .1:",sum(v>.1 for v in b))
+        for k,v in d.items(): print("COMPARE",k,"max diff from old-cpu",max(abs(p-q) for p,q in zip(v,b)))
+        n="iNaturalistReactNative-"; print("COMPARE new coreml vs new cpu",max(abs(p-q) for p,q in zip(d[n+"cpu"],d[n+"coreml"])))
+        P
