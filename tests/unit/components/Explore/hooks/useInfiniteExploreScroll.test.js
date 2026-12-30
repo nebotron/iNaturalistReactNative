@@ -195,6 +195,26 @@ describe( "useInfiniteExploreScroll", ( ) => {
     expect( inatjs.observations.search.mock.calls[1][0] ).toMatchObject( { per_page: 20 } );
   } );
 
+  it( "lets a page that's loading finish when asked for it again", async ( ) => {
+    inatjs.observations.search.mockResolvedValueOnce( response( ["a"] ) );
+    const { result } = renderExploreScroll( );
+    await waitFor( ( ) => expect( uuidsOf( result ) ).toEqual( ["a"] ) );
+
+    let resolveNext;
+    inatjs.observations.search.mockImplementation(
+      ( ) => new Promise( resolve => { resolveNext = resolve; } ),
+    );
+    act( ( ) => result.current.fetchNextPage( ) );
+    await waitFor( ( ) => expect( inatjs.observations.search ).toHaveBeenCalledTimes( 2 ) );
+    await waitFor( ( ) => expect( result.current.isFetchingNextPage ).toBe( true ) );
+    act( ( ) => result.current.fetchNextPage( ) );
+    await flushPersistence( );
+    expect( inatjs.observations.search ).toHaveBeenCalledTimes( 2 );
+
+    await act( async ( ) => { resolveNext( response( ["b"] ) ); } );
+    await waitFor( ( ) => expect( uuidsOf( result ) ).toEqual( ["a", "b"] ) );
+  } );
+
   it( "keeps page-numbered searches' pages all the same size", async ( ) => {
     inatjs.observations.search.mockResolvedValue( response( ["a"] ) );
     const { result } = renderExploreScroll( { ...PARAMS, order_by: "votes" } );
