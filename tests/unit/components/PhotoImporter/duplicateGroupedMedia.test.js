@@ -1,4 +1,5 @@
 import { copyFile } from "@dr.pogodin/react-native-fs";
+import { usbStagingPath } from "appConstants/paths";
 import {
   duplicateGroupedMediaGroups,
   duplicateGroupedPhotoItem,
@@ -38,6 +39,16 @@ describe( "duplicateGroupedMedia", ( ) => {
     );
     expect( duplicatedPhoto.image.crop ).toEqual( photo.image.crop );
     expect( duplicatedPhoto.isDuplicateUpload ).toBe( true );
+  } );
+
+  it( "shares an import's original instead of copying it", async ( ) => {
+    const cropOriginalUri = `file://${usbStagingPath}/1_IMG.JPG`;
+    const duplicate = await duplicateGroupedPhotoItem( {
+      image: { uri: "file:///tmp/photoUploads/crop.jpg", cropOriginalUri },
+    } );
+
+    expect( copyFile ).toHaveBeenCalledTimes( 1 );
+    expect( duplicate.image.cropOriginalUri ).toBe( cropOriginalUri );
   } );
 
   it( "duplicates selected groups as new groups", async ( ) => {

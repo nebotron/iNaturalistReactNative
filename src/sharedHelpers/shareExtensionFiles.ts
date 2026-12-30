@@ -8,6 +8,7 @@ import {
 import { photoLibraryPhotosPath } from "appConstants/paths";
 import { Platform } from "react-native";
 import { fileExtension } from "sharedHelpers/importedFileTypes";
+import { newGalleryPhotoPath } from "sharedHelpers/importedOriginalPaths";
 import { log } from "sharedHelpers/logger";
 import { unlink } from "sharedHelpers/util";
 import type { GroupedPhoto } from "stores/createObservationFlowSlice";
@@ -65,7 +66,7 @@ async function moveSingleSharePhotoToGallery(
 
   const fileName = fileNameFromUri( uri );
   const sourcePath = pathForFilesystem( uri );
-  const destPath = `${photoLibraryPhotosPath}/${fileName}`;
+  const destPath = await newGalleryPhotoPath( fileName );
 
   await copyFile( sourcePath, destPath );
 

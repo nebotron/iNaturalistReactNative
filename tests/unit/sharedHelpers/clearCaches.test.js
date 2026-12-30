@@ -4,7 +4,9 @@ import {
 } from "appConstants/paths";
 import {
   clearGalleryPhotos, clearSyncedMediaForUpload, evictCaches, trimRemoteImageCache,
+  watchGalleryPhotos,
 } from "sharedHelpers/clearCaches";
+import { holdImportedOriginals, importedOriginalsInUse } from "sharedHelpers/importedOriginals";
 import { unlink } from "sharedHelpers/util";
 import useStore from "stores/useStore";
 
@@ -53,6 +55,77 @@ describe( "clearGalleryPhotos", ( ) => {
     expect( unlink ).toHaveBeenCalledTimes( 1 );
     expect( unlink ).toHaveBeenCalledWith( `${photoLibraryPhotosPath}/stale.jpg` );
     expect( unlink ).not.toHaveBeenCalledWith( `${photoLibraryPhotosPath}/keep.jpg` );
+  } );
+} );
+
+describe( "imported originals in use", ( ) => {
+  const saveCropped = ( name, observationSyncedAt ) => global.realm.write( ( ) => {
+    global.realm.create( "Observation", {
+      uuid: name,
+      _synced_at: observationSyncedAt,
+      _updated_at: new Date( 2000 ),
+      observationPhotos: [{
+        uuid: `${name}-photo`,
+        _synced_at: observationSyncedAt,
+        originalDevicePhotoUri: `file:///old/Documents/usbStaging/${name}.jpg`,
+        photo: { id: 1, cropOriginalLocalFilePath: `galleryPhotos/${name}.jpg` },
+      }],
+    } );
+  } );
+
+  beforeEach( ( ) => {
+    jest.clearAllMocks( );
+    useStore.setState( { groupedPhotos: [], observations: [], groupPhotosUndoStack: [] } );
+  } );
+
+  afterEach( ( ) => {
+    global.realm.write( ( ) => global.realm.deleteAll( ) );
+    jest.useRealTimers( );
+  } );
+
+  it( "keeps the original of a crop until its observation is uploaded", async ( ) => {
+    saveCropped( "waiting", null );
+    saveCropped( "uploaded", new Date( 3000 ) );
+    readDir.mockResolvedValueOnce( [dirFile( "waiting.jpg" ), dirFile( "uploaded.jpg" )] );
+
+    await clearGalleryPhotos( global.realm );
+
+    expect( unlink.mock.calls ).toEqual( [[`${photoLibraryPhotosPath}/uploaded.jpg`]] );
+    expect( importedOriginalsInUse( global.realm ) )
+      .toEqual( new Set( ["usbStaging/waiting.jpg", "galleryPhotos/waiting.jpg"] ) );
+  } );
+
+  it( "keeps photos undo can bring back", async ( ) => {
+    useStore.setState( {
+      groupPhotosUndoStack: [
+        { groups: [{ photos: [{ image: { uri: `file://${photoLibraryPhotosPath}/undo.jpg` } }] }] },
+      ],
+    } );
+    readDir.mockResolvedValueOnce( [dirFile( "undo.jpg" )] );
+    await clearGalleryPhotos( global.realm );
+    expect( unlink ).not.toHaveBeenCalled( );
+  } );
+
+  it( "clears a minute after an import ends, once its photos are saved", async ( ) => {
+    jest.useFakeTimers( );
+    readDir.mockResolvedValue( [dirFile( "done.jpg" )] );
+    const watcher = watchGalleryPhotos( global.realm );
+    useStore.setState( {
+      groupedPhotos: [{ photos: [{ image: { uri: `file://${photoLibraryPhotosPath}/done.jpg` } }] }],
+    } );
+    const release = holdImportedOriginals( );
+    useStore.setState( { groupedPhotos: [] } );
+
+    // Going to the background doesn't cut the wait short
+    await watcher.clearNow( );
+    await jest.advanceTimersByTimeAsync( 61 * 1000 );
+    expect( unlink ).not.toHaveBeenCalled( );
+
+    release( );
+    await jest.advanceTimersByTimeAsync( 60 * 1000 );
+    expect( unlink ).toHaveBeenCalledWith( `${photoLibraryPhotosPath}/done.jpg` );
+    watcher.stop( );
+    readDir.mockResolvedValue( [] );
   } );
 } );
 

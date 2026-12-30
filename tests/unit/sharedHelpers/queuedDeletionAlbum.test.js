@@ -47,10 +47,18 @@ jest.mock( "sharedHelpers/restoreFavedDevicePhotos", ( ) => ( {
   restoreFavedDevicePhotos: ( ...args ) => mockRestore( ...args ),
 } ) );
 
+let mockHeld = false;
+let mockInUse = new Set( );
+jest.mock( "sharedHelpers/importedOriginals", ( ) => ( {
+  areImportedOriginalsHeld: ( ) => mockHeld,
+  importedOriginalsInUse: ( ) => mockInUse,
+} ) );
+
+const mockExpire = jest.fn( async ( ) => undefined );
 const mockStartClocks = jest.fn( );
 jest.mock( "sharedHelpers/usbStaging", ( ) => ( {
   devicePhotoKey: uri => uri,
-  expireStagedPhotos: async ( ) => undefined,
+  expireStagedPhotos: ( ...args ) => mockExpire( ...args ),
   isUnsavedStagedPhoto: uri => uri.startsWith( "file://" ),
   libraryUriForDevicePhoto: uri => uri,
   saveFavedStagedPhotos: async ( ) => ( { saved: [], failed: [] } ),
@@ -117,6 +125,9 @@ beforeEach( ( ) => {
   mockRemove.mockClear( );
   mockRestore.mockClear( );
   mockStartClocks.mockClear( );
+  mockExpire.mockClear( );
+  mockHeld = false;
+  mockInUse = new Set( );
   load( );
 } );
 afterEach( ( ) => { jest.useRealTimers( ); } );
@@ -232,5 +243,21 @@ describe( "queuedDeletionAlbum", ( ) => {
     album.requestQueuedDeletionAlbumSync( );
     await settle( );
     expect( mockAdd ).toHaveBeenCalledWith( ["ph://GONE"] );
+  } );
+
+  it( "keeps staged photos an import or an observation still uses", async ( ) => {
+    mockInUse = new Set( ["usbStaging/1_USED.JPG"] );
+    album.setQueuedDeletionAlbumSource( realmWith( [] ) );
+    await settle( );
+    const keep = mockExpire.mock.calls[0][0];
+    expect( keep( "1_USED.JPG" ) ).toBe( true );
+    expect( keep( "2_DONE.JPG" ) ).toBe( false );
+
+    // Nor is any let go while an import is being saved
+    mockExpire.mockClear( );
+    mockHeld = true;
+    album.requestQueuedDeletionAlbumSync( );
+    await settle( );
+    expect( mockExpire ).not.toHaveBeenCalled( );
   } );
 } );

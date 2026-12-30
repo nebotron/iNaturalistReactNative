@@ -1,3 +1,4 @@
+import { copyFile } from "@dr.pogodin/react-native-fs";
 import { CameraRoll } from "@react-native-camera-roll/camera-roll";
 import {
   fireEvent,
@@ -218,6 +219,22 @@ describe( "Photo Import", ( ) => {
 
     const obsGridItems = await waitForMyObsGridItems();
     expect( obsGridItems[0] ).toBeVisible();
+  } );
+
+  it( "should import a photo off a USB drive from where it was staged", async ( ) => {
+    const node = makeMockNode( "usb_import", 1234567890 );
+    node.image.uri = "file://document/directory/path/usbStaging/1_usb_import.jpg";
+    jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
+      makeGetPhotosResult( [node] ),
+    );
+    renderApp( );
+    await navigateToPhotoImporterFromMyObs();
+    copyFile.mockClear( );
+    await selectPhotosInGallery( [node] );
+
+    expect( await screen.findByTestId( `GroupPhotos.${node.image.uri}` ) ).toBeVisible( );
+    expect( await screen.findByLabelText( /IMPORT 1 OBSERVATION/ ) ).toBeVisible( );
+    expect( copyFile ).not.toHaveBeenCalled( );
   } );
 
   it( "should not offer the photos of an import that is still saving", async ( ) => {

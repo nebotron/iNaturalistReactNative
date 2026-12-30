@@ -2,6 +2,7 @@ import { copyFile, mkdir } from "@dr.pogodin/react-native-fs";
 import { photoLibraryPhotosPath, photoUploadPath } from "appConstants/paths";
 import { Platform } from "react-native";
 import { getBrightness, saveBrightness } from "sharedHelpers/brightnessLog";
+import { isImportedOriginal } from "sharedHelpers/importedOriginalPaths";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import * as uuid from "uuid";
 
@@ -48,7 +49,8 @@ export const duplicateGroupedPhotoItem = async (
   const brightness = getBrightness( photo.image.uri );
   if ( brightness !== null ) saveBrightness( newUri, brightness );
   let { cropOriginalUri } = photo.image;
-  if ( cropOriginalUri ) {
+  // An import's original is only ever read, so both photos can use it
+  if ( cropOriginalUri && !isImportedOriginal( cropOriginalUri ) ) {
     cropOriginalUri = await copyMediaFile( cropOriginalUri );
   }
 

@@ -146,10 +146,11 @@ const useInfiniteExploreScroll = (
     : ["useInfiniteExploreScroll", newInputParams];
 
   const getNextPageParam = useCallback(
-    ( lastPage: ApiObservationsSearchResponse ) => getNextPageParamForExplore(
-      lastPage,
-      baseParams,
-    ),
+    (
+      lastPage: ApiObservationsSearchResponse,
+      _allPages: unknown,
+      lastPageParam: ExplorePageParam,
+    ) => getNextPageParamForExplore( lastPage, baseParams, lastPageParam ),
     [baseParams],
   );
 
@@ -325,9 +326,14 @@ const useInfiniteExploreScroll = (
       requestedAtPageRef.current = null;
       return;
     }
+    // Asking React Query for the next page while it's loading cancels that
+    // request and starts it again, so scrolling at the end of the list faster
+    // than a page arrives never let one finish
+    if ( isFetchingNextPage ) return;
     fetchNextPage( );
   }, [
     isPlaceholderData,
+    isFetchingNextPage,
     favedBy,
     newInputParams,
     observations.length,

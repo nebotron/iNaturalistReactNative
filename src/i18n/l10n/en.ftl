@@ -3379,7 +3379,7 @@ TAXONOMY-header = TAXONOMY
 TEAM = TEAM
 # Storage category: photo copies kept briefly while creating or editing observations
 Temporary-photos--storage = Temporary photos
-Temporary-photos--storage-description = Copies made while adding photos, cleared on the next launch
+Temporary-photos--storage-description = Copies made while adding photos, cleared once they’re no longer needed
 # Annotation option for the life stage of an insect or arachnid that has just
 # molted, before it hardens and colors
 Teneral--life-stage = Teneral
