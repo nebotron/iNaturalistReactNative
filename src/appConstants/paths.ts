@@ -20,6 +20,9 @@ export const rollbackPhotosPath = `${DocumentDirectoryPath}/rollbackPhotos`;
 // Originals copied off a USB drive, kept until faved or expired (usbStaging.ts)
 export const usbStagingPath = `${DocumentDirectoryPath}/usbStaging`;
 
+// Photos waiting to be sent to train the subject detector (importCropSamples.ts)
+export const importCropsPath = `${DocumentDirectoryPath}/importCrops`;
+
 export const videoLibraryPath = `${DocumentDirectoryPath}/videoLibrary`;
 
 export const cropSourcesPath = `${CachesDirectoryPath}/inatCropSources`;

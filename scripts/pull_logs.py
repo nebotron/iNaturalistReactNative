@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """
 Pull the crop log and brightness log from Firebase into the (gitignored)
-crop_training.json and brightness_training.json files.
+crop_training.json and brightness_training.json files, and the crops made while
+importing photos (src/sharedHelpers/importCropSamples.ts) into:
+
+    import_crops.json           every one
+    import_crops_heldout.json   about a fifth, never to be trained on
+    import_crops_train.json     the rest, with no more accepted than corrected
+
+Their photos go in the image cache the other scripts read. Those paths aren't
+publicly readable, so this part needs FIREBASE_DB_SECRET (firebase_auth.py).
 
 Reads the project's database by default; set CROP_LOG_FIREBASE_URL in .env or as
 an environment variable to read another one.
@@ -12,8 +20,12 @@ Usage:
 
 from __future__ import annotations
 
+import base64
+import datetime
+import hashlib
 import json
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +49,11 @@ def merge_by_url( existing: list, incoming: list ) -> list:
             by_url[entry["url"]] = entry
     return list( by_url.values() )
 
+
+IMAGE_CACHE_DIR = Path( "/tmp/inat_eval_cache" )
+# Firebase gives away 360 MB of downloads a day; stay under it
+MAX_IMAGE_BYTES_PER_DAY = 300_000_000
+HELD_OUT_PERCENT = 20
 
 PHOTO_RE = re.compile( r"/photos/(\d+)/(\w+)\." )
 
@@ -121,6 +138,82 @@ def pull_brightness_log( base_url: str ) -> bool:
     return len( merged ) != before
 
 
+def import_crop_group( label: dict ) -> str:
+    """Photos taken within the same hour are often near copies of each other, so
+    they're trained on or held out together."""
+    taken_at = label.get( "takenAt" )
+    return f"hour-{int( taken_at ) // 3600}" if taken_at else f"session-{label['session']}"
+
+
+def is_held_out( group: str ) -> bool:
+    """Depends on nothing else, so a photo held out once always is."""
+    return int( hashlib.sha256( group.encode() ).hexdigest(), 16 ) % 100 < HELD_OUT_PERCENT
+
+
+def import_crop_entries( labels: dict ) -> list:
+    entries = []
+    for sample_id, label in labels.items():
+        # Firebase keys are only ever our uuids; anything else is junk
+        if not re.fullmatch( r"[0-9a-f-]{36}", sample_id ) or "crop" not in label:
+            continue
+        group = import_crop_group( label )
+        entries.append( {
+            "url": f"import:{sample_id}",
+            **{ k: label["crop"].get( k, 0 ) for k in ( "x", "y", "w", "h" ) },
+            "kind": label["kind"],
+            "group": group,
+            "held_out": is_held_out( group ),
+        } )
+    return sorted( entries, key=lambda e: e["url"] )
+
+
+def training_entries( entries: list ) -> list:
+    """An accepted crop is the detector's own, so those never outnumber the rest."""
+    train = [e for e in entries if not e["held_out"]]
+    corrected = [e for e in train if e["kind"] == "corrected"]
+    accepted = [e for e in train if e["kind"] == "accepted"]
+    return corrected + accepted[:len( corrected )]
+
+
+def pull_import_crops( base_url: str ) -> None:
+    print( "Fetching import crops …" )
+    try:
+        labels = fetch( base_url, "import_crops.json" ) or {}
+    except urllib.error.HTTPError as error:
+        print( f"  Skipped: Firebase answered {error.code}. Is FIREBASE_DB_SECRET set?" )
+        return
+    IMAGE_CACHE_DIR.mkdir( parents=True, exist_ok=True )
+    ledger = IMAGE_CACHE_DIR / f"import-bytes-{datetime.datetime.now( datetime.timezone.utc ):%Y-%m-%d}"
+    used = int( ledger.read_text() ) if ledger.is_file() else 0
+    entries, waiting = [], 0
+    for entry in import_crop_entries( labels ):
+        sample_id = entry["url"].partition( ":" )[2]
+        dest = IMAGE_CACHE_DIR / f"import-{sample_id}.jpg"
+        if not dest.is_file():
+            if used >= MAX_IMAGE_BYTES_PER_DAY:
+                waiting += 1
+                continue
+            encoded = ( fetch( base_url, f"import_crop_images/{sample_id}.json" ) or {} ).get( "imageBase64" )
+            if not encoded:
+                continue
+            used += len( encoded )
+            ledger.write_text( str( used ) )
+            partial = dest.with_suffix( ".part" )
+            partial.write_bytes( base64.b64decode( encoded ) )
+            partial.rename( dest )
+        entries.append( entry )
+
+    held_out = [e for e in entries if e["held_out"]]
+    train = training_entries( entries )
+    for name, subset in ( ( "", entries ), ( "_heldout", held_out ), ( "_train", train ) ):
+        ( REPO_ROOT / f"import_crops{name}.json" ).write_text( json.dumps( subset, indent=2 ) + "\n" )
+    corrected = sum( e["kind"] == "corrected" for e in entries )
+    print( f"  {len( entries )} import crops ({corrected} corrected): "
+           f"{len( train )} to train on, {len( held_out )} held out." )
+    if waiting:
+        print( f"  {waiting} more are past today's download limit; run again tomorrow." )
+
+
 def main() -> None:
     from firebase_auth import firebase_base_url, load_env
     load_env()
@@ -128,9 +221,10 @@ def main() -> None:
 
     changed = pull_crop_log( base_url )
     changed = pull_brightness_log( base_url ) or changed
+    pull_import_crops( base_url )
 
     if not changed:
-        print( "No new entries." )
+        print( "No new crop or brightness log entries." )
 
 
 if __name__ == "__main__":
