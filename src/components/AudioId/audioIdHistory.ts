@@ -55,7 +55,7 @@ export interface AudioIdClip {
   // call: a sound shared to the app is kept whole, ending at `time`.
   duration?: number;
   // Saved by hand while listening, whatever was heard: the last 15 s, kept
-  // until deleted. Its `sp` is NO_SPECIES.
+  // until deleted or made into an observation. Its `sp` is NO_SPECIES.
   manual?: boolean;
 }
 
@@ -219,13 +219,32 @@ const useAudioIdHistory = create<AudioIdHistoryState>( )( ( set, get ) => ( {
 } ) );
 
 // Detected clips, and their audio, are kept for three days; hand-saved ones
-// until deleted.
+// until deleted or made into an observation.
 const CLIP_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 export const expireOldClips = ( ) => {
   const { clips, deleteClip } = useAudioIdHistory.getState( );
   const cutoff = Date.now( ) - CLIP_TTL_MS;
   Object.values( clips )
     .filter( clip => !clip.manual && clip.time < cutoff )
+    .forEach( clip => deleteClip( clip.id ) );
+};
+
+// Call with an observation just saved, as it was before saving. Removes the
+// hand-saved clip a new one was made from, now that the observation has the
+// sound. Clips of a species stay, as does a clip added to an observation that
+// already existed, or whose sound was taken off before saving.
+export const deleteSavedClipOf = ( observation: {
+  uuid?: string;
+  _created_at?: Date | null;
+  observationSounds?: ArrayLike<unknown> | null;
+} ) => {
+  const { uuid: observationUuid } = observation;
+  if (
+    !observationUuid || observation._created_at || !observation.observationSounds?.length
+  ) return;
+  const { clips, deleteClip } = useAudioIdHistory.getState( );
+  Object.values( clips )
+    .filter( clip => clip.manual && clip.observationUuid === observationUuid )
     .forEach( clip => deleteClip( clip.id ) );
 };
 

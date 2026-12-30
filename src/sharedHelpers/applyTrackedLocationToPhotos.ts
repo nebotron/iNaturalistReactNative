@@ -1,5 +1,6 @@
 import { exists } from "@dr.pogodin/react-native-fs";
 import * as Exify from "@lodev09/react-native-exify";
+import { deleteSavedClipOf } from "components/AudioId/audioIdHistory";
 import { NativeModules, Platform } from "react-native";
 import type Realm from "realm";
 import Observation from "realmModels/Observation";
@@ -473,6 +474,8 @@ export const saveObservationsAndApplyTrackedLocation = async (
         `Failed to save observation ${observations[idx]?.uuid}`,
         result.reason,
       );
+    } else {
+      deleteSavedClipOf( observations[idx] );
     }
   } );
 

@@ -1,6 +1,7 @@
 import { readDir, readFile, unlink } from "@dr.pogodin/react-native-fs";
 import useAudioIdHistory, {
-  clipPath, contextClipPath, deleteLeftoverClipAudio, expireOldClips, NO_SPECIES, retryLabelUploads,
+  clipPath, contextClipPath, deleteLeftoverClipAudio, deleteSavedClipOf, expireOldClips, NO_SPECIES,
+  retryLabelUploads,
 } from "components/AudioId/audioIdHistory";
 import Config from "react-native-config";
 
@@ -39,6 +40,35 @@ describe( "expireOldClips", ( ) => {
     expect( clips[detected.id] ).toBeUndefined( );
     expect( clips[saved.id] ).toEqual( saved );
     expect( clips[recent.id] ).toEqual( recent );
+  } );
+} );
+
+describe( "deleteSavedClipOf", ( ) => {
+  const add = ( observationUuid: string ) => {
+    const { addClip } = useAudioIdHistory.getState( );
+    return {
+      detected: addClip( sp, 0.9, { observationUuid } ),
+      saved: addClip( NO_SPECIES, 0, { manual: true, observationUuid } ),
+      other: addClip( NO_SPECIES, 0, { manual: true } ),
+    };
+  };
+  const has = ( id: string ) => !!useAudioIdHistory.getState( ).clips[id];
+
+  it( "removes only the hand-saved clip a new observation was made from", ( ) => {
+    const { detected, saved, other } = add( "new-obs" );
+    deleteSavedClipOf( { uuid: "new-obs", observationSounds: [{}] } );
+    expect( has( saved.id ) ).toBe( false );
+    expect( has( detected.id ) ).toBe( true );
+    expect( has( other.id ) ).toBe( true );
+  } );
+
+  it( "keeps the clip when the observation already existed or has no sound", ( ) => {
+    const { saved } = add( "old-obs" );
+    deleteSavedClipOf( {
+      uuid: "old-obs", _created_at: new Date( ), observationSounds: [{}],
+    } );
+    deleteSavedClipOf( { uuid: "old-obs", observationSounds: [] } );
+    expect( has( saved.id ) ).toBe( true );
   } );
 } );
 
