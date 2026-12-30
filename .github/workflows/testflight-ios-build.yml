@@ -263,7 +263,8 @@ jobs:
       run: |
         ruby .github/scripts/asc_diagnose.rb \
           "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" \
-          com.benhannel.inat.dev com.benhannel.inat.dev.ShareExtensionIOS
+          com.benhannel.inat.dev com.benhannel.inat.dev.ShareExtensionIOS \
+          com.benhannel.inat.dev.ProgressWidget
 
     # A throwaway keychain holding the reusable certificates, which xcodebuild
     # then finds instead of creating new ones.

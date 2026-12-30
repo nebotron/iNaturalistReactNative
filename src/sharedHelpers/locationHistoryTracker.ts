@@ -61,6 +61,8 @@ const BACKGROUND_LOCATION_PERMISSIONS = getBackgroundLocationPermissions();
 interface LocationRelaunchModule {
   start: ( ) => void;
   stop: ( ) => void;
+  holdForWork: ( name: string ) => Promise<boolean>;
+  releaseWork: ( name: string ) => void;
   drainPendingLocations: ( ) => Promise<{
     latitude: number;
     longitude: number;
@@ -77,13 +79,25 @@ let watchIds: number[] = [];
 let realmInstance: Realm | null = null;
 let drainInterval: ReturnType<typeof setInterval> | null = null;
 
-const isLocationHistoryTrackingEnabled = ( ) => (
+export const isLocationHistoryTrackingEnabled = ( ) => (
   store.getBoolean( TRACKING_ENABLED_KEY ) ?? false
 );
 
 export const useLocationHistoryTrackingEnabled = ( ) => (
   useMMKVBoolean( TRACKING_ENABLED_KEY, store )
 );
+
+// iOS only. While tracking is on, location updates can keep the app running in
+// the background until the named work is released. Resolves false when they
+// can't. Must be called while the app is foregrounded.
+export const holdForBackgroundWork = async ( name: string ): Promise<boolean> => {
+  if ( !isLocationHistoryTrackingEnabled( ) ) return false;
+  return ( await locationRelaunch?.holdForWork( name ).catch( ( ) => false ) ) ?? false;
+};
+
+export const releaseBackgroundWork = ( name: string ) => {
+  locationRelaunch?.releaseWork( name );
+};
 
 const getRealmInstance = async ( ): Promise<Realm> => {
   if ( !realmInstance || realmInstance.isClosed ) {

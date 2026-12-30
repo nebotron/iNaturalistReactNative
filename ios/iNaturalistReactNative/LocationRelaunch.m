@@ -109,6 +109,9 @@ static void onLocationThread( dispatch_block_t block )
 @interface INatLocationMonitor () <CLLocationManagerDelegate>
 @property (nonatomic, strong) CLLocationManager *manager;
 @property (nonatomic) BOOL paused;
+// Names of the work keeping the app running (see holdForWork:)
+@property (nonatomic, strong) NSMutableSet<NSString *> *work;
+@property (nonatomic, strong, nullable) CLLocation *lastRecorded;
 @property (nonatomic) BOOL precise;
 // UIApplication state, read on the main thread and handed over
 @property (nonatomic) BOOL appActive;
@@ -171,18 +174,55 @@ static void onLocationThread( dispatch_block_t block )
     self.manager = [CLLocationManager new];
     self.manager.delegate = self;
     self.manager.allowsBackgroundLocationUpdates = YES;
-    // Let iOS turn the GPS off while the user is stationary; the
-    // significant-change monitor below relaunches/resumes updates once they
-    // move again (see locationManagerDidPauseLocationUpdates:).
-    self.manager.pausesLocationUpdatesAutomatically = YES;
     // CLActivityTypeFitness tells iOS this is a moving-on-foot session so it
     // can manage the location radio accordingly.
     self.manager.activityType = CLActivityTypeFitness;
-    self.manager.distanceFilter = kDistanceFilterMeters;
+    self.work = [NSMutableSet set];
+    [self applyWork];
   }
   [self updateAccuracy];
   [self.manager startMonitoringSignificantLocationChanges];
   [self.manager startUpdatingLocation];
+}
+
+- (void)applyWork
+{
+  BOOL working = self.work.count > 0;
+  // Normally lets iOS turn the GPS off while the user is stationary; the
+  // significant-change monitor relaunches/resumes updates once they move again
+  // (see locationManagerDidPauseLocationUpdates:). While paused the app gets
+  // suspended, though, so not during work.
+  self.manager.pausesLocationUpdatesAutomatically = !working;
+  // Since iOS 16.4, an app that also monitors significant changes can be
+  // suspended despite its location updates if it sets a distance filter.
+  // didUpdateLocations applies the distance itself meanwhile.
+  self.manager.distanceFilter = working ? kCLDistanceFilterNone : kDistanceFilterMeters;
+  if ( working && self.paused ) {
+    self.paused = NO;
+    [self.manager startUpdatingLocation];
+  }
+}
+
+- (void)holdForWork:(NSString *)name completion:(void ( ^ )( BOOL held ))completion
+{
+  onLocationThread( ^{
+    BOOL held = self.manager && [INatLocationMonitor enabled]
+      && self.manager.authorizationStatus == kCLAuthorizationStatusAuthorizedAlways;
+    if ( held ) {
+      [self.work addObject:name];
+      [self applyWork];
+    }
+    completion( held );
+  } );
+}
+
+- (void)releaseWork:(NSString *)name
+{
+  onLocationThread( ^{
+    if ( ![self.work containsObject:name] ) return;
+    [self.work removeObject:name];
+    [self applyWork];
+  } );
 }
 
 // ~100 m, which is enough to geotag photos and lets iOS locate us from Wi-Fi
@@ -222,6 +262,8 @@ static void onLocationThread( dispatch_block_t block )
 {
   [[NSUserDefaults standardUserDefaults] setBool:NO forKey:kEnabledKey];
   onLocationThread( ^{
+    [self.work removeAllObjects];
+    [self applyWork];
     [self.manager stopUpdatingLocation];
     [self.manager stopMonitoringSignificantLocationChanges];
   } );
@@ -237,6 +279,10 @@ static void onLocationThread( dispatch_block_t block )
   }
   NSMutableData *fixes = [NSMutableData data];
   for ( CLLocation *location in locations ) {
+    // Unfiltered during work (see applyWork), about one fix a second
+    if ( self.work.count > 0 && self.lastRecorded
+      && [location distanceFromLocation:self.lastRecorded] < kDistanceFilterMeters ) continue;
+    self.lastRecorded = location;
     INatPendingFix fix = {
       .latitude = location.coordinate.latitude,
       .longitude = location.coordinate.longitude,
@@ -308,6 +354,20 @@ RCT_EXPORT_METHOD( stop )
 RCT_EXPORT_METHOD( setPrecise:( BOOL )precise )
 {
   [[INatLocationMonitor shared] setPrecise:precise];
+}
+
+RCT_EXPORT_METHOD( holdForWork:(NSString *)name
+                   resolver:(RCTPromiseResolveBlock)resolve
+                   rejecter:(__unused RCTPromiseRejectBlock)reject )
+{
+  [[INatLocationMonitor shared] holdForWork:name completion:^( BOOL held ) {
+    resolve( @( held ) );
+  }];
+}
+
+RCT_EXPORT_METHOD( releaseWork:(NSString *)name )
+{
+  [[INatLocationMonitor shared] releaseWork:name];
 }
 
 RCT_EXPORT_METHOD( drainPendingLocations:(RCTPromiseResolveBlock)resolve

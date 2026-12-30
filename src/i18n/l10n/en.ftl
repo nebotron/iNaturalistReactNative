@@ -2377,6 +2377,9 @@ Overwrite-saved-filter = Overwrite saved filter
 PASSWORD = PASSWORD
 # Accessibility label for a button that pauses audio
 Pause--audio = Pause
+# Shown in the Dynamic Island and on the Lock Screen when an upload or import has
+# stopped because the app is no longer running
+Paused-open-the-app-to-continue = Paused. Open the app to continue.
 Pauses-the-sound = Pauses the sound.
 # Title showing user profile details about who a user follows and is following
 PEOPLE--title = PEOPLE
