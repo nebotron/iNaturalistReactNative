@@ -282,10 +282,12 @@ const ExploreMapView = ( {
   }, [placeMode, targetRegion] );
 
   const handleRedoSearchPress = useCallback( async ( ) => {
-    setPannedFrom( null );
-    setRestoredTargetKey( undefined );
     const bounds = await mapRef.current?.getMapBoundaries( );
     if ( !bounds ) return;
+    // Everything below has to land in the same render as the new search. Letting go of
+    // the restored view any sooner moves the map back to frame the old one.
+    setPannedFrom( null );
+    setRestoredTargetKey( undefined );
     setRedoAppliedSearchCount( appliedSearchCount );
     onRedoSearchPress?.( {
       swlat: bounds.southWest.latitude,

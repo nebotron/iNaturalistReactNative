@@ -6,7 +6,7 @@ import mapTargetKey from "components/Explore/helpers/mapTargetKey";
 import i18next from "i18next";
 import { EXPLORE_PLACE_MODE } from "providers/ExploreContext";
 import React from "react";
-import { animateToRegion } from "react-native-maps";
+import { animateToRegion, getMapBoundaries } from "react-native-maps";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
@@ -634,6 +634,48 @@ describe( "ExploreMapView", ( ) => {
       renderMapView( placeSearch );
 
       expect( redoSearchButton( ) ).toBeVisible( );
+    } );
+
+    it( "stays put when redoing the search after coming back", async ( ) => {
+      await panAndLeave( );
+      const actor = userEvent.setup( );
+      const RedoableMap = ( ) => {
+        const [bounds, setBounds] = React.useState( null );
+        const search = bounds
+          ? {
+            placeMode: EXPLORE_PLACE_MODE.MAP_AREA,
+            mapAreaBounds: bounds,
+            queryParams: { ...mockQueryParams, ...bounds },
+          }
+          : { ...placeSearch, queryParams: mockQueryParams };
+        return (
+          <ExploreMapView
+            appliedSearchCount={0}
+            isLoading={false}
+            restoreView
+            onRedoSearchPress={setBounds}
+            totalBounds={mockTotalBounds}
+            // eslint-disable-next-line react/jsx-props-no-spreading
+            {...search}
+          />
+        );
+      };
+      renderComponent( <RedoableMap /> );
+      // The native map takes a moment to answer, during which this can render
+      let answer;
+      getMapBoundaries.mockImplementationOnce(
+        ( ) => new Promise( resolve => { answer = resolve; } ),
+      );
+
+      await actor.press( redoSearchButton( ) );
+      expect( animateToRegion ).not.toHaveBeenCalled( );
+      await act( async ( ) => answer( {
+        southWest: { latitude: 43, longitude: -97 },
+        northEast: { latitude: 49, longitude: -89 },
+      } ) );
+
+      await waitFor( ( ) => expect( redoSearchButton( ) ).toBeNull( ) );
+      expect( animateToRegion ).not.toHaveBeenCalled( );
     } );
 
     it( "still frames a new search after coming back", async ( ) => {
