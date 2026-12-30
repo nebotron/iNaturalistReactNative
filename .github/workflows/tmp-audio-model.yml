@@ -5,11 +5,14 @@ on:
     paths: [".github/workflows/tmp-audio-model.yml"]
 jobs:
   check:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-26-intel] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
     - uses: actions/checkout@v6
-      with: { fetch-depth: 4 }
+      with: { fetch-depth: 1 }
     - uses: actions/cache/restore@v4
       with:
         path: ~/Library/Caches/CocoaPods
@@ -22,7 +25,7 @@ jobs:
         src=$( find ~/Library/Caches/CocoaPods -type d -path "*onnxruntime-c/1.26.0*" -name onnxruntime.xcframework | head -1 )
         [ -n "$src" ]; cp -R "$( dirname "$src" )" pod; find pod -maxdepth 3
         for f in $( find pod -type f -size +5M ); do echo "$f"; lipo -info "$f"; nm "$f" 2>/dev/null | c++filt | grep -E "DequantizeLinear" | grep -E "Int4|kMSDomain" | grep -v "U " | sort -u -k3 | head -6 || true; done
-        mkdir old; for f in audio_id.onnx audio_id.data0 audio_id.data1; do git show HEAD~3:ios/iNaturalistReactNative/$f > old/$f; done
+        mkdir old; git fetch -q --depth 1 origin 4d4501335a71fdbab7b3173262bfa7109d68fb0c; for f in audio_id.onnx audio_id.data0 audio_id.data1; do git show FETCH_HEAD:ios/iNaturalistReactNative/$f > old/$f; done
         ls -l old ios/iNaturalistReactNative/audio_id.*
         python3 - <<'P'
         import math,random,struct
@@ -46,7 +49,7 @@ jobs:
         import array
         r=lambda n:(lambda a:a)(array.array("f",open(f"w/{n}.f32","rb").read()))
         d={n:r(n) for n in("old-cpu","old-coreml","iNaturalistReactNative-cpu","iNaturalistReactNative-coreml")}
-        b=d["old-cpu"]; print("COMPARE windows",len(b)//7994,"max score",max(b),"over .1:",sum(v>.1 for v in b))
+        b=d["old-cpu"]; print("COMPARE windows",len(b)//8436,"max score",max(b),"over .1:",sum(v>.1 for v in b))
         for k,v in d.items(): print("COMPARE",k,"max diff from old-cpu",max(abs(p-q) for p,q in zip(v,b)))
         n="iNaturalistReactNative-"; print("COMPARE new coreml vs new cpu",max(abs(p-q) for p,q in zip(d[n+"cpu"],d[n+"coreml"])))
         P

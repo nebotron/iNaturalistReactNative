@@ -26,7 +26,7 @@ int main( int argc, char **argv ) { @autoreleasepool {
     int64_t shape[] = { 1, 160000 }; OrtValue *x, *y = NULL; const char *i[] = { "input" }, *u[] = { "output" };
     OK( ort->CreateTensorWithDataAsOrtValue( mi, (float *)in.bytes + w * 160000, 640000, shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &x ) );
     t = CFAbsoluteTimeGetCurrent( ); OK( ort->Run( s, NULL, i, (const OrtValue *const *)&x, 1, u, 1, &y ) ); run += CFAbsoluteTimeGetCurrent( ) - t;
-    float *p; OK( ort->GetTensorMutableData( y, (void **)&p ) ); [out appendBytes:p length:7994 * 4]; }
+    float *p; OK( ort->GetTensorMutableData( y, (void **)&p ) ); [out appendBytes:p length:8436 * 4]; }
   [out writeToFile:@( argv[4] ) atomically:YES];
   printf( "RESULT %s %s ort %s load %.2fs footprint %.0f MB peak %.0f MB run %.0f ms\n", argv[1], argv[2], OrtGetApiBase( )->GetVersionString( ), load, after, peak, run / windows * 1000 );
 } return 0; }
