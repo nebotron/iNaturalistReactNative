@@ -100,11 +100,12 @@ describe( "why a staged photo without a clock is kept", ( ) => {
 
   it( "never lets go of a photo that was never on an observation", async ( ) => {
     const monthAgo = Date.now( ) - 30 * DAY_MS;
+    // Recorded as imported, which doesn't hide it from the picker
     write( ( ) => realm( ).create( "UploadedDevicePhotoUri", {
-      uri: uri( "1_HIDDEN.JPG" ), uploadedAt: new Date( ),
+      uri: uri( "1_RECORDED.JPG" ), uploadedAt: new Date( ),
     } ) );
     expect( await whyKept( "1_NEW.JPG" ) ).toBe( "recent" );
     expect( await whyKept( "1_OFFERED.JPG", monthAgo ) ).toBe( "offered" );
-    expect( await whyKept( "1_HIDDEN.JPG", monthAgo ) ).toBe( "hiddenInPicker" );
+    expect( await whyKept( "1_RECORDED.JPG", monthAgo ) ).toBe( "offered" );
   } );
 } );

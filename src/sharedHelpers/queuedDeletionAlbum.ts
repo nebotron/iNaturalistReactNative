@@ -1,7 +1,6 @@
 import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
-import UploadedDevicePhotoUri from "realmModels/UploadedDevicePhotoUri";
 import { savedNormalizedCrop } from "sharedHelpers/cropPhotoMetadata";
 import {
   getDevicePhotoUrisFromObservation,
@@ -303,18 +302,16 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // Why a staged photo with no retention clock is still here. One that was on an
 // observation nobody has any more (deleted, or the photo taken off it) is
 // "unused" and may go. One never on an observation always stays: it was never
-// imported, or its import was cut short.
+// imported, or its import was cut short. The photo picker shows it.
 const whyStagedIsKept = ( realm: Realm, stagedName: string, stagedAt: number ): string => {
   const uri = `usbStaging/${stagedName}`;
   const record = readJson<PhotoRecord>( state, `photo/${uri}` );
   if ( realm.isClosed ) return "unknown";
   if ( !record?.uuid ) {
-    // Photos just copied are waiting to be imported; no need to look them up
-    if ( !( Date.now( ) - stagedAt > WEEK_MS ) ) return "recent";
-    return realm.objects( UploadedDevicePhotoUri.schema.name )
-      .filtered( "uri ENDSWITH $0", `/${uri}` ).isEmpty( )
+    // Waiting to be imported
+    return Date.now( ) - stagedAt > WEEK_MS
       ? "offered"
-      : "hiddenInPicker";
+      : "recent";
   }
   // Signed out, say: no sign of what became of the observation
   if ( realm.objects( "Observation" ).isEmpty( ) ) return "unknown";

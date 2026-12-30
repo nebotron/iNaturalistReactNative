@@ -71,7 +71,7 @@ import {
   getRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import {
-  devicePhotoKey, listStagedPhotoNodes, startStagingClocks,
+  devicePhotoKey, isStagedPhotoScheduledForDeletion, listStagedPhotoNodes, startStagingClocks,
 } from "sharedHelpers/usbStaging";
 import { useGridLayout, useTranslation } from "sharedHooks";
 import useUsbImportProgress from "stores/usbImportProgress";
@@ -243,6 +243,10 @@ const PhotoGallery = ( {
   const [removedGroupPhotoUris, setRemovedGroupPhotoUris] = useState( readRemovedGroupPhotoUris );
   useFocusEffect( useCallback( ( ) => {
     setRemovedGroupPhotoUris( readRemovedGroupPhotoUris( ) );
+    // Checked again for ones scheduled for deletion meanwhile
+    setStagedPhotos( prev => ( prev.length > 0
+      ? [...prev]
+      : prev ) );
   }, [] ) );
 
   // Back from Group Photos, only what is still in the batch stays selected.
@@ -614,12 +618,12 @@ const PhotoGallery = ( {
       .map( getDeviceUriFromNode )
       .filter( ( uri ): uri is string => !!uri );
     recordUploadedDevicePhotoUris( realm, deviceUris );
-    // Copies off a USB drive go like removed ones do, but for any already
-    // imported: its observation may not have uploaded yet.
-    startStagingClocks( deviceUris.filter( uri => !importedUris.has( devicePhotoKey( uri ) ) ) );
+    // Copies off a USB drive go like removed ones do. One on an observation not
+    // yet uploaded is still kept until it has (stagedKeeper).
+    startStagingClocks( deviceUris );
     setImportedUris( prev => new Set( [...prev, ...deviceUris.map( devicePhotoKey )] ) );
     setSelectedUris( new Set( ) );
-  }, [importedUris, photos, realm, selectedUris] );
+  }, [photos, realm, selectedUris] );
 
   // Queue the selected photos for the imported album (see
   // removedGroupPhotoUris.ts) and hide them from the picker.
@@ -639,6 +643,10 @@ const PhotoGallery = ( {
     if ( !uri ) {
       return false;
     }
+    // A photo off a USB drive is only hidden once it's scheduled for deletion,
+    // so that none is kept in the app out of sight
+    const scheduled = isStagedPhotoScheduledForDeletion( uri );
+    if ( scheduled !== null ) return scheduled;
     const key = devicePhotoKey( uri );
     return importedUris.has( key ) || removedGroupPhotoUris.has( key );
   }, [importedUris, removedGroupPhotoUris] );
