@@ -82,7 +82,7 @@ To remove a model, also call `newRealm.deleteModel( "Name" )` in the migration: 
 
 ### File Size
 
-Realm reuses space freed in its file but never gives it back. `shouldCompactRealm` (`src/sharedHelpers/realmSpace.ts`) has the file compacted as it's opened when enough of it is free; `realm.compact( )` can't be used later, since it invalidates every live object. The daily `storage_metrics` log line has the space used at launch (`realmUsedBytes`), rows per table (`realmRows`) and embedded objects per observation (`realmPerObservation`).
+Realm reuses space freed in its file but never gives it back. `shouldCompactRealm` (`src/sharedHelpers/realmSpace.ts`) has the file compacted as it's opened when enough of it is free; `realm.compact( )` can't be used later, since it invalidates every live object. The daily `realm_contents` log line has the space used at launch (`realmUsedBytes`), rows per table (`rows`), and an estimate from sampled rows of the data in each table (`tablesKB`) and the largest fields (`largestFieldsKB`).
 
 ## Zustand Store
 

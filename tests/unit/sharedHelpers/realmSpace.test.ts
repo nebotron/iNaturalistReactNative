@@ -64,10 +64,46 @@ describe( "the app's Realm file", ( ) => {
     expect( fs.statSync( file ).size ).toBeLessThan( sizeBefore / 5 );
     expect( realm.objectForPrimaryKey( "Observation", "kept" ) ).not.toBeNull( );
     const contents = getRealmContents( realm );
-    const rows = JSON.parse( contents.realmRows ?? "" );
+    const rows = JSON.parse( contents.rows );
     expect( rows.Observation ).toBe( 1 );
     expect( rows ).not.toHaveProperty( "InputImageRecord" );
-    expect( JSON.parse( contents.realmPerObservation ?? "" ) ).toMatchObject( { comments: 2 } );
     expect( contents.realmUsedBytes ).toBeLessThan( contents.realmOpenBytes ?? 0 );
+  } );
+
+  it( "estimates each table's data from a sample of its rows", ( ) => {
+    realm = new Realm( { ...realmConfig, path: path.join( dir, "db.realm" ) } );
+    const recordedAt = new Date( "2026-01-02T03:04:05Z" );
+    realm.write( ( ) => {
+      for ( let i = 0; i < 1000; i += 1 ) {
+        realm?.create( "Observation", {
+          uuid: `${i}`,
+          description: "d".repeat( 1024 ),
+          taxon: i === 0
+            ? { id: 1, name: "Linked" }
+            : undefined,
+          observationPhotos: [{ uuid: `${i}`, photo: { url: "u".repeat( 2048 ) } }],
+        } );
+      }
+      realm?.create( "Taxon", { id: 2, name: "Unlinked" } );
+      realm?.create( "User", { id: 1, signedIn: true } );
+      realm?.create( "LocationHistoryPoint", {
+        uuid: "p", latitude: 1, longitude: 2, recordedAt,
+      } );
+    } );
+
+    const contents = getRealmContents( realm );
+    expect( JSON.parse( contents.rows ) ).toMatchObject( { Observation: 1000, Taxon: 2 } );
+    expect( JSON.parse( contents.largestFieldsKB ) ).toMatchObject( {
+      "Observation.description": 1000,
+      "Observation.observationPhotos.photo.url": 2000,
+    } );
+    const tables = JSON.parse( contents.tablesKB );
+    expect( tables["Observation.observationPhotos"] ).toBeGreaterThanOrEqual( 2000 );
+    expect( tables.Observation ).toBeLessThan( 1200 );
+    expect( contents ).toMatchObject( {
+      unlinkedTaxa: 1,
+      unlinkedUsers: 0,
+      oldestLocationPoint: recordedAt.toISOString( ),
+    } );
   } );
 } );

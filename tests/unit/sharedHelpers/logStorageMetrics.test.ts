@@ -1,4 +1,3 @@
-import type Realm from "realm";
 import getCacheContents from "sharedHelpers/cacheContents";
 import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import getStorageMetrics from "sharedHelpers/storageMetrics";
@@ -21,10 +20,6 @@ jest.mock( "sharedHelpers/cacheContents", ( ) => ( {
   default: jest.fn( async ( ) => ( { audioClipsByKind: "{}" } ) ),
 } ) );
 
-jest.mock( "sharedHelpers/realmSpace", ( ) => ( {
-  getRealmContents: ( ) => ( { realmRows: "{}" } ),
-} ) );
-
 const HOUR = 60 * 60 * 1000;
 // The last run is remembered between tests, so each starts long after the one
 // before it
@@ -42,12 +37,11 @@ describe( "logStorageMetrics", ( ) => {
   afterEach( ( ) => now.mockRestore( ) );
 
   it( "logs both measurements, then waits a day", async ( ) => {
-    await logStorageMetrics( { path: "/default.realm" } as Realm );
+    await logStorageMetrics( "/default.realm" );
     expect( getStorageMetrics ).toHaveBeenCalledWith( "/default.realm" );
     expect( mockInfoWithExtra ).toHaveBeenCalledWith( "storage_metrics", {
       mmkvBytes: 1,
       audioClipsByKind: "{}",
-      realmRows: "{}",
     } );
 
     now.mockReturnValue( start + 23 * HOUR );
