@@ -128,13 +128,10 @@ const IdentifyView = ( {
   const { isConnected } = useNetInfo( );
 
   const bySubjectDistance = sortBy === OBSERVATIONS_SORT.SUBJECT_DISTANCE_NEAREST;
-  // Bigger pages for subject distance, which loads many results up front, and for sorts
-  // paged by number (most faved and date observed): observations reviewed here can drop out
-  // of the search, and each page asked for after that skips as many
-  const usesBigPages = bySubjectDistance
-    || sortBy === OBSERVATIONS_SORT.MOST_FAVED
-    || sortBy === OBSERVATIONS_SORT.DATE_OBSERVED_NEWEST
-    || sortBy === OBSERVATIONS_SORT.DATE_OBSERVED_OLDEST;
+  // Bigger pages for subject distance, which loads many results up front, and for most faved,
+  // which is paged by number: observations reviewed here can drop out of the search, and each
+  // page asked for after that skips as many
+  const usesBigPages = bySubjectDistance || sortBy === OBSERVATIONS_SORT.MOST_FAVED;
   const params = useMemo( ( ) => ( usesBigPages
     ? { ...queryParams, per_page: MAX_PER_PAGE }
     : queryParams ), [usesBigPages, queryParams] );

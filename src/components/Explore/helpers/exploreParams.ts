@@ -6,14 +6,20 @@ import type {
 } from "api/types";
 import last from "lodash/last";
 
-export type ExplorePageParam = number | string | undefined | null;
+interface DatePageParam {
+  // The day the last observation loaded was observed, YYYY-MM-DD
+  date: string;
+  // The page of the results from that day on
+  page: number;
+}
+
+const DEFAULT_PER_PAGE = 20;
+
+export type ExplorePageParam = number | string | DatePageParam | undefined | null;
 
 interface ApiObservationsSearchParamsForInfiniteQuery extends ApiObservationsSearchParams {
   pageParam: ExplorePageParam;
 }
-
-// The most results the API pages through by number; it fails past them
-const MAX_PAGED_RESULTS = 10_000;
 
 // Gets the next page param for Explore given the last page
 //
@@ -21,20 +27,17 @@ const MAX_PAGED_RESULTS = 10_000;
 // for the first 10k results. Frequently-updated result sets (like the
 // default), can potentially show duplicate observations on subsequent
 // pages using the page param as well. To avoid both of those issues, we're
-// paginating results using the id_below / id_above params when possible, i.e.
-// when sorting by date created. Other sorts must use the page param and
-// suffer the limitations described above.
+// paginating results using the id_below / id_above or d1 / d2 params when
+// possible, i.e. when sorting by date created or date observed. Other
+// sorts must use the page param and suffer the limitations described
+// above.
 //
 // Date created sorts use id_below / id_above rather than created_d1 /
 // created_d2 because observation ids are assigned in upload order
-//
-// Date observed sorts can't use d1 / d2 this way: the API ignores their times
-// when the other one is a plain day, observations without a time have nothing
-// to continue from, and an id tiebreaker drops every observation made earlier
-// but uploaded later
 function getNextPageParamForExplore(
   lastPage: ApiObservationsSearchResponse,
   params: ApiObservationsSearchParams,
+  lastPageParam?: ExplorePageParam,
 ) {
   const lastObs = last( lastPage.results );
   const orderBy = params.order_by;
@@ -50,13 +53,45 @@ function getNextPageParamForExplore(
     return lastObs.id;
   }
 
-  // Any sort that isn't created_at and isn't the default (blank, meaning
-  // created_at) should use basic pagination, as far as the API allows it.
+  // Date observed sorts paginate by day: the API sorts by the day observed
+  // first, and by time only within it, and many observations have a day but no
+  // time. The next page starts over from the last observation's day, so it can
+  // repeat some of that day's observations, which useInfiniteExploreScroll
+  // drops. A day with more than a page of observations is paged by number.
+  //
+  // id_below / id_above can't break ties here, as they'd leave out everything
+  // observed earlier but uploaded later.
+  if ( orderBy === "observed_on" ) {
+    const perPage = params.per_page ?? DEFAULT_PER_PAGE;
+
+    // The API ignores the times of a time range if either end is only a day,
+    // so its ends are left as they are and all of it is paged by number. The
+    // first page can be smaller than the rest, and is then loaded again in full.
+    if ( [params.d1, params.d2].some( bound => bound?.includes( "T" ) ) ) {
+      return typeof ( lastPageParam ) === "number"
+        ? lastPageParam + 1
+        : Math.floor( lastPage.results.length / perPage ) + 1;
+    }
+
+    const date = lastObs.observed_on;
+    // Observations without a date come last, and no date range includes them
+    if ( !date ) return null;
+
+    if (
+      typeof ( lastPageParam ) === "object"
+      && lastPageParam?.date === date
+    ) {
+      return { date, page: lastPageParam.page + 1 };
+    }
+    // Skip the first page of this day if all of it was just loaded
+    const loadedFromDay = lastPage.results.filter( obs => obs.observed_on === date ).length;
+    return { date, page: Math.floor( loadedFromDay / perPage ) + 1 };
+  }
+
+  // Any sort that isn't observed_on or created_at and isn't the default
+  // (blank, meaning created_at) should use basic pagination.
   if ( typeof ( orderBy ) === "string" ) {
-    const nextPage = lastPage.page + 1;
-    return nextPage * lastPage.per_page > MAX_PAGED_RESULTS
-      ? null
-      : nextPage;
+    return lastPage.page + 1;
   }
 
   // If we got here that means orderBy is undefined or null, i.e. the
@@ -79,6 +114,19 @@ function addPageParamsForExplore( params: ApiObservationsSearchParamsForInfinite
     // the georaphic bounds of the results so we can pan and zoom the map
     // to contain them
     newParams.return_bounds = true;
+  } else if (
+    newParams.order_by === "observed_on"
+    && typeof ( pageParam ) === "object"
+    && pageParam
+  ) {
+    // If we're ordering by date observed, we are paginating by day, and by
+    // page number within a day. See getNextPageParamForExplore.
+    if ( params.order === "asc" ) {
+      newParams.d1 = pageParam.date;
+    } else {
+      newParams.d2 = pageParam.date;
+    }
+    newParams.page = pageParam.page;
   } else if ( newParams.order_by === "created_at" && typeof ( pageParam ) === "number" ) {
     // If we're ordering by date created, getNextPageParam will have set the
     // pageParam to the id of the last obs in the previous page
@@ -88,7 +136,7 @@ function addPageParamsForExplore( params: ApiObservationsSearchParamsForInfinite
       newParams.id_below = pageParam;
     }
   } else if ( typeof ( newParams.order_by ) === "string" && typeof ( pageParam ) === "number" ) {
-    // If this is any kind of sort other than date created and isn't the
+    // If this is any kind of sort other than the date sorts and isn't the
     // default (blank), assume basic pagination using the page param
     newParams.page = pageParam;
   } else {

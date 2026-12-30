@@ -36,7 +36,7 @@ const FAVED_BY_MAX_PAGES_PER_BATCH = 10;
 
 // The first page is smaller, so something shows sooner on a slow connection;
 // the rest load at the full size as the list scrolls. Only for searches paged
-// by id: page-numbered ones need every page the same size.
+// by id or date: page-numbered ones need every page the same size.
 const FIRST_PAGE_SIZE = 12;
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -146,10 +146,11 @@ const useInfiniteExploreScroll = (
     : ["useInfiniteExploreScroll", newInputParams];
 
   const getNextPageParam = useCallback(
-    ( lastPage: ApiObservationsSearchResponse ) => getNextPageParamForExplore(
-      lastPage,
-      baseParams,
-    ),
+    (
+      lastPage: ApiObservationsSearchResponse,
+      _allPages: unknown,
+      lastPageParam: ExplorePageParam,
+    ) => getNextPageParamForExplore( lastPage, baseParams, lastPageParam ),
     [baseParams],
   );
 
@@ -185,7 +186,8 @@ const useInfiniteExploreScroll = (
         pageParam,
       } );
       const pagedByCursor = baseParams.order_by == null
-        || baseParams.order_by === "created_at";
+        || baseParams.order_by === "created_at"
+        || baseParams.order_by === "observed_on";
       // Only the first page asks for the results' bounds
       if (
         pageParams.return_bounds
@@ -324,9 +326,14 @@ const useInfiniteExploreScroll = (
       requestedAtPageRef.current = null;
       return;
     }
+    // Asking React Query for the next page while it's loading cancels that
+    // request and starts it again, so scrolling at the end of the list faster
+    // than a page arrives never let one finish
+    if ( isFetchingNextPage ) return;
     fetchNextPage( );
   }, [
     isPlaceholderData,
+    isFetchingNextPage,
     favedBy,
     newInputParams,
     observations.length,
