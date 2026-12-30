@@ -48,9 +48,9 @@ typedef struct {
   const uint8_t *classes;
   float *edge; // meters from the water's edge, negative on water
   uint32_t *sums; // summed-area tables, HABITAT_AROUND numbers per corner
-} HabitatMap;
+} HabitatLand;
 
-static void habitatFree( HabitatMap *map ) {
+static void habitatFree( HabitatLand *map ) {
   free( map->edge );
   free( map->sums );
   map->edge = NULL;
@@ -125,7 +125,7 @@ static int habitatDistance(
 // `classes` holds habitatClass values and has to outlive the map. Returns 0 if
 // there's no memory for it.
 static int habitatPrepare(
-  HabitatMap *map, const uint8_t *classes, int width, int height, float metersPerPixel
+  HabitatLand *map, const uint8_t *classes, int width, int height, float metersPerPixel
 ) {
   size_t count = (size_t)width * height;
   size_t stride = ( (size_t)width + 1 ) * HABITAT_AROUND;
@@ -164,7 +164,7 @@ static int habitatPrepare(
   return 1;
 }
 
-static void habitatFeaturesAt( const HabitatMap *map, int x, int y, float *out ) {
+static void habitatFeaturesAt( const HabitatLand *map, int x, int y, float *out ) {
   memset( out, 0, sizeof( float ) * HABITAT_FEATURES );
   size_t i = (size_t)y * map->width + x;
   out[map->classes[i]] = 1;
@@ -199,7 +199,7 @@ static void habitatFeaturesAt( const HabitatMap *map, int x, int y, float *out )
   }
 }
 
-static float habitatScoreAt( const HabitatMap *map, int x, int y, const float *weights ) {
+static float habitatScoreAt( const HabitatLand *map, int x, int y, const float *weights ) {
   float features[HABITAT_FEATURES];
   habitatFeaturesAt( map, x, y, features );
   float score = 0;
@@ -243,8 +243,8 @@ static int habitatPlanTile( HabitatPlan *plan, int z, int x, int y ) {
   plan->metersPerPixel = (float)meters;
   plan->pad = (int)ceil( HABITAT_MARGIN_M / meters ) + 1;
   plan->size = HABITAT_TILE + 2 * plan->pad;
-  plan->column = (int *)malloc( sizeof( int ) * (size_t)plan->size );
-  plan->row = (int *)malloc( sizeof( int ) * (size_t)plan->size );
+  plan->column = (int *)calloc( (size_t)plan->size, sizeof( int ) );
+  plan->row = (int *)calloc( (size_t)plan->size, sizeof( int ) );
   if ( !plan->column || !plan->row ) {
     habitatPlanFree( plan );
     return 0;
@@ -287,7 +287,7 @@ static int habitatDrawTile(
   int size = HABITAT_TILE + 2 * pad;
   size_t count = (size_t)size * size;
   for ( size_t i = 0; i < count; i++ ) codes[i] = habitatClass( codes[i] );
-  HabitatMap map;
+  HabitatLand map;
   if ( !habitatPrepare( &map, codes, size, size, metersPerPixel ) ) return -1;
   int any = 0;
   for ( int y = 0; y < HABITAT_TILE; y++ ) {

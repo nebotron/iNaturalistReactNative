@@ -26,7 +26,7 @@ SOURCE = """
 int features( const uint8_t *codes, int w, int h, float m, const int *xy, int n, uint8_t *out ) {
   uint8_t *classes = malloc( (size_t)w * h );
   for ( size_t i = 0; i < (size_t)w * h; i++ ) classes[i] = habitatClass( codes[i] );
-  HabitatMap map;
+  HabitatLand map;
   if ( !habitatPrepare( &map, classes, w, h, m ) ) return 0;
   for ( int i = 0; i < n; i++ ) {
     float f[HABITAT_FEATURES];

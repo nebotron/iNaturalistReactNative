@@ -28,7 +28,7 @@ static void testFeatures( int waterIn1000 )
   for ( int i = 0; i < W * H; i++ ) {
     classes[i] = rand( ) % 1000 < waterIn1000 ? HABITAT_WATER : rand( ) % 7;
   }
-  HabitatMap map;
+  HabitatLand map;
   if ( !habitatPrepare( &map, classes, W, H, meters ) ) abort( );
   int wrongEdge = 0, wrongShare = 0, wrongSum = 0;
   for ( int y = 0; y < H; y++ ) {
