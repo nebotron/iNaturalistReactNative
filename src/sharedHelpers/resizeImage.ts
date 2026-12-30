@@ -1,4 +1,5 @@
 import ImageResizer from "@bam.tech/react-native-image-resizer";
+import { countDiskWrite } from "sharedHelpers/diskWriters";
 import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 
 const resizeImage = async (
@@ -36,7 +37,8 @@ const resizeImage = async (
     imageOptions, // mode and scale options
   ) );
 
-  const { uri } = resizedPhoto;
+  const { uri, size } = resizedPhoto;
+  countDiskWrite( "resize", size || 0 );
 
   return uri;
 };

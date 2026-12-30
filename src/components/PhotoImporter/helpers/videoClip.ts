@@ -49,3 +49,20 @@ export const formatClipTime = ( seconds: number ): string => {
   const minutes = Math.floor( tenths / 600 );
   return `${minutes}:${( ( tenths % 600 ) / 10 ).toFixed( 1 ).padStart( 4, "0" )}`;
 };
+
+// The part of a video the trimmer's strip of frames shows
+export interface VideoWindow {
+  start: number;
+  end: number;
+}
+
+// How much of a video the strip shows while zoomed in for fine trimming
+const ZOOMED_SECONDS = 5;
+
+// The strip zoomed in around one moment, which stays where it was on the strip,
+// so that a finger resting on it still is. null for a video too short to need it.
+export const zoomedWindow = ( seconds: number, videoSeconds: number ): VideoWindow | null => {
+  if ( videoSeconds < ZOOMED_SECONDS * 1.5 ) return null;
+  const start = seconds * ( 1 - ZOOMED_SECONDS / videoSeconds );
+  return { start, end: start + ZOOMED_SECONDS };
+};

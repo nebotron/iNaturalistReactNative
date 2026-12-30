@@ -23,17 +23,33 @@ jest.mock( "sharedHelpers/memoryWatermark", ( ) => ( {
   memoryWorkCounts: ( ) => mockWork,
 } ) );
 
+let mockWriters: Record<string, number> = {};
+jest.mock( "sharedHelpers/diskWriters", ( ) => ( {
+  countMmkvWrites: jest.fn( ),
+  diskWriterTotals: ( ) => ( { ...mockWriters } ),
+} ) );
+const mockStat = jest.fn( );
+jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
+  stat: ( path: string ) => mockStat( path ),
+} ) );
+
+const MB = 1048576;
 const MINUTE = 60 * 1000;
 let now = 0;
-let written = { logicalMB: 0, diskMB: 0 };
+let written: { logicalMB: number; diskMB: number; writers?: Record<string, number> } = {
+  logicalMB: 0, diskMB: 0,
+};
 const diskWrites = jest.fn( async ( ) => ( { ...written } ) );
 
 let noteScreenDisk: typeof Stats.noteScreenDisk;
 let startDiskWriteStats: typeof Stats.startDiskWriteStats;
 let appStateListener: ( state: string ) => void;
 
+// By a screen where nothing counted wrote
+const NONE = { commits: 0, by: {} };
+
 const settle = async ( ) => {
-  for ( let i = 0; i < 10; i += 1 ) {
+  for ( let i = 0; i < 20; i += 1 ) {
     // eslint-disable-next-line no-await-in-loop
     await Promise.resolve( );
   }
@@ -51,6 +67,8 @@ describe( "diskWriteStats", ( ) => {
     mockRealmCommits = 0;
     mockHttpCacheChars = 0;
     mockWork = {};
+    mockWriters = {};
+    mockStat.mockResolvedValue( { size: 50 * MB } );
     diskWrites.mockImplementation( async ( ) => ( { ...written } ) );
     jest.spyOn( Date, "now" ).mockImplementation( ( ) => now );
     jest.spyOn( global, "setInterval" ).mockImplementation( ( ) => 0 as never );
@@ -92,8 +110,12 @@ describe( "diskWriteStats", ( ) => {
     expect( summary.logicalMB ).toBe( 310 );
     expect( summary.diskMB ).toBe( 105 );
     expect( JSON.parse( summary.byScreen ) ).toEqual( {
-      MyObservations: { logicalMB: 300, diskMB: 100, sec: 60 },
-      ObsDetails: { logicalMB: 10, diskMB: 5, sec: 600 },
+      MyObservations: {
+        logicalMB: 300, diskMB: 100, sec: 60, ...NONE,
+      },
+      ObsDetails: {
+        logicalMB: 10, diskMB: 5, sec: 600, commits: 7, by: {},
+      },
     } );
     expect( summary.realmCommits ).toBe( 7 );
     expect( summary.httpCacheMB ).toBe( 2 );
@@ -110,7 +132,9 @@ describe( "diskWriteStats", ( ) => {
     appStateListener( "background" );
     await settle( );
     expect( JSON.parse( lastSummary( ).byScreen ) ).toEqual( {
-      Explore: { logicalMB: 20, diskMB: 10, sec: 60 },
+      Explore: {
+        logicalMB: 20, diskMB: 10, sec: 60, ...NONE,
+      },
     } );
 
     now = 2 * MINUTE;
@@ -122,9 +146,43 @@ describe( "diskWriteStats", ( ) => {
     appStateListener( "background" );
     await settle( );
     expect( JSON.parse( lastSummary( ).byScreen ) ).toEqual( {
-      Background: { logicalMB: 10, diskMB: 2, sec: 60 },
-      Explore: { logicalMB: 1, diskMB: 0, sec: 60 },
+      Background: {
+        logicalMB: 10, diskMB: 2, sec: 60, ...NONE,
+      },
+      Explore: {
+        logicalMB: 1, diskMB: 0, sec: 60, ...NONE,
+      },
     } );
+  } );
+
+  it( "names what wrote while each screen was shown", async ( ) => {
+    written = { logicalMB: 100, diskMB: 50, writers: { crop: 5 * MB } };
+    mockWriters = { resize: 10 * MB };
+    startDiskWriteStats( "Suggestions", "/db.realm" );
+    await settle( );
+
+    now = MINUTE;
+    mockRealmCommits = 4;
+    written = { logicalMB: 130, diskMB: 90, writers: { crop: 7 * MB, imageCache: 3 * MB } };
+    mockWriters = { resize: 10 * MB, "mmkv:cv-suggestions-cache": 20 * MB };
+    noteScreenDisk( "ObsEdit" );
+    await settle( );
+
+    now = 2 * MINUTE;
+    mockWriters = { resize: 11 * MB, "mmkv:cv-suggestions-cache": 20 * MB };
+    mockStat.mockResolvedValue( { size: 58 * MB } );
+    appStateListener( "background" );
+    await settle( );
+
+    const summary = lastSummary( );
+    const byScreen = JSON.parse( summary.byScreen );
+    expect( byScreen.Suggestions ).toMatchObject( {
+      commits: 4, by: { "mmkv:cv-suggestions-cache": 20, imageCache: 3, crop: 2 },
+    } );
+    expect( byScreen.Suggestions.by ).not.toHaveProperty( "resize" );
+    expect( byScreen.ObsEdit ).toMatchObject( { commits: 0, by: { resize: 1 } } );
+    expect( summary.realmMB ).toBe( 58 );
+    expect( summary.realmGrowthMB ).toBe( 8 );
   } );
 
   it( "does nothing where the counters can't be read", async ( ) => {

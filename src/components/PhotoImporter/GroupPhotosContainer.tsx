@@ -1,4 +1,4 @@
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import type { FlashListRef } from "@shopify/flash-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { duplicateGroupedMediaGroups } from
@@ -52,8 +52,10 @@ import {
   restoreRemovedGroupPhotoUris,
 } from "sharedHelpers/removedGroupPhotoUris";
 import { moveSharedGroupedPhotos } from "sharedHelpers/shareExtensionFiles";
+import { sortByTaxonomyWithKey } from "sharedHelpers/taxonomicSort";
 import { useExitObservationFlow, useGridLayout, useTranslation } from "sharedHooks";
 import useStableCallback from "sharedHooks/useStableCallback";
+import useTaxonomicLineages from "sharedHooks/useTaxonomicLineages";
 import type { GroupedPhoto } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
 
@@ -62,6 +64,7 @@ import flattenAndOrderSelectedPhotos, {
   sortGroupsByTime,
 } from "./helpers/groupPhotoHelpers";
 import type { VideoGifPhoto } from "./helpers/saveVideoGif";
+import useGroupPhotoTaxa from "./helpers/useGroupPhotoTaxa";
 import VideoGifEditor from "./VideoGifEditor";
 
 const { useRealm } = RealmContext;
@@ -75,6 +78,11 @@ function devicePhotoUrisFromGroup( group: GroupedPhoto ): string[] {
     .map( photo => resolveDevicePhotoUriFromGroupedPhoto( photo ) )
     .filter( ( uri ): uri is string => !!uri );
 }
+
+// A group sorts by the photo its cell opens on
+const groupTaxonKey = ( group: GroupedPhoto ): string => ( group.photos?.[0]
+  ? groupedPhotoKey( group.photos[0] )
+  : "" );
 
 function findScrollTargetIndex(
   newPhotos: GroupedPhoto[],
@@ -111,6 +119,28 @@ const GroupPhotosContainer = ( ) => {
   const popGroupPhotosUndo = useStore( state => state.popGroupPhotosUndo );
   const canUndo = useStore( state => state.groupPhotosUndoStack.length > 0 );
   const resetMyObsOffsetToRestore = useStore( state => state.resetMyObsOffsetToRestore );
+
+  // Taxonomic order is only how the grid is shown. The store stays newest
+  // first, so switching back, undoing, and importing all keep that order.
+  const byTaxon = useStore( state => state.layout.groupPhotosByTaxon );
+  const setGroupPhotosByTaxon = useStore( state => state.layout.setGroupPhotosByTaxon );
+  const isFocused = useIsFocused( );
+  const { isPredicting, taxa } = useGroupPhotoTaxa( groupedPhotos, byTaxon, !isFocused );
+  const lineages = useTaxonomicLineages( taxa, byTaxon );
+  const inDisplayOrder = useCallback(
+    ( groups: GroupedPhoto[] ) => ( byTaxon
+      ? sortByTaxonomyWithKey( groups, lineages, groupTaxonKey )
+      : groups ),
+    [byTaxon, lineages],
+  );
+  const displayedGroups = useMemo(
+    ( ) => inDisplayOrder( groupedPhotos ),
+    [groupedPhotos, inDisplayOrder],
+  );
+  const toggleByTaxon = useCallback(
+    ( ) => setGroupPhotosByTaxon( !byTaxon ),
+    [byTaxon, setGroupPhotosByTaxon],
+  );
 
   // Cells still standing in for photos being copied out of the device library
   // (see PhotoLibrary): the grid opens on them and fills each one in as its
@@ -261,7 +291,7 @@ const GroupPhotosContainer = ( ) => {
 
     pushGroupPhotosUndo( { groups: currentGroupedPhotos( ) } );
     setPendingScrollOffset( findScrollTargetIndex(
-      newObsList,
+      inDisplayOrder( newObsList ),
       firstVisibleItemUri.current,
       firstVisibleItemIndex.current,
     ) );
@@ -310,7 +340,7 @@ const GroupPhotosContainer = ( ) => {
     const sortedSeparatedItems = sortGroupsByTime( separatedItems );
     pushGroupPhotosUndo( { groups: currentGroupedPhotos( ) } );
     setPendingScrollOffset( findScrollTargetIndex(
-      sortedSeparatedItems,
+      inDisplayOrder( sortedSeparatedItems ),
       firstVisibleItemUri.current,
       firstVisibleItemIndex.current,
     ) );
@@ -427,7 +457,7 @@ const GroupPhotosContainer = ( ) => {
       pendingDeletionUris,
     } );
     setPendingScrollOffset( findScrollTargetIndex(
-      removedFromGroup,
+      inDisplayOrder( removedFromGroup ),
       firstVisibleItemUri.current,
       firstVisibleItemIndex.current,
     ) );
@@ -490,7 +520,7 @@ const GroupPhotosContainer = ( ) => {
       removePendingGroupPhotoDeletionUris( entry.pendingDeletionUris );
     }
     setPendingScrollOffset( findScrollTargetIndex(
-      restored,
+      inDisplayOrder( restored ),
       firstVisibleItemUri.current,
       firstVisibleItemIndex.current,
     ) );
@@ -773,6 +803,7 @@ const GroupPhotosContainer = ( ) => {
   return (
     <>
       <GroupPhotos
+        byTaxon={byTaxon}
         canUndo={canUndo}
         clearSelection={clearSelection}
         combinePhotos={combinePhotos}
@@ -780,9 +811,10 @@ const GroupPhotosContainer = ( ) => {
         duplicateItem={duplicateItem}
         editGif={setGifToEdit}
         flashListRef={flashListRef}
-        groupedPhotos={groupedPhotos}
+        groupedPhotos={displayedGroups}
         isCreatingObservations={isCreatingObservations}
         isDuplicatingPhotos={isDuplicatingPhotos}
+        isPredictingTaxa={isPredicting}
         navBasedOnUserSettings={navBasedOnUserSettings}
         onScroll={onScroll}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -791,6 +823,7 @@ const GroupPhotosContainer = ( ) => {
         selectAllPhotos={selectAllPhotos}
         selectedObservations={selectedObservations}
         separateItem={separateItem}
+        toggleByTaxon={toggleByTaxon}
         toggleSelected={toggleSelected}
         undo={undo}
       />

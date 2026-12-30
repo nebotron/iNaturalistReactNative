@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import Taxonomy from "components/TaxonDetails/Taxonomy";
+import initI18next from "i18n/initI18next";
 import React from "react";
 import factory from "tests/factory";
 
@@ -53,6 +54,10 @@ const currentTaxon = factory( "RemoteTaxon", {
   rank_level: 20,
   ancestors,
   children,
+} );
+
+beforeAll( async ( ) => {
+  await initI18next( );
 } );
 
 describe( "Taxonomy", ( ) => {
@@ -116,5 +121,16 @@ describe( "Taxonomy", ( ) => {
         ancestors: [expect.objectContaining( { id: ancestors[0].id } )],
       } ),
     } ) );
+  } );
+
+  test( "opens the compare screen with the current taxon", ( ) => {
+    render( <Taxonomy taxon={currentTaxon} hideNavButtons /> );
+    fireEvent.press( screen.getByText( "COMPARE WITH ANOTHER TAXON" ) );
+
+    expect( mockPush ).toHaveBeenCalledWith( "CompareTaxa", {
+      taxonIds: [currentTaxon.id],
+      hideNavButtons: true,
+      selectableForExplore: undefined,
+    } );
   } );
 } );

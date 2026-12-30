@@ -6,13 +6,19 @@ A TestFlight build number is the UTC time its run's "Set the build number"
 step ran (YYYY.MMDD.HHMMSS), so the build is the run whose job ran that step
 at that second. Prints, as GitHub Actions outputs (or plain lines without
 GITHUB_OUTPUT):
-    sha                    the commit the run built
+    sha                    the commit the run compiled
     run_id, job_id         the run and the job that archived it
+    native_build           the build number compiled into the binary
     prebuilt_react_native  "true"/"false", from the job's log, or "unknown"
                            once GitHub has expired the log
     runner_image           the runner image and version the job ran on
     xcode                  the Xcode it built with ("26.6 17F113"), when the log says
     symbols_artifact_id    the run's own symbols-<build> artifact, if it saved one
+
+A run that only changed JavaScript repacks the native archive of an earlier
+build and logs "Native code from build X". Then everything above describes build
+X, whose binary it is, except symbols_artifact_id, which is still the asked-for
+build's own, with the same native symbols.
 
 Usage: GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo find_build_run.py BUILD
 """
@@ -60,8 +66,7 @@ def parse_time( text: str ) -> datetime:
     return datetime.fromisoformat( text.replace( "Z", "+00:00" ) )
 
 
-def main() -> None:
-    build = sys.argv[1].strip()
+def find( build: str ) -> dict:
     if not re.fullmatch( r"\d{4}\.\d{4}\.\d{6}", build ):
         sys.exit( f"{build!r} is not a TestFlight build number like 2026.1017.144045" )
     built_at = datetime.strptime( build, "%Y.%m%d.%H%M%S" ).replace( tzinfo=timezone.utc )
@@ -91,10 +96,18 @@ def main() -> None:
                   + ", ".join( str( r["id"] ) for r, _ in matches ) )
     run, job = matches[0]
 
+    artifacts = get( f"{repo}/actions/runs/{run['id']}/artifacts?per_page=100" )["artifacts"]
+    symbols = next( ( a for a in artifacts
+                      if a["name"] == f"symbols-{build}" and not a["expired"] ), None )
+    symbols_id = symbols["id"] if symbols else ""
+
     prebuilt = "unknown"
     image = xcode = ""
     try:
         log = get( f"{repo}/actions/jobs/{job['id']}/logs", raw=True )
+        native = re.search( r"Native code from build (\d{4}\.\d{4}\.\d{6})", log )
+        if native:
+            return { **find( native.group( 1 ) ), "symbols_artifact_id": symbols_id }
         # Expressions are substituted in the logged script, so the old
         # prebuilt_react_native input shows up as a literal true or false
         flag = re.search( r'if \[ "(true|false)" = "true" \]; then[^\n]*\n'
@@ -114,19 +127,20 @@ def main() -> None:
         print( f"::warning::Couldn't read the job's log ({e.code}); pass prebuilt_react_native",
                file=sys.stderr )
 
-    artifacts = get( f"{repo}/actions/runs/{run['id']}/artifacts?per_page=100" )["artifacts"]
-    symbols = next( ( a for a in artifacts
-                      if a["name"] == f"symbols-{build}" and not a["expired"] ), None )
-
-    outputs = {
+    return {
+        "native_build": build,
         "sha": run["head_sha"],
         "run_id": run["id"],
         "job_id": job["id"],
         "prebuilt_react_native": prebuilt,
         "runner_image": image,
         "xcode": xcode,
-        "symbols_artifact_id": symbols["id"] if symbols else "",
+        "symbols_artifact_id": symbols_id,
     }
+
+
+def main() -> None:
+    outputs = find( sys.argv[1].strip() )
     lines = "".join( f"{k}={v}\n" for k, v in outputs.items() )
     if os.environ.get( "GITHUB_OUTPUT" ):
         with open( os.environ["GITHUB_OUTPUT"], "a" ) as f:

@@ -40,7 +40,7 @@ interface NativeModulesWithVideo {
     convertVideoToGif: (
       uri: string,
       dest: string,
-      options: { start?: number; duration?: number; fps?: number; maxDimension?: number },
+      options: { start?: number; duration?: number; fps?: number },
     ) => Promise<string>;
     videoDuration?: ( uri: string ) => Promise<number>;
   };
@@ -154,32 +154,21 @@ export const videoDuration = async ( videoUri: string ): Promise<number> => {
   );
 };
 
-// Small enough to make quickly each time the clip is changed
-const PREVIEW_MAX_DIMENSION = 320;
-
-// Makes a GIF of part of a video, returning the uri of a new file. A preview is
-// smaller and goes in the cache, for the caller to delete.
+// Makes a GIF of part of a video, returning the uri of a new file.
 export const makeVideoGif = async (
   videoUri: string,
   clip: VideoClip,
-  { preview = false } = {},
 ): Promise<string> => {
   const ImageCropper = imageCropper( );
   if ( !ImageCropper ) {
     throw new Error( "ImageCropper native module unavailable" );
   }
-  const dir = preview
-    ? CachesDirectoryPath
-    : videoLibraryPath;
-  await mkdir( dir ).catch( () => undefined );
+  await mkdir( videoLibraryPath ).catch( () => undefined );
   return withTimeout(
-    ImageCropper.convertVideoToGif( videoUri, `${dir}/${uuid.v4()}.gif`, {
+    ImageCropper.convertVideoToGif( videoUri, `${videoLibraryPath}/${uuid.v4()}.gif`, {
       start: clip.start,
       duration: clip.end - clip.start,
       fps: clip.fps,
-      ...( preview
-        ? { maxDimension: PREVIEW_MAX_DIMENSION }
-        : {} ),
     } ),
     VIDEO_EXTRACT_TIMEOUT_MS,
     "convertVideoToGif",

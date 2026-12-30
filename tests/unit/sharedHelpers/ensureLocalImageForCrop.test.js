@@ -40,6 +40,60 @@ describe( "ensureLocalImageForCrop with a remote photo", ( ) => {
   } );
 } );
 
+describe( "ensureLocalImageForCrop with an original in the image cache", ( ) => {
+  const original = "https://static.inaturalist.org/photos/7/original.jpg";
+  const mockCopyCached = jest.fn( );
+  const originalManager = NativeModules.FasterImageViewManager;
+
+  beforeEach( ( ) => {
+    mockFiles.clear( );
+    mockCopyCached.mockReset( );
+    mockCopyCached.mockImplementation( async ( _url, path ) => {
+      mockFiles.add( path );
+      return 2000000;
+    } );
+    mockDownload.mockReset( );
+    mockDownload.mockImplementation( ( { toFile } ) => {
+      mockFiles.add( toFile );
+      return { jobId: 1, promise: Promise.resolve( { statusCode: 200 } ) };
+    } );
+    NativeModules.FasterImageViewManager = { ...originalManager, copyCached: mockCopyCached };
+  } );
+
+  afterAll( ( ) => {
+    NativeModules.FasterImageViewManager = originalManager;
+  } );
+
+  it( "copies it instead of downloading it", async ( ) => {
+    const local = await ensureLocalImageForCrop(
+      "https://static.inaturalist.org/photos/7/square.jpg",
+      "original",
+    );
+
+    expect( mockCopyCached ).toHaveBeenCalledWith( original, expect.any( String ) );
+    expect( mockDownload ).not.toHaveBeenCalled( );
+    expect( [...mockFiles] ).toEqual( [local.replace( "file://", "" )] );
+  } );
+
+  it.each( [
+    ["isn't cached", async ( ) => 0],
+    ["can't be copied", async ( ) => { throw new Error( "COPY_FAILED" ); }],
+  ] )( "downloads one that %s", async ( _case, copyCached ) => {
+    mockCopyCached.mockImplementation( copyCached );
+
+    await expect( ensureLocalImageForCrop( original, "original" ) ).resolves.toMatch( /^file:/ );
+    expect( mockDownload ).toHaveBeenCalledTimes( 1 );
+    expect( mockDownload.mock.calls[0][0].fromUrl ).toBe( original );
+  } );
+
+  it( "still downloads iNaturalist's large copy", async ( ) => {
+    await ensureLocalImageForCrop( original );
+
+    expect( mockCopyCached ).not.toHaveBeenCalled( );
+    expect( mockDownload.mock.calls[0][0].fromUrl ).toMatch( /large\.jpg$/ );
+  } );
+} );
+
 describe( "ensureLocalImageForCrop with a Photos library asset", ( ) => {
   const originalOS = Platform.OS;
 

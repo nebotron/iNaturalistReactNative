@@ -22,6 +22,9 @@
 #include "onnxruntime_c_api.h"
 #import "ExposurePreview.h"
 #import "GifClip.h"
+#import "VideoAsset.h"
+#import "CachedPhotoData.h"
+#import "FileWriteStats.h"
 #import "NetworkStats.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
@@ -1050,6 +1053,7 @@ RCT_EXPORT_METHOD( cropImage
         writeError.localizedDescription], nil );
       return;
     }
+    INatNoteFileWrite( @"crop", data.length );
     resolve( @{
       @"path": output,
     } );
@@ -1844,6 +1848,37 @@ RCT_EXPORT_METHOD( detectSubjectBounds
   } );
 }
 
+// detectSubjectBounds for a web photo the app is showing, or downloading ahead
+// of showing it, read from the image cache rather than from a second, smaller
+// download. Decoded at the size of iNaturalist's "large" copy, which that
+// download was, and which the detector scores no better on. Resolves with the
+// size it was decoded at, and the bounds or null; rejects when the photo can't
+// be loaded or decoded.
+RCT_EXPORT_METHOD( detectSubjectInPhoto
+                  : ( NSString * )uri resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  NSURL *url = [NSURL URLWithString:uri];
+  if ( !url ) { reject( @"LOAD_FAILED", @"Not a URL", nil ); return; }
+  INatLoadPhotoData( url, ^( NSData *data ) {
+    if ( !data ) { reject( @"LOAD_FAILED", @"Could not load the photo", nil ); return; }
+    dispatch_async( subjectDetectionQueue( ), ^{
+      CGImageSourceRef src = CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL );
+      UIImage *image = src
+        ? thumbnailFromImageSource( src, kSubjectDetectionMaxPixel )
+        : nil;
+      if ( src ) CFRelease( src );
+      if ( !image ) { reject( @"DECODE_FAILED", @"Could not decode the photo", nil ); return; }
+      resolve( @{
+        @"imageWidth":  @( CGImageGetWidth( image.CGImage ) ),
+        @"imageHeight": @( CGImageGetHeight( image.CGImage ) ),
+        @"bounds":      detectSubjectBoundsForImage( image ) ?: [NSNull null],
+      } );
+    } );
+  } );
+}
+
 // Whether JPEG data is something a decoder will actually open, checked the
 // same way React Native's image loader checks it. Encoding a UIImage whose
 // CGImage decodes lazily (a RAW original's, say) can hand back a file that is
@@ -1958,6 +1993,7 @@ RCT_EXPORT_METHOD( createThumbnail
       if ( ![data writeToFile:output atomically:YES] ) {
         reject( @"THUMBNAIL_FAILED", @"Could not write thumbnail", nil ); return;
       }
+      INatNoteFileWrite( @"thumbnail", data.length );
       resolve( [NSString stringWithFormat:@"file://%@", output] );
     };
     void (^writeThumbnail)( UIImage * ) = ^( UIImage *image ) {
@@ -2288,6 +2324,7 @@ RCT_EXPORT_METHOD( prepareCropSource
         writeError.localizedDescription], nil );
       return;
     }
+    if ( !drawsOriginal ) INatNoteFileWrite( @"cropDisplay", data.length );
     int writeMs = (int)( ( [NSDate timeIntervalSinceReferenceDate] - writeStarted ) * 1000 );
 
     // What was drawn, from the header alone (no second decode): draw is most of
@@ -2671,6 +2708,20 @@ RCT_EXPORT_METHOD( memoryStats
   } );
 }
 
+// Bytes written since launch by what wrote them: the photo files written here,
+// and faster-image's disk cache
+static NSDictionary<NSString *, NSNumber *> *fileWriterTotals( void )
+{
+  NSMutableDictionary<NSString *, NSNumber *> *totals = [INatFileWriteTotals( ) mutableCopy];
+  Class cacheWrites = NSClassFromString( @"FasterImageCacheWrites" );
+  SEL   total       = NSSelectorFromString( @"totalBytes" );
+  if ( [cacheWrites respondsToSelector:total] ) {
+    NSNumber *( *totalBytes )( id, SEL ) = (void *)[cacheWrites methodForSelector:total];
+    totals[@"imageCache"] = totalBytes( cacheWrites, total );
+  }
+  return totals;
+}
+
 // Bytes this process has written since launch, for perf_disk
 // (src/sharedHelpers/diskWriteStats.ts). MetricKit reports disk writes per
 // screen once a day and not what wrote them (My Observations 252 MB/min,
@@ -2698,6 +2749,7 @@ RCT_EXPORT_METHOD( diskWrites
   resolve( @{
     @"logicalMB": @( info.ri_logical_writes / 1048576.0 ),
     @"diskMB":    @( info.ri_diskio_byteswritten / 1048576.0 ),
+    @"writers":   fileWriterTotals( ),
   } );
 }
 
@@ -2940,6 +2992,7 @@ RCT_EXPORT_METHOD( convertToSRGBForSharing
         @"Could not convert the photo (type=%@, profile=%@, depth=%d)", type, profile, depth], nil );
       return;
     }
+    INatNoteFileWrite( @"share", data.length );
     resolve( @{ @"converted": @YES } );
   } );
 }
@@ -3056,6 +3109,7 @@ RCT_EXPORT_METHOD( decodeRawToJpeg
     reject( @"RAW_DECODE_FAILED", @"Could not write the decoded raw", nil );
     return;
   }
+  INatNoteFileWrite( @"rawDecode", data.length );
 
   resolve( @{
     @"decoded":    @YES,
@@ -3189,6 +3243,7 @@ RCT_EXPORT_METHOD( resizeForUpload
         writeError.localizedDescription], nil );
       return;
     }
+    INatNoteFileWrite( @"uploadResize", data.length );
     resolve( @{
       @"path": output, @"reencoded": @YES, @"width": @( outWidth ), @"height": @( outHeight ),
     } );
@@ -3256,44 +3311,6 @@ RCT_EXPORT_METHOD( writeSubjectDistance
 
 // ─── Video helpers ───────────────────────────────────────────────────────────
 
-// Resolves a ph:// or file:// video URI to an AVAsset asynchronously.
-static void resolveVideoAsset(
-  NSString *videoUri,
-  void (^completion)(AVAsset * _Nullable asset, NSError * _Nullable error)
-) {
-  if ( [videoUri hasPrefix:@"ph://"] ) {
-    NSString *localIdentifier = [videoUri substringFromIndex:5];
-    PHFetchResult<PHAsset *> *result =
-      [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier] options:nil];
-    PHAsset *phAsset = result.firstObject;
-    if ( !phAsset ) {
-      completion( nil, [NSError errorWithDomain:@"ImageCropper"
-                                          code:-1
-                                      userInfo:@{NSLocalizedDescriptionKey: @"PHAsset not found"}] );
-      return;
-    }
-    PHVideoRequestOptions *opts = [[PHVideoRequestOptions alloc] init];
-    opts.networkAccessAllowed = YES;
-    opts.version = PHVideoRequestOptionsVersionOriginal;
-    [[PHImageManager defaultManager]
-      requestAVAssetForVideo:phAsset
-      options:opts
-      resultHandler:^( AVAsset *avAsset, AVAudioMix *__unused mix, NSDictionary *__unused info ) {
-        if ( avAsset ) {
-          completion( avAsset, nil );
-        } else {
-          completion( nil, [NSError errorWithDomain:@"ImageCropper"
-                                              code:-1
-                                          userInfo:@{NSLocalizedDescriptionKey: @"Could not load video asset"}] );
-        }
-      }];
-  } else {
-    NSString *path = [videoUri stringByReplacingOccurrencesOfString:@"file://" withString:@""];
-    NSURL *url = [NSURL fileURLWithPath:path];
-    completion( [AVURLAsset URLAssetWithURL:url options:nil], nil );
-  }
-}
-
 RCT_EXPORT_METHOD( extractAudioFromVideo
                   : ( NSString * )videoUri destPath
                   : ( NSString * )destPath resolver
@@ -3305,7 +3322,7 @@ RCT_EXPORT_METHOD( extractAudioFromVideo
     createDirectoryAtPath:[outputPath stringByDeletingLastPathComponent]
     withIntermediateDirectories:YES attributes:nil error:nil];
 
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
     if ( !asset ) {
       reject( @"AUDIO_EXTRACT_FAILED", error.localizedDescription, error );
       return;
@@ -3336,7 +3353,7 @@ RCT_EXPORT_METHOD( videoDuration
                   : ( RCTPromiseResolveBlock )resolve rejecter
                   : ( RCTPromiseRejectBlock )reject )
 {
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *error ) {
     Float64 seconds = asset ? CMTimeGetSeconds( asset.duration ) : 0;
     if ( isfinite( seconds ) && seconds > 0 ) {
       resolve( @( seconds ) );
@@ -3362,7 +3379,7 @@ RCT_EXPORT_METHOD( convertVideoToGif
     createDirectoryAtPath:[outputPath stringByDeletingLastPathComponent]
     withIntermediateDirectories:YES attributes:nil error:nil];
 
-  resolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *resolveError ) {
+  InatResolveVideoAsset( videoUri, ^( AVAsset *asset, NSError *resolveError ) {
     if ( !asset ) {
       reject( @"GIF_FAILED", resolveError.localizedDescription, resolveError );
       return;
@@ -4273,17 +4290,14 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
     if ( source ) CFRelease( source );
     return;
   }
-  NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url
-                               completionHandler:^( NSData *data, NSURLResponse *response,
-                                                    NSError *error ) {
-    CGImageSourceRef source = data && !error
+  // From the image cache: the photo beneath has it, or is downloading it
+  INatLoadPhotoData( url, ^( NSData *data ) {
+    CGImageSourceRef source = data
       ? CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL )
       : NULL;
     done( source );
     if ( source ) CFRelease( source );
-  }];
-  task.delegate = [INatNetworkTaskDelegate shared];
-  [task resume];
+  } );
 }
 
 - (void)loadSourceForKey:(NSString *)key uri:(NSString *)uri maxPixel:(CGFloat)maxPixel

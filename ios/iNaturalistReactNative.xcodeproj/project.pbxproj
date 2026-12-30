@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A17B2C3D4E5F607182930001 /* ProgressActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */; };
+		A17B2C3D4E5F607182930002 /* ProgressActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */; };
+		A17B2C3D4E5F607182930003 /* ProgressActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17B2C3D4E5F607182930012 /* ProgressActivity.swift */; };
+		A17B2C3D4E5F607182930004 /* ProgressWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17B2C3D4E5F607182930013 /* ProgressWidget.swift */; };
+		A17B2C3D4E5F607182930005 /* iNaturalistReactNative-ProgressWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A17B2C3D4E5F607182930015 /* iNaturalistReactNative-ProgressWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		085DD3205807404CAFC32228 /* Lato-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3A9BAF07FCF24F668E2EF5AB /* Lato-Medium.ttf */; };
 		13B07FBC1A68108700A75B9A /* AppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB01A68108700A75B9A /* AppDelegate.mm */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
@@ -41,6 +46,7 @@
 		PS1B2C3D4E5F60718293A4B5 /* PlaceSearch.m in Sources */ = {isa = PBXBuildFile; fileRef = PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */; };
 		US1B2C3D4E5F60718293A4B5 /* UsbStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */; };
 		VS1B2C3D4E5F60718293A4B5 /* VideoStabilizer.m in Sources */ = {isa = PBXBuildFile; fileRef = VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */; };
+		VT1B2C3D4E5F60718293A4B5 /* VideoTrimViews.m in Sources */ = {isa = PBXBuildFile; fileRef = VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */; };
 		CK1B2C3D4E5F60718293A4B5 /* CloudKeyValueStore.m in Sources */ = {isa = PBXBuildFile; fileRef = CK1B2C3D4E5F60718293A4B6 /* CloudKeyValueStore.m */; };
 		TF1B2C3D4E5F60718293A4B5 /* TextFile.m in Sources */ = {isa = PBXBuildFile; fileRef = TF1B2C3D4E5F60718293A4B6 /* TextFile.m */; };
 		5F1B2C3D4E5F60718293A4B5 /* StorageFiles.m in Sources */ = {isa = PBXBuildFile; fileRef = 5F1B2C3D4E5F60718293A4B6 /* StorageFiles.m */; };
@@ -57,6 +63,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		A17B2C3D4E5F607182930021 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A17B2C3D4E5F607182930020;
+			remoteInfo = "iNaturalistReactNative-ProgressWidget";
+		};
 		8B65ED3329F575C10054CCEF /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
@@ -74,6 +87,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				8B65ED3529F575C10054CCEF /* iNaturalistReactNative-ShareExtension.appex in Embed Foundation Extensions */,
+				A17B2C3D4E5F607182930005 /* iNaturalistReactNative-ProgressWidget.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -81,6 +95,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = ProgressActivityAttributes.swift; path = iNaturalistReactNative/ProgressActivityAttributes.swift; sourceTree = "<group>"; };
+		A17B2C3D4E5F607182930012 /* ProgressActivity.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = ProgressActivity.swift; path = iNaturalistReactNative/ProgressActivity.swift; sourceTree = "<group>"; };
+		A17B2C3D4E5F607182930013 /* ProgressWidget.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProgressWidget.swift; sourceTree = "<group>"; };
+		A17B2C3D4E5F607182930014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A17B2C3D4E5F607182930015 /* iNaturalistReactNative-ProgressWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "iNaturalistReactNative-ProgressWidget.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		00752F4ADC554701A45A848A /* Lato-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Lato-Bold.ttf"; path = "../assets/fonts/Lato-Bold.ttf"; sourceTree = "<group>"; };
 		05015AADE3E87F2B8A8D3211 /* Pods_iNaturalistReactNative.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_iNaturalistReactNative.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		06E20E5358FDFF430DB96A37 /* Pods-iNaturalistReactNative.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-iNaturalistReactNative.debug.xcconfig"; path = "Target Support Files/Pods-iNaturalistReactNative/Pods-iNaturalistReactNative.debug.xcconfig"; sourceTree = "<group>"; };
@@ -131,12 +150,15 @@
 		PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PlaceSearch.m; path = iNaturalistReactNative/PlaceSearch.m; sourceTree = "<group>"; };
 		US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = UsbStorage.m; path = iNaturalistReactNative/UsbStorage.m; sourceTree = "<group>"; };
 		VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VideoStabilizer.m; path = iNaturalistReactNative/VideoStabilizer.m; sourceTree = "<group>"; };
+		VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VideoTrimViews.m; path = iNaturalistReactNative/VideoTrimViews.m; sourceTree = "<group>"; };
 		CK1B2C3D4E5F60718293A4B6 /* CloudKeyValueStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = CloudKeyValueStore.m; path = iNaturalistReactNative/CloudKeyValueStore.m; sourceTree = "<group>"; };
 		TF1B2C3D4E5F60718293A4B6 /* TextFile.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = TextFile.m; path = iNaturalistReactNative/TextFile.m; sourceTree = "<group>"; };
 		5F1B2C3D4E5F60718293A4B6 /* StorageFiles.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = StorageFiles.m; path = iNaturalistReactNative/StorageFiles.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = ContinuedTask.m; path = iNaturalistReactNative/ContinuedTask.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ContinuedTask.h; path = iNaturalistReactNative/ContinuedTask.h; sourceTree = "<group>"; };
 		NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = NetworkStats.h; path = iNaturalistReactNative/NetworkStats.h; sourceTree = "<group>"; };
+		CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CachedPhotoData.h; path = iNaturalistReactNative/CachedPhotoData.h; sourceTree = "<group>"; };
+		FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = FileWriteStats.h; path = iNaturalistReactNative/FileWriteStats.h; sourceTree = "<group>"; };
 		AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AppLogBatch.h; path = iNaturalistReactNative/AppLogBatch.h; sourceTree = "<group>"; };
 		PL1B2C3D4E5F60718293A4B6 /* PhotoLibraryChanges.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PhotoLibraryChanges.m; path = iNaturalistReactNative/PhotoLibraryChanges.m; sourceTree = "<group>"; };
 		AB1B2C3D4E5F60718293A4B6 /* AudioBirdId.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = AudioBirdId.m; path = iNaturalistReactNative/AudioBirdId.m; sourceTree = "<group>"; };
@@ -149,6 +171,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		A17B2C3D4E5F607182930024 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		13B07F8C1A680F5B00A75B9A /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -168,6 +197,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A17B2C3D4E5F607182930016 /* iNaturalistReactNative-ProgressWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A17B2C3D4E5F607182930013 /* ProgressWidget.swift */,
+				A17B2C3D4E5F607182930014 /* Info.plist */,
+			);
+			path = "iNaturalistReactNative-ProgressWidget";
+			sourceTree = "<group>";
+		};
 		13B07FAE1A68108700A75B9A /* iNaturalistReactNative */ = {
 			isa = PBXGroup;
 			children = (
@@ -189,13 +227,18 @@
 				PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */,
 				US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */,
 				VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */,
+				VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */,
 				CK1B2C3D4E5F60718293A4B6 /* CloudKeyValueStore.m */,
 				TF1B2C3D4E5F60718293A4B6 /* TextFile.m */,
 				5F1B2C3D4E5F60718293A4B6 /* StorageFiles.m */,
 				CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */,
 				CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */,
+				A17B2C3D4E5F607182930012 /* ProgressActivity.swift */,
+				A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */,
 				AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */,
 				NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */,
+				CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */,
+				FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */,
 				PL1B2C3D4E5F60718293A4B6 /* PhotoLibraryChanges.m */,
 				AB1B2C3D4E5F60718293A4B6 /* AudioBirdId.m */,
 				AB4BF6A1234567890ABCDEF0 /* audio_id.onnx */,
@@ -259,6 +302,7 @@
 				13B07FAE1A68108700A75B9A /* iNaturalistReactNative */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				8B65ED2C29F575C10054CCEF /* iNaturalistReactNative-ShareExtension */,
+				A17B2C3D4E5F607182930016 /* iNaturalistReactNative-ProgressWidget */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				3610B9F08DA0E49FEE702ABA /* Pods */,
@@ -275,6 +319,7 @@
 			children = (
 				13B07F961A680F5B00A75B9A /* iNaturalistReactNative.app */,
 				8B65ED2B29F575C10054CCEF /* iNaturalistReactNative-ShareExtension.appex */,
+				A17B2C3D4E5F607182930015 /* iNaturalistReactNative-ProgressWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -309,6 +354,22 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		A17B2C3D4E5F607182930020 /* iNaturalistReactNative-ProgressWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A17B2C3D4E5F607182930032 /* Build configuration list for PBXNativeTarget "iNaturalistReactNative-ProgressWidget" */;
+			buildPhases = (
+				A17B2C3D4E5F607182930023 /* Sources */,
+				A17B2C3D4E5F607182930024 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "iNaturalistReactNative-ProgressWidget";
+			productName = "iNaturalistReactNative-ProgressWidget";
+			productReference = A17B2C3D4E5F607182930015 /* iNaturalistReactNative-ProgressWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		13B07F861A680F5B00A75B9A /* iNaturalistReactNative */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "iNaturalistReactNative" */;
@@ -328,6 +389,7 @@
 			);
 			dependencies = (
 				8B65ED3429F575C10054CCEF /* PBXTargetDependency */,
+				A17B2C3D4E5F607182930022 /* PBXTargetDependency */,
 			);
 			name = iNaturalistReactNative;
 			productName = iNaturalistReactNative;
@@ -365,6 +427,9 @@
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1340;
 					};
+					A17B2C3D4E5F607182930020 = {
+						CreatedOnToolsVersion = 26.0;
+					};
 					8B65ED2A29F575C10054CCEF = {
 						CreatedOnToolsVersion = 14.2;
 						LastSwiftMigration = 1420;
@@ -387,6 +452,7 @@
 			targets = (
 				13B07F861A680F5B00A75B9A /* iNaturalistReactNative */,
 				8B65ED2A29F575C10054CCEF /* iNaturalistReactNative-ShareExtension */,
+				A17B2C3D4E5F607182930020 /* iNaturalistReactNative-ProgressWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -574,6 +640,15 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A17B2C3D4E5F607182930023 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A17B2C3D4E5F607182930004 /* ProgressWidget.swift in Sources */,
+				A17B2C3D4E5F607182930002 /* ProgressActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		13B07F871A680F5B00A75B9A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -586,10 +661,13 @@
 				PS1B2C3D4E5F60718293A4B5 /* PlaceSearch.m in Sources */,
 				US1B2C3D4E5F60718293A4B5 /* UsbStorage.m in Sources */,
 				VS1B2C3D4E5F60718293A4B5 /* VideoStabilizer.m in Sources */,
+				VT1B2C3D4E5F60718293A4B5 /* VideoTrimViews.m in Sources */,
 				CK1B2C3D4E5F60718293A4B5 /* CloudKeyValueStore.m in Sources */,
 				TF1B2C3D4E5F60718293A4B5 /* TextFile.m in Sources */,
 				5F1B2C3D4E5F60718293A4B5 /* StorageFiles.m in Sources */,
 				CT1B2C3D4E5F60718293A4B5 /* ContinuedTask.m in Sources */,
+				A17B2C3D4E5F607182930003 /* ProgressActivity.swift in Sources */,
+				A17B2C3D4E5F607182930001 /* ProgressActivityAttributes.swift in Sources */,
 				PL1B2C3D4E5F60718293A4B5 /* PhotoLibraryChanges.m in Sources */,
 				AB1B2C3D4E5F60718293A4B5 /* AudioBirdId.m in Sources */,
 				LR1B2C3D4E5F60718293A4B5 /* LocationRelaunch.m in Sources */,
@@ -611,6 +689,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		A17B2C3D4E5F607182930022 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A17B2C3D4E5F607182930020 /* iNaturalistReactNative-ProgressWidget */;
+			targetProxy = A17B2C3D4E5F607182930021 /* PBXContainerItemProxy */;
+		};
 		8B65ED3429F575C10054CCEF /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 8B65ED2A29F575C10054CCEF /* iNaturalistReactNative-ShareExtension */;
@@ -630,6 +713,61 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		A17B2C3D4E5F607182930030 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 247;
+				DEVELOPMENT_TEAM = DVURLJZFH6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iNaturalistReactNative-ProgressWidget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Feral iNat";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = com.benhannel.inat.dev.ProgressWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REACT_NATIVE_PATH = "${SRCROOT}/../node_modules/react-native";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A17B2C3D4E5F607182930031 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 247;
+				DEVELOPMENT_TEAM = DVURLJZFH6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iNaturalistReactNative-ProgressWidget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Feral iNat";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = com.benhannel.inat.dev.ProgressWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REACT_NATIVE_PATH = "${SRCROOT}/../node_modules/react-native";
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 06E20E5358FDFF430DB96A37 /* Pods-iNaturalistReactNative.debug.xcconfig */;
@@ -1196,6 +1334,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		A17B2C3D4E5F607182930032 /* Build configuration list for PBXNativeTarget "iNaturalistReactNative-ProgressWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A17B2C3D4E5F607182930030 /* Debug */,
+				A17B2C3D4E5F607182930031 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "iNaturalistReactNative" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

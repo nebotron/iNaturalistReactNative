@@ -589,8 +589,8 @@ COMMUNITY-GUIDELINES = COMMUNITY GUIDELINES
 Community-Notes = Community Notes
 # Title of the screen showing how two or more taxa are related
 COMPARE-TAXA = COMPARE TAXA
-# Label for the button on the screen comparing taxa that picks another taxon
-# to compare with
+# Label for the button on a taxon's page, and on the screen comparing taxa,
+# that picks another taxon to compare with
 COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
 # Item in the menu on a taxon's page that opens a screen for picking another
 # taxon to compare with
@@ -1257,9 +1257,9 @@ Get-the-mouth-eyes-and-any-markings-on-the-head = Get the mouth, eyes, and any m
 Get-your-identification-verified-by-real-people = Get your identification verified by real people in the iNaturalist community
 # Badge on an animated GIF in the photo picker
 GIF-badge = ▶ GIF
-# Label for a slider that sets where in a video a GIF ends
+# Accessibility label for the handle that sets where in a video a GIF ends
 GIF-end = End
-# Label for a slider that sets where in a video a GIF starts
+# Accessibility label for the handle that sets where in a video a GIF starts
 GIF-start = Start
 # Settings text explaining camera and lens nicknames
 Give-your-cameras-and-lenses-nicknames = Give your cameras and lenses nicknames of your own. Nicknames are shown everywhere the app names a camera or lens.
@@ -1328,10 +1328,10 @@ Hotspot = Hotspot
 Hotspot-bbox-padding-km = Search area padding (km)
 # Label for the cluster radius setting in the hotspot finder filter
 Hotspot-cluster-radius-km = Cluster radius (km)
+# Label for a route stop at a wildlife hotspot, named by the letter on its map pin, e.g. "Hotspot A"
+Hotspot-letter = Hotspot { $letter }
 # Label for the max detour candidates setting in the hotspot finder filter
 Hotspot-max-detour-candidates = Max detour candidates
-# Label for a route stop at a wildlife hotspot, named by the hotspot's number on the map
-Hotspot-number = Hotspot { $number }
 # Label for the observations per page setting in the hotspot finder filter
 Hotspot-obs-per-page = Total observations to fetch
 # Label for the parking time estimate setting in the hotspot finder filter
@@ -1340,7 +1340,8 @@ Hotspot-parking-minutes = Parking estimate (min)
 Hotspot-recent-addresses = Recent addresses to remember
 # Section header for hotspot finder algorithm settings in the Explore filters modal
 HOTSPOT-SETTINGS = HOTSPOT SETTINGS
-# Accessibility label for a hotspot in a list
+# Accessibility label for a hotspot in a list. $number is the label on its map pin: a number, or a
+# letter if the hotspot is a stop on the route
 Hotspot-X-with-Y-observations =
     { $count ->
         [one] Hotspot { $number }, { $count } observation
@@ -1907,11 +1908,6 @@ Most-recent-photo = Most recent photo
 Most-Species = Most Species
 # Onboarding Impact screen: title of a story about a moth rediscovered in New Zealand
 Moth-presumed-extinct-for-decades-rediscovered-by-tourist = Moth presumed extinct for decades rediscovered by tourist
-# Accessibility labels for buttons that adjust which part of a video a GIF shows
-Move-GIF-end-earlier = Move end earlier
-Move-GIF-end-later = Move end later
-Move-GIF-start-earlier = Move start earlier
-Move-GIF-start-later = Move start later
 must-be-captive-cultivated = must be captive / cultivated
 # Bulleted item in the list of observation requirements on a project's details
 # screen; lowercase fragment; means observation must have coordinates
@@ -2377,6 +2373,11 @@ Overwrite-saved-filter = Overwrite saved filter
 PASSWORD = PASSWORD
 # Accessibility label for a button that pauses audio
 Pause--audio = Pause
+# Accessibility label for a button that pauses a GIF while it's being edited
+Pause-GIF = Pause GIF
+# Shown in the Dynamic Island and on the Lock Screen when an upload or import has
+# stopped because the app is no longer running
+Paused-open-the-app-to-continue = Paused. Open the app to continue.
 Pauses-the-sound = Pauses the sound.
 # Title showing user profile details about who a user follows and is following
 PEOPLE--title = PEOPLE
@@ -2431,6 +2432,8 @@ Plants = Plants
 PLAY = PLAY
 # Accessibility label for a button that plays audio
 Play--audio = Play
+# Accessibility label for a button that plays a GIF while it's being edited
+Play-GIF = Play GIF
 Play-species-identification-game = Play species identification game
 Plays-the-clip = Plays the clip.
 Plays-the-sound = Plays the sound.
@@ -3168,6 +3171,12 @@ SORT-LIFE-LIST = SORT LIFE LIST
 SORT-OBSERVATIONS = SORT OBSERVATIONS
 # Label for observers sort menu
 SORT-OBSERVERS = SORT OBSERVERS
+# Accessibility label for a button that puts the photos being imported back in
+# order of when they were taken
+Sort-photos-by-date = Sort photos by date
+# Accessibility label for a button that puts the photos being imported in
+# taxonomic order, so photos of similar organisms are next to each other
+Sort-photos-by-taxon = Sort photos by taxon
 # Label for species sort menu
 SORT-SPECIES = SORT SPECIES
 # Accessibility label for a sound in the media viewer's thumbnails

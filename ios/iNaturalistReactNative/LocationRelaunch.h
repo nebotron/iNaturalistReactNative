@@ -32,6 +32,12 @@
 // Whether something in the app is running its own precise location watch (the
 // camera, a location picker). The track is kept at ~100 m otherwise.
 - (void)setPrecise:(BOOL)precise;
+// Keeps the app from being suspended in the background while the named work
+// runs, by keeping location updates coming even if the user is stationary. Take
+// it in the foreground. Calls back with whether it will work: tracking has to be
+// on, with permission to always use the location.
+- (void)holdForWork:(NSString *)name completion:(void ( ^ )( BOOL held ))completion;
+- (void)releaseWork:(NSString *)name;
 // Returns and clears the buffered fixes.
 - (NSArray<NSDictionary *> *)drainPendingLocations;
 @end

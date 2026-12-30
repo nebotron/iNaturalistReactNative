@@ -1,4 +1,6 @@
+import { stat } from "@dr.pogodin/react-native-fs";
 import { AppState, NativeModules } from "react-native";
+import { countMmkvWrites, diskWriterTotals } from "sharedHelpers/diskWriters";
 import { httpCacheWrittenChars } from "sharedHelpers/httpCache";
 import { log } from "sharedHelpers/logger";
 import { memoryWorkCounts } from "sharedHelpers/memoryWatermark";
@@ -15,20 +17,36 @@ const logger = log.extend( "diskWriteStats" );
 // took about 2 minutes in 56 h). The bytes come from the process's own
 // counters (ImageCropper.diskWrites), read at each screen change, so each
 // screen is charged what was written while it was shown; alongside are what
-// the writers we count did in the same window, so whatever they don't explain
-// is left for another writer: the image caches, uploads' resized photos,
-// MMKV, logs.
+// the writers we count did in the same window. Each screen also names what wrote
+// the most while it was shown ("by", in MB) and its Realm commits. Realm writes
+// through mapped memory, so its bytes can't be counted: they're in what's left of
+// diskMB, with the Realm file's size and growth to go by.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 const TOP_SCREENS = 12;
 const BACKGROUND = "Background";
 
-interface DiskWrites { logicalMB: number; diskMB: number }
+const TOP_WRITERS = 6;
+const MB = 1048576;
+
+interface DiskWrites {
+  logicalMB: number;
+  diskMB: number;
+  // Bytes since launch by native writer (not from older builds)
+  writers?: Record<string, number>;
+}
 
 const { ImageCropper } = NativeModules as {
   ImageCropper?: { diskWrites?: ( ) => Promise<DiskWrites | null> };
 };
 
-interface ScreenTally { logicalMB: number; diskMB: number; sec: number }
+interface ScreenTally {
+  logicalMB: number;
+  diskMB: number;
+  sec: number;
+  commits: number;
+  // Bytes by writer
+  by: Record<string, number>;
+}
 
 // Counts that rise with work that writes, sampled at the window's ends
 interface WriterCounts {
@@ -52,7 +70,14 @@ const writerCounts = ( ): WriterCounts => {
 
 let started = false;
 let screen = "unknown";
-let last: { writes: DiskWrites; at: number } | null = null;
+let last: {
+  writes: DiskWrites;
+  writers: Record<string, number>;
+  commits: number;
+  at: number;
+} | null = null;
+let realmPath: string | undefined;
+let lastRealmBytes: number | null = null;
 let tallies = new Map<string, ScreenTally>( );
 let windowStart = Date.now( );
 let windowCounts = writerCounts( );
@@ -67,17 +92,50 @@ const charge = async ( ) => {
   const writes = await ImageCropper?.diskWrites?.( ).catch( ( ) => null );
   if ( !writes ) return;
   const now = Date.now( );
+  const writers = { ...writes.writers, ...diskWriterTotals( ) };
+  const commits = realmCommitsTotal( );
   if ( last ) {
-    const tally = tallies.get( screen ) ?? { logicalMB: 0, diskMB: 0, sec: 0 };
+    const tally = tallies.get( screen ) ?? {
+      logicalMB: 0, diskMB: 0, sec: 0, commits: 0, by: {},
+    };
+    const before = last.writers;
+    Object.entries( writers ).forEach( ( [writer, bytes] ) => {
+      tally.by[writer] = ( tally.by[writer] ?? 0 ) + bytes - ( before[writer] ?? 0 );
+    } );
+    tally.commits += commits - last.commits;
     tally.logicalMB += Math.max( writes.logicalMB - last.writes.logicalMB, 0 );
     tally.diskMB += Math.max( writes.diskMB - last.writes.diskMB, 0 );
     tally.sec += ( now - last.at ) / 1000;
     tallies.set( screen, tally );
   }
-  last = { writes, at: now };
+  last = {
+    writes, writers, commits, at: now,
+  };
 };
 
-const flush = ( ) => {
+const topWritersMB = ( by: Record<string, number> ) => Object.fromEntries(
+  Object.entries( by )
+    .map( ( [writer, bytes] ) => [writer, round( bytes / MB )] as const )
+    .filter( ( [, megabytes] ) => megabytes > 0 )
+    .sort( ( a, b ) => b[1] - a[1] )
+    .slice( 0, TOP_WRITERS ),
+);
+
+// The Realm file's size, and its growth since this was last read
+const readRealmSize = async ( ) => {
+  if ( !realmPath ) return {};
+  const file = await stat( realmPath ).catch( ( ) => null );
+  if ( !file ) return {};
+  const bytes = Number( file.size );
+  const grown = lastRealmBytes === null
+    ? 0
+    : bytes - lastRealmBytes;
+  lastRealmBytes = bytes;
+  return { realmMB: round( bytes / MB ), realmGrowthMB: round( grown / MB ) };
+};
+
+const flush = async ( ) => {
+  const realmSize = await readRealmSize( );
   const now = Date.now( );
   const counts = writerCounts( );
   if ( tallies.size > 0 ) {
@@ -94,6 +152,8 @@ const flush = ( ) => {
         logicalMB: round( tally.logicalMB ),
         diskMB: round( tally.diskMB ),
         sec: Math.round( tally.sec ),
+        commits: tally.commits,
+        by: topWritersMB( tally.by ),
       }] );
     logger.infoWithExtra( "perf_disk", {
       windowSec: Math.round( ( now - windowStart ) / 1000 ),
@@ -101,7 +161,8 @@ const flush = ( ) => {
       diskMB: round( diskMB ),
       byScreen: JSON.stringify( Object.fromEntries( byScreen ) ),
       realmCommits: counts.realmCommits - windowCounts.realmCommits,
-      httpCacheMB: round( ( counts.httpCacheChars - windowCounts.httpCacheChars ) / 1048576 ),
+      ...realmSize,
+      httpCacheMB: round( ( counts.httpCacheChars - windowCounts.httpCacheChars ) / MB ),
       cropImages: counts.cropImages - windowCounts.cropImages,
       resizeImages: counts.resizeImages - windowCounts.resizeImages,
       cropPrepares: counts.cropPrepares - windowCounts.cropPrepares,
@@ -114,7 +175,7 @@ const flush = ( ) => {
   logNetworkStats( );
 };
 
-const read = ( then?: ( ) => void ) => {
+const read = ( then?: ( ) => void | Promise<void> ) => {
   reading = reading.then( charge ).then( then ).catch( ( ) => undefined );
   return reading;
 };
@@ -122,26 +183,28 @@ const read = ( then?: ( ) => void ) => {
 // At each screen change: charges the screen being left, then shows the next
 export const noteScreenDisk = ( screenName?: string ) => {
   if ( !started || !screenName || screenName === screen ) return;
-  read( ( ) => {
+  read( async ( ) => {
     screen = screenName;
-    if ( Date.now( ) - windowStart >= SUMMARY_INTERVAL_MS ) flush( );
+    if ( Date.now( ) - windowStart >= SUMMARY_INTERVAL_MS ) await flush( );
   } );
 };
 
-export const startDiskWriteStats = ( screenName?: string ) => {
+export const startDiskWriteStats = ( screenName?: string, realmFile?: string ) => {
   if ( started || !ImageCropper?.diskWrites ) return;
   started = true;
   if ( screenName ) screen = screenName;
+  realmPath = realmFile;
+  countMmkvWrites( );
   startNetworkStats( );
-  read( );
+  read( async ( ) => { await readRealmSize( ); } );
   setInterval( ( ) => read( flush ), SUMMARY_INTERVAL_MS );
   // Backgrounding may be the last chance before the process is killed
   // Time in the background goes to "Background", as MetricKit's does
   let foregroundScreen = screen;
   AppState.addEventListener( "change", state => {
     if ( state === "background" ) {
-      read( ( ) => {
-        flush( );
+      read( async ( ) => {
+        await flush( );
         if ( screen !== BACKGROUND ) foregroundScreen = screen;
         screen = BACKGROUND;
       } );

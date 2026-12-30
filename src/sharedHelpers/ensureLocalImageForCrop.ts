@@ -3,6 +3,7 @@ import {
 } from "@dr.pogodin/react-native-fs";
 import { cropSourcesPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
+import { countDiskWrite } from "sharedHelpers/diskWriters";
 import downloadToFile from "sharedHelpers/downloadToFile";
 
 // A source is released once its crop is done (releaseCropSource); one never
@@ -122,6 +123,24 @@ const exportPhotoLibraryAssetOnce = async ( uri: string ): Promise<string> => {
   return `file://${jpgPath}`;
 };
 
+interface CachedPhotoCopier {
+  // Resolves with the bytes written, 0 when the photo isn't cached
+  copyCached?: ( source: string, path: string ) => Promise<number>;
+}
+
+// Writes the original the image cache holds (iOS): of a photo shown at full
+// size, or uploaded from this phone (Photo.seedImageCache). Downloading it again
+// kept the crop editor waiting 1.4 to 18 s.
+const copyCachedOriginal = async ( url: string, toFile: string ): Promise<boolean> => {
+  const { FasterImageViewManager } = NativeModules as {
+    FasterImageViewManager?: CachedPhotoCopier;
+  };
+  if ( !FasterImageViewManager?.copyCached ) return false;
+  const bytes = await FasterImageViewManager.copyCached( url, toFile ).catch( ( ) => 0 );
+  countDiskWrite( "cachedOriginal", bytes );
+  return bytes > 0;
+};
+
 const ensureLocalImageForCrop = async (
   uri: string,
   // "large" is plenty for subject detection, which only needs to locate a
@@ -136,6 +155,9 @@ const ensureLocalImageForCrop = async (
     const cached = await getCachedOrNull( destPath );
     if ( cached ) return cached;
     await writeAtomically( destPath, async tmpPath => {
+      // Not for "large": an upload is cached under that name at its full size,
+      // and the detector and computer vision expect iNaturalist's own copy
+      if ( targetSize === "original" && await copyCachedOriginal( downloadUrl, tmpPath ) ) return;
       const { statusCode } = await downloadToFile( {
         fromUrl: downloadUrl,
         toFile: tmpPath,

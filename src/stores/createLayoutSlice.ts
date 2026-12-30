@@ -124,6 +124,8 @@ export interface LayoutSlice {
     setMapType: ( mapType: MAP_TYPES ) => void;
     exploreObserversSortBy: ObserversSort;
     setExploreObserversSortBy: ( sortBy: ObserversSort ) => void;
+    groupPhotosByTaxon: boolean;
+    setGroupPhotosByTaxon: ( groupPhotosByTaxon: boolean ) => void;
     exploreLifeListSortBy: LifeListSort;
     setExploreLifeListSortBy: ( sortBy: LifeListSort ) => void;
     usbDeleteAfterImport: boolean;
@@ -153,6 +155,8 @@ export interface LayoutSlice {
     setHotspotStops: ( stops: HotspotStop[] ) => void;
     hotspotSelectedId: string | null;
     setHotspotSelectedId: ( id: string | null ) => void;
+    movedHotspots: Record<string, { latitude: number; longitude: number }>;
+    moveHotspot: ( id: string, point: { latitude: number; longitude: number } ) => void;
     addRecentTaxonId: ( taxonId: number ) => void;
   };
 }
@@ -338,6 +342,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
         exploreObserversSortBy: sortBy,
       },
     } ) ),
+    // Whether Group Photos is in taxonomic order rather than newest first
+    groupPhotosByTaxon: false,
+    setGroupPhotosByTaxon: groupPhotosByTaxon => set( state => ( {
+      layout: {
+        ...state.layout,
+        groupPhotosByTaxon,
+      },
+    } ) ),
     // How the Explore life list is ordered
     exploreLifeListSortBy: "date_added_newest",
     setExploreLifeListSortBy: sortBy => set( state => ( {
@@ -467,6 +479,15 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         hotspotSelectedId: id,
+      },
+    } ) ),
+    // Where the user dragged hotspots to on the Wildlife Hotspots map, by
+    // hotspot id. Kept like the stops, since a stop can be at a moved hotspot.
+    movedHotspots: {},
+    moveHotspot: ( id, point ) => set( state => ( {
+      layout: {
+        ...state.layout,
+        movedHotspots: { ...state.layout.movedHotspots, [id]: point },
       },
     } ) ),
     // Last viewport seen by the user in the Explore map

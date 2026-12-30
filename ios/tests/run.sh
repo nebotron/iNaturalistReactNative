@@ -24,6 +24,53 @@ if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new
   -fmodules -target arm64-apple-ios15.1 -include "$src/ContinuedTask.h" -x objective-c /dev/null; then
   status=1
 fi
+# These need UIKit, ActivityKit or React Native, so they are only compiled, not
+# run, with stand-ins for the few React Native macros they use
+if [[ -z "${1:-}" ]]; then
+  echo "== Background progress, location and video trimming modules against the iOS SDK"
+  mkdir -p "$out/stubs/React"
+  cat > "$out/stubs/React/RCTBridgeModule.h" <<'STUB'
+#import <Foundation/Foundation.h>
+typedef void ( ^RCTPromiseResolveBlock )( id result );
+typedef void ( ^RCTPromiseRejectBlock )( NSString *code, NSString *message, NSError *error );
+@protocol RCTBridgeModule <NSObject>
+@end
+#define RCT_EXPORT_MODULE( name ) + (NSString *)moduleName { return @""; }
+#define RCT_EXPORT_METHOD( method ) - (void)method
+STUB
+  cat > "$out/stubs/React/RCTComponent.h" <<'STUB'
+#import <Foundation/Foundation.h>
+typedef void ( ^RCTDirectEventBlock )( NSDictionary *body );
+STUB
+  cat > "$out/stubs/React/RCTViewManager.h" <<'STUB'
+#import <React/RCTBridgeModule.h>
+#import <UIKit/UIKit.h>
+@interface RCTViewManager : NSObject <RCTBridgeModule>
+- (UIView *)view;
+@end
+#define RCT_EXPORT_VIEW_PROPERTY( name, type ) + (NSArray *)propConfig_##name { return @[@#type]; }
+STUB
+  if ! xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios15.1 \
+    -swift-version 5 -module-name iNaturalistReactNative \
+    -import-objc-header ../iNaturalistReactNative-Bridging-Header.h \
+    -emit-objc-header -emit-objc-header-path "$out/stubs/iNaturalistReactNative-Swift.h" \
+    "$src/ProgressActivity.swift" "$src/ProgressActivityAttributes.swift"; then
+    status=1
+  fi
+  for module in ContinuedTask LocationRelaunch VideoTrimViews; do
+    if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new \
+      -Werror=incomplete-implementation -Werror=objc-method-access -fobjc-arc -fmodules \
+      -target arm64-apple-ios15.1 -I "$out/stubs" "$src/$module.m"; then
+      status=1
+    fi
+  done
+  echo "== Progress widget extension"
+  if ! xcodebuild build -quiet -project ../iNaturalistReactNative.xcodeproj \
+    -target iNaturalistReactNative-ProgressWidget -configuration Release -sdk iphoneos \
+    CODE_SIGNING_ALLOWED=NO SYMROOT="$out/widget" OBJROOT="$out/widget-obj"; then
+    status=1
+  fi
+fi
 for test in *Test.m *Test.mm; do
   [[ -n "${1:-}" && "$test" != *"$1"* ]] && continue
   name=${test%.*}
