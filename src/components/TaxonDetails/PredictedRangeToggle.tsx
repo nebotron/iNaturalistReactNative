@@ -2,14 +2,14 @@ import classnames from "classnames";
 import { Body4 } from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
 import React from "react";
+import { RANGE_COLOR } from "sharedHelpers/speciesRangeImage";
 import { useTranslation } from "sharedHooks";
 import useStore from "stores/useStore";
 import { getShadow } from "styles/global";
 
-// The color scripts/species_range/export_app.py draws ranges in
-const RANGE_COLOR = "#6a4ce2";
-const HIDDEN_STYLE = { borderColor: RANGE_COLOR };
-const SHOWN_STYLE = { ...HIDDEN_STYLE, backgroundColor: RANGE_COLOR };
+const KEY_COLOR = `rgb(${RANGE_COLOR.slice( 0, 3 ).join( "," )})`;
+const HIDDEN_STYLE = { borderColor: KEY_COLOR };
+const SHOWN_STYLE = { ...HIDDEN_STYLE, backgroundColor: KEY_COLOR };
 
 // Key for the shaded area on a species map, which also shows and hides it
 const PredictedRangeToggle = ( ) => {

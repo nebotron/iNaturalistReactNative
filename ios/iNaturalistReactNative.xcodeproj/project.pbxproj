@@ -44,6 +44,7 @@
 		CF1B2C3D4E5F60718293A4B5 /* CpuProfiler.mm in Sources */ = {isa = PBXBuildFile; fileRef = CF1B2C3D4E5F60718293A4B6 /* CpuProfiler.mm */; };
 		CF1B2C3D4E5F60718293A4C5 /* HeapProfiler.mm in Sources */ = {isa = PBXBuildFile; fileRef = CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */; };
 		PS1B2C3D4E5F60718293A4B5 /* PlaceSearch.m in Sources */ = {isa = PBXBuildFile; fileRef = PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */; };
+		HM1B2C3D4E5F60718293A4B5 /* HabitatMap.m in Sources */ = {isa = PBXBuildFile; fileRef = HM1B2C3D4E5F60718293A4B6 /* HabitatMap.m */; };
 		US1B2C3D4E5F60718293A4B5 /* UsbStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */; };
 		VS1B2C3D4E5F60718293A4B5 /* VideoStabilizer.m in Sources */ = {isa = PBXBuildFile; fileRef = VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */; };
 		VT1B2C3D4E5F60718293A4B5 /* VideoTrimViews.m in Sources */ = {isa = PBXBuildFile; fileRef = VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */; };
@@ -59,6 +60,7 @@
 		AB4BF6B2234567890ABCDEF0 /* audio_geo.onnx in Resources */ = {isa = PBXBuildFile; fileRef = AB4BF6A2234567890ABCDEF0 /* audio_geo.onnx */; };
 		SR4BF6B1234567890ABCDEF0 /* species_ranges.bin in Resources */ = {isa = PBXBuildFile; fileRef = SR4BF6A1234567890ABCDEF0 /* species_ranges.bin */; };
 		SC4BF6B1234567890ABCDEF0 /* species_counts.bin in Resources */ = {isa = PBXBuildFile; fileRef = SC4BF6A1234567890ABCDEF0 /* species_counts.bin */; };
+		SH4BF6B1234567890ABCDEF0 /* species_habitats.bin in Resources */ = {isa = PBXBuildFile; fileRef = SH4BF6A1234567890ABCDEF0 /* species_habitats.bin */; };
 		YO4BF6B1234567890ABCDEF0 /* yolov8n.onnx in Resources */ = {isa = PBXBuildFile; fileRef = YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */; };
 		59389EA7A1A44E6C9AB1550A /* INatIcon.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */; };
 		A1547199A8CA418A9D1D354F /* INatIcon.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */; };
@@ -150,6 +152,7 @@
 		CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = HeapProfiler.mm; path = iNaturalistReactNative/HeapProfiler.mm; sourceTree = "<group>"; };
 		CF1B2C3D4E5F60718293A4C7 /* HeapProfiler.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HeapProfiler.h; path = iNaturalistReactNative/HeapProfiler.h; sourceTree = "<group>"; };
 		PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = PlaceSearch.m; path = iNaturalistReactNative/PlaceSearch.m; sourceTree = "<group>"; };
+		HM1B2C3D4E5F60718293A4B6 /* HabitatMap.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = HabitatMap.m; path = iNaturalistReactNative/HabitatMap.m; sourceTree = "<group>"; };
 		US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = UsbStorage.m; path = iNaturalistReactNative/UsbStorage.m; sourceTree = "<group>"; };
 		VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VideoStabilizer.m; path = iNaturalistReactNative/VideoStabilizer.m; sourceTree = "<group>"; };
 		VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = VideoTrimViews.m; path = iNaturalistReactNative/VideoTrimViews.m; sourceTree = "<group>"; };
@@ -159,6 +162,8 @@
 		CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = ContinuedTask.m; path = iNaturalistReactNative/ContinuedTask.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ContinuedTask.h; path = iNaturalistReactNative/ContinuedTask.h; sourceTree = "<group>"; };
 		NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = NetworkStats.h; path = iNaturalistReactNative/NetworkStats.h; sourceTree = "<group>"; };
+		LC1B2C3D4E5F60718293A4B7 /* LandCover.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LandCover.h; path = iNaturalistReactNative/LandCover.h; sourceTree = "<group>"; };
+		HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HabitatTile.h; path = iNaturalistReactNative/HabitatTile.h; sourceTree = "<group>"; };
 		CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CachedPhotoData.h; path = iNaturalistReactNative/CachedPhotoData.h; sourceTree = "<group>"; };
 		FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = FileWriteStats.h; path = iNaturalistReactNative/FileWriteStats.h; sourceTree = "<group>"; };
 		AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AppLogBatch.h; path = iNaturalistReactNative/AppLogBatch.h; sourceTree = "<group>"; };
@@ -170,6 +175,7 @@
 		AB4BF6A2234567890ABCDEF0 /* audio_geo.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = audio_geo.onnx; path = iNaturalistReactNative/audio_geo.onnx; sourceTree = "<group>"; };
 		SR4BF6A1234567890ABCDEF0 /* species_ranges.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = species_ranges.bin; path = iNaturalistReactNative/species_ranges.bin; sourceTree = "<group>"; };
 		SC4BF6A1234567890ABCDEF0 /* species_counts.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = species_counts.bin; path = iNaturalistReactNative/species_counts.bin; sourceTree = "<group>"; };
+		SH4BF6A1234567890ABCDEF0 /* species_habitats.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = species_habitats.bin; path = iNaturalistReactNative/species_habitats.bin; sourceTree = "<group>"; };
 		YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = yolov8n.onnx; path = iNaturalistReactNative/yolov8n.onnx; sourceTree = "<group>"; };
 		C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = INatIcon.ttf; path = ../assets/fonts/INatIcon.ttf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -229,6 +235,7 @@
 				26972DBD235E42B68E3D5DBC /* Settings.bundle */,
 				IC1B2C3D4E5F60718293A4B6 /* ImageCropper.m */,
 				PS1B2C3D4E5F60718293A4B6 /* PlaceSearch.m */,
+				HM1B2C3D4E5F60718293A4B6 /* HabitatMap.m */,
 				US1B2C3D4E5F60718293A4B6 /* UsbStorage.m */,
 				VS1B2C3D4E5F60718293A4B6 /* VideoStabilizer.m */,
 				VT1B2C3D4E5F60718293A4B6 /* VideoTrimViews.m */,
@@ -241,6 +248,8 @@
 				A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */,
 				AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */,
 				NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */,
+				LC1B2C3D4E5F60718293A4B7 /* LandCover.h */,
+				HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */,
 				CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */,
 				FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */,
 				PL1B2C3D4E5F60718293A4B6 /* PhotoLibraryChanges.m */,
@@ -251,6 +260,7 @@
 				AB4BF6A2234567890ABCDEF0 /* audio_geo.onnx */,
 				SR4BF6A1234567890ABCDEF0 /* species_ranges.bin */,
 				SC4BF6A1234567890ABCDEF0 /* species_counts.bin */,
+				SH4BF6A1234567890ABCDEF0 /* species_habitats.bin */,
 				LR1B2C3D4E5F60718293A4B7 /* LocationRelaunch.h */,
 				LR1B2C3D4E5F60718293A4B6 /* LocationRelaunch.m */,
 				PP1B2C3D4E5F60718293A4B7 /* PowerProfile.h */,
@@ -489,6 +499,7 @@
 				AB4BF6B2234567890ABCDEF0 /* audio_geo.onnx in Resources */,
 				SR4BF6B1234567890ABCDEF0 /* species_ranges.bin in Resources */,
 				SC4BF6B1234567890ABCDEF0 /* species_counts.bin in Resources */,
+				SH4BF6B1234567890ABCDEF0 /* species_habitats.bin in Resources */,
 				59389EA7A1A44E6C9AB1550A /* INatIcon.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -667,6 +678,7 @@
 				13B07FC11A68108700A75B9A /* main.m in Sources */,
 				IC1B2C3D4E5F60718293A4B5 /* ImageCropper.m in Sources */,
 				PS1B2C3D4E5F60718293A4B5 /* PlaceSearch.m in Sources */,
+				HM1B2C3D4E5F60718293A4B5 /* HabitatMap.m in Sources */,
 				US1B2C3D4E5F60718293A4B5 /* UsbStorage.m in Sources */,
 				VS1B2C3D4E5F60718293A4B5 /* VideoStabilizer.m in Sources */,
 				VT1B2C3D4E5F60718293A4B5 /* VideoTrimViews.m in Sources */,

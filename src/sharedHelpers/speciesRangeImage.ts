@@ -9,6 +9,10 @@
 // already read around it, and shift with every pixel read. Water is never in a
 // range, so it isn't stored. That takes about a third of what a PNG each did.
 
+// Red, green, blue and alpha of the shading on the map. Magenta, as neither the
+// map, satellite photos nor the observations drawn over it have much of it.
+export const RANGE_COLOR = [200, 0, 140, 153];
+
 export const CONTEXTS = 2048;
 const PROB_BITS = 12;
 const PROB_ONE = 1 << PROB_BITS;

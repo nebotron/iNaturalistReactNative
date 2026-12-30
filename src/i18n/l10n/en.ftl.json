@@ -695,6 +695,7 @@
   "Keep-on-drive": "Keep on Drive",
   "Kelp-and-Diatoms": "Kelp & Diatoms",
   "km--unit": "km",
+  "Land-cover-attribution": "Habitat on species maps is based on land cover data © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed under CC BY 4.0.",
   "LARGEST--storage": "LARGEST",
   "Larva--life-stage": "Larva",
   "Last-Active-date": "Last Active: { $date }",

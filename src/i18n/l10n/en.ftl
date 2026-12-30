@@ -1654,6 +1654,9 @@ Keep-on-drive = Keep on Drive
 Kelp-and-Diatoms = Kelp & Diatoms
 # Unit after the nearby search radius input
 km--unit = km
+# Credit the license of the land cover data asks for, which species maps shade
+# suitable habitat from. ESA WorldCover, Copernicus Sentinel and CC BY 4.0 are names
+Land-cover-attribution = Habitat on species maps is based on land cover data © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed under CC BY 4.0.
 # Storage usage screen: tab that lists the largest files first
 LARGEST--storage = LARGEST
 # Annotation option for an animal's life stage

@@ -29,6 +29,33 @@ below: 59% of an IUCN range is shaded (52% on unsampled land) and 80% of what's 
 (60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this,
 on the images before they're packed.
 
+## Habitat detail
+
+0.5° pixels can't show that a great blue heron keeps to shorelines. Once the map is about 1° wide or less, the app
+shades only the parts of a range whose land cover suits the species (`src/sharedHelpers/speciesHabitats.ts`). It
+downloads ESA WorldCover's 10 m map for the tiles in view and scores each pixel, natively, with 25 numbers per species
+from `ios/iNaturalistReactNative/species_habitats.bin` (1.1 MB): what's there, how far the water's edge is, and what's
+within 500 m. Offline, or for a species not in the file, the whole range stays shaded.
+
+To rebuild it, in the data directory (~15 GB for the records, 10 GB of downloads that aren't kept, half an hour;
+needs a C compiler, `pip install rapidgzip`, and rasterio):
+
+```bash
+curl -O https://inaturalist-open-data.s3.amazonaws.com/observations.csv.gz
+python3 habitat_points.py ../../ios/iNaturalistReactNative/species_ranges.bin observations.csv.gz
+python3 habitat_features.py
+python3 habitat_fit.py test
+python3 habitat_fit.py export ../../ios/iNaturalistReactNative/species_habitats.bin
+```
+
+Each species' records are compared with other places people recorded something in the same 0.25° block. In the half of
+the world kept out of the fit, a species' records outscore those places 64% of the time on average (10th to 90th
+percentile of species: 55% to 75%), 73% of them are on shaded habitat, and so are 53% of the other places. For the
+great blue heron it's 74%, 78% and 42%. The file has the 37,253 species that score 55% or more. The records are
+iNaturalist's own, so this isn't an independent test. Wide views miss some small ponds: 60% of 60 heron
+records were on shaded habitat in the widest view with this detail, and 85% in the closest. The land cover doesn't tell salt water
+from fresh, or one kind of forest from another.
+
 ## Hotspots
 
 `ios/iNaturalistReactNative/species_counts.bin` (3.8 MB) says how many more species a few visits would add at a place
