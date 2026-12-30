@@ -20,7 +20,7 @@ HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../ios/iNa
 URL = "/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_%s_Map.tif"
 SIZE = 9000  # pixels across a 3 degree cell
 PART = 500
-FEATURES = 25
+FEATURES = 25  # without the terrain's, which are in habitat_terrain.py
 SOURCE = """
 #include "%s"
 int features( const uint8_t *codes, int w, int h, float m, const int *xy, int n, uint8_t *out ) {
@@ -29,9 +29,9 @@ int features( const uint8_t *codes, int w, int h, float m, const int *xy, int n,
   HabitatLand map;
   if ( !habitatPrepare( &map, classes, w, h, m ) ) return 0;
   for ( int i = 0; i < n; i++ ) {
-    float f[HABITAT_FEATURES];
+    float f[HABITAT_COVER_FEATURES];
     habitatFeaturesAt( &map, xy[2 * i], xy[2 * i + 1], f );
-    for ( int j = 0; j < HABITAT_FEATURES; j++ ) out[i * HABITAT_FEATURES + j] = (uint8_t)lroundf( f[j] * 200 );
+    for ( int j = 0; j < HABITAT_COVER_FEATURES; j++ ) out[i * HABITAT_COVER_FEATURES + j] = (uint8_t)lroundf( f[j] * 200 );
   }
   habitatFree( &map );
   free( classes );
@@ -40,12 +40,12 @@ int features( const uint8_t *codes, int w, int h, float m, const int *xy, int n,
 """
 
 
-def compile_core():
+def compile_core(source=SOURCE):
     folder = tempfile.mkdtemp()
     with open(folder + "/f.c", "w") as f:
-        f.write(SOURCE % os.path.abspath(HEADER))
+        f.write(source % os.path.abspath(HEADER))
     subprocess.check_call(["cc", "-O2", "-shared", "-fPIC", "-o", folder + "/f.so", folder + "/f.c", "-lm"])
-    return ctypes.CDLL(folder + "/f.so").features
+    return ctypes.CDLL(folder + "/f.so")
 
 
 def name(cell):
@@ -107,7 +107,7 @@ if __name__ == "__main__":
     CELL = (Y // 3).astype(int) * 120 + (X // 3).astype(int) % 120
     order = np.argsort(CELL, kind="stable")
     Y, X, CELL = Y[order], X[order], CELL[order]
-    CORE = compile_core()
+    CORE = compile_core().features
     cells, n = np.unique(CELL, return_counts=True)
     only = sys.argv[1:]
     if only:

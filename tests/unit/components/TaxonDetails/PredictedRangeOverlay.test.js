@@ -1,13 +1,13 @@
 import { screen, waitFor } from "@testing-library/react-native";
 import PredictedRangeOverlay from "components/TaxonDetails/PredictedRangeOverlay";
 import React from "react";
-import { fetchHabitatTiles, fetchHabitatWeights } from "sharedHelpers/speciesHabitats";
+import { fetchHabitatTiles, fetchSpeciesHabitat } from "sharedHelpers/speciesHabitats";
 import { renderComponent } from "tests/helpers/render";
 
 jest.mock( "sharedHelpers/speciesHabitats", ( ) => ( {
   ...jest.requireActual( "sharedHelpers/speciesHabitats" ),
   fetchHabitatTiles: jest.fn( ),
-  fetchHabitatWeights: jest.fn( ),
+  fetchSpeciesHabitat: jest.fn( ),
 } ) );
 
 const BOUNDS = [[50, -110], [30, -125]];
@@ -28,7 +28,7 @@ const isDrawn = uri => screen.root.findAll( node => node.props.image?.uri === ur
 describe( "PredictedRangeOverlay", ( ) => {
   beforeEach( ( ) => {
     taxonId += 1;
-    fetchHabitatWeights.mockReset( ).mockResolvedValue( [1] );
+    fetchSpeciesHabitat.mockReset( ).mockResolvedValue( { weights: [1] } );
     fetchHabitatTiles.mockReset( ).mockResolvedValue( TILES );
   } );
 
@@ -41,15 +41,15 @@ describe( "PredictedRangeOverlay", ( ) => {
 
   it( "shades the whole range when zoomed out", async ( ) => {
     renderOverlay( WIDE );
-    await waitFor( ( ) => expect( fetchHabitatWeights ).toHaveBeenCalled( ) );
+    await waitFor( ( ) => expect( fetchSpeciesHabitat ).toHaveBeenCalled( ) );
     expect( isDrawn( "range" ) ).toBe( true );
     expect( fetchHabitatTiles ).not.toHaveBeenCalled( );
   } );
 
   it( "shades the whole range of a species whose habitat isn't known", async ( ) => {
-    fetchHabitatWeights.mockResolvedValue( null );
+    fetchSpeciesHabitat.mockResolvedValue( null );
     renderOverlay( CLOSE );
-    await waitFor( ( ) => expect( fetchHabitatWeights ).toHaveBeenCalled( ) );
+    await waitFor( ( ) => expect( fetchSpeciesHabitat ).toHaveBeenCalled( ) );
     expect( isDrawn( "range" ) ).toBe( true );
     expect( fetchHabitatTiles ).not.toHaveBeenCalled( );
   } );

@@ -3,7 +3,7 @@
 
 #import "LandCover.h"
 
-// Draws where the land cover suits a species, one map tile at a time, for its
+// Draws where the land cover and terrain suit a species, one map tile at a time, for its
 // predicted range once the map is zoomed in (sharedHelpers/speciesHabitats.ts).
 @interface HabitatMap : NSObject <RCTBridgeModule>
 @end
@@ -23,9 +23,11 @@ RCT_EXPORT_MODULE( );
                                                          INatLandCoverDone done ) {
       NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
       request.timeoutInterval = 20;
-      [request setValue:[NSString stringWithFormat:@"bytes=%lu-%lu", (unsigned long)range.location,
-                         (unsigned long)( NSMaxRange( range ) - 1 )]
-     forHTTPHeaderField:@"Range"];
+      if ( range.length > 0 ) {
+        [request setValue:[NSString stringWithFormat:@"bytes=%lu-%lu",
+                           (unsigned long)range.location, (unsigned long)( NSMaxRange( range ) - 1 )]
+       forHTTPHeaderField:@"Range"];
+      }
       [[[NSURLSession sharedSession] dataTaskWithRequest:request
         completionHandler:^( NSData *data, NSURLResponse *response, NSError *error ) {
         if ( error ) {
@@ -41,7 +43,7 @@ RCT_EXPORT_MODULE( );
           : 0;
         if ( status == 404 ) {
           done( nil, nil );
-        } else if ( status == 206 ) {
+        } else if ( status == ( range.length > 0 ? 206 : 200 ) ) {
           done( data, nil );
         } else {
           done( nil, INatLandCoverError(
@@ -92,13 +94,16 @@ static NSData *habitatPng( const uint8_t *alpha, NSArray<NSNumber *> *color )
 }
 
 // Resolves with a data URI, or null where nothing in the tile suits the
-// species. `range` is 16 numbers, 0 or 1: the 4 x 4 pixels of the predicted
+// species. `weights` are followed by the species' usual temperature, and
+// `seaLevel` is the temperature at sea level at the tile's corners: NW, NE, SW,
+// SE. `range` is 16 numbers, 0 or 1: the 4 x 4 pixels of the predicted
 // range around the tile, whose top left is at (u, v) in them and which is
 // `span` of them wide. `color` is red, green, blue and alpha.
 RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
                    z:( nonnull NSNumber * )z
                    x:( nonnull NSNumber * )x
                    y:( nonnull NSNumber * )y
+                   seaLevel:( NSArray<NSNumber *> * )seaLevel
                    range:( NSArray<NSNumber *> * )range
                    u:( nonnull NSNumber * )u
                    v:( nonnull NSNumber * )v
@@ -107,7 +112,7 @@ RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
                    resolve:( RCTPromiseResolveBlock )resolve
                    reject:( RCTPromiseRejectBlock )reject )
 {
-  if ( weights.count != HABITAT_FEATURES || range.count != 16 || color.count != 4 ) {
+  if ( weights.count != HABITAT_FEATURES + 1 || seaLevel.count != 4 || range.count != 16 || color.count != 4 ) {
     reject( @"habitat_tile", @"Unexpected arguments", nil );
     return;
   }
@@ -118,18 +123,41 @@ RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
   }
   int pad = plan.pad;
   float metersPerPixel = plan.metersPerPixel;
-  [_landCover codesForPlan:&plan done:^( NSMutableData *codes, NSError *error ) {
-    if ( !codes ) {
+  HabitatRequest request;
+  for ( int i = 0; i < HABITAT_FEATURES; i++ ) request.weights[i] = weights[i].floatValue;
+  request.usual = weights[HABITAT_FEATURES].floatValue;
+  for ( int i = 0; i < 4; i++ ) request.seaLevel[i] = seaLevel[i].floatValue;
+  for ( int i = 0; i < 16; i++ ) request.range[i] = range[i].intValue != 0;
+  request.u = u.floatValue;
+  request.v = v.floatValue;
+  request.span = span.floatValue;
+  dispatch_group_t group = dispatch_group_create( );
+  __block NSMutableData *codes = nil;
+  __block NSData *elevation = nil;
+  __block NSError *codesError = nil, *elevationError = nil;
+  dispatch_group_enter( group );
+  [_landCover codesForPlan:&plan done:^( NSMutableData *data, NSError *error ) {
+    codes = data;
+    codesError = error;
+    dispatch_group_leave( group );
+  }];
+  habitatPlanFree( &plan );
+  dispatch_group_enter( group );
+  [_landCover elevationForZoom:z.intValue x:x.intValue y:y.intValue
+                          done:^( NSData *data, NSError *error ) {
+    elevation = data;
+    elevationError = error;
+    dispatch_group_leave( group );
+  }];
+  dispatch_group_notify( group, dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    if ( !codes || !elevation ) {
+      NSError *error = codesError ?: elevationError;
       reject( @"habitat_tile", error.localizedDescription, error );
       return;
     }
-    float w[HABITAT_FEATURES];
-    for ( int i = 0; i < HABITAT_FEATURES; i++ ) w[i] = weights[i].floatValue;
-    uint8_t cells[16];
-    for ( int i = 0; i < 16; i++ ) cells[i] = range[i].intValue != 0;
     NSMutableData *alpha = [NSMutableData dataWithLength:HABITAT_TILE * HABITAT_TILE];
-    int any = habitatDrawTile( pad, metersPerPixel, codes.mutableBytes, w, cells, u.floatValue,
-                               v.floatValue, span.floatValue, alpha.mutableBytes );
+    int any = habitatDrawTile( &request, z.intValue, x.intValue, y.intValue, pad, metersPerPixel,
+                               codes.mutableBytes, elevation.bytes, alpha.mutableBytes );
     if ( any == 0 ) {
       resolve( [NSNull null] );
       return;
@@ -141,8 +169,7 @@ RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
     }
     resolve( [@"data:image/png;base64,"
       stringByAppendingString:[png base64EncodedStringWithOptions:0]] );
-  }];
-  habitatPlanFree( &plan );
+  } );
 }
 
 @end

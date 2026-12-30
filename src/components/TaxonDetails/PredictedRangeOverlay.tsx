@@ -5,7 +5,7 @@ import { Overlay } from "react-native-maps";
 import type { HabitatTile } from "sharedHelpers/speciesHabitats";
 import {
   fetchHabitatTiles,
-  fetchHabitatWeights,
+  fetchSpeciesHabitat,
   tilesInRegion,
 } from "sharedHelpers/speciesHabitats";
 import type { SpeciesRange } from "sharedHelpers/speciesRanges";
@@ -21,9 +21,9 @@ interface Props {
 // parts of it with habitat that suits the species are shaded, once they've
 // been drawn; until then, or if they can't be, all of it is.
 const PredictedRangeOverlay = ( { range, region, taxonId }: Props ) => {
-  const { data: weights } = useQuery(
-    ["fetchHabitatWeights", taxonId],
-    ( ) => fetchHabitatWeights( taxonId ),
+  const { data: habitat } = useQuery(
+    ["fetchSpeciesHabitat", taxonId],
+    ( ) => fetchSpeciesHabitat( taxonId ),
     {
       // Read from the app itself, so it works offline and never changes
       networkMode: "always",
@@ -32,11 +32,11 @@ const PredictedRangeOverlay = ( { range, region, taxonId }: Props ) => {
     },
   );
   const span = tilesInRegion( region );
-  const showsHabitat = !!weights && !!span;
+  const showsHabitat = !!habitat && !!span;
   const { data: tiles } = useQuery(
     ["fetchHabitatTiles", taxonId, span],
-    ( ) => ( weights && span
-      ? fetchHabitatTiles( taxonId, weights, range.pixels, span )
+    ( ) => ( habitat && span
+      ? fetchHabitatTiles( taxonId, habitat, range.pixels, span )
       : null ),
     {
       enabled: showsHabitat,

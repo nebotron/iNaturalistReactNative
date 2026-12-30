@@ -1,6 +1,6 @@
 // Tests ios/iNaturalistReactNative/LandCover.h: that each pixel of a tile
 // comes from the right place in the right file, from only the blocks it needs,
-// each fetched once however many tiles ask at a time. Run with ios/tests/run.sh.
+// and that elevation tiles are read as they are, each fetched once however many tiles ask at a time. Run with ios/tests/run.sh.
 
 #import <Foundation/Foundation.h>
 #import "LandCover.h"
@@ -86,6 +86,51 @@ static NSData *packedBlock( uint32_t number )
   return packed;
 }
 
+static void putChunk( NSMutableData *png, const char *type, NSData *data )
+{
+  uint32_t length = (uint32_t)data.length;
+  uint8_t size[4] = { length >> 24, ( length >> 16 ) & 255, ( length >> 8 ) & 255, length & 255 };
+  [png appendBytes:size length:4];
+  [png appendBytes:type length:4];
+  [png appendData:data];
+  // The checksum, which isn't looked at
+  put( png, 0, 4 );
+}
+
+// An elevation tile, its data split in two as some are
+static NSData *elevationPng( uint8_t bits )
+{
+  NSMutableData *rows = [NSMutableData dataWithLength:HABITAT_GROUND * ( HABITAT_GROUND * 3 + 1 )];
+  uint8_t *bytes = rows.mutableBytes;
+  for ( NSUInteger i = 0; i < rows.length; i++ ) {
+    bytes[i] = i % ( HABITAT_GROUND * 3 + 1 ) ? (uint8_t)( i % 253 ) : 0;
+  }
+  NSMutableData *packed = [NSMutableData dataWithBytes:"\x78\x9c" length:2];
+  [packed appendData:[rows compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil]];
+  NSMutableData *png = [NSMutableData dataWithBytes:"\x89PNG\r\n\x1a\n" length:8];
+  uint8_t header[13] = { 0, 0, 1, 0, 0, 0, 1, 0, bits, 2, 0, 0, 0 };
+  putChunk( png, "IHDR", [NSData dataWithBytes:header length:13] );
+  putChunk( png, "IDAT", [packed subdataWithRange:NSMakeRange( 0, 20 )] );
+  putChunk( png, "IDAT", [packed subdataWithRange:NSMakeRange( 20, packed.length - 20 )] );
+  putChunk( png, "IEND", [NSData data] );
+  return png;
+}
+
+static NSData *elevationFor( INatLandCover *cover, int z, int x, int y, NSError **error )
+{
+  dispatch_semaphore_t finished = dispatch_semaphore_create( 0 );
+  __block NSData *result = nil;
+  __block NSError *failed = nil;
+  [cover elevationForZoom:z x:x y:y done:^( NSData *pixels, NSError *pixelsError ) {
+    result = pixels;
+    failed = pixelsError;
+    dispatch_semaphore_signal( finished );
+  }];
+  dispatch_semaphore_wait( finished, DISPATCH_TIME_FOREVER );
+  if ( error ) *error = failed;
+  return result;
+}
+
 static NSData *codesFor( INatLandCover *cover, const HabitatPlan *plan, NSError **error )
 {
   dispatch_semaphore_t finished = dispatch_semaphore_create( 0 );
@@ -155,6 +200,8 @@ int main( void )
           }
           if ( offline ) {
             done( nil, INatLandCoverError( @"offline" ) );
+          } else if ( [url.pathExtension isEqualToString:@"png"] ) {
+            done( bytes.length == 0 ? elevationPng( 8 ) : nil, nil );
           } else if ( sea && [url.lastPathComponent containsString:sea] ) {
             done( nil, nil );
           } else if ( bytes.location == 0 ) {
@@ -202,6 +249,24 @@ int main( void )
     CHECK( fetched[@"ESA_WorldCover_10m_2021_v200_N45W123_Map.tif 0"].intValue == 1,
            "header fetched more than once" );
 
+    // The four tiles across one elevation tile share it
+    NSData *pixels = INatElevationPixels( elevationPng( 8 ) );
+    const uint8_t *rgb = pixels.bytes;
+    // The second row starts after its filter type, 769 bytes in
+    CHECK( pixels.length == 196608 && rgb && rgb[0] == 1 && rgb[768] == 770 % 253, "elevation" );
+    CHECK( !INatElevationPixels( elevationPng( 16 ) ), "took a 16-bit PNG" );
+    CHECK( !INatElevationPixels( [elevationPng( 8 ) subdataWithRange:NSMakeRange( 0, 400 )] ),
+           "took part of a PNG" );
+    CHECK( !INatElevationPixels( [NSData data] ), "took an empty PNG" );
+    dispatch_apply( 16, dispatch_get_global_queue( QOS_CLASS_DEFAULT, 0 ), ^( size_t i ) {
+      NSData *found = elevationFor( cover, 12, 656 + (int)i % 4, 1428 + (int)i / 4, NULL );
+      @synchronized( fetched ) {
+        CHECK( [found isEqualToData:pixels], "concurrent elevation %zu", i );
+      }
+    } );
+    CHECK( fetched[@"357.png 0"].intValue == 1, "elevation fetched %d times",
+           fetched[@"357.png 0"].intValue );
+
     // A failure is reported, and not remembered
     cover = make( );
     HabitatPlan plan;
@@ -209,8 +274,10 @@ int main( void )
     NSError *error = nil;
     offline = YES;
     CHECK( !codesFor( cover, &plan, &error ) && error, "no error offline" );
+    CHECK( !elevationFor( cover, 12, 656, 1430, &error ) && error, "no elevation error offline" );
     offline = NO;
     CHECK( codesFor( cover, &plan, &error ) && !error, "still failing online" );
+    CHECK( elevationFor( cover, 12, 656, 1430, &error ) && !error, "no elevation online" );
     habitatPlanFree( &plan );
   }
   if ( failures == 0 ) printf( "LandCover: all passed\n" );

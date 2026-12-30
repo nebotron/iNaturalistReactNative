@@ -1,6 +1,7 @@
-// Reads the land cover a map tile needs from ESA WorldCover 2021 (10 m, CC BY
+// Reads the land cover and elevation a map tile needs. Land cover is from ESA WorldCover 2021 (10 m, CC BY
 // 4.0) in its public bucket: only the 1024-pixel blocks under the tile, each
-// 1 to 160 KB, and the 32 KB header that says where they are.
+// 1 to 160 KB, and the 32 KB header that says where they are. Elevation is from
+// the Terrain Tiles on AWS, one PNG of ~80 KB for each zoom 10 tile.
 //
 // Header-only and free of React Native, so ios/tests/LandCoverTest.m can
 // compile and run it on a Mac.
@@ -17,6 +18,7 @@ static const NSUInteger INatLandCoverCacheBytes = 24 * 1024 * 1024;
 
 // `data` is nil with no error where there's no such file: open sea
 typedef void ( ^INatLandCoverDone )( NSData *_Nullable data, NSError *_Nullable error );
+// An empty range asks for the whole file
 typedef void ( ^INatLandCoverFetch )( NSURL *url, NSRange range, INatLandCoverDone done );
 
 static NSError *INatLandCoverError( NSString *message )
@@ -82,11 +84,52 @@ static BOOL INatLandCoverFind( NSData *header, int level, int block, NSRange *ra
   }
 }
 
+static NSURL *INatElevationURL( int x, int y )
+{
+  return [NSURL URLWithString:[NSString stringWithFormat:
+    @"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png",
+    HABITAT_GROUND_ZOOM, x, y]];
+}
+
+static uint32_t INatBigEndian( const uint8_t *bytes )
+{
+  return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+// An elevation tile's pixels, 3 bytes each, as they are in the file: decoding it
+// as an image could adjust the colors, which here are numbers. Nil if it isn't
+// laid out as expected.
+static NSData *_Nullable INatElevationPixels( NSData *png )
+{
+  const uint8_t *bytes = png.bytes;
+  NSUInteger length = png.length;
+  // 256 x 256, 8 bits each of red, green and blue, not interlaced
+  static const uint8_t header[13] = { 0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0 };
+  if ( length < 33 || memcmp( bytes, "\x89PNG\r\n\x1a\n", 8 ) != 0
+    || memcmp( bytes + 12, "IHDR", 4 ) != 0 || memcmp( bytes + 16, header, 13 ) != 0 ) return nil;
+  NSMutableData *packed = [NSMutableData new];
+  for ( NSUInteger at = 8; at + 12 <= length; ) {
+    NSUInteger size = INatBigEndian( bytes + at );
+    if ( size > length - at - 12 ) return nil;
+    if ( memcmp( bytes + at + 4, "IDAT", 4 ) == 0 ) [packed appendBytes:bytes + at + 8 length:size];
+    at += 12 + size;
+  }
+  if ( packed.length <= 2 ) return nil;
+  // Without the 2-byte zlib header, as for the land cover below
+  NSData *rows = [[packed subdataWithRange:NSMakeRange( 2, packed.length - 2 )]
+    decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+  if ( rows.length != HABITAT_GROUND * ( HABITAT_GROUND * 3 + 1 ) ) return nil;
+  NSMutableData *pixels = [NSMutableData dataWithLength:HABITAT_GROUND * HABITAT_GROUND * 3];
+  return habitatUnfilter( rows.bytes, pixels.mutableBytes ) ? pixels : nil;
+}
+
 @interface INatLandCover : NSObject
 - (instancetype)initWithFetch:(INatLandCoverFetch)fetch;
 // The plan's pixels in WorldCover's codes, 0 at sea. Called on any queue.
 - (void)codesForPlan:(const HabitatPlan *)plan
                 done:(void ( ^ )( NSMutableData *_Nullable codes, NSError *_Nullable error ))done;
+// The pixels of the elevation tile that map tile z/x/y is in
+- (void)elevationForZoom:(int)z x:(int)x y:(int)y done:(INatLandCoverDone)done;
 @end
 
 @implementation INatLandCover {
@@ -194,6 +237,33 @@ static BOOL INatLandCoverFind( NSData *header, int level, int block, NSRange *ra
       } );
     } );
   }];
+}
+
+- (void)elevationForZoom:(int)z x:(int)x y:(int)y done:(INatLandCoverDone)done
+{
+  int deeper = z - HABITAT_GROUND_ZOOM;
+  if ( deeper < 0 ) {
+    done( nil, INatLandCoverError( @"Too wide a tile" ) );
+    return;
+  }
+  NSURL *url = INatElevationURL( x >> deeper, y >> deeper );
+  NSString *key = url.absoluteString;
+  dispatch_async( _queue, ^{
+    NSData *known = [self->_blocks objectForKey:key];
+    if ( known ) {
+      done( known, nil );
+      return;
+    }
+    if ( ![self wait:key done:done] ) return;
+    self->_fetch( url, NSMakeRange( 0, 0 ), ^( NSData *data, NSError *error ) {
+      NSData *pixels = data ? INatElevationPixels( data ) : nil;
+      if ( !pixels ) error = error ?: INatLandCoverError( @"Couldn't read the elevation" );
+      dispatch_async( self->_queue, ^{
+        if ( pixels ) [self->_blocks setObject:pixels forKey:key cost:pixels.length];
+        [self finish:key data:pixels error:error];
+      } );
+    } );
+  } );
 }
 
 - (void)codesForPlan:(const HabitatPlan *)plan

@@ -2,19 +2,25 @@ import { MainBundlePath } from "@dr.pogodin/react-native-fs";
 import { NativeModules, Platform } from "react-native";
 import type { Region } from "react-native-maps";
 import { findTaxonRow, readFileBytes } from "sharedHelpers/bundledTable";
+import type { Bytes } from "sharedHelpers/cr3Metadata";
 import { RANGE_COLOR } from "sharedHelpers/speciesRangeImage";
 import type { RangePixels, SpeciesRange } from "sharedHelpers/speciesRanges";
 import { latitudeAt, mercatorY } from "sharedHelpers/speciesRanges";
 
-// The detail in a predicted range: which land cover suits the species, e.g.
-// shorelines for a heron. Ranges are drawn in 0.5° squares, so once the map is
-// zoomed in, the parts of them that suit it are drawn instead, from 10 m land
-// cover downloaded for the tiles in view. HabitatMap.m does the drawing, and
+// The detail in a predicted range: which land cover and terrain suit the
+// species, e.g. shorelines for a heron or cold slopes for a pika. Ranges are
+// drawn in 0.5° squares, so once the map is zoomed in, the parts of them that
+// suit it are drawn instead, from 10 m land cover and elevation downloaded for
+// the tiles in view. HabitatMap.m does the drawing, and
 // scripts/species_range/habitat_fit.py writes the file.
 const HABITATS_PATH = `${MainBundlePath}/species_habitats.bin`;
 const HEADER_BYTES = 8;
-const FEATURES = 25;
-const ROW_BYTES = 4 + FEATURES;
+const FEATURES = 29;
+const ROW_BYTES = 4 + 1 + FEATURES;
+// Yearly mean temperatures at sea level, in tenths of a degree, per 1° cell
+const GRID_ROWS = 180;
+const GRID_COLUMNS = 360;
+const GRID_BYTES = GRID_ROWS * GRID_COLUMNS * 2;
 const WEIGHT_UNIT = 1 / 20;
 
 // Tiles any wider would be too coarse to show a shoreline, and any narrower
@@ -32,6 +38,7 @@ interface HabitatMapModule {
     z: number,
     x: number,
     y: number,
+    seaLevel: number[],
     range: number[],
     u: number,
     v: number,
@@ -55,22 +62,64 @@ export interface HabitatTile {
   bounds: SpeciesRange["bounds"];
 }
 
+export interface SpeciesHabitat {
+  // What the tile's scores are made of, then the species' usual temperature
+  weights: number[];
+  temperatures: Bytes;
+}
+
+let temperatures: Promise<Bytes> | null = null;
+const readTemperatures = ( ) => {
+  temperatures ||= readFileBytes( HABITATS_PATH, GRID_BYTES, HEADER_BYTES ).catch( error => {
+    temperatures = null;
+    throw error;
+  } );
+  return temperatures;
+};
+
+const signed = ( value: number, bits: number ) => ( value >= 2 ** ( bits - 1 )
+  ? value - 2 ** bits
+  : value );
+
+// The yearly mean temperature a place would have at sea level, smoothed between
+// the centers of cells
+export const seaLevelTemperature = ( grid: Bytes, latitude: number, longitude: number ) => {
+  const down = Math.min( Math.max( 90 - latitude - 0.5, 0 ), GRID_ROWS - 1.001 );
+  const across = longitude + 180 - 0.5;
+  const row = Math.floor( down );
+  const column = Math.floor( across );
+  const cell = ( y: number, x: number ) => signed( grid.u16le(
+    2 * ( y * GRID_COLUMNS + ( ( x + GRID_COLUMNS ) % GRID_COLUMNS ) ),
+  ), 16 ) / 10;
+  const along = ( y: number ) => cell( y, column )
+    + ( across - column ) * ( cell( y, column + 1 ) - cell( y, column ) );
+  return along( row ) + ( down - row ) * ( along( row + 1 ) - along( row ) );
+};
+
 // What suits a species, or null if there's too little to tell: it had few
 // records, or its habitat didn't predict where the rest of them were
-export const fetchHabitatWeights = async ( taxonId: number ): Promise<number[] | null> => {
+export const fetchSpeciesHabitat = async (
+  taxonId: number,
+): Promise<SpeciesHabitat | null> => {
   if ( Platform.OS !== "ios" || !NativeModules.HabitatMap ) return null;
   const header = await readFileBytes( HABITATS_PATH, HEADER_BYTES, 0 );
-  if ( header.text( 0, 4 ) !== "SHAB" ) throw new Error( "Not a species habitat file" );
+  if ( header.text( 0, 4 ) !== "SHB2" ) throw new Error( "Not a species habitat file" );
   const row = await findTaxonRow( {
-    path: HABITATS_PATH, position: HEADER_BYTES, rowBytes: ROW_BYTES, count: header.u32le( 4 ),
+    path: HABITATS_PATH,
+    position: HEADER_BYTES + GRID_BYTES,
+    rowBytes: ROW_BYTES,
+    count: header.u32le( 4 ),
   }, taxonId );
   if ( !row ) return null;
-  return Array.from( { length: FEATURES }, ( _, i ) => {
-    const byte = row.bytes.u8( row.at + 4 + i );
-    return WEIGHT_UNIT * ( byte > 127
-      ? byte - 256
-      : byte );
-  } );
+  const numberAt = ( i: number ) => signed( row.bytes.u8( row.at + 4 + i ), 8 );
+  return {
+    weights: [
+      ...Array.from( { length: FEATURES }, ( _, i ) => WEIGHT_UNIT * numberAt( i + 1 ) ),
+      // In half degrees
+      numberAt( 0 ) / 2,
+    ],
+    temperatures: await readTemperatures( ),
+  };
 };
 
 const tileRow = ( latitude: number, z: number ) => Math.min(
@@ -123,11 +172,24 @@ export const rangeAroundTile = ( pixels: RangePixels, z: number, x: number, y: n
   };
 };
 
+// The outline of a tile: north, east, south, west
+const tileEdges = ( z: number, x: number, y: number ) => {
+  const world = 2 ** z;
+  const longitude = ( x / world ) * 360 - 180;
+  const latitude = ( row: number ) => latitudeAt( ( 0.5 - row / world ) * 2 * Math.PI );
+  return {
+    north: latitude( y ),
+    east: longitude + 360 / world,
+    south: latitude( y + 1 ),
+    west: longitude,
+  };
+};
+
 const drawn = new Map<string, Promise<string | null>>( );
 
 const drawTile = (
   taxonId: number,
-  weights: number[],
+  { weights, temperatures: grid }: SpeciesHabitat,
   pixels: RangePixels,
   z: number,
   x: number,
@@ -141,9 +203,14 @@ const drawTile = (
   const known = drawn.get( key );
   // The most recently used go last, and the first are dropped
   drawn.delete( key );
+  const {
+    north, east, south, west,
+  } = tileEdges( z, x, y );
+  const seaLevel = [[north, west], [north, east], [south, west], [south, east]]
+    .map( ( [latitude, longitude] ) => seaLevelTemperature( grid, latitude, longitude ) );
   const { HabitatMap } = NativeModules as { HabitatMap: HabitatMapModule };
   const tile = known ?? HabitatMap
-    .drawTile( weights, z, x, y, range, u, v, span, RANGE_COLOR )
+    .drawTile( weights, z, x, y, seaLevel, range, u, v, span, RANGE_COLOR )
     .catch( error => {
       drawn.delete( key );
       throw error;
@@ -157,7 +224,7 @@ const drawTile = (
 // if any can't be drawn, e.g. offline: a gap would look like unsuitable land.
 export const fetchHabitatTiles = async (
   taxonId: number,
-  weights: number[],
+  habitat: SpeciesHabitat,
   pixels: RangePixels,
   {
     z, left, right, top, bottom,
@@ -169,16 +236,14 @@ export const fetchHabitatTiles = async (
     for ( let x = left; x <= right; x += 1 ) places.push( { x: ( x + world ) % world, y } );
   }
   const tiles = await Promise.all( places.map( async ( { x, y } ) => {
-    const uri = await drawTile( taxonId, weights, pixels, z, x, y );
-    const longitude = ( x / world ) * 360 - 180;
-    const latitude = ( row: number ) => latitudeAt( ( 0.5 - row / world ) * 2 * Math.PI );
+    const uri = await drawTile( taxonId, habitat, pixels, z, x, y );
+    const {
+      north, east, south, west,
+    } = tileEdges( z, x, y );
     return uri && {
       key: `${z}/${x}/${y}`,
       uri,
-      bounds: [
-        [latitude( y ), longitude + 360 / world],
-        [latitude( y + 1 ), longitude],
-      ] as SpeciesRange["bounds"],
+      bounds: [[north, east], [south, west]] as SpeciesRange["bounds"],
     };
   } ) );
   return tiles.filter( tile => !!tile );
