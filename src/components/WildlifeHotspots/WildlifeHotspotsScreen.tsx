@@ -994,7 +994,9 @@ const WildlifeHotspotsScreen = ( {
       ? ""
       : `&origin=${toParam( routeStops[0] )}`;
     const destination = toParam( routeStops[routeStops.length - 1] );
-    const waypoints = routeStops.slice( 1, -1 ).map( toParam ).join( "|" );
+    // The separator is encoded too: iOS re-encodes a URL holding a bare "|",
+    // which can garble the addresses' own encoding
+    const waypoints = routeStops.slice( 1, -1 ).map( toParam ).join( "%7C" );
     const url = `https://www.google.com/maps/dir/?api=1${origin}&destination=${destination}`
       + `${waypoints
         ? `&waypoints=${waypoints}`

@@ -6,6 +6,7 @@ import { fetchOSRMRoute } from "components/WildlifeHotspots/hooks/useRouteHotspo
 import WildlifeHotspotsScreen from "components/WildlifeHotspots/WildlifeHotspotsScreen";
 import initI18next from "i18n/initI18next";
 import React from "react";
+import { Linking } from "react-native";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 import { renderComponent } from "tests/helpers/render";
@@ -222,5 +223,34 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
       expect( screen.getByDisplayValue( "Hotspot B" ) ).toBeVisible( );
     } );
+  } );
+
+  it( "opens an address typed over a hotspot stop as an address in Google Maps", async ( ) => {
+    const address = "Muir Woods, 1 Muir Woods Rd, Mill Valley, CA";
+    const openURL = jest.spyOn( Linking, "openURL" ).mockResolvedValue( true );
+    mockFetchRoute.mockRejectedValue( new Error( "Network request failed" ) );
+    useStore.getState( ).layout.addHotspotAddress( {
+      place_id: "muir", display_name: address, lat: "37.89", lon: "-122.57",
+    } );
+    const hotspotStop = ( id: string, latitude: number ) => ( {
+      id, text: "Hotspot", point: { latitude, longitude: -122.3 }, fromHotspot: true,
+    } );
+    useStore.getState( ).layout.setHotspotStops( [
+      { id: "start", text: "Start St", point: mockPlainRoute[0] },
+      hotspotStop( "typed-over", 37.78 ),
+      hotspotStop( "kept", 37.79 ),
+      { id: "end", text: "End Ave", point: mockPlainRoute[1] },
+    ] );
+    renderComponent( <WildlifeHotspotsScreen /> );
+    fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+    const input = screen.getByDisplayValue( "Hotspot A" );
+    fireEvent( input, "focus" );
+    fireEvent.changeText( input, "Muir" );
+    fireEvent.press( await screen.findByText( address ) );
+    fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.openInGoogleMaps" ) );
+
+    const url = openURL.mock.lastCall?.[0] ?? "";
+    expect( url ).not.toContain( "|" );
+    expect( new URL( url ).searchParams.get( "waypoints" ) ).toBe( `${address}|37.79,-122.3` );
   } );
 } );
