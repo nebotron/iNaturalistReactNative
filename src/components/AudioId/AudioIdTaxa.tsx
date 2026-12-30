@@ -8,6 +8,7 @@ import { FlatList } from "react-native";
 import { useTranslation } from "sharedHooks";
 
 import type { AudioIdSpecies } from "./audioIdModel";
+import { hasTaxon } from "./audioIdModel";
 import useAudioIdSession from "./audioIdSession";
 
 // Every taxon Audio ID is currently listening for, searchable by name.
@@ -33,6 +34,7 @@ const AudioIdTaxa = ( ) => {
 
   const renderItem = ( { item }: { item: AudioIdSpecies } ) => (
     <Pressable
+      disabled={!hasTaxon( item )}
       accessibilityRole="button"
       accessibilityHint={t( "Opens-the-species-page" )}
       className="py-2 px-5 border-b border-lightGray"

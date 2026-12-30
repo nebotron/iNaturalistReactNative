@@ -5,7 +5,7 @@ Conservation Bioacoustics, Cornell University; Chemnitz University of
 Technology; Museum für Naturkunde Berlin), "Powered by BirdNET", licensed
 CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), from the full
 fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
-Changes: the classifier heads are sliced to the 8,393 outputs for species that iNaturalist
+Changes: the classifier heads are sliced to the 8,436 outputs, for species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
 per-species heads (~76M of the 105M weights) are stored as int8 with one scale
 per species, and the weights are split across `audio_id.data0-1` to stay under
@@ -63,16 +63,19 @@ Coast's frog recordings, the Hairy Woodpecker and the Cordilleran Flycatcher.
 
 1. the name itself;
 2. iNaturalist's synonyms of each species it has sounds of;
-3. the same epithet with the same English name (iNaturalist doesn't list
-   *Hyliola*);
+3. `KNOWN`, two pairs checked by hand (iNaturalist doesn't list *Hyliola*);
 4. where iNaturalist says a retired name went.
 
 Where that makes several BirdNET names one iNaturalist species (iNaturalist
 lumped them), each keeps its output and the app reports the species when any of
-them is heard; those rows of `audioIdSpecies.json` end with BirdNET's name. The
-build prints every name it matched this way and every one it left out, with why:
-read its UNRESOLVED lines after a rebuild. In December 2026 they were 41,
-mostly hybrids, domestic forms, undescribed species and names split since.
+them is heard; those rows of `audioIdSpecies.json` end with BirdNET's name.
+
+A name with no match is never matched to a similar one. It gets a row of its
+own with BirdNET's names, a negative taxon ID and no location filter: the app
+lists it and saves its clips, but it has no species page, an observation made
+from it gets no taxon, and Suggestions leaves it out. There were 58 in December
+2026, among them subspecies BirdNET treats as species (Audubon's Warbler),
+hybrids and domestic animals. The build prints every match and non-match.
 
 iNaturalist also retires taxon IDs after a build (30 by December 2026, such as
 the Pacific Wren's). The local rarity filter used to drop those species, as

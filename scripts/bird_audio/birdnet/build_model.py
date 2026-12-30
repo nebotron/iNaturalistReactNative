@@ -12,7 +12,8 @@
 #    no detection changed on 400 recordings or 327 labeled field clips.
 #    Its spectrogram Conv is replaced by an FFT (fft_frontend.py).
 #  - src/components/AudioId/audioIdSpecies.json: [iNaturalist's scientific name, common name,
-#    taxon ID, geomodel index or -1, 1 if a bird] per model output, and
+#    taxon ID (negative for a BirdNET species iNaturalist has no match for),
+#    geomodel index or -1, 1 if a bird] per model output, and
 #    BirdNET's name where the species also has another output. The app's
 #    geomodel cutoff is 0.03 for birds; at that cutoff it dropped the true
 #    species for 17% of insect and 3% of frog recordings, so other taxa use
@@ -73,27 +74,23 @@ synonyms = json.load(open("inat_synonyms.json")); found = {}
 for s in sounds:
     if s["name"] in label_names: continue
     for name in set(synonyms.get(str(s["id"]), [])) & label_names - set(inat): found.setdefault(name, []).append(s)
-# iNaturalist doesn't list every genus a species has been in (it lacks Hyliola
-# for Pseudacris regilla), so also match those left whose epithet, but for its
-# ending, and English name are both the same.
-def key(name, common): return re.sub("(us|um|is|a|e|i|m)$", "", name.split()[-1]), re.sub("[^a-z]", "", (common or "").lower())
-matched = {s["id"] for ms in found.values() for s in ms}
-left = {}
-for name, common in labels:
-    if name not in inat and name not in found and common != name: left.setdefault(key(name, common), []).append(name)
-for s in sounds:
-    if s["name"] in label_names or s["id"] in matched or not s["common"]: continue
-    for name in left.get(key(s["name"], s["common"]), []): found.setdefault(name, []).append(s)
+# Checked by hand, as iNaturalist doesn't record where these names went. Add to
+# this rather than matching on similar names.
+KNOWN = {"Hyliola regilla": "Pseudacris regilla", "Ranoidea caerulea": "Pelodryas caerulea"}
+for name, now in KNOWN.items():
+    if name not in inat: found[name] = [inat[now]]
 for name, matches in sorted(found.items()):
     # A name that belongs to several iNaturalist species says too little
-    if len(matches) > 1: print("ambiguous, left out:", name, [s["name"] for s in matches]); continue
+    if len(matches) > 1: print("ambiguous:", name, [s["name"] for s in matches]); continue
     inat[name] = matches[0]; print("synonym:", name, "->", matches[0]["name"])
 
 # BirdNET names that aren't a current iNaturalist taxon: ask iNaturalist where
 # each went. Most were lumped (Empidonax occidentalis into E. difficilis).
 with zipfile.ZipFile(download(TAXONOMY, "inat_taxonomy.zip")) as z:
-    active = {r["scientificName"]: (int(r["id"]), r["taxonRank"])
-              for r in csv.DictReader(io.TextIOWrapper(z.open("taxa.csv"), "utf8"))}
+    active, bird_genera = {}, set()
+    for r in csv.DictReader(io.TextIOWrapper(z.open("taxa.csv"), "utf8")):
+        active[r["scientificName"]] = (int(r["id"]), r["taxonRank"])
+        if r["class"] == "Aves": bird_genera.add(r["genus"])
 active.update({s["name"]: (s["id"], "species") for s in sounds})  # newer than the monthly export
 unknown = [name for name, _ in labels if name not in inat and name not in active]
 renamed = json.load(open("inat_renamed.json")) if os.path.exists("inat_renamed.json") else {}
@@ -108,18 +105,23 @@ def current_species(name):
     results = renamed[name]
     into = {i for _, n, _, is_active, ids, _ in results if n == name and not is_active for i in ids or []}
     names = {name_of.get(i) for i in into}
-    # else a current taxon with it as a synonym, or its species' subspecies
+    # else a current taxon with it as a synonym
     names = names or {n for _, n, rank, is_active, _, term in results if is_active and term == name and rank in ("species", "subspecies")}
-    names = names or {n for _, n, rank, is_active, _, _ in results
-                      if is_active and rank == "subspecies" and n.split()[0] == name.split()[0] and n.split()[-1] == name.split()[-1]}
     species = {" ".join(n.split()[:2]) for n in names if n}
     return species.pop() if len(species) == 1 else None
 by_name = {s["name"]: s for s in sounds}
+# Names iNaturalist has no answer for keep a row of their own, as BirdNET has
+# them: not matched to a similar name, and not left out. They have no taxon, so
+# their ID is negative, from their place in BirdNET's labels.
+position = {name: i for i, (name, _) in enumerate(labels)}
 for name in unknown:
     now = current_species(name)
     if now in by_name: inat[name] = by_name[now]; print("renamed:", name, "->", now)
     elif now in active: print("no sounds, left out:", name, "->", now)
-    else: print("UNRESOLVED, left out:", name, "| iNaturalist has", [t[1] for t in renamed[name]][:5])
+    else:
+        inat[name] = dict(id=-1 - position[name], name=name, common=labels[position[name]][1],
+                          iconic="Aves" if name.split()[0] in bird_genera else None)
+        print("no match, kept as BirdNET's:", name, "| iNaturalist has", [t[1] for t in renamed[name]][:5])
 geo_model = onnx.load(hf_hub_download(GEO, f"{GEO_FILE}_FP16.onnx"))
 store_int8(geo_model); onnx.save(geo_model, f"{ios}/audio_geo.onnx")
 

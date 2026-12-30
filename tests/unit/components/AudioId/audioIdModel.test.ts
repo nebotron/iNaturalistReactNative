@@ -1,4 +1,6 @@
-import { prepareAudioId, speciesOutput, splitTaxon } from "components/AudioId/audioIdModel";
+import {
+  hasTaxon, prepareAudioId, speciesOutput, splitTaxon,
+} from "components/AudioId/audioIdModel";
 import SPECIES from "components/AudioId/audioIdSpecies.json";
 
 const SEATTLE = { latitude: 47.6, longitude: -122.3 };
@@ -76,6 +78,13 @@ describe( "audioIdSpecies", ( ) => {
     setup.species.forEach( ( sp, i ) => {
       if ( sp.modelName ) expect( speciesOutput( sp ) ).toBe( setup.outputs[i] );
     } );
+  } );
+
+  it( "keeps a BirdNET species iNaturalist has no match for, without a taxon", ( ) => {
+    const row = ( SPECIES as [string, string, number][] )
+      .find( ( [name] ) => name === "Setophaga auduboni" );
+    expect( row?.[1] ).toBe( "Audubon's Warbler" );
+    expect( hasTaxon( { taxonId: row?.[2] ?? 1 } ) ).toBe( false );
   } );
 
   it( "names BirdNET's name for all but one output of a taxon", ( ) => {

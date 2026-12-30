@@ -246,7 +246,7 @@ notes of what did and did not work at the end of this skill.
   matched exact names. The full model scores that clip 0.85. When a species is never detected,
   check `audioIdSpecies.json` for it before tuning anything.
 - `build_model.py` now follows iNaturalist's synonyms (`/v1/taxa/<ids>?all_names=true`), then
-  the same epithet plus English name (iNaturalist doesn't list *Hyliola*). 148 species gained
+  the same epithet plus English name (session 9 replaced that with a hand-checked list). 148 species gained
   that way (Hairy Woodpecker, Evening Grosbeak, 60-odd frogs), 89 with their first
   research-grade sounds: 7,994 -> 8,230 outputs, 2 MB more weights.
 - 30 bundled taxon IDs had been retired by genus moves (Pacific, Winter and Eurasian Wren, the
@@ -266,9 +266,12 @@ notes of what did and did not work at the end of this skill.
 
 - `build_model.py` also asks iNaturalist where each BirdNET name that isn't a current taxon went
   (252 of them; most were lumped). Several BirdNET names can now be one iNaturalist species: each
-  keeps its output (8,393 in all) and any of them reports it. The build lists every name left out
-  with why: 3,014 current species without research-grade sounds, 41 UNRESOLVED (hybrids,
-  domestic forms, undescribed species, names split since), genera and families.
+  keeps its output (8,436 in all) and any of them reports it. Left out: 3,014 current species
+  without research-grade sounds, genera and families.
+- The user's rule: when there is no match, don't guess from similar or likely species; add a row
+  for the BirdNET species. So only links iNaturalist records count, plus the hand-checked `KNOWN`
+  pairs, and the 58 other names have rows with BirdNET's names and a negative taxon ID (`hasTaxon`
+  in `audioIdModel.ts`), with no location filter. They added no detection on the 523 field clips.
 - Most lumped names' outputs are dormant: on 14 recordings each, Audubon's Warbler, American
   Green-winged Teal, Cordilleran Flycatcher and the western Fox Sparrows peaked at 0.02-0.14 while
   the main name scored 0.9+. House Swift is the exception (*Apus nipalensis*, now in *A. affinis*):

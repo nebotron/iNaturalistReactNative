@@ -12,7 +12,8 @@ import SPLITS from "./audioIdSplits.json";
 // geomodel index or -1, 1 if a bird], and BirdNET's name where that taxon also
 // has another output (iNaturalist lumps species BirdNET keeps apart, such as
 // the Cordilleran Flycatcher). A detection by any of a taxon's outputs is a
-// detection of the taxon. When the user's location is known,
+// detection of the taxon. A BirdNET species iNaturalist has no match for keeps
+// BirdNET's names, with a negative taxon ID (see hasTaxon). When the user's location is known,
 // species the BirdNET geomodel puts below a threshold at their place and week
 // are left out. Other taxa score lower than birds, so they get a much lower
 // threshold that only drops species from the wrong region. Their scores are
@@ -40,6 +41,10 @@ export interface AudioIdSpecies {
   // The taxon was picked for one iNaturalist has split
   split?: boolean;
 }
+
+// Whether iNaturalist has a taxon for the species. Those without one are listed
+// and saved like others, but have no species page, photo or taxon to observe.
+export const hasTaxon = ( sp: { taxonId: number } ) => sp.taxonId > 0;
 
 // [taxon ID, scientific name, English common name]
 type SplitTaxon = [number, string, string];

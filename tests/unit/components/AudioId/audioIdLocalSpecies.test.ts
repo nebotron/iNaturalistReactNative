@@ -64,6 +64,11 @@ describe( "withoutLocallyRare", ( ) => {
     expect( local.species ).toHaveLength( 1 );
   } );
 
+  it( "keeps species iNaturalist has no taxon for, which nobody can observe", ( ) => {
+    const setup = setupOf( [bird( 1 ), bird( -5 )] );
+    expect( withoutLocallyRare( setup, COUNTS ) ).toBe( setup );
+  } );
+
   it( "checks a species BirdNET has under several names like any other", ( ) => {
     const setup = setupOf( [bird( 1, "Lumped name" ), bird( 2, "Rare lumped name" )] );
     const local = withoutLocallyRare( setup, COUNTS );

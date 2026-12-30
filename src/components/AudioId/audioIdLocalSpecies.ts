@@ -5,6 +5,7 @@ import { MMKV } from "react-native-mmkv";
 import { log } from "sharedHelpers/logger";
 
 import type { AudioIdSetup } from "./audioIdModel";
+import { hasTaxon } from "./audioIdModel";
 
 // Leaves out of Audio ID the species iNaturalist users almost never record
 // near the user: fewer than RARE_PER_100K of every 100,000 verifiable
@@ -142,7 +143,7 @@ export const withCurrentTaxa = async (
 ): Promise<AudioIdSetup> => {
   const suspects = setup.species
     .map( ( sp, i ) => ( { sp, p: setup.occurrence[i] } ) )
-    .filter( ( { sp, p } ) => p >= LIKELY_OCCURRENCE && !sp.split
+    .filter( ( { sp, p } ) => p >= LIKELY_OCCURRENCE && !sp.split && hasTaxon( sp )
       && !GROUPS.some( g => counts[g]?.[sp.taxonId] != null ) )
     .sort( ( a, b ) => b.p - a.p )
     .slice( 0, MAX_LOOKUPS )
@@ -213,9 +214,10 @@ const isLocallyRare = ( taxonId: number, bird: boolean, counts: LocalCounts ) =>
 
 // The setup without the species that are rare near the user. Species mapped
 // through an iNaturalist split are kept: their taxon may be a genus, or a
-// daughter species counted differently from BirdNET's.
+// daughter species counted differently from BirdNET's. So are those without an
+// iNaturalist taxon, which can't be counted.
 export const withoutLocallyRare = ( setup: AudioIdSetup, counts: LocalCounts ): AudioIdSetup => {
-  const keep = setup.species.map( sp => !!sp.split
+  const keep = setup.species.map( sp => !!sp.split || !hasTaxon( sp )
     || !isLocallyRare( sp.taxonId, !!sp.bird, counts ) );
   const dropped = setup.species.filter( ( _sp, i ) => !keep[i] );
   if ( dropped.length === 0 ) return setup;
