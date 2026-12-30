@@ -14,6 +14,7 @@ import type { RealmObservation, RealmObservationPojo } from "realmModels/types";
 import {
   resolveDevicePhotoUriForRemovedObservationPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
+import type { DevicePhotoLocation } from "sharedHelpers/devicePhotoLocation";
 import {
   normalizeDevicePhotoUri,
   registerImportedPhotoDeviceUriMappings,
@@ -46,6 +47,8 @@ export interface GroupedPhoto {
         key?: string;
         // Set once the photo has been cropped
         crop?: NormalizedCrop;
+        // Where the Photos app says it was taken
+        deviceLocation?: DevicePhotoLocation;
     };
     timestamp?: number;
     // Set while the photo is still being copied out of the device library: the

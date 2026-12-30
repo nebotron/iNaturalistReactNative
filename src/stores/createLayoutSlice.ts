@@ -124,6 +124,8 @@ export interface LayoutSlice {
     setMapType: ( mapType: MAP_TYPES ) => void;
     exploreObserversSortBy: ObserversSort;
     setExploreObserversSortBy: ( sortBy: ObserversSort ) => void;
+    groupPhotosByTaxon: boolean;
+    setGroupPhotosByTaxon: ( groupPhotosByTaxon: boolean ) => void;
     exploreLifeListSortBy: LifeListSort;
     setExploreLifeListSortBy: ( sortBy: LifeListSort ) => void;
     usbDeleteAfterImport: boolean;
@@ -338,6 +340,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         exploreObserversSortBy: sortBy,
+      },
+    } ) ),
+    // Whether Group Photos is in taxonomic order rather than newest first
+    groupPhotosByTaxon: false,
+    setGroupPhotosByTaxon: groupPhotosByTaxon => set( state => ( {
+      layout: {
+        ...state.layout,
+        groupPhotosByTaxon,
       },
     } ) ),
     // How the Explore life list is ordered
