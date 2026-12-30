@@ -32,7 +32,6 @@ import {
   useSuggestions,
 } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
-import useInputImageTracking from "sharedHooks/useInputImageTracking";
 import type { TopSuggestionType } from "sharedHooks/useSuggestions/types";
 import useTranslation from "sharedHooks/useTranslation";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
@@ -223,7 +222,6 @@ const SuggestionsContainer = ( ) => {
   const replacePhotoInObservation = useStore( state => state.replacePhotoInObservation );
   const photoEditingEnabled = useFeatureFlag( FeatureFlag.PhotoEditingEnabled );
   const deletePhotoFromObservation = useStore( state => state.deletePhotoFromObservation );
-  const { trackImageDeleted } = useInputImageTracking( );
 
   const observationPhotos = useMemo(
     ( ) => currentObservation?.observationPhotos || [],
@@ -714,7 +712,6 @@ const SuggestionsContainer = ( ) => {
       return;
     }
     deletePhotoFromObservation( uriToDelete );
-    trackImageDeleted( uriToDelete );
     afterMediaDeleted( );
   }, [
     afterMediaDeleted,
@@ -722,7 +719,6 @@ const SuggestionsContainer = ( ) => {
     deletePhotoFromObservation,
     realm,
     t,
-    trackImageDeleted,
   ] );
 
   // Adding an ID from ObsDetails doesn't save the observation, so there's

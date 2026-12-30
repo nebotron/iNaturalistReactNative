@@ -1,12 +1,12 @@
 import { DocumentDirectoryPath } from "@dr.pogodin/react-native-fs";
 import type Realm from "realm";
+import { shouldCompactRealm } from "sharedHelpers/realmSpace";
 
 import Annotation from "./Annotation";
 import Application from "./Application";
 import Comment from "./Comment";
 import Flag from "./Flag";
 import Identification from "./Identification";
-import InputImageRecord from "./InputImageRecord";
 import LocationHistoryPoint from "./LocationHistoryPoint";
 import Observation from "./Observation";
 import ObservationField from "./ObservationField";
@@ -33,7 +33,6 @@ export default {
     Comment,
     Flag,
     Identification,
-    InputImageRecord,
     LocationHistoryPoint,
     Observation,
     ObservationField,
@@ -53,12 +52,21 @@ export default {
     User,
     Vote,
   ],
-  schemaVersion: 86,
+  schemaVersion: 87,
   path: `${DocumentDirectoryPath}/db.realm`,
+  shouldCompact: shouldCompactRealm,
   // https://github.com/realm/realm-js/pull/6076 embedded constraints
   migrationOptions: {
     resolveEmbeddedConstraints: true,
   },
+  onMigration: ( oldRealm: Realm, newRealm: Realm ) => {
+    if ( oldRealm.schemaVersion < 87 ) {
+      // Nothing read it. Leaving it out of the schema isn't enough: Realm keeps
+      // the table and its rows until the model is deleted.
+      newRealm.deleteModel( "InputImageRecord" );
+    }
+  },
+  // Realm reads only onMigration, so nothing below runs. New migrations go above.
   // TODO: type?
   migration: ( oldRealm: Realm, newRealm: Realm ) => {
     if ( oldRealm.schemaVersion < 75 ) {
