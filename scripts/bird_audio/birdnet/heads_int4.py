@@ -1,5 +1,5 @@
-# Stores the per-species heads of audio_id.onnx as int4 instead of int8 (run
-# once, after build_model.py). Plain rounding to 4 bits changes too many
+# Stores the per-species heads of audio_id.onnx as int4 instead of int8, and its
+# encoder as int8 (run once, after build_model.py). Plain rounding to 4 bits changes too many
 # detections, so each weight's rounding error is made up for in the weights
 # after it, weighted by how the heads' inputs vary together on real clips
 # (GPTQ, https://arxiv.org/abs/2210.17323), with a scale per 16 weights.
@@ -17,7 +17,9 @@ from onnx import TensorProto, helper, numpy_helper
 from onnx.utils import Extractor
 from scipy.linalg import cholesky
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from model_files import save_weights
+from onnx_weights import store_int8
 
 BLOCK, DAMP = 16, .05
 HEADS = ["att_block.att", "att_block.cla", "att_block2.att", "att_block2.cla", "head"]
@@ -100,6 +102,17 @@ def store_int4(m, name, codes, scales):
     ]): g.node.insert(at + i, n)
 
 
+def save(m, ios):
+    """Stores the encoder's weights as int8 and writes the model, with the heads in the last file."""
+    store_int8(m)  # takes only fp16 matrices, so not the heads, which are int4 by now
+    inits = list(m.graph.initializer)
+    is_head = lambda t: any(t.name.startswith(f"{n}.weight") for n in HEADS)
+    heads = [t for t in inits if is_head(t)]
+    rest = [t for t in inits if not is_head(t)]
+    del m.graph.initializer[:]; m.graph.initializer.extend(rest + heads)
+    return save_weights(m, ios, first_of_file=heads[0].name)
+
+
 def main():
     repo, clips = sys.argv[1:3]; ios = f"{repo}/ios/iNaturalistReactNative"
     m = onnx.load(f"{ios}/audio_id.onnx"); inits = {t.name: t for t in m.graph.initializer}
@@ -110,10 +123,7 @@ def main():
         q, s = (numpy_helper.to_array(inits[f"{name}.weight_{k}"]) for k in ("int8", "scale"))
         store_int4(m, name, *quantize(q.reshape(len(q), -1).astype(np.float32) * s[:, None], h[name]))
         print(name, flush=True)
-    # The encoder's weights stay first, and so byte for byte as they were in
-    # audio_id.data0, with the heads in the next file
-    heads = [t for t in m.graph.initializer if any(t.name.startswith(f"{n}.weight") for n in HEADS)]
-    print(save_weights(m, ios, first_of_file=heads[0].name), "weight files")
+    print(save(m, ios), "weight files")
 
 
 if __name__ == "__main__":
