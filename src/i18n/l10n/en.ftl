@@ -3171,6 +3171,12 @@ SORT-LIFE-LIST = SORT LIFE LIST
 SORT-OBSERVATIONS = SORT OBSERVATIONS
 # Label for observers sort menu
 SORT-OBSERVERS = SORT OBSERVERS
+# Accessibility label for a button that puts the photos being imported back in
+# order of when they were taken
+Sort-photos-by-date = Sort photos by date
+# Accessibility label for a button that puts the photos being imported in
+# taxonomic order, so photos of similar organisms are next to each other
+Sort-photos-by-taxon = Sort photos by taxon
 # Label for species sort menu
 SORT-SPECIES = SORT SPECIES
 # Accessibility label for a sound in the media viewer's thumbnails

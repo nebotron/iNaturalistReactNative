@@ -31,6 +31,11 @@ const DROP_SHADOW = getShadow( { offsetHeight: -2 } );
 // Button (58) plus the toolbar's vertical padding
 const TOOLBAR_HEIGHT = 82;
 
+// Floats over the grid's bottom right corner, just above the toolbar
+const SORT_BUTTON_STYLE = {
+  position: "absolute", bottom: TOOLBAR_HEIGHT + 12, right: 12, zIndex: 40,
+} as const;
+
 // The rotate-right glyph turned to point back, so it reads as undo
 const UNDO_ICON_STYLE = { transform: [{ scaleX: -1 }] };
 
@@ -50,6 +55,7 @@ interface Item {
 }
 
 interface Props {
+  byTaxon?: boolean;
   canUndo?: boolean;
   clearSelection: ( ) => void;
   combinePhotos: ( ) => void;
@@ -60,6 +66,8 @@ interface Props {
   groupedPhotos: Item[];
   isCreatingObservations?: boolean;
   isDuplicatingPhotos?: boolean;
+  // Still working out what the photos are of, to sort them by it
+  isPredictingTaxa?: boolean;
   navBasedOnUserSettings: ( ) => void;
   onScroll?: FlashListProps<Item>["onScroll"];
   onViewableItemsChanged?: ( info: {
@@ -72,11 +80,13 @@ interface Props {
   selectAllPhotos: ( ) => void;
   selectedObservations: Item[];
   separateItem: ( item: Item ) => void;
+  toggleByTaxon?: ( ) => void;
   toggleSelected: ( item: Item ) => void;
   undo?: ( ) => void;
 }
 
 const GroupPhotos = ( {
+  byTaxon = false,
   canUndo = false,
   clearSelection,
   combinePhotos,
@@ -87,6 +97,7 @@ const GroupPhotos = ( {
   groupedPhotos,
   isCreatingObservations,
   isDuplicatingPhotos,
+  isPredictingTaxa = false,
   navBasedOnUserSettings,
   onScroll,
   onViewableItemsChanged,
@@ -95,6 +106,7 @@ const GroupPhotos = ( {
   selectAllPhotos,
   selectedObservations,
   separateItem,
+  toggleByTaxon,
   toggleSelected,
   undo,
 }: Props ) => {
@@ -265,6 +277,28 @@ const GroupPhotos = ( {
         renderItem={renderItem}
         testID="GroupPhotos.list"
       />
+      {groupedPhotos.length > 0 && toggleByTaxon && (
+        <View style={SORT_BUTTON_STYLE}>
+          <INatIconButton
+            icon="taxon-tree"
+            mode="contained"
+            size={24}
+            width={46}
+            height={46}
+            color={colors.white}
+            backgroundColor={byTaxon
+              ? colors.inatGreen
+              : colors.darkGray}
+            accessibilityLabel={byTaxon
+              ? t( "Sort-photos-by-date" )
+              : t( "Sort-photos-by-taxon" )}
+            onPress={toggleByTaxon}
+            testID="GroupPhotos.sortByTaxon"
+          >
+            {isPredictingTaxa && <ActivityIndicator size={24} color={colors.white} />}
+          </INatIconButton>
+        </View>
+      )}
       {groupedPhotos.length > 0 && (
         <View
           className="absolute bottom-0 w-full bg-white z-50 items-center px-2 pt-2 pb-4"
