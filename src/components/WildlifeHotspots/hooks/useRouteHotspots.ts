@@ -160,6 +160,10 @@ export function findBestInsertion( stops: RoutePoint[], candidate: RoutePoint ):
 // The public OSRM server rejects table requests with more than 100 coordinates
 const OSRM_TABLE_MAX_COORDS = 100;
 
+// How many clusters get a driving time. With a two-stop route they all fit in
+// one table request.
+const MAX_DETOUR_CANDIDATES = 98;
+
 // Seconds of driving each candidate adds to the route through `stops` when inserted
 // where findBestInsertion puts it (the same place adding it to the route does).
 // Infinity where unroutable.
@@ -192,6 +196,55 @@ async function fetchDetoursSec(
 
 // Km per degree of latitude/longitude, used to pad the bbox by a fixed distance
 const KM_PER_DEG_LAT = ( EARTH_RADIUS_KM * Math.PI ) / 180;
+
+// Route points closer together than this are skipped when estimating detours, since
+// OSRM returns one every few metres on curves
+const ROUTE_THINNING_KM = 0.5;
+
+function thinRoute( coords: RoutePoint[] ): RoutePoint[] {
+  const thinned: RoutePoint[] = [];
+  coords.forEach( ( p, i ) => {
+    const prev = thinned[thinned.length - 1];
+    if (
+      !prev
+      || i === coords.length - 1
+      || distanceInKm( prev.latitude, prev.longitude, p.latitude, p.longitude )
+        >= ROUTE_THINNING_KM
+    ) thinned.push( p );
+  } );
+  return thinned;
+}
+
+// Straight-line distance from a point to the nearest part of the route, on a flat
+// projection around the point
+function distanceToRouteKm( route: RoutePoint[], lat: number, lng: number ): number {
+  const kmPerDegLng = KM_PER_DEG_LAT * Math.cos( ( lat * Math.PI ) / 180 );
+  let nearest = Infinity;
+  let ax = 0;
+  let ay = 0;
+  route.forEach( ( { latitude, longitude }, i ) => {
+    const bx = ( longitude - lng ) * kmPerDegLng;
+    const by = ( latitude - lat ) * KM_PER_DEG_LAT;
+    if ( i === 0 ) {
+      ax = bx;
+      ay = by;
+    }
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSq = dx * dx + dy * dy;
+    // How far along the segment its closest point to the origin is, 0 to 1
+    const t = lengthSq > 0
+      ? Math.min( 1, Math.max( 0, -( ax * dx + ay * dy ) / lengthSq ) )
+      : 0;
+    nearest = Math.min( nearest, Math.hypot( ax + t * dx, ay + t * dy ) );
+    ax = bx;
+    ay = by;
+  } );
+  return nearest;
+}
+
+// For estimating a detour's driving time from its straight-line distance
+const ESTIMATED_DETOUR_KM_PER_MIN = 1;
 
 function routeBbox( coords: RoutePoint[], paddingKm: number ) {
   let minLat = Infinity;
@@ -618,7 +671,6 @@ async function findRouteHotspots(
     filterParams[key] as HotspotSettings[K] | undefined
   ) ?? DEFAULT_HOTSPOT_SETTINGS[key];
   const clusterRadiusKm = setting( "hotspotClusterRadiusKm" );
-  const maxDetourCandidates = setting( "hotspotMaxDetourCandidates" );
   const parkingMinutes = setting( "hotspotParkingMinutes" );
   const bboxPaddingKm = setting( "hotspotBboxPaddingKm" );
   const totalObs = setting( "hotspotObsPerPage" );
@@ -667,7 +719,9 @@ async function findRouteHotspots(
   // 3. Cluster observations with k-means (diameter ≤ 2× clusterRadiusKm per cluster)
   const cells = clusterByKMeans( observations, clusterRadiusKm );
 
-  // 4. Filter to cells within MAX_ROUTE_DISTANCE_KM, take top candidates by obs count
+  // 4. Take the top candidates by the final ranking's ratio, with the detour
+  // estimated as there and back from the nearest part of the route, and without
+  // any expected species, which are only looked up for these
   const candidates: {
     id: string;
     centerLat: number;
@@ -696,8 +750,20 @@ async function findRouteHotspots(
     } );
   } );
 
-  candidates.sort( ( a, b ) => b.count - a.count );
-  const topCandidates = candidates.slice( 0, maxDetourCandidates );
+  const thinnedRoute = thinRoute( routePoints );
+  const topCandidates = candidates
+    .map( candidate => {
+      const distanceKm = distanceToRouteKm(
+        thinnedRoute,
+        candidate.centerLat,
+        candidate.centerLng,
+      );
+      const detourMinutes = ( 2 * distanceKm ) / ESTIMATED_DETOUR_KM_PER_MIN;
+      return { candidate, ratio: ( detourMinutes + parkingMinutes ) / candidate.count };
+    } )
+    .sort( ( a, b ) => a.ratio - b.ratio )
+    .slice( 0, MAX_DETOUR_CANDIDATES )
+    .map( ( { candidate } ) => candidate );
 
   // Each candidate is routed to its center, which OSRM snaps to the
   // nearest road

@@ -1339,8 +1339,6 @@ Hotspot-bbox-padding-km = Search area padding (km)
 Hotspot-cluster-radius-km = Cluster radius (km)
 # Label for a route stop at a wildlife hotspot, named by the letter on its map pin, e.g. "Hotspot A"
 Hotspot-letter = Hotspot { $letter }
-# Label for the max detour candidates setting in the hotspot finder filter
-Hotspot-max-detour-candidates = Max detour candidates
 # Label for the setting for what the hotspot finder suggests stops from
 Hotspot-mode = Suggest stops from
 # Hotspot finder option that ranks hotspots by observations plus species a model expects

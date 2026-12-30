@@ -561,7 +561,6 @@
   "Hotspot-bbox-padding-km": "Search area padding (km)",
   "Hotspot-cluster-radius-km": "Cluster radius (km)",
   "Hotspot-letter": "Hotspot { $letter }",
-  "Hotspot-max-detour-candidates": "Max detour candidates",
   "Hotspot-mode": "Suggest stops from",
   "Hotspot-mode-model-prediction": "Model prediction",
   "Hotspot-mode-model-prediction-description": "Ranks hotspots by observations plus how many more species a model expects there.",
