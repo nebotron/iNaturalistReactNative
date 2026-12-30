@@ -40,6 +40,7 @@ typedef void ( ^RCTPromiseRejectBlock )( NSString *code, NSString *message, NSEr
 STUB
   if ! xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -target arm64-apple-ios15.1 \
     -swift-version 5 -module-name iNaturalistReactNative \
+    -import-objc-header ../iNaturalistReactNative-Bridging-Header.h \
     -emit-objc-header -emit-objc-header-path "$out/stubs/iNaturalistReactNative-Swift.h" \
     "$src/ProgressActivity.swift" "$src/ProgressActivityAttributes.swift"; then
     status=1
