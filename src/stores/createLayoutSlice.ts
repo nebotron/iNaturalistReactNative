@@ -88,6 +88,8 @@ export interface HotspotStop {
   point: { latitude: number; longitude: number } | null;
   // Set when the stop was added from a hotspot card
   fromHotspot?: boolean;
+  // The middle of that hotspot's observations, wherever the stop is dragged
+  hotspotCenter?: { latitude: number; longitude: number };
 }
 
 export interface LayoutSlice {

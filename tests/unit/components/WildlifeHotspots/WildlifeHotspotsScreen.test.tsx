@@ -23,7 +23,8 @@ const mockHotspot = ( id: string, latitude: number, observationCount: number ): 
   topSpecies: [],
   observations: [],
 } );
-const mockHotspots = [mockHotspot( "first", 37.78, 11 ), mockHotspot( "second", 37.79, 22 )];
+const mockInitialHotspots = [mockHotspot( "first", 37.78, 11 ), mockHotspot( "second", 37.79, 22 )];
+let mockHotspots = mockInitialHotspots;
 const mockPlainRoute = [
   { latitude: 37.77, longitude: -122.42 },
   { latitude: 37.8, longitude: -122.27 },
@@ -147,6 +148,7 @@ describe( "WildlifeHotspotsScreen", ( ) => {
 
   beforeEach( ( ) => {
     mockFetchRoute.mockReset( );
+    mockHotspots = mockInitialHotspots;
     useStore.getState( ).layout.setHotspotStops( mockPlainRoute.map( ( point, i ) => ( {
       id: `stop-${i}`, text: `Stop ${i}`, point,
     } ) ) );
@@ -281,7 +283,7 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       useStore.getState( ).layout.setHotspotStops( [start, {
         id: "gone",
         text: "Hotspot",
-        point: { latitude: 37.775, longitude: -122.3 },
+        point: { latitude: 37.7, longitude: -122.3 },
         fromHotspot: true,
       }, end] );
       renderComponent( <WildlifeHotspotsScreen /> );
@@ -322,6 +324,23 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       expect( screen.queryByText( "2" ) ).toBeNull( );
       fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
       expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
+    } );
+
+    it( "keeps one lettered pin when the new search finds the hotspot nearby", async ( ) => {
+      const { rerender } = renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+      fireEvent.press( screen.getAllByTestId( "HotspotListItem.addToRoute" )[1] );
+
+      mockHotspots = [mockInitialHotspots[0], mockHotspot( "second-shifted", 37.793, 23 )];
+      renderComponent( <WildlifeHotspotsScreen />, rerender );
+
+      await waitFor( ( ) => expect( screen.getByLabelText( "Hotspot A, 23 observations" ) )
+        .toBeVisible( ) );
+      expect( screen.queryByText( "2" ) ).toBeNull( );
+      expect( screen.queryByTestId( /stopMarker/ ) ).toBeNull( );
+      // At the stop, where the route goes
+      expect( hotspotMarker( "second-shifted" ).props.coordinate )
+        .toEqual( { latitude: 37.79, longitude: -122.3 } );
     } );
 
     it( "letters stops in route order and numbers the other hotspots from 1", async ( ) => {

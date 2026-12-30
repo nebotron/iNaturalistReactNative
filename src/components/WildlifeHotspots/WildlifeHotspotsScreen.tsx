@@ -123,6 +123,49 @@ function isAtPoint( hotspot: Hotspot, point: LatLng ): boolean {
     && hotspot.centerLongitude === point.longitude;
 }
 
+// The hotspots that are stops on the route, each placed at its stop. Adding a
+// stop searches again along the new route, which can group the observations
+// slightly differently, so a stop without a hotspot exactly at its point takes
+// the closest one within a hotspot's radius. Otherwise the hotspot would show
+// both its stop's letter and a number beside it.
+function placeHotspotsAtStops(
+  hotspots: Hotspot[],
+  stops: Stop[],
+  radiusKm: number,
+): Hotspot[] {
+  const pointByHotspotId: Record<string, LatLng> = {};
+  const unmatched: { center: LatLng; point: LatLng }[] = [];
+  stops.forEach( ( { fromHotspot, point, hotspotCenter } ) => {
+    if ( !fromHotspot || !point ) return;
+    const exact = hotspots.find( h => isAtPoint( h, point ) );
+    if ( exact ) {
+      pointByHotspotId[exact.id] = point;
+    } else {
+      unmatched.push( { center: hotspotCenter ?? point, point } );
+    }
+  } );
+  const matchedStops = new Set<LatLng>( );
+  unmatched
+    .flatMap( ( { center, point } ) => hotspots.map( ( { id, area } ) => ( {
+      id,
+      point,
+      km: distanceInKm( center.latitude, center.longitude, area.lat, area.lng ),
+    } ) ) )
+    .filter( ( { km } ) => km <= radiusKm )
+    .sort( ( a, b ) => a.km - b.km )
+    .forEach( ( { id, point } ) => {
+      if ( pointByHotspotId[id] || matchedStops.has( point ) ) return;
+      pointByHotspotId[id] = point;
+      matchedStops.add( point );
+    } );
+  return hotspots.map( hotspot => {
+    const point = pointByHotspotId[hotspot.id];
+    return point
+      ? { ...hotspot, centerLatitude: point.latitude, centerLongitude: point.longitude }
+      : hotspot;
+  } );
+}
+
 // A tap can be reported along with the end of a short drag. Marker taps this
 // soon after a drag are ignored, so they don't deselect the dragged hotspot.
 const TAP_AFTER_DRAG_MS = 500;
@@ -477,15 +520,19 @@ const WildlifeHotspotsScreen = ( {
       : null,
     filterParams,
   );
-  // Hotspots the user has dragged are where they were dropped
+  const clusterRadiusKm = useStore(
+    state => state.layout.hotspotSettings.hotspotClusterRadiusKm,
+  );
+  // Hotspots the user has dragged are where they were dropped, and those on the
+  // route are at their stops
   const movedHotspots = useStore( state => state.layout.movedHotspots );
   const moveHotspot = useStore( state => state.layout.moveHotspot );
-  const hotspots = useMemo( () => foundHotspots.map( hotspot => {
+  const hotspots = useMemo( () => placeHotspotsAtStops( foundHotspots.map( hotspot => {
     const moved = movedHotspots[hotspot.id];
     return moved
       ? { ...hotspot, centerLatitude: moved.latitude, centerLongitude: moved.longitude }
       : hotspot;
-  } ), [foundHotspots, movedHotspots] );
+  } ), stops, clusterRadiusKm ), [foundHotspots, movedHotspots, stops, clusterRadiusKm] );
 
   useEffect( () => {
     const initializeLocation = async () => {
@@ -766,7 +813,11 @@ const WildlifeHotspotsScreen = ( {
     const via = { latitude: hotspot.centerLatitude, longitude: hotspot.centerLongitude };
     const insertIdx = findBestInsertion( confirmedStopPoints, via );
     const newStop: Stop = {
-      id: makeStopId(), text: t( "Hotspot" ), point: via, fromHotspot: true,
+      id: makeStopId(),
+      text: t( "Hotspot" ),
+      point: via,
+      fromHotspot: true,
+      hotspotCenter: { latitude: hotspot.area.lat, longitude: hotspot.area.lng },
     };
     setStops( prev => [...prev.slice( 0, insertIdx ), newStop, ...prev.slice( insertIdx )] );
     setSelectedHotspotId( null );
