@@ -1,5 +1,9 @@
-import { render, screen } from "@testing-library/react-native";
-import CachedImage, { holdFullSizeImages } from "components/SharedComponents/CachedImage";
+import {
+  fireEvent, render, screen, waitFor,
+} from "@testing-library/react-native";
+import CachedImage, {
+  decodesWithFasterImage, holdFullSizeImages,
+} from "components/SharedComponents/CachedImage";
 import { FasterImageView } from "components/styledComponents";
 import React from "react";
 import { Image, NativeModules } from "react-native";
@@ -24,6 +28,27 @@ describe( "CachedImage with a GIF", ( ) => {
   it( "keeps a remote one still in a grid tile", ( ) => {
     render( <CachedImage source={{ uri: REMOTE_GIF }} maxPixelSize={300} /> );
     expect( playsAnimation( ) ).toBe( false );
+  } );
+
+  it( "has no still copy to draw over a local one", ( ) => {
+    expect( decodesWithFasterImage( "file:///clip.gif", true ) ).toBe( false );
+    expect( decodesWithFasterImage( "file:///photo.jpg", true ) ).toBe( true );
+  } );
+
+  // iOS's <Image> reports the size it's drawn at
+  it( "reports the size of the file, not of the view", async ( ) => {
+    const original = NativeModules.ImageCropper;
+    NativeModules.ImageCropper = {
+      ...original, imageSize: jest.fn( async ( ) => ( { width: 640, height: 360 } ) ),
+    };
+    const onLoad = jest.fn( );
+    render( <CachedImage source={{ uri: "file:///clip.gif" }} onLoad={onLoad} /> );
+    fireEvent( screen.UNSAFE_getByType( Image ), "load", {
+      nativeEvent: { source: { width: 100, height: 100 } },
+    } );
+    await waitFor( ( ) => expect( onLoad ).toHaveBeenCalledWith( { width: 640, height: 360 } ) );
+    expect( onLoad ).toHaveBeenCalledTimes( 1 );
+    NativeModules.ImageCropper = original;
   } );
 } );
 

@@ -5,6 +5,7 @@ import { cropSourcesPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
 import { countDiskWrite } from "sharedHelpers/diskWriters";
 import downloadToFile from "sharedHelpers/downloadToFile";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 
 // A source is released once its crop is done (releaseCropSource); one never
 // cropped is swept an hour after it was last written.
@@ -21,7 +22,10 @@ function urlToFilename( url: string ): string {
     // eslint-disable-next-line no-bitwise
     hash >>>= 0; // keep unsigned 32-bit
   }
-  return `${hash.toString( 16 )}.jpg`;
+  // A GIF is only played, and only cropped as one, under its own extension
+  return `${hash.toString( 16 )}.${isAnimatedImageUri( url )
+    ? "gif"
+    : "jpg"}`;
 }
 
 async function getCachedOrNull( filePath: string ): Promise<string | null> {

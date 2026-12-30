@@ -22,6 +22,7 @@
 #include "onnxruntime_c_api.h"
 #import "ExposurePreview.h"
 #import "GifClip.h"
+#import "GifCrop.h"
 #import "VideoAsset.h"
 #import "CachedPhotoData.h"
 #import "FileWriteStats.h"
@@ -994,6 +995,36 @@ RCT_EXPORT_METHOD( cropImage
     NSString *output = [outputPath stringByReplacingOccurrencesOfString:@"file://" withString:@""];
     NSURL    *inputURL    = [NSURL fileURLWithPath:input];
     CGImageSourceRef src  = CGImageSourceCreateWithURL( (__bridge CFURLRef)inputURL, nil );
+    // Asked for a GIF: every frame of the source is cropped, so it still plays
+    if ( [output.pathExtension.lowercaseString isEqualToString:@"gif"] ) {
+      CGFloat gifMaxPixel = [maxPixel doubleValue];
+      float   gifGain     = [brightness floatValue];
+      NSData *gif = InatCroppedGifData( src,
+        CGRectMake( [originX integerValue], [originY integerValue],
+                    [width integerValue],   [height integerValue] ),
+        ^CGImageRef( CGImageRef frame ) {
+          CGImageRef scaled = downscaledImage( frame, gifMaxPixel );
+          if ( !scaled || gifGain == 1.0f ) return scaled;
+          CGImageRef adjusted = brightenedImage( scaled, gifGain );
+          CGImageRelease( scaled );
+          return adjusted;
+        } );
+      if ( src ) CFRelease( src );
+      if ( !gif ) { reject( @"CROP_FAILED", @"Could not crop GIF", nil ); return; }
+      [[NSFileManager defaultManager]
+        createDirectoryAtPath:[output stringByDeletingLastPathComponent]
+        withIntermediateDirectories:YES attributes:nil error:nil];
+      NSError *gifError = nil;
+      if ( ![gif writeToFile:output options:NSDataWritingAtomic error:&gifError] ) {
+        reject( @"CROP_FAILED", [NSString stringWithFormat:
+          @"Could not write cropped GIF (freeDiskMB=%llu): %@", freeDiskMB( ),
+          gifError.localizedDescription], nil );
+        return;
+      }
+      INatNoteFileWrite( @"crop", gif.length );
+      resolve( @{ @"path": output } );
+      return;
+    }
     NSDictionary *srcMeta = nil;
     if ( src ) {
       srcMeta = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex( src, 0, nil );
@@ -2271,7 +2302,10 @@ RCT_EXPORT_METHOD( prepareCropSource
     // 1126-1203, every logged prepare a JPEG) plus ~190 ms of encode a photo.
     BOOL              jpeg          = !raw && !heif
       && [imageFileType( input ) conformsToType:UTTypeJPEG];
-    __block BOOL      drawsOriginal = heif;
+    // And a GIF, which only the file itself plays.
+    BOOL              gif           = !raw && !heif && !jpeg
+      && [imageFileType( input ) conformsToType:UTTypeGIF];
+    __block BOOL      drawsOriginal = heif || gif;
     NSMutableDictionary *decodedInfo = [NSMutableDictionary dictionary];
     __block int       encodeMs      = 0;
     __block BOOL      loaded        = NO;
@@ -2306,7 +2340,7 @@ RCT_EXPORT_METHOD( prepareCropSource
         decodeMs = (int)( ( [NSDate timeIntervalSinceReferenceDate] - drawStarted ) * 1000 );
       }
       // decoded is nil where it isn't the picture UIImage loaded
-      drawsOriginal = heif || ( jpeg && decoded );
+      drawsOriginal = heif || gif || ( jpeg && decoded );
     }
     NSTimeInterval convertStarted = [NSDate timeIntervalSinceReferenceDate];
     display = rasterizedImage( clampToMaxPixel( drawSource,
@@ -4043,6 +4077,9 @@ static CIImage *exposureDraftImage( CIImage *photo, ExposureDraft draft, CGColor
 // drawn, at screen resolution, on a layer of its own over that part. Once the
 // gain has rested for kExposureSettleSeconds the whole photo is drawn at full
 // resolution and takes over, ready to be panned and zoomed.
+//
+// A GIF plays: while the gain isn't 1, each of its frames in turn becomes the
+// photo that's drawn.
 static const CGFloat kExposurePreviewDefaultMaxPixel = 2048;
 static const CGFloat kExposurePreviewLargestMaxPixel = 4096;
 static const NSTimeInterval kExposureSettleSeconds = 0.15;
@@ -4093,6 +4130,9 @@ static const int kExposureSurfaceCount = 3;
   _previous = -1;
   if ( !keepShown ) _shown = -1;
 }
+
+// What's shown is of an earlier frame of an animation: draw it again
+- (void)markStale { _gain = NAN; }
 
 // Drops every surface but the one on screen, so an idle preview holds one frame.
 - (void)releaseSpare { [self releaseSurfacesKeepingShown:YES]; }
@@ -4148,6 +4188,9 @@ static const int kExposureSurfaceCount = 3;
   BOOL _adjusting;        // the gain moved within the last kExposureSettleSeconds
   BOOL _settleScheduled;
   CFTimeInterval _lastAdjusted;
+  id _animation;          // the GIF's CGImageSource, or nil for a still photo
+  size_t _frameIndex;     // of the frame _source is
+  BOOL _frameScheduled;
 }
 
 + (dispatch_queue_t)renderQueue
@@ -4271,6 +4314,7 @@ static const int kExposureSurfaceCount = 3;
     }
   }
   [self render];
+  [self scheduleNextFrame];
 }
 
 - (void)dropSource
@@ -4283,7 +4327,63 @@ static const int kExposureSurfaceCount = 3;
   _sourceKey = nil;
   _draftImage = nil;
   _adjusting = NO;
+  _animation = nil;
+  _frameIndex = 0;
   _loadGeneration++;
+}
+
+- (void)didMoveToWindow
+{
+  [super didMoveToWindow];
+  [self scheduleNextFrame];
+}
+
+// Decodes the frame after the one shown, then shows it once that one has been
+// up for its time. Stops where nothing would be seen of it; update and
+// didMoveToWindow start it again.
+- (void)scheduleNextFrame
+{
+  if ( _frameScheduled || !_animation || !self.window || [self isNeutral] ) return;
+  _frameScheduled = YES;
+  id animation = _animation;
+  size_t current = _frameIndex;
+  CFTimeInterval shownAt = CACurrentMediaTime( );
+  __weak ExposureImageView *weakSelf = self;
+  dispatch_async( [ExposureImageView renderQueue], ^{
+    CGImageSourceRef source = (__bridge CGImageSourceRef)animation;
+    size_t next = ( current + 1 ) % CGImageSourceGetCount( source );
+    // No faster than the plain GIF beneath is ever drawn
+    double delay = fmax( InatGifFrameDelay( source, current ), 1.0 / 60 );
+    CGImageRef decoded = CGImageSourceCreateImageAtIndex( source, next,
+      (__bridge CFDictionaryRef)@{ (id)kCGImageSourceShouldCacheImmediately: @YES } );
+    // Owned by the block below, however it ends
+    id frame = CFBridgingRelease( decoded );
+    double left = fmax( 0, delay - ( CACurrentMediaTime( ) - shownAt ) );
+    dispatch_after( dispatch_time( DISPATCH_TIME_NOW, (int64_t)( left * NSEC_PER_SEC ) ),
+                    dispatch_get_main_queue( ), ^{
+      [weakSelf showFrame:frame index:next of:animation];
+    } );
+  } );
+}
+
+- (void)showFrame:(id)frame index:(size_t)index of:(id)animation
+{
+  _frameScheduled = NO;
+  if ( animation == _animation ) {
+    _frameIndex = index;
+    CGImageRef image = (__bridge CGImageRef)frame;
+    // One that can't be decoded leaves the frame before it up
+    if ( image && _source ) {
+      CGImageRelease( _source );
+      _source = CGImageRetain( image );
+      _sourceImage = [CIImage imageWithCGImage:image];
+      _draftImage = nil;
+      [_whole markStale];
+      [_part markStale];
+      [self render];
+    }
+  }
+  [self scheduleNextFrame];
 }
 
 // Hands the encoded photo at uri to done, on any queue (nil on failure).
@@ -4339,7 +4439,17 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
     exposureLoadData( uri, ^( CGImageSourceRef imageSource ) {
       // Oriented upright and no larger than maxPixel, as the photo beneath is
       // drawn, so the two line up under "contain".
-      CGImageRef decoded = imageSource
+      NSString *type = imageSource
+        ? (__bridge NSString *)CGImageSourceGetType( imageSource )
+        : nil;
+      BOOL animated = [type isEqualToString:UTTypeGIF.identifier]
+        && CGImageSourceGetCount( imageSource ) > 1;
+      id animation = animated ? (__bridge id)imageSource : nil;
+      // An animation's frames are drawn at their own size, this one like the
+      // rest (see scheduleNextFrame)
+      CGImageRef decoded = animated
+        ? CGImageSourceCreateImageAtIndex( imageSource, 0, NULL )
+        : imageSource
         ? CGImageSourceCreateThumbnailAtIndex( imageSource, 0, (__bridge CFDictionaryRef)@{
             (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
             (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
@@ -4355,6 +4465,7 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
           view->_source = CGImageRetain( decoded );
           view->_sourceImage = [CIImage imageWithCGImage:decoded];
           view->_sourceSpace = CGColorSpaceRetain( space );
+          view->_animation = animation;
           [view update];
         }
         if ( decoded ) CGImageRelease( decoded );
@@ -4417,7 +4528,7 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
     if ( _draftImage && gain == _part.gain ) return;
   } else if ( gain == _whole.gain ) {
     [_part clear];
-    if ( !_adjusting ) [_whole releaseSpare];
+    if ( !_adjusting && !_animation ) [_whole releaseSpare];
     return;
   }
   ExposureFrames *frames = partial ? _part : _whole;
@@ -4480,7 +4591,7 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
   if ( !_adjusting && gain == (float)_gain && frames == _whole ) {
     // The whole photo has caught up: it takes over from the part
     [_part clear];
-    [_whole releaseSpare];
+    if ( !_animation ) [_whole releaseSpare];
     return;
   }
   [self render];

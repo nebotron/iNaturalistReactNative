@@ -135,6 +135,27 @@ describe( "restoreFavedDevicePhotos", ( ) => {
     );
   } );
 
+  it( "saves a cropped GIF whole, so it still plays in Photos", async ( ) => {
+    mockExisting.mockResolvedValue( [] );
+    const { photoUploadPath } = require( "appConstants/paths" );
+    mockFiles.add( `${photoUploadPath}/orig.gif` );
+    const realm = realmWith( [{
+      originalDevicePhotoUri: "ph://CROPPED-GIF",
+      photo: {
+        cropOriginalLocalFilePath: "photoUploads/orig.gif",
+        cropX: 0.1,
+        cropY: 0.2,
+        cropW: 0.5,
+        cropH: 0.6,
+      },
+    }] );
+
+    await restoreFavedDevicePhotos( realm, ["ph://CROPPED-GIF"], identity );
+
+    expect( mockSave.mock.calls[0][0] ).toBe( `${photoUploadPath}/orig.gif` );
+    expect( mockSave.mock.calls[0][1] ).toBeUndefined( );
+  } );
+
   it( "saves the crop's brightness as part of the edit, not into the original", async ( ) => {
     mockExisting.mockResolvedValue( [] );
     const { photoUploadPath } = require( "appConstants/paths" );

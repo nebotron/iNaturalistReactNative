@@ -1,6 +1,10 @@
 import { photoUploadPath } from "appConstants/paths";
+import { NativeModules } from "react-native";
 import { Images } from "react-native-nitro-image";
+import cropImageFile from "sharedHelpers/cropImageFile";
 import editLocalPhoto from "sharedHelpers/editLocalPhoto";
+
+jest.mock( "sharedHelpers/cropImageFile", ( ) => jest.fn( ) );
 
 describe( "editLocalPhoto", ( ) => {
   it( "crops the rotated image and saves it as a new file in photoUploads", async ( ) => {
@@ -24,5 +28,30 @@ describe( "editLocalPhoto", ( ) => {
     expect( cropped.saveToFileAsync ).toHaveBeenCalledWith( editedPath, "jpg", 100 );
     expect( editedPath ).toMatch( new RegExp( `^${photoUploadPath}/.+\\.jpg$` ) );
     expect( editedPath ).not.toEqual( sourcePath );
+  } );
+
+  it( "crops every frame of a GIF", async ( ) => {
+    jest.mocked( Images.loadFromFileAsync ).mockClear( );
+    const original = NativeModules.ImageCropper;
+    jest.mocked( cropImageFile ).mockResolvedValueOnce( `file://${photoUploadPath}/cropped.gif` );
+    NativeModules.ImageCropper = {
+      ...original,
+      cropImage: jest.fn( ),
+      imageSize: jest.fn( async ( ) => ( { width: 100, height: 80 } ) ),
+    };
+
+    const editedPath = await editLocalPhoto( `${photoUploadPath}/original.gif`, {
+      rotation: 0,
+      cropRectangle: {
+        startX: 10, startY: 20, endX: 30, endY: 40,
+      },
+    } );
+    NativeModules.ImageCropper = original;
+
+    expect( cropImageFile ).toHaveBeenCalledWith( `file://${photoUploadPath}/original.gif`, {
+      x: 0.1, y: 0.25, w: 0.2, h: 0.25,
+    }, 100, 80 );
+    expect( editedPath ).toBe( `${photoUploadPath}/cropped.gif` );
+    expect( Images.loadFromFileAsync ).not.toHaveBeenCalled( );
   } );
 } );

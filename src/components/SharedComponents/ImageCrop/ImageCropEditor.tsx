@@ -51,6 +51,7 @@ import {
 } from "sharedHelpers/imageCropPreload";
 import imageFileSize from "sharedHelpers/imageFileSize";
 import { saveImportCrop } from "sharedHelpers/importCropSamples";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import type { ObservationPhotoCropSource } from "sharedHelpers/observationPhotoCropPreload";
@@ -150,7 +151,8 @@ const ImageCropEditor = ( ) => {
   // Only media this editor would actually open counts as something to wait
   // for. A video transcoding into a GIF is not: waiting on it left the bulk
   // crop of an import sitting on a black spinner for the length of the
-  // transcode, and for good when the extraction never came back.
+  // transcode, and for good when the extraction never came back. Its GIF is
+  // shown if it lands while there are still photos to crop.
   const importIsPending = useMemo( ( ) => cropImport && groupedPhotos.some(
     group => ( group.photos ?? [] ).some(
       photo => photo.pending && isCroppable( photo ),
@@ -1001,6 +1003,12 @@ const ImageCropEditor = ( ) => {
           markVisited,
           brightness,
         );
+        // The detector learns from photos: one frame of a GIF isn't what its
+        // crop was framed on
+        if ( isAnimatedImageUri( sourceUri ) ) {
+          releaseCropSource( displayUri, sourceUris );
+          return;
+        }
         // The import doesn't wait for this, only the source file does
         saveImportCrop( {
           photoKey: groupedPhoto?.originalDevicePhotoUri || displayUri,

@@ -1,13 +1,12 @@
 import type { SharedStackParamList } from "navigation/types";
 import type { GroupCropResume, GroupedPhoto } from "stores/createObservationFlowSlice";
 
-// Whether the cropper has anything to show for a grid cell. A GIF -- a video
-// imported as one, or one picked from the library -- is never cropped, since
-// that would write a single still frame back over the animation. A placeholder
-// says so up front (PhotoLibrary's placeholderGroup); once its file has landed
-// the name says it too.
-export const isCroppable = ( photo: { croppable?: boolean; image: { uri: string } } ): boolean => (
-  photo.croppable !== false && !photo.image.uri.toLowerCase( ).endsWith( ".gif" )
+// Whether the cropper has, or will soon have, anything to show for a grid cell.
+// All but a video still being made into a GIF, which its placeholder says
+// (PhotoLibrary's placeholderGroup): that can take minutes, so nothing waits
+// on it. The GIF is croppable once it lands.
+export const isCroppable = ( photo: { croppable?: boolean; pending?: boolean } ): boolean => (
+  !photo.pending || photo.croppable !== false
 );
 
 // The params that reopen the cropper where it was left, and the landed photos

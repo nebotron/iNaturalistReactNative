@@ -37,6 +37,9 @@ const cropToSubject = async ( uri: string, loggedCropOnly: boolean ): Promise<st
     detection.imageWidth,
     detection.imageHeight,
     outputPath,
+    undefined,
+    undefined,
+    true,
   );
 };
 

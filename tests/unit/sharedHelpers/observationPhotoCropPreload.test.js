@@ -61,6 +61,18 @@ describe( "observationPhotoCropPreload", ( ) => {
     expect( take( obsPhoto ) ).toBe( true );
   } );
 
+  // The library has the video a GIF was made from
+  it( "prepares a GIF from the observation's own copy", async ( ) => {
+    copyLibraryOriginal.mockClear( );
+    prepareObservationPhotoForCrop( {
+      ...obsPhoto, uuid: "gif-1", photo: { localFilePath: "photoUploads/clip.gif" },
+    } );
+    await settle( );
+    const gifUri = [...preloadCache.keys( )].find( uri => uri.endsWith( ".gif" ) );
+    expect( preloadCache.get( gifUri ).displayUri ).toBe( gifUri );
+    expect( copyLibraryOriginal ).not.toHaveBeenCalled( );
+  } );
+
   it( "isn't used for a photo cropped since", ( ) => {
     const cropped = {
       ...obsPhoto,

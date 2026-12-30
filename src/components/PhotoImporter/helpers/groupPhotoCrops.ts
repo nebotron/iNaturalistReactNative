@@ -8,6 +8,7 @@ import { cropOriginalUriFromPath, preserveCropOriginalPath } from "sharedHelpers
 import { subjectCropForFraming } from "sharedHelpers/detectSubjectInImage";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import imageFileSize from "sharedHelpers/imageFileSize";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { isSameCrop } from "sharedHelpers/normalizedCropTypes";
 import { trackGroupPhotoCrop } from "sharedHelpers/pendingGroupPhotoCrops";
@@ -59,7 +60,7 @@ const updateGroupedPhotoImages = (
 
 // Writes the cropped file and stashes the untouched original for future
 // re-crops, without touching the store.
-async function cropGroupPhotoFile(
+export async function cropGroupPhotoFile(
   crop: NormalizedCrop,
   displayUri: string,
   sourceUri: string,
@@ -204,7 +205,8 @@ const detectedCrop = async ( uri: string ): Promise<NormalizedCrop | null> => {
 // that framing. detectionUris are the uris the grid knew the photos by, which
 // differ from the files being imported when a shared photo was moved out of
 // the share extension's container; the detection the grid ran is cached under
-// them. A photo that can't be framed is imported as it is.
+// them. A photo that can't be framed is imported as it is, and so is a GIF,
+// which the grid shows whole.
 export async function frameUncroppedGroupPhotos<T extends GroupedPhotoGroup>(
   group: T,
   detectionUris: ( string | undefined )[] = [],
@@ -212,7 +214,9 @@ export async function frameUncroppedGroupPhotos<T extends GroupedPhotoGroup>(
   if ( !group.photos?.length ) return group;
   const photos = await Promise.all( group.photos.map( async ( photo, index ) => {
     const { uri, crop: existingCrop, cropOriginalUri } = photo.image;
-    if ( existingCrop || cropOriginalUri || !isCroppable( photo ) ) return photo;
+    if ( existingCrop || cropOriginalUri || !isCroppable( photo ) || isAnimatedImageUri( uri ) ) {
+      return photo;
+    }
     try {
       const detectionUri = detectionUris[index];
       const crop = ( detectionUri && detectionUri !== uri

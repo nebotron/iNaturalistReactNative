@@ -55,7 +55,7 @@ export interface GroupedPhoto {
     // cell drawn for it is a placeholder standing in for a file the import has
     // not written yet.
     pending?: boolean;
-    // False for media the crop editor will never open -- a video, or a GIF.
+    // False while a video is still being made into a GIF.
     // See GroupedMediaPhotoItem in photoLibraryMediaHelpers.
     croppable?: boolean;
     // On a GIF made from a video: the video, and the part of it the GIF shows

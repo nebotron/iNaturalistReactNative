@@ -7,8 +7,13 @@ import initI18next from "i18n/initI18next";
 import React from "react";
 import { Alert, NativeModules } from "react-native";
 import { getByGestureTestId } from "react-native-gesture-handler/jest-utils";
+import cropImageFile from "sharedHelpers/cropImageFile";
 import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
+
+jest.mock( "sharedHelpers/cropImageFile", ( ) => jest.fn(
+  async ( ) => "file:///photoUploads/cropped-again.gif",
+) );
 
 const mockConvertVideoToGif = jest.fn( );
 const mockVideoDuration = jest.fn( );
@@ -19,7 +24,6 @@ const VIDEO_URI = "ph://VIDEO-1";
 
 const gifPhoto = {
   image: { uri: GIF_URI, type: "image/gif" },
-  croppable: false,
   originalDevicePhotoUri: VIDEO_URI,
   videoUri: VIDEO_URI,
 };
@@ -114,7 +118,6 @@ describe( "VideoGifEditor", ( ) => {
     expect( options.fps ).toBe( 10 );
     expect( gifInStore( ) ).toMatchObject( {
       image: { uri: `file://${dest}`, key: GIF_URI, type: "image/gif" },
-      croppable: false,
       originalDevicePhotoUri: VIDEO_URI,
       videoUri: VIDEO_URI,
       videoClip: { fps: 10 },
@@ -123,6 +126,40 @@ describe( "VideoGifEditor", ( ) => {
     expect( useStore.getState( ).importedPhotoDeviceUriByLocalUri[`file://${dest}`] )
       .toBe( VIDEO_URI );
     await waitFor( ( ) => expect( screen.queryByTestId( "VideoGifEditor.save" ) ).toBeNull( ) );
+  } );
+
+  it( "crops the new GIF as the old one was", async ( ) => {
+    const crop = {
+      x: 0.25, y: 0.5, w: 0.5, h: 0.5,
+    };
+    NativeModules.ImageCropper = {
+      ...NativeModules.ImageCropper,
+      imageSize: jest.fn( async ( ) => ( { width: 400, height: 200 } ) ),
+    };
+    useStore.setState( {
+      groupedPhotos: [{
+        photos: [{
+          ...gifPhoto,
+          image: {
+            ...gifPhoto.image, uri: "file:///photoUploads/old.gif", key: GIF_URI, crop,
+          },
+        }],
+      }],
+    } );
+    renderComponent( <GroupPhotosContainer /> );
+    fireEvent.press( screen.getByTestId( /GroupPhotos.editGif/ ) );
+    await screen.findByTestId( "VideoGifEditor.start.time" );
+    fireEvent.press( screen.getByTestId( "VideoGifEditor.fps.5" ) );
+    fireEvent.press( screen.getByTestId( "VideoGifEditor.save" ) );
+
+    await waitFor( ( ) => expect( gifInStore( ).videoClip?.fps ).toBe( 5 ) );
+    const newGif = `file://${mockConvertVideoToGif.mock.calls[0][1]}`;
+    expect( cropImageFile ).toHaveBeenCalledWith( newGif, crop, 400, 200, undefined, 1 );
+    const { image } = gifInStore( );
+    expect( image ).toMatchObject( { key: GIF_URI, crop } );
+    expect( image.uri ).toBe( "file:///photoUploads/cropped-again.gif" );
+    expect( image.cropOriginalUri ).toMatch( /\.gif$/ );
+    expect( useStore.getState( ).importedPhotoDeviceUriByLocalUri[image.uri] ).toBe( VIDEO_URI );
   } );
 
   it( "plays the changed clip without changing the photo", async ( ) => {

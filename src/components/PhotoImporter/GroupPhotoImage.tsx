@@ -1,6 +1,7 @@
 import DevicePhotoImage from "components/PhotoImporter/DevicePhotoImage";
 import groupedPhotoKey from "components/PhotoImporter/helpers/groupedPhotoKey";
 import { applyGroupPhotosPinchCrop } from "components/PhotoImporter/helpers/groupPhotoCrops";
+import type { VideoClip } from "components/PhotoImporter/helpers/videoImportHelpers";
 import { canEditVideoGif } from "components/PhotoImporter/helpers/videoImportHelpers";
 import {
   ActivityIndicator,
@@ -19,6 +20,7 @@ import type { ViewStyle } from "react-native";
 import { StyleSheet } from "react-native";
 import { getBrightness } from "sharedHelpers/brightnessLog";
 import { subjectCropForFraming } from "sharedHelpers/detectSubjectInImage";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import useTranslation from "sharedHooks/useTranslation";
@@ -70,10 +72,11 @@ interface PhotoItem {
   };
   isDuplicateUpload?: boolean;
   pending?: boolean;
-  // False for media that is never cropped (a GIF), so never framed either
+  // False while a video is still being made into a GIF
   croppable?: boolean;
-  // Set on a GIF made from a video
+  // Set on a GIF made from a video, with the part of it the GIF shows
   videoUri?: string;
+  videoClip?: VideoClip;
 }
 
 interface Item {
@@ -106,7 +109,8 @@ interface CellProps {
 
 // One photo in a cell. A photo the user hasn't framed in the crop editor (or
 // by pinching) is framed on its subject by the AI subject detector, for
-// display only: the file isn't cropped until the user frames it themselves.
+// display only: the file isn't cropped until the user frames it themselves. A
+// GIF is shown whole until then, since its subject moves.
 const GroupPhotoCell = ( {
   photo,
   cellWidth,
@@ -117,7 +121,7 @@ const GroupPhotoCell = ( {
 }: CellProps ) => {
   const { uri, crop, cropOriginalUri } = photo.image;
   const croppable = isCroppable( photo );
-  const needsDetection = !crop && !cropOriginalUri && croppable;
+  const needsDetection = !crop && !cropOriginalUri && croppable && !isAnimatedImageUri( uri );
   // Once pinched, the cell's framing is the user's; a detection resolving
   // afterwards mustn't reframe it.
   const [pinchedUri, setPinchedUri] = useState<string | null>( null );
@@ -145,16 +149,17 @@ const GroupPhotoCell = ( {
       // its crop, exactly as if it had been saved in the crop editor.
       zoomSourceUri={cropOriginalUri || uri}
       // The first crop copies the original to keep it, so zoomSourceUri
-      // changes; the drawn photo doesn't
-      zoomKey={groupedPhotoKey( photo )}
+      // changes; the drawn photo doesn't, unless a GIF was made again from
+      // another part of its video.
+      zoomKey={photo.videoClip
+        ? `${groupedPhotoKey( photo )}|${JSON.stringify( photo.videoClip )}`
+        : groupedPhotoKey( photo )}
       zoomCrop={zoomCrop}
       // The crop editor bakes its brightness into the cropped file, but the
       // cell draws the untouched original, so the adjustment is redrawn here.
       zoomBrightness={cropOriginalUri
         ? getBrightness( uri ) ?? 1
         : 1}
-      // A GIF isn't pinchable: the crop would write one still frame over the
-      // animation, and only a plain cell plays it.
       onZoomCropChange={croppable
         ? handleZoomCropChange
         : undefined}

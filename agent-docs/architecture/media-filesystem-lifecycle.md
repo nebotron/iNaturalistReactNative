@@ -101,7 +101,7 @@ flowchart TD
 
 ### Copies of the original
 
-A crop keeps its untouched original for re-cropping (`cropOriginalLocalFilePath`). For an imported photo that is the imported file itself (`preserveCropOriginalPath`), referred to by a path relative to Documents; only other sources (downloads, exports in `inatCropSources`) are copied to `photoUploads/*-crop-original.jpg`. So nothing may edit, overwrite or delete a file in `galleryPhotos` or `usbStaging` on behalf of one photo.
+A crop keeps its untouched original for re-cropping (`cropOriginalLocalFilePath`). For an imported photo that is the imported file itself (`preserveCropOriginalPath`), referred to by a path relative to Documents; only other sources (downloads, exports in `inatCropSources`) are copied to `photoUploads/*-crop-original.jpg`. A GIF, its copy and its crop all keep the `.gif` extension: that is what tells `CachedImage` to play it and the native cropper to crop every frame (`ios/iNaturalistReactNative/GifCrop.h`). So nothing may edit, overwrite or delete a file in `galleryPhotos` or `usbStaging` on behalf of one photo.
 
 Until they are cleaned up:
 

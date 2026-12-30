@@ -50,8 +50,9 @@ export const loadObservationPhotoForCrop = (
   { cropSourceUri, existingSavedCrop, originalDevicePhotoUri }: ObservationPhotoCropSource,
 ): Promise<PreloadResult | null> => enqueuePreload( imageUri, cropSourceUri, existingSavedCrop, {
   // The full-resolution original while the photo library still has it,
-  // rather than the observation's own upload-sized copy.
-  exportSource: originalDevicePhotoUri
+  // rather than the observation's own upload-sized copy. Not for a GIF: the
+  // library may have the video it was made from.
+  exportSource: originalDevicePhotoUri && !isAnimatedImageUri( cropSourceUri )
     ? async ( ) => await exportLibraryOriginalForCrop(
       originalDevicePhotoUri,
       existingSavedCrop && cropSourceUri,
@@ -61,7 +62,7 @@ export const loadObservationPhotoForCrop = (
 
 export const prepareObservationPhotoForCrop = ( obsPhoto: ObservationPhoto ) => {
   const imageUri = Photo.displayCropSourcePhoto( obsPhoto.photo );
-  if ( !imageUri || isAnimatedImageUri( imageUri ) ) return;
+  if ( !imageUri ) return;
   const source = observationPhotoCropSource( obsPhoto, imageUri );
   const key = keyFor( source );
   const earlier = preparations.get( imageUri );

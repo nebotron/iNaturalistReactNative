@@ -186,7 +186,7 @@ describe( "frameUncroppedGroupPhotos", ( ) => {
 
   it( "leaves cropped photos, GIFs and whole-frame framings alone", async ( ) => {
     const cropped = { image: { uri: "file://a.jpg", crop } };
-    const gif = { image: { uri: "file://b.gif" }, croppable: false };
+    const gif = { image: { uri: "file://b.gif" } };
     const group = await frameUncroppedGroupPhotos( { photos: [cropped, gif] } );
     resolveSubjectDetectionForUri.mockResolvedValue( {
       crop: {
@@ -204,7 +204,7 @@ describe( "frameUncroppedGroupPhotos", ( ) => {
     expect( whole.photos[0].image.uri ).toBe( "file://c.jpg" );
   } );
 
-  it( "leaves a GIF from the library or a share alone, so it still animates", async ( ) => {
+  it( "leaves a GIF from the library or a share whole, as the grid shows it", async ( ) => {
     const gif = { image: { uri: "file://galleryPhotos/IMG_1.GIF" } };
     const group = await frameUncroppedGroupPhotos( { photos: [gif] } );
 

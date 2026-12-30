@@ -8,6 +8,7 @@ import type {
 import { cropOriginalUriFromPath, savedNormalizedCrop } from "sharedHelpers/cropPhotoMetadata";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import fileExists from "sharedHelpers/fileExists";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { enqueuePhotoLibraryWrite } from "sharedHelpers/promptDeleteOriginalDevicePhotos";
@@ -75,6 +76,8 @@ const restoreSource = async (
   // as the device had it plus the edit.
   const original = cropOriginalUriFromPath( photo.cropOriginalLocalFilePath );
   if ( await fileExists( original ) ) {
+    // Photos would show a cropped GIF as one still frame
+    if ( isAnimatedImageUri( original ) ) return { uri: original as string };
     return {
       uri: original as string,
       crop: savedNormalizedCrop( photo ) ?? undefined,
