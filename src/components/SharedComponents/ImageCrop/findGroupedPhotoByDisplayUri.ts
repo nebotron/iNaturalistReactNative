@@ -6,6 +6,8 @@ interface GroupedPhotoItem {
     uri: string;
     cropOriginalUri?: string;
     crop?: NormalizedCrop;
+    // Seconds, when taken
+    timestamp?: number | string;
   };
 }
 
