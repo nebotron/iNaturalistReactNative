@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Image } from "react-native";
 
 import { getAnimalCrop, subscribeAnimalCropLog } from "./animalCropLog";
-import { detectSubjectWithConfidenceNow } from "./detectSubjectInImage";
+import {
+  detectSubjectInCachedOriginalNow,
+  detectSubjectWithConfidenceNow,
+} from "./detectSubjectInImage";
 import ensureLocalImageForCrop from "./ensureLocalImageForCrop";
 import type { NormalizedCrop } from "./normalizedCropTypes";
 import queueSubjectDetection, { prioritizeSubjectDetection } from "./subjectDetectionQueue";
@@ -124,10 +127,16 @@ export const resolveSubjectDetectionForUri = async (
       return detection;
     }
     if ( loggedCropOnly ) return null;
-    // Slow path: download to a local file and run the AI subject detector.
+    // Slow path: run the AI subject detector, on the original from the image
+    // cache if that's what is shown, or else on a copy downloaded to a file.
     // All of it waits its turn, not only the detector: the download and the
     // size read before it are what hold the full original.
     return queueSubjectDetection( async ( ) => {
+      const inOriginal = await detectSubjectInCachedOriginalNow( uri );
+      if ( inOriginal ) {
+        cache.set( uri, inOriginal );
+        return inOriginal;
+      }
       const localUri = await ensureLocalImageForCrop( uri );
       const imageSize = await getImageSize( localUri );
       if ( !imageSize ) return null;
