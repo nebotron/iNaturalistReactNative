@@ -1328,10 +1328,10 @@ Hotspot = Hotspot
 Hotspot-bbox-padding-km = Search area padding (km)
 # Label for the cluster radius setting in the hotspot finder filter
 Hotspot-cluster-radius-km = Cluster radius (km)
+# Label for a route stop at a wildlife hotspot, named by the letter on its map pin, e.g. "Hotspot A"
+Hotspot-letter = Hotspot { $letter }
 # Label for the max detour candidates setting in the hotspot finder filter
 Hotspot-max-detour-candidates = Max detour candidates
-# Label for a route stop at a wildlife hotspot, named by the hotspot's number on the map
-Hotspot-number = Hotspot { $number }
 # Label for the observations per page setting in the hotspot finder filter
 Hotspot-obs-per-page = Total observations to fetch
 # Label for the parking time estimate setting in the hotspot finder filter
@@ -1340,7 +1340,8 @@ Hotspot-parking-minutes = Parking estimate (min)
 Hotspot-recent-addresses = Recent addresses to remember
 # Section header for hotspot finder algorithm settings in the Explore filters modal
 HOTSPOT-SETTINGS = HOTSPOT SETTINGS
-# Accessibility label for a hotspot in a list
+# Accessibility label for a hotspot in a list. $number is the label on its map pin: a number, or a
+# letter if the hotspot is a stop on the route
 Hotspot-X-with-Y-observations =
     { $count ->
         [one] Hotspot { $number }, { $count } observation

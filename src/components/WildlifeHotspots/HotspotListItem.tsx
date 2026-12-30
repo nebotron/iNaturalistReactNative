@@ -16,7 +16,8 @@ interface Props {
   hotspot: Hotspot;
   // Null when not known, e.g. before the route to a moved hotspot loads
   detourMinutes: number | null;
-  rank: number;
+  // The number or letter on the hotspot's map pin
+  label: string;
   selected: boolean;
   onPress: () => void;
   onAddToRoute?: () => void;
@@ -27,7 +28,7 @@ interface Props {
 const HotspotListItem = ( {
   hotspot,
   detourMinutes,
-  rank,
+  label,
   selected,
   onPress,
   onAddToRoute,
@@ -45,7 +46,7 @@ const HotspotListItem = ( {
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={t( "Hotspot-X-with-Y-observations", {
-        number: rank,
+        number: label,
         count: hotspot.observationCount,
       } )}
     >
@@ -59,7 +60,7 @@ const HotspotListItem = ( {
                 : colors.warningYellow,
             }}
           >
-            <Body4 className="text-white font-bold">{rank}</Body4>
+            <Body4 className="text-white font-bold">{label}</Body4>
           </View>
           <View className="flex-1">
             <Body2 className="font-bold">
