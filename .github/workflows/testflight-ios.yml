@@ -95,6 +95,19 @@ jobs:
       retry: ${{ steps.choose.outputs.retry }}
     steps:
       - uses: actions/checkout@v6
+      # Every target's, from the project, so that one added later gets its own.
+      # Here rather than on the Mac, to find out before compiling the app.
+      - name: Register any App ID Apple doesn't have yet
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+        run: |
+          printf '%s' "$ASC_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc.p8"
+          sed -nE 's/.*PRODUCT_BUNDLE_IDENTIFIER = "?([^";]+)"?;.*/\1/p' \
+            ios/iNaturalistReactNative.xcodeproj/project.pbxproj | sort -u \
+            | xargs ruby .github/scripts/asc_diagnose.rb "$RUNNER_TEMP/asc.p8"
+          rm "$RUNNER_TEMP/asc.p8"
       - name: Fingerprint the native code
         id: fingerprint
         env:

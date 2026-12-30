@@ -44,8 +44,14 @@ The archive is made unsigned; `.github/scripts/ios_release.sh finish` signs it
 with the app's entitlements, which the export reads before signing again for
 distribution. `xcodebuild -exportArchive -allowProvisioningUpdates` plus an App Store Connect API key lets the
 runner create a cloud-managed distribution certificate and the App Store
-profiles for `com.benhannel.inat.dev` and its share extension on demand, and
+profiles for `com.benhannel.inat.dev` and its extensions on demand, and
 renew them when they expire. Nothing has to be exported from a Mac.
+
+A profile needs an App ID, and the export can't be relied on to register a new
+target's: for the progress widget it failed with only "Automatic signing cannot
+register bundle identifier". So `plan` registers every bundle ID in the Xcode
+project that Apple doesn't have (`.github/scripts/asc_diagnose.rb`), and stops
+the build with Apple's reason if it's refused.
 
 That only works because the **Release** build configurations no longer pin
 `CODE_SIGN_IDENTITY = "Apple Development"` (upstream pins it in both Debug and
