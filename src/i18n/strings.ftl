@@ -589,8 +589,8 @@ COMMUNITY-GUIDELINES = COMMUNITY GUIDELINES
 Community-Notes = Community Notes
 # Title of the screen showing how two or more taxa are related
 COMPARE-TAXA = COMPARE TAXA
-# Label for the button on the screen comparing taxa that picks another taxon
-# to compare with
+# Label for the button on a taxon's page, and on the screen comparing taxa,
+# that picks another taxon to compare with
 COMPARE-WITH-ANOTHER-TAXON = COMPARE WITH ANOTHER TAXON
 # Item in the menu on a taxon's page that opens a screen for picking another
 # taxon to compare with

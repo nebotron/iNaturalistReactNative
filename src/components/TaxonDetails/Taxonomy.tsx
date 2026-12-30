@@ -1,5 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
-import { Heading4 } from "components/SharedComponents";
+import { Button, Heading4 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import type {
   NoBottomTabStackScreenProps,
@@ -98,6 +98,15 @@ const Taxonomy = ( {
       </Heading4>
       {lineage.map( taxon => renderTaxon( taxon ) )}
       {children.map( child => renderTaxon( child, true ) )}
+      <Button
+        className="mt-3"
+        onPress={( ) => navigation.push( "CompareTaxa", {
+          taxonIds: [currentTaxon.id],
+          hideNavButtons,
+          selectableForExplore,
+        } )}
+        text={t( "COMPARE-WITH-ANOTHER-TAXON" )}
+      />
     </View>
   );
 };
