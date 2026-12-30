@@ -6,6 +6,7 @@ import { fetchOSRMRoute } from "components/WildlifeHotspots/hooks/useRouteHotspo
 import WildlifeHotspotsScreen from "components/WildlifeHotspots/WildlifeHotspotsScreen";
 import initI18next from "i18n/initI18next";
 import React from "react";
+import { Linking } from "react-native";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
 import { renderComponent } from "tests/helpers/render";
@@ -83,6 +84,27 @@ jest.mock( "react-native-reanimated-carousel", ( ) => {
   };
 } );
 
+// The stop list, with the getIndex the shared mock of this library leaves out
+jest.mock( "react-native-draggable-flatlist", ( ) => {
+  const { View } = jest.requireActual( "react-native" );
+  return {
+    __esModule: true,
+    NestableDraggableFlatList: View,
+    NestableScrollContainer: View,
+    ScaleDecorator: ( { children }: { children: React.ReactNode } ) => children,
+    default: ( { data, renderItem }: {
+      data: { id: string }[];
+      renderItem: ( info: object ) => React.ReactNode;
+    } ) => data.map( ( item, index ) => (
+      <View key={item.id}>
+        {renderItem( {
+          item, getIndex: ( ) => index, drag: jest.fn( ), isActive: false,
+        } )}
+      </View>
+    ) ),
+  };
+} );
+
 const mockFetchRoute = fetchOSRMRoute as jest.MockedFunction<typeof fetchOSRMRoute>;
 
 const routeThrough = ( { centerLatitude, centerLongitude }: Hotspot ): RoutePoint[] => [
@@ -100,6 +122,16 @@ const pressCard = ( observationCount: number ) => fireEvent.press(
   screen.getByLabelText( new RegExp( `^Hotspot .*${observationCount} observations` ) ),
 );
 
+const hotspotMarker = ( id: string ) => screen.getByTestId(
+  `WildlifeHotspotsScreen.hotspotMarker.${id}`,
+);
+
+const dragMarker = ( id: string, coordinate: RoutePoint ) => fireEvent(
+  hotspotMarker( id ),
+  "dragEnd",
+  { nativeEvent: { coordinate } },
+);
+
 describe( "WildlifeHotspotsScreen", ( ) => {
   beforeAll( async ( ) => {
     await initI18next( );
@@ -111,6 +143,7 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       id: `stop-${i}`, text: `Stop ${i}`, point,
     } ) ) );
     useStore.getState( ).layout.setHotspotSelectedId( null );
+    useStore.setState( state => ( { layout: { ...state.layout, movedHotspots: {} } } ) );
   } );
 
   it( "shows no hotspot route when the newly selected one's can't be fetched", async ( ) => {
@@ -157,5 +190,156 @@ describe( "WildlifeHotspotsScreen", ( ) => {
     expect( mockRefetch ).toHaveBeenCalledTimes( 1 );
     expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 );
     expect( mockFetchRoute.mock.lastCall ).toEqual( mockFetchRoute.mock.calls[0] );
+  } );
+
+  describe( "dragging a hotspot", ( ) => {
+    const dropPoint = { latitude: 37.785, longitude: -122.35 };
+
+    it( "selects it and routes through where it was dropped", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 1320 } );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+
+      dragMarker( "second", dropPoint );
+      // Reported by the same touch, so it must not deselect the hotspot
+      fireEvent( hotspotMarker( "second" ), "press" );
+
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 2 ) );
+      expect( mockFetchRoute.mock.lastCall?.[0] )
+        .toEqual( [mockPlainRoute[0], dropPoint, mockPlainRoute[1]] );
+      expect( hotspotMarker( "second" ).props.coordinate ).toEqual( dropPoint );
+      // 1320 s through the hotspot, against 600 s without it
+      expect( await screen.findByText( /12 min/ ) ).toBeVisible( );
+      expect( useStore.getState( ).layout.hotspotSelectedId ).toBe( "second" );
+    } );
+
+    it( "keeps it where it was dropped when the screen reopens", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 900 } );
+      const { unmount } = renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+      dragMarker( "second", dropPoint );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 2 ) );
+      unmount( );
+
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 3 ) );
+      expect( hotspotMarker( "second" ).props.coordinate ).toEqual( dropPoint );
+    } );
+
+    it( "moves its stop when it's on the route", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 900 } );
+      const [start, end] = useStore.getState( ).layout.hotspotStops ?? [];
+      useStore.getState( ).layout.setHotspotStops( [start, {
+        id: "hotspot-stop",
+        text: "Hotspot",
+        point: { latitude: 37.79, longitude: -122.3 },
+        fromHotspot: true,
+      }, end] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+
+      await act( async ( ) => { dragMarker( "second", dropPoint ); } );
+
+      expect( useStore.getState( ).layout.hotspotStops?.map( s => s.point ) )
+        .toEqual( [mockPlainRoute[0], dropPoint, mockPlainRoute[1]] );
+      // Still the same hotspot, on the route
+      expect( screen.getByText( "A" ) ).toBeVisible( );
+      expect( hotspotMarker( "second" ).props.coordinate ).toEqual( dropPoint );
+    } );
+
+    it( "moves a stop whose hotspot the search didn't find", async ( ) => {
+      mockFetchRoute.mockResolvedValue( { coords: mockPlainRoute, durationSec: 900 } );
+      const [start, end] = useStore.getState( ).layout.hotspotStops ?? [];
+      useStore.getState( ).layout.setHotspotStops( [start, {
+        id: "gone",
+        text: "Hotspot",
+        point: { latitude: 37.775, longitude: -122.3 },
+        fromHotspot: true,
+      }, end] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalledTimes( 1 ) );
+
+      fireEvent(
+        screen.getByTestId( "WildlifeHotspotsScreen.stopMarker.gone" ),
+        "dragEnd",
+        { nativeEvent: { coordinate: dropPoint } },
+      );
+
+      expect( useStore.getState( ).layout.hotspotStops?.map( s => s.point ) )
+        .toEqual( [mockPlainRoute[0], dropPoint, mockPlainRoute[1]] );
+    } );
+  } );
+
+  describe( "hotspots added to the route", ( ) => {
+    const hotspotStop = ( id: string, latitude: number ) => ( {
+      id, text: "Hotspot", point: { latitude, longitude: -122.3 }, fromHotspot: true,
+    } );
+    const [start, end] = mockPlainRoute.map( ( point, i ) => ( {
+      id: `stop-${i}`, text: `Stop ${i}`, point,
+    } ) );
+
+    beforeEach( ( ) => {
+      mockFetchRoute.mockRejectedValue( new Error( "Network request failed" ) );
+    } );
+
+    it( "changes from a number to a letter on the map, card and stop list", async ( ) => {
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+      // One on the pin and one on the card
+      expect( screen.getAllByText( "2" ) ).toHaveLength( 2 );
+
+      fireEvent.press( screen.getAllByTestId( "HotspotListItem.addToRoute" )[1] );
+      // The carousel is only shown while a hotspot is selected
+      expect( screen.getAllByText( "A" ).length ).toBeGreaterThan( 0 );
+      expect( screen.queryByText( "2" ) ).toBeNull( );
+      fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+      expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
+    } );
+
+    it( "letters stops in route order and numbers the other hotspots from 1", async ( ) => {
+      useStore.getState( ).layout.setHotspotStops( [
+        // Not among the hotspots found
+        start, hotspotStop( "gone", 37.775 ), hotspotStop( "added", 37.78 ), end,
+      ] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+
+      expect( screen.getAllByText( "A" ) ).toHaveLength( 1 );
+      expect( screen.getAllByText( "B" ) ).toHaveLength( 2 );
+      expect( screen.getByLabelText( "Hotspot B, 11 observations" ) ).toBeVisible( );
+      expect( screen.getByLabelText( "Hotspot 1, 22 observations" ) ).toBeVisible( );
+      fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+      expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
+      expect( screen.getByDisplayValue( "Hotspot B" ) ).toBeVisible( );
+    } );
+  } );
+
+  it( "opens an address typed over a hotspot stop as an address in Google Maps", async ( ) => {
+    const address = "Muir Woods, 1 Muir Woods Rd, Mill Valley, CA";
+    const openURL = jest.spyOn( Linking, "openURL" ).mockResolvedValue( true );
+    mockFetchRoute.mockRejectedValue( new Error( "Network request failed" ) );
+    useStore.getState( ).layout.addHotspotAddress( {
+      place_id: "muir", display_name: address, lat: "37.89", lon: "-122.57",
+    } );
+    const hotspotStop = ( id: string, latitude: number ) => ( {
+      id, text: "Hotspot", point: { latitude, longitude: -122.3 }, fromHotspot: true,
+    } );
+    useStore.getState( ).layout.setHotspotStops( [
+      { id: "start", text: "Start St", point: mockPlainRoute[0] },
+      hotspotStop( "typed-over", 37.78 ),
+      hotspotStop( "kept", 37.79 ),
+      { id: "end", text: "End Ave", point: mockPlainRoute[1] },
+    ] );
+    renderComponent( <WildlifeHotspotsScreen /> );
+    fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.stopsSummary" ) );
+    const input = screen.getByDisplayValue( "Hotspot A" );
+    fireEvent( input, "focus" );
+    fireEvent.changeText( input, "Muir" );
+    fireEvent.press( await screen.findByText( address ) );
+    fireEvent.press( screen.getByTestId( "WildlifeHotspotsScreen.openInGoogleMaps" ) );
+
+    const url = openURL.mock.lastCall?.[0] ?? "";
+    expect( url ).not.toContain( "|" );
+    expect( new URL( url ).searchParams.get( "waypoints" ) ).toBe( `${address}|37.79,-122.3` );
   } );
 } );
