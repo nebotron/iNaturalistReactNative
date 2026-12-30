@@ -22,9 +22,12 @@ import { getShadow } from "styles/global";
 import colors from "styles/tailwindColors";
 
 interface Props {
+  // Drawn over the map, like Map's children
+  children?: React.ReactNode;
   closeModal: () => void;
   coordinateString?: string;
   headerTitle?: React.ReactNode;
+  mapChildren?: React.ReactNode;
   observation?: MapObservation;
   initialRegion?: Region;
   tileMapParams: Record<string, string> | null;
@@ -63,11 +66,13 @@ const FloatingActionButton = ( {
 };
 
 const DetailsMap = ( {
+  children,
   closeModal,
   coordinateString,
   headerTitle,
   observation,
   initialRegion,
+  mapChildren,
   tileMapParams,
 }: Props ) => {
   const insets = useSafeAreaInsets();
@@ -116,6 +121,7 @@ const DetailsMap = ( {
           buttonBottomOffset={20 + insets.bottom}
           observation={observation}
           initialRegion={initialRegion}
+          mapChildren={mapChildren}
           showCurrentLocationButton
           showSwitchMapTypeButton
           tileMapParams={tileMapParams}
@@ -137,6 +143,7 @@ const DetailsMap = ( {
               />
             </>
           )}
+          {children}
         </Map>
       </View>
       <Modal

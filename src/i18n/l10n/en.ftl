@@ -2494,6 +2494,9 @@ Potential-disagreement-disagree = <0>No, but this is a member of </0><1></1>
 # Radio option on the potential disagreement sheet; <1></1> is replaced with the
 # new, broader taxon name, <0> applies text styling
 Potential-disagreement-unsure = <0>I don't know but I am sure this is </0><1></1>
+# Label for the shaded area on a species map where a model predicts it may occur;
+# tapping it shows or hides the area
+Predicted-range = Predicted range
 # Tooltip on the add observation button explaining that a long press shows more
 # ways to create an observation
 Press-and-hold-to-view-more-options = Press and hold to view more options

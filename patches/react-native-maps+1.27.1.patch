@@ -65,6 +65,36 @@ index a974311..777d33a 100644
  			"/" + x + "/" + y;
  	}
  	
+diff --git a/node_modules/react-native-maps/ios/AirMaps/AIRMapOverlay.m b/node_modules/react-native-maps/ios/AirMaps/AIRMapOverlay.m
+index 7baf088..c9885de 100644
+--- a/node_modules/react-native-maps/ios/AirMaps/AIRMapOverlay.m
++++ b/node_modules/react-native-maps/ios/AirMaps/AIRMapOverlay.m
+@@ -19,7 +19,6 @@
+ 
+ - (void)setImageSrc:(NSString *)imageSrc
+ {
+-    NSLog(@">>> SET IMAGESRC: %@", imageSrc);
+     _imageSrc = imageSrc;
+ 
+     if (_reloadImageCancellationBlock) {
+@@ -39,7 +38,6 @@
+                                                                          NSLog(@"%@", error);
+                                                                      }
+                                                                      dispatch_async(dispatch_get_main_queue(), ^{
+-                                                                         NSLog(@">>> IMAGE: %@", image);
+                                                                          weakSelf.overlayImage = image;
+                                                                          [weakSelf createOverlayRendererIfPossible];
+                                                                          [weakSelf update];
+@@ -74,7 +72,8 @@
+ 
+     if (_map == nil) return;
+     [_map removeOverlay:self];
+-    [_map addOverlay:self];
++    // Under the observation tiles, which are usually added before the image has loaded
++    [_map insertOverlay:self atIndex:0 level:MKOverlayLevelAboveLabels];
+ }
+ 
+ 
 diff --git a/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTile.h b/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTile.h
 index fdbc012..f93960e 100644
 --- a/node_modules/react-native-maps/ios/AirMaps/AIRMapUrlTile.h

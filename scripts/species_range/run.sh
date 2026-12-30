@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rebuild everything in an empty directory with ~60 GB free: bash run.sh DIR
 # About 3 hours on 4 cores and 16 GB, plus downloads. Needs:
-# pip install torch numpy scipy pandas pyarrow rasterio pyogrio shapely h3 h5py hdf5plugin matplotlib
+# pip install torch numpy scipy pandas pyarrow rasterio pyogrio shapely h3 h5py hdf5plugin matplotlib pillow
 set -euo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"; cd "$1"; mkdir -p dl/{sinr,rivers,lakes,wc,ne,taxa,chelsa,lc,sage} work out
@@ -50,3 +50,5 @@ python3 "$S/holdout.py" final 2
 python3 "$S/yes_no.py" final 2 .1 .1
 python3 "$S/export.py" final 2 1
 python3 "$S/maps.py"
+python3 "$S/export_app.py" out/species_range_model.npz out/species_ranges.bin
+python3 "$S/check_app.py" out/species_ranges.bin

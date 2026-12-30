@@ -12,13 +12,18 @@ import {
   View,
 } from "components/styledComponents";
 import React, { useState } from "react";
+import { Overlay } from "react-native-maps";
 import type { RealmTaxon } from "realmModels/types";
-import { useTranslation } from "sharedHooks";
+import fetchSpeciesRange from "sharedHelpers/speciesRanges";
+import { useQuery, useTranslation } from "sharedHooks";
 import useAuthenticatedQuery from "sharedHooks/useAuthenticatedQuery";
+import useStore from "stores/useStore";
 
+import PredictedRangeToggle from "./PredictedRangeToggle";
 import TaxonDetailsTitle from "./TaxonDetailsTitle";
 
 const ONE_HOUR_MS = 3600000;
+const SPECIES_RANK_LEVEL = 10;
 
 interface Props {
   observation: object;
@@ -60,6 +65,25 @@ const TaxonMapPreview = ( {
     },
   );
 
+  const showPredictedRange = useStore( state => state.layout.showPredictedRange );
+  const { data: range } = useQuery(
+    ["fetchSpeciesRange", taxon.id],
+    async ( ) => ( taxon.id
+      ? fetchSpeciesRange( taxon.id )
+      : null ),
+    {
+      enabled: taxon.rank_level === SPECIES_RANK_LEVEL,
+      // Read from the app itself, so it works offline and never changes
+      networkMode: "always",
+      retry: false,
+      staleTime: Infinity,
+    },
+  );
+  const rangeOverlay = !!range && showPredictedRange && (
+    <Overlay bounds={range.bounds} image={{ uri: range.uri }} />
+  );
+  const rangeToggle = !!range && <PredictedRangeToggle />;
+
   const hasObservationResults = obsSearchResponse?.total_results > 0;
   const hasBounds = obsSearchResponse?.total_bounds;
 
@@ -83,12 +107,15 @@ const TaxonMapPreview = ( {
           observation={observation}
           openMapScreen={() => setShowMapModal( true )}
           initialRegion={region}
+          mapChildren={rangeOverlay}
           scrollEnabled={false}
           tileMapParams={obsParams}
           withObsTiles
           zoomEnabled={false}
           zoomTapEnabled={false}
-        />
+        >
+          {rangeToggle}
+        </Map>
         <Button
           text={t( "EXPAND-MAP" )}
           className="mt-4"
@@ -109,6 +136,7 @@ const TaxonMapPreview = ( {
               initialRegion={region}
               observation={observation}
               closeModal={( ) => setShowMapModal( false )}
+              mapChildren={rangeOverlay}
               tileMapParams={obsParams}
               headerTitle={(
                 <TaxonDetailsTitle
@@ -116,7 +144,9 @@ const TaxonMapPreview = ( {
                   showSpeciesSeenCheckmark={showSpeciesSeenCheckmark}
                 />
               )}
-            />
+            >
+              {rangeToggle}
+            </DetailsMap>
           )}
         />
       </View>
