@@ -1,4 +1,5 @@
 import { Realm } from "@realm/react";
+import { recordTaxonCheck } from "sharedHelpers/taxonRewriteStats";
 
 import Photo from "./Photo";
 
@@ -138,28 +139,36 @@ class Taxon extends Realm.Object {
   // less than a day. Suggestions return the same nearby species over and over,
   // and each rewrite is a commit.
   static isSavedUnchanged( mappedTaxon, realm ) {
+    const differences = Taxon.savedDifferences( mappedTaxon, realm );
+    recordTaxonCheck( differences );
+    return differences.length === 0;
+  }
+
+  // What would change if this mapApiToRealm result were written, by name
+  static savedDifferences( mappedTaxon, realm ) {
     const saved = realm.objectForPrimaryKey( "Taxon", mappedTaxon.id );
-    if ( !saved?._synced_at || Date.now( ) - saved._synced_at >= ONE_DAY_MS ) return false;
-    if ( mappedTaxon.taxonPhotos ) return false;
-    const same = key => mappedTaxon[key] === undefined || mappedTaxon[key] === saved[key];
+    if ( !saved ) return ["new"];
+    if ( !saved._synced_at || Date.now( ) - saved._synced_at >= ONE_DAY_MS ) return ["aged"];
+    const differences = [
+      "name", "rank", "rank_level", "iconic_taxon_name", "isIconic", "preferred_common_name",
+    ].filter( key => mappedTaxon[key] !== undefined && mappedTaxon[key] !== saved[key] );
+    if ( mappedTaxon.taxonPhotos ) differences.push( "taxonPhotos" );
+    if ( mappedTaxon.ancestor_ids
+      && mappedTaxon.ancestor_ids.join( ) !== Array.from( saved.ancestor_ids ).join( ) ) {
+      differences.push( "ancestor_ids" );
+    }
     const photo = mappedTaxon.default_photo;
     const savedPhoto = saved.default_photo;
-    return same( "name" )
-      && same( "rank" )
-      && same( "rank_level" )
-      && same( "iconic_taxon_name" )
-      && same( "isIconic" )
-      && same( "preferred_common_name" )
-      && ( !mappedTaxon.ancestor_ids
-        || mappedTaxon.ancestor_ids.join( ) === Array.from( saved.ancestor_ids ).join( ) )
-      && ( photo !== null || !savedPhoto )
-      && ( !photo || (
-        !!savedPhoto
-        && ( photo.id === undefined || photo.id === savedPhoto.id )
-        && ( photo.url === undefined || photo.url === savedPhoto.url )
-        && ( photo.attribution === undefined || photo.attribution === savedPhoto.attribution )
-        && ( photo.license_code === undefined || photo.license_code === savedPhoto.license_code )
-      ) );
+    if ( photo === undefined ) return differences;
+    if ( !photo || !savedPhoto ) {
+      if ( photo || savedPhoto ) differences.push( "default_photo" );
+      return differences;
+    }
+    return differences.concat(
+      ["id", "url", "attribution", "license_code"]
+        .filter( key => photo[key] !== undefined && photo[key] !== savedPhoto[key] )
+        .map( key => `default_photo.${key}` ),
+    );
   }
 
   /**

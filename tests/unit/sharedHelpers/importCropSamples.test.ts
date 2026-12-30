@@ -1,15 +1,32 @@
 import { readFile, unlink } from "@dr.pogodin/react-native-fs";
 import NetInfo from "@react-native-community/netinfo";
+import { waitFor } from "@testing-library/react-native";
 import { isCurrentUser } from "components/LoginSignUp/AuthenticationService";
 import { NativeModules } from "react-native";
 import Config from "react-native-config";
+import type * as ImportCropSamples from "sharedHelpers/importCropSamples";
 import {
-  SAMPLE_LIMITS, saveImportCrop, sendImportCrops,
+  deleteImportCrop, getImportCrops, relabelImportCrop, SAMPLE_LIMITS,
+  saveImportCrop, sendImportCrops,
 } from "sharedHelpers/importCropSamples";
 
 jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
   isCurrentUser: jest.fn( async ( ) => true ),
 } ) );
+
+// One store per id, as on a device
+jest.mock( "react-native-mmkv", ( ) => {
+  const { MMKV: MockMMKV } = jest.requireActual( "react-native-mmkv" );
+  const stores = new Map( );
+  return {
+    ...jest.requireActual( "react-native-mmkv" ),
+    // Not a jest.fn, whose implementation is reset before each test
+    MMKV: function SharedMMKV( { id } = { id: "default" } ) {
+      if ( !stores.has( id ) ) stores.set( id, new MockMMKV( { id } ) );
+      return stores.get( id );
+    },
+  };
+} );
 
 const START = {
   x: 0.2, y: 0.2, w: 0.4, h: 0.4,
@@ -57,7 +74,41 @@ beforeEach( ( ) => {
 } );
 
 describe( "importCropSamples", ( ) => {
-  it( "sends the photo, then its label, without the photo's uri", async ( ) => {
+  it.each( [
+    ["brings back the photo of one sent before photos were kept", 4000, 1],
+    ["leaves out one whose photo is only on the phone cropped", 3000, 0],
+  ] )( "%s", async ( _, width, shown ) => {
+    const imageSize = jest.fn( async ( ) => ( { width, height: 3000 } ) );
+    let importCrops = {} as typeof ImportCropSamples;
+    // Loaded afresh for the shared stores above, which setup files' imports miss
+    jest.isolateModules( ( ) => {
+      const native = jest.requireActual( "react-native" ).NativeModules;
+      native.ImageCropper = { saveDetectionCopy, imageSize };
+      const { MMKV } = jest.requireMock( "react-native-mmkv" );
+      // As an earlier version left it
+      new MMKV( { id: "import-crop-samples" } ).set( "/device/old.jpg", JSON.stringify( {
+        id: "old",
+        batch: 1,
+        kind: "corrected",
+        crop: CORRECTED,
+        startCrop: START,
+        width: 4000,
+        height: 3000,
+        imageSent: true,
+        croppedAt: 1,
+      } ) );
+      importCrops = jest.requireActual( "sharedHelpers/importCropSamples" );
+    } );
+    expect( importCrops.getImportCrops( ) ).toHaveLength( 0 );
+    await importCrops.recoverImportCropImages( );
+
+    expect( imageSize ).toHaveBeenCalledTimes( 1 );
+    expect( importCrops.getImportCrops( ) ).toHaveLength( shown );
+    expect( saveDetectionCopy ).toHaveBeenCalledTimes( shown );
+    expect( mockFetch ).not.toHaveBeenCalled( );
+  } );
+
+  it( "sends the photo, then its label, keeping its copy, without the photo's uri", async ( ) => {
     await crop( );
 
     expect( mockFetch.mock.calls.map( ( [url] ) => url.split( "/" )[3] ) )
@@ -66,7 +117,8 @@ describe( "importCropSamples", ( ) => {
       kind: "corrected", crop: CORRECTED, startCrop: START, session: "session",
     } );
     expect( JSON.stringify( puts( "import_crops" ) ) ).not.toMatch( /ph:|file:/ );
-    expect( unlink ).toHaveBeenCalledTimes( 1 );
+    expect( unlink ).not.toHaveBeenCalled( );
+    expect( getImportCrops( ) ).toEqual( [expect.objectContaining( CORRECTED )] );
   } );
 
   it( "tells accepted framings from corrected ones", async ( ) => {
@@ -130,6 +182,52 @@ describe( "importCropSamples", ( ) => {
 
     expect( puts( "import_crop_images" ) ).toHaveLength( 1 );
     expect( puts( "import_crops" ).map( label => label.crop ) ).toEqual( [CORRECTED, recrop] );
+  } );
+
+  it( "sends a label corrected in the crop log", async ( ) => {
+    await crop( );
+    const [{ url }] = getImportCrops( ).slice( -1 );
+    mockFetch.mockClear( );
+    relabelImportCrop( url, START );
+    await sendImportCrops( );
+
+    expect( puts( "import_crop_images" ) ).toHaveLength( 0 );
+    expect( puts( "import_crops" ) ).toEqual( [
+      expect.objectContaining( { crop: START, kind: "accepted" } ),
+    ] );
+    expect( getImportCrops( ).find( entry => entry.url === url ) ).toMatchObject( START );
+  } );
+
+  it( "deletes the photo and label from Firebase, trying again if that fails", async ( ) => {
+    await crop( );
+    const [{ url }] = getImportCrops( ).slice( -1 );
+    mockFetch.mockClear( );
+    mockFetch.mockResolvedValue( { ok: false } );
+    deleteImportCrop( url );
+    await sendImportCrops( );
+    expect( getImportCrops( ).some( entry => entry.url === url ) ).toBe( false );
+    expect( unlink ).toHaveBeenCalledTimes( 1 );
+
+    mockFetch.mockClear( );
+    mockFetch.mockResolvedValue( { ok: true } );
+    await sendImportCrops( );
+    await sendImportCrops( );
+    expect( puts( "import_crops" ) ).toEqual( [null] );
+    expect( puts( "import_crop_images" ) ).toEqual( [null] );
+  } );
+
+  it( "doesn't bring back one deleted while its photo was being sent", async ( ) => {
+    const before = getImportCrops( ).length;
+    let finishImage: ( response: object ) => void = ( ) => undefined;
+    mockFetch.mockImplementationOnce( ( ) => new Promise( resolve => { finishImage = resolve; } ) );
+    const cropping = crop( );
+    await waitFor( ( ) => expect( mockFetch ).toHaveBeenCalled( ) );
+    deleteImportCrop( getImportCrops( ).slice( -1 )[0].url );
+    finishImage( { ok: true } );
+    await cropping;
+
+    expect( getImportCrops( ) ).toHaveLength( before );
+    expect( puts( "import_crops" ) ).toEqual( [null] );
   } );
 
   it( "resolves when the photo can't be copied", async ( ) => {

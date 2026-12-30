@@ -43,6 +43,9 @@ const stateStore = new MMKV( { id: "cloud-photo-backup" } );
 const STATE_KEY = "state";
 const PENDING_SINCE_KEY = "pendingSince";
 const WRITTEN_HASH_KEY = "writtenHash";
+// How many records there were when the document last matched them, kept until
+// one changes
+const UP_TO_DATE_KEY = "upToDate";
 
 export const restoredDevicePhoto = ( uuid: string ): Partial<Pick<
   RealmObservationPhoto, "originalDevicePhotoUri" | "cameraInfo"
@@ -128,25 +131,42 @@ const BACKED_UP_KEY_PATHS = [
   "observationPhotos.cameraInfo",
 ];
 
+const recordCounts = ( realm: Realm ) => [
+  realm.objects( "Observation" ).length,
+  realm.objects( "UploadedDevicePhotoUri" ).length,
+].join( "/" );
+
 // Set by Realm listeners, so a backgrounding with nothing new doesn't walk
-// every observation
-let changed = true;
+// every observation. Kept across launches, since building the document again
+// just to find nothing new blocked JS for ~1.5 s of each launch (Dec 30); the
+// counts catch records added or removed while nothing was listening.
+let changed = false;
+const markChanged = ( ) => {
+  if ( changed ) return;
+  changed = true;
+  stateStore.delete( UP_TO_DATE_KEY );
+};
+const markUpToDate = ( realm: Realm ) => {
+  if ( !changed ) stateStore.set( UP_TO_DATE_KEY, recordCounts( realm ) );
+};
+
 const listening = new WeakSet<Realm>( );
-const listen = ( realm: Realm ) => {
-  if ( listening.has( realm ) ) return;
+export const listenForDevicePhotoChanges = ( realm: Realm ) => {
+  if ( !cloud || realm.isClosed || listening.has( realm ) ) return;
   listening.add( realm );
+  if ( stateStore.getString( UP_TO_DATE_KEY ) !== recordCounts( realm ) ) markChanged( );
   const onChange = ( _: unknown, changes: {
     insertions: number[]; deletions: number[]; newModifications: number[];
   } ) => {
     if ( changes.insertions.length + changes.deletions.length
-      + changes.newModifications.length > 0 ) changed = true;
+      + changes.newModifications.length > 0 ) markChanged( );
   };
   realm.objects( "Observation" ).addListener( onChange, BACKED_UP_KEY_PATHS );
   realm.objects( "UploadedDevicePhotoUri" ).addListener( onChange );
 };
 
 export const backUpDevicePhotos = async ( realm: Realm ) => {
-  listen( realm );
+  listenForDevicePhotoChanges( realm );
   if ( !cloud || !changed || realm.isClosed
     || stateStore.getString( STATE_KEY ) === "pending" ) return;
   changed = false;
@@ -154,15 +174,22 @@ export const backUpDevicePhotos = async ( realm: Realm ) => {
     const document = buildDocument( realm );
     const writtenHash = stateStore.getString( WRITTEN_HASH_KEY );
     // Nothing to keep, and no backup to empty
-    if ( !writtenHash && document.uploaded.length + document.photos.length === 0 ) return;
+    if ( !writtenHash && document.uploaded.length + document.photos.length === 0 ) {
+      markUpToDate( realm );
+      return;
+    }
     const json = JSON.stringify( document );
     const documentHash = hash( json );
-    if ( writtenHash === documentHash ) return;
+    if ( writtenHash === documentHash ) {
+      markUpToDate( realm );
+      return;
+    }
     if ( !await cloud.writeDocument( DOCUMENT, json ) ) return;
     await cloud.update( { [DOCUMENT_HASH_KEY]: documentHash }, [] );
     stateStore.set( WRITTEN_HASH_KEY, documentHash );
+    markUpToDate( realm );
   } catch ( error ) {
-    changed = true;
+    markChanged( );
     throw error;
   }
 };

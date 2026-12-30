@@ -10,6 +10,7 @@ import {
 import {
   deleteAnimalCrop, getAnimalCrop, getAnimalCropLogAsArray, saveAnimalCrop,
 } from "sharedHelpers/animalCropLog";
+import { deleteImportCrop, getImportCrops, saveImportCrop } from "sharedHelpers/importCropSamples";
 import { renderComponent } from "tests/helpers/render";
 
 const mockNavigate = jest.fn( );
@@ -22,6 +23,10 @@ jest.mock( "@react-navigation/native", ( ) => ( {
 jest.mock( "sharedHelpers/ensureLocalImageForCrop", ( ) => ( {
   __esModule: true,
   default: jest.fn( uri => Promise.resolve( uri ) ),
+} ) );
+
+jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
+  isCurrentUser: jest.fn( async ( ) => true ),
 } ) );
 
 const originalImageCropper = NativeModules.ImageCropper;
@@ -113,5 +118,64 @@ describe( "CropLogViewer", ( ) => {
     fireEvent.press( screen.getAllByLabelText( "Delete entry" )[0] );
 
     expect( getAnimalCrop( wrongUrl ) ).toBeNull( );
+  } );
+
+  describe( "with an import crop", ( ) => {
+    let importUrl: string;
+    beforeEach( async ( ) => {
+      NativeModules.ImageCropper.saveDetectionCopy = jest.fn( async ( ) => undefined );
+      getImportCrops( ).forEach( entry => deleteImportCrop( entry.url ) );
+      // Between the wrong label and the right one
+      const now = jest.spyOn( Date, "now" ).mockReturnValue( 2 );
+      await saveImportCrop( {
+        photoKey: "ph://imported",
+        sourceUri: "file:///original.jpg",
+        size: { w: 1000, h: 1000 },
+        crop: WRONG,
+        startCrop: DETECTED,
+        detection: { crop: DETECTED, confidence: 0.8 },
+        uploadSized: false,
+        session: "session",
+      } );
+      importUrl = getImportCrops( )[0].url;
+      now.mockRestore( );
+    } );
+
+    it( "shows it among the recent ones, newest first", ( ) => {
+      renderComponent( <CropLogViewer /> );
+
+      // CachedImage draws the photo inside the view that has the testID
+      const uris = screen.getAllByTestId( "CropLogViewer.photo" ).map( photo => {
+        // eslint-disable-next-line testing-library/no-node-access
+        const { source } = ( photo.children[0] as typeof photo ).props;
+        return source.url || source.uri;
+      } );
+      expect( uris ).toEqual( [rightUrl, importUrl, wrongUrl] );
+    } );
+
+    it( "opens the editor on its label and keeps the new one", ( ) => {
+      deleteAnimalCrop( wrongUrl );
+      deleteAnimalCrop( rightUrl );
+      renderComponent( <CropLogViewer /> );
+      fireEvent.press( screen.getByLabelText( "Crop photo" ) );
+      expect( getAnimalCrop( importUrl ) ).toMatchObject( WRONG );
+      act( ( ) => {
+        saveAnimalCrop( importUrl, DETECTED, { notForGrid: true } );
+        mockNavigate.mock.calls[0][1].onCropSaved( );
+      } );
+
+      expect( getImportCrops( )[0] ).toMatchObject( DETECTED );
+      expect( getAnimalCrop( importUrl ) ).toBeNull( );
+    } );
+
+    it( "deletes it", ( ) => {
+      deleteAnimalCrop( wrongUrl );
+      deleteAnimalCrop( rightUrl );
+      renderComponent( <CropLogViewer /> );
+      fireEvent.press( screen.getByLabelText( "Delete entry" ) );
+
+      expect( getImportCrops( ) ).toEqual( [] );
+      expect( screen.queryByTestId( "CropLogViewer.photo" ) ).toBeNull( );
+    } );
   } );
 } );

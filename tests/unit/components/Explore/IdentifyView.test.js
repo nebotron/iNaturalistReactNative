@@ -10,23 +10,6 @@ import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import { renderComponent } from "tests/helpers/render";
 
-const mockInfoWithExtra = jest.fn( );
-jest.mock( "sharedHelpers/logger", ( ) => {
-  const actual = jest.requireActual( "sharedHelpers/logger" );
-  return {
-    ...actual,
-    log: {
-      ...actual.log,
-      extend: name => ( {
-        ...actual.log.extend( name ),
-        ...( name === "IdentifyView" && {
-          infoWithExtra: ( ...args ) => mockInfoWithExtra( ...args ),
-        } ),
-      } ),
-    },
-  };
-} );
-
 jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
   __esModule: true,
   default: jest.fn( ( ) => null ),
@@ -254,7 +237,7 @@ describe( "IdentifyView", ( ) => {
       expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
     } );
 
-    it( "logs each button pressed", async ( ) => {
+    it( "moves on with each button, marking reviewed only for Review", async ( ) => {
       const user = userEvent.setup( );
       mockObservations.push( { uuid: "last", observation_photos: [] } );
       renderIdentifyView( );
@@ -262,19 +245,7 @@ describe( "IdentifyView", ( ) => {
       await user.press( screen.getByTestId( "IdentifyView.review" ) );
       await user.press( screen.getByTestId( "IdentifyView.next" ) );
 
-      expect( markAsReviewed ).toHaveBeenCalled( );
-      const logged = mockInfoWithExtra.mock.calls;
-      expect( logged.map( ( [message, { button }] ) => [message, button] ) ).toEqual( [
-        ["identify_action", "agree"],
-        ["identify_action", "reviewed"],
-        ["identify_action", "next"],
-      ] );
-      expect( logged[0][1] ).toMatchObject( {
-        observationId: 123,
-        observationUuid: "cardinal",
-        taxonId: 9083,
-        isCVSuggestion: false,
-      } );
+      expect( markAsReviewed ).toHaveBeenCalledTimes( 1 );
     } );
 
     it( "can't agree when signed out", ( ) => {

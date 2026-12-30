@@ -1,5 +1,6 @@
 import Taxon from "realmModels/Taxon";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import { takeTaxonRewriteStats } from "sharedHelpers/taxonRewriteStats";
 
 describe( "Taxon", ( ) => {
   describe( "mapApiToRealm", ( ) => {
@@ -74,6 +75,22 @@ describe( "Taxon", ( ) => {
       ["photo removed", { default_photo: null }],
     ] )( "is false when the %s changed", ( _field, change ) => {
       expect( isSavedUnchanged( { ...apiTaxon, ...change } ) ).toBe( false );
+    } );
+
+    it( "counts what differed", ( ) => {
+      takeTaxonRewriteStats( );
+      isSavedUnchanged( apiTaxon );
+      isSavedUnchanged( { ...apiTaxon, id: 9746 } );
+      isSavedUnchanged( {
+        ...apiTaxon,
+        name: "Silphium",
+        default_photo: { ...apiTaxon.default_photo, url: "https://example.com/other.jpg" },
+      } );
+      const { taxaChecked, taxonFields } = takeTaxonRewriteStats( );
+      expect( taxaChecked ).toBe( 3 );
+      expect( JSON.parse( taxonFields ) )
+        .toEqual( { new: 1, name: 1, "default_photo.url": 1 } );
+      expect( takeTaxonRewriteStats( ).taxaChecked ).toBe( 0 );
     } );
 
     it( "is false a day after the last save", ( ) => {

@@ -3,7 +3,7 @@ import { MMKV } from "react-native-mmkv";
 import type Realm from "realm";
 import changeLanguage from "sharedHelpers/changeLanguage";
 import {
-  backUpDevicePhotos, markDevicePhotosToRestore, restoreDevicePhotos,
+  backUpDevicePhotos, listenForDevicePhotoChanges, markDevicePhotosToRestore, restoreDevicePhotos,
 } from "sharedHelpers/cloudPhotoBackup";
 import { cloud, hash, wait } from "sharedHelpers/cloudStore";
 import { log } from "sharedHelpers/logger";
@@ -238,17 +238,19 @@ export const startCloudBackup = async ( realm: Realm ) => {
       ? "done"
       : "pending" );
   }
-  if ( backupStore.getString( STATE_KEY ) === "pending" ) {
-    await restoreWhenAvailable( );
-  }
+  const isFreshInstall = backupStore.getString( STATE_KEY ) === "pending";
+  if ( isFreshInstall ) await restoreWhenAvailable( );
+  listenForDevicePhotoChanges( realm );
   // Can take a while: the document downloads after key-value storage does
   restoreDevicePhotos( realm ).catch( error => {
     logger.error( "Restoring device photos from iCloud failed:", error );
   } );
-  await mirror( );
   // Leaving the app is the last chance before it's killed, so every change
-  // goes up then
+  // goes up then. Not at launch, where it held up the first screen: whatever
+  // an earlier run didn't get to send is still different from what was last
+  // sent, so it goes up too.
   AppState.addEventListener( "change", state => {
     if ( state === "background" ) mirror( );
   } );
+  if ( isFreshInstall ) await mirror( );
 };

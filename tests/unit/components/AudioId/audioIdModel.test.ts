@@ -39,6 +39,20 @@ describe( "speciesOutput", ( ) => {
       modelName: "Cistothorus palustris",
     } ) ).toBe( original );
   } );
+
+  it( "finds the output of every species the model knows", ( ) => {
+    const species = SPECIES as [string, string, number, number, number][];
+    const outputs = species.map( ( [name, commonName, taxonId] ) => (
+      speciesOutput( { name, commonName, taxonId } )
+    ) );
+    expect( outputs ).toEqual( species.map( ( _, output ) => output ) );
+  } );
+
+  it( "has none for a species the model lacks, or whose taxon differs", ( ) => {
+    const marshWren = { name: "Cistothorus palustris", commonName: "Marsh Wren", taxonId: 1 };
+    expect( speciesOutput( marshWren ) ).toBe( -1 );
+    expect( speciesOutput( { ...marshWren, name: "Not a species" } ) ).toBe( -1 );
+  } );
 } );
 
 describe( "audioIdSpecies", ( ) => {

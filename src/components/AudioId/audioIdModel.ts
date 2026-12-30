@@ -115,12 +115,21 @@ export interface AudioIdSetup {
   location: UserLocation | null; // the user's, when no place was given
 }
 
+const MODEL_SPECIES = SPECIES as [string, string, number, number, number][];
+// Each species' output by the model's name for it, which no two share. Made
+// the first time one is looked up: the clip page looks its species up on every
+// render, and searching the list there took 10% of its JS time.
+let outputsByName: Map<string, number> | null = null;
+
 // The model output that scores `sp`, or -1 if the model no longer has it.
-export const speciesOutput = ( sp: AudioIdSpecies ) => (
-  SPECIES as [string, string, number, number, number][]
-).findIndex( ( [name, , taxonId] ) => ( sp.modelName
-  ? name === sp.modelName
-  : taxonId === sp.taxonId && name === sp.name ) );
+export const speciesOutput = ( sp: AudioIdSpecies ) => {
+  outputsByName ||= new Map( MODEL_SPECIES.map( ( [name], output ) => [name, output] ) );
+  const output = outputsByName.get( sp.modelName || sp.name ) ?? -1;
+  if ( output < 0 || sp.modelName ) return output;
+  return MODEL_SPECIES[output][2] === sp.taxonId
+    ? output
+    : -1;
+};
 
 // Where and when an observation's sounds were recorded, as prepareAudioId
 // takes them: null for an unknown place or a captive animal, which can be far

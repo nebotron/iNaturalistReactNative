@@ -103,6 +103,20 @@ describe( "unchanged payloads across launches", ( ) => {
     expect( launch( )( [{ ...payload }], realm )[0] ).toEqual( [] );
   } );
 
+  it( "takes no sounds and an empty list of them as the same", ( ) => {
+    const withoutUnchanged = launch( );
+    withoutUnchanged( [payload], realm )[1]( );
+    const empty = { observation_sounds: [], ...payload };
+    expect( withoutUnchanged( [empty], realm )[0] ).toEqual( [] );
+
+    // Sounds that appear or go away are still written
+    const withSound = { ...payload, observation_sounds: [{ uuid: "sound-1" }] };
+    const [toWrite, markWritten] = withoutUnchanged( [withSound], realm );
+    expect( toWrite ).toEqual( [withSound] );
+    markWritten( );
+    expect( withoutUnchanged( [empty], realm )[0] ).toEqual( [empty] );
+  } );
+
   it( "writes everything again after an update to a new build", ( ) => {
     launch( "abc123" )( [payload], realm )[1]( );
 
