@@ -291,6 +291,9 @@ interface Props {
   // Explore filters the observation-count links carry over, with the location
   // replaced by the hotspot
   exploreV2State?: ExploreState;
+  // Called with the region the map shows, once it shows more than the default
+  // one, and again whenever this callback changes
+  onViewportChange?: ( _region: Region ) => void;
 }
 
 // Used only until the hidden measurement view below reports the real height.
@@ -333,7 +336,7 @@ const HotspotPin = ( { label, selected = false }: HotspotPinProps ) => (
 );
 
 const WildlifeHotspotsScreen = ( {
-  filterParams: filterParamsProp, exploreV2State,
+  filterParams: filterParamsProp, exploreV2State, onViewportChange,
 }: Props ) => {
   const { t } = useTranslation();
   const navigation = useNavigation();
@@ -427,6 +430,16 @@ const WildlifeHotspotsScreen = ( {
       ? [{ latitude: s.point.latitude, longitude: s.point.longitude }]
       : [] ) ),
   ) || INITIAL_REGION );
+  const viewportRef = useRef<Region | null>( initialRegion === INITIAL_REGION
+    ? null
+    : initialRegion );
+  const handleViewportChange = useCallback( ( region: Region ) => {
+    viewportRef.current = region;
+    onViewportChange?.( region );
+  }, [onViewportChange] );
+  useEffect( () => {
+    if ( viewportRef.current ) onViewportChange?.( viewportRef.current );
+  }, [onViewportChange] );
 
   const addressHistory = useStore( state => state.layout.hotspotAddressHistory );
   const addHotspotAddress = useStore( state => state.layout.addHotspotAddress );
@@ -1199,6 +1212,7 @@ const WildlifeHotspotsScreen = ( {
           ref={mapRef}
           initialRegion={initialRegion}
           onMapReady={() => setMapReady( true )}
+          onViewportChange={handleViewportChange}
           showCurrentLocationButton
           showSwitchMapTypeButton
           showsUserLocation

@@ -5,6 +5,7 @@ import type {
   ExploreQueryParams,
   NearbyCoords,
 } from "components/Explore/helpers/buildQueryParams";
+import mapTargetKey from "components/Explore/helpers/mapTargetKey";
 import Button from "components/SharedComponents/Buttons/Button";
 import {
   boundingBoxGeojsonToBounds,
@@ -212,19 +213,33 @@ const ExploreMapView = ( {
     [cameraRegion, appliedSearchCount],
   );
 
-  // Where the map was left the last time it was on screen, read once on mount
-  const [savedView] = useState( ( ) => (
+  // The search being shown. Unlike the region it frames, this doesn't change when
+  // the results are refetched.
+  const targetKey = useMemo(
+    ( ) => mapTargetKey( queryParams, appliedSearchCount ),
+    [queryParams, appliedSearchCount],
+  );
+  // Where the Hotspots view's map was, if the user came from there with this search
+  const [hotspotsView] = useState( ( ) => {
+    const { hotspotsMapView } = useStore.getState( );
+    return hotspotsMapView?.targetKey === targetKey
+      ? hotspotsMapView
+      : null;
+  } );
+  // Otherwise where this map was left the last time it was on screen
+  const [savedView] = useState( ( ) => hotspotsView || (
     restoreView
       ? useStore.getState( ).exploreMapView
       : null
   ) );
   const setExploreMapView = useStore( s => s.setExploreMapView );
-  // The search being shown, leaving out the sort and paging, which don't move the map.
-  // Unlike the region it frames, this doesn't change when the results are refetched.
-  const targetKey = useMemo( ( ) => {
-    const { order_by: _orderBy, order: _order, ...searchParams } = queryParams;
-    return JSON.stringify( [searchParams, appliedSearchCount] );
-  }, [queryParams, appliedSearchCount] );
+  const setHotspotsMapView = useStore( s => s.setHotspotsMapView );
+  useEffect( ( ) => {
+    if ( !hotspotsView ) return;
+    setHotspotsMapView( null );
+    // The map doesn't report the region it opens on
+    if ( restoreView ) setExploreMapView( hotspotsView );
+  }, [hotspotsView, restoreView, setExploreMapView, setHotspotsMapView] );
   // The search the saved view belongs to. While the map is still showing that
   // search it stays where the user left it, rather than moving to frame it again.
   const [restoredTargetKey, setRestoredTargetKey] = useState( savedView?.targetKey );
