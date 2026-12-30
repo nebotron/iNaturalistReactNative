@@ -1,4 +1,4 @@
-import { NativeModules } from "react-native";
+import { AppState, NativeModules } from "react-native";
 import type * as CloudBackup from "sharedHelpers/cloudBackup";
 import type * as CloudPhotoBackup from "sharedHelpers/cloudPhotoBackup";
 
@@ -92,7 +92,12 @@ const fakeRealm = ( observations: { observationPhotos: FakeObsPhoto[] }[] = [] )
   };
 };
 let realm: ReturnType<typeof fakeRealm>;
-const start = ( backup: typeof CloudBackup ) => backup.startCloudBackup( realm as never );
+const launch = ( backup: typeof CloudBackup ) => backup.startCloudBackup( realm as never );
+// Opened, then backgrounded, which is when it backs up
+const start = async ( backup: typeof CloudBackup ) => {
+  await launch( backup );
+  await backup.mirror( );
+};
 
 const local = ( id = "default" ) => {
   mockInstances[id] ??= new Map( );
@@ -154,6 +159,23 @@ describe( "cloudBackup", ( ) => {
     local( "tunable-params" ).set( "hotspotRadius", 7 );
     await backup.mirror( );
     expect( cloud.update ).toHaveBeenCalledWith( { "tunable-params/hotspotRadius": "7" }, [] );
+  } );
+
+  it( "backs up an existing install on backgrounding, not at launch", async ( ) => {
+    local( ).set( "currentLocale", "de" );
+    realm = fakeRealm( [{ observationPhotos: [{ uuid: "op-1", cameraInfo: "{}" }] }] );
+    const listen = jest.spyOn( AppState, "addEventListener" );
+    await launch( load( ) );
+    expect( cloud.update ).not.toHaveBeenCalled( );
+    expect( cloud.writeDocument ).not.toHaveBeenCalled( );
+
+    listen.mock.calls.forEach( ( [event, onChange] ) => {
+      if ( event === "change" ) onChange( "background" );
+    } );
+    await jest.advanceTimersByTimeAsync( 0 );
+    expect( icloud["default/currentLocale"] ).toBe( "de" );
+    expect( documents["devicePhotos.json"] ).toBeDefined( );
+    listen.mockRestore( );
   } );
 
   it( "leaves out only what doesn't fit, not every key after it", async ( ) => {
@@ -229,6 +251,25 @@ describe( "cloudBackup", ( ) => {
         photos: [["op-1", "ph://A/L0/001", cameraInfo]],
       } );
       expect( icloud["devicePhotos/hash"] ).toBeDefined( );
+    } );
+
+    it( "doesn't walk the photos again in a later run unless they changed", async ( ) => {
+      local( ).set( "currentLocale", "en" );
+      const observation = { observationPhotos: [{ uuid: "op-1", cameraInfo }] };
+      realm = fakeRealm( [observation] );
+      await start( load( ) );
+      expect( cloud.writeDocument ).toHaveBeenCalledTimes( 1 );
+
+      const photosRead = jest.fn( ( ) => [{ uuid: "op-1", cameraInfo }] );
+      const watched = Object.defineProperty( {}, "observationPhotos", { get: photosRead } );
+      realm = fakeRealm( [watched as typeof observation] );
+      await start( load( ) );
+      expect( photosRead ).not.toHaveBeenCalled( );
+
+      // Added while nothing was listening
+      realm = fakeRealm( [observation, { observationPhotos: [{ uuid: "op-2", cameraInfo }] }] );
+      await start( load( ) );
+      expect( cloud.writeDocument ).toHaveBeenCalledTimes( 2 );
     } );
 
     it( "writes no document when there's nothing to keep", async ( ) => {
