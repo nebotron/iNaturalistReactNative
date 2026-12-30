@@ -139,6 +139,10 @@ export const makeWorld = ( ) => {
   };
 
   world.reset = ( ) => {
+    // The app reuses a recent GPS fix, so step past the last scenario's
+    if ( setTimeout.clock ) {
+      jest.setSystemTime( Date.now( ) + 60_000 );
+    }
     global.mockNetwork.set( { isConnected: true, isInternetReachable: true } );
     checkMultiple.mockImplementation( async permissions => permissions.reduce(
       ( acc, permission ) => ( { ...acc, [permission]: RESULTS.GRANTED } ),

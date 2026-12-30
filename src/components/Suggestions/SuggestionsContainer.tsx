@@ -29,10 +29,10 @@ import {
   useCurrentUser,
   useLastScreen,
   useLocationPermission,
-  useSuggestions,
 } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
 import type { TopSuggestionType } from "sharedHooks/useSuggestions/types";
+import useProgressiveSuggestions from "sharedHooks/useSuggestions/useProgressiveSuggestions";
 import useTranslation from "sharedHooks/useTranslation";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import useStore from "stores/useStore";
@@ -337,7 +337,7 @@ const SuggestionsContainer = ( ) => {
     suggestions,
     usingOfflineSuggestions,
     tryOfflineSuggestions,
-  } = useSuggestions( selectedPhotoUri, {
+  } = useProgressiveSuggestions( selectedPhotoUri, {
     shouldFetchOnlineSuggestions,
     onFetchError,
     onFetched,
