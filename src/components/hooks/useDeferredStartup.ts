@@ -252,7 +252,7 @@ const useDeferredStartup = ( ) => {
     const galleryPhotos = watchGalleryPhotos( realm );
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
-      galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
+      galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm ) );
       compactSuggestionsCache( );
       maintainFirebaseLogs( );
       sendImportCrops( );

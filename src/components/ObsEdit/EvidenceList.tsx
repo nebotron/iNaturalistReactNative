@@ -26,7 +26,6 @@ import {
 } from "sharedHelpers/observationPhotoCropPreload";
 import { useAuthenticatedMutation } from "sharedHooks";
 import useFeatureFlag from "sharedHooks/useFeatureFlag";
-import useInputImageTracking from "sharedHooks/useInputImageTracking";
 import useTranslation from "sharedHooks/useTranslation";
 import { FeatureFlag } from "stores/createFeatureFlagSlice";
 import useStore from "stores/useStore";
@@ -64,7 +63,6 @@ const EvidenceList = ( {
   const savingPhoto = useStore( state => state.savingPhoto );
   const realm = useRealm( );
   const { t } = useTranslation( );
-  const { trackImageDeleted } = useInputImageTracking( );
   const [selectedMediaUri, setSelectedMediaUri] = useState<string | null>( null );
   const [deleting, setDeleting] = useState( false );
   const imageClass = "h-16 w-16 justify-center mx-1.5 rounded-lg";
@@ -228,7 +226,6 @@ const EvidenceList = ( {
       return;
     }
     deletePhotoFromObservation( uriToDelete );
-    trackImageDeleted( uriToDelete );
     afterMediaDeleted( uriToDelete );
   }, [
     afterMediaDeleted,
@@ -236,7 +233,6 @@ const EvidenceList = ( {
     deletePhotoFromObservation,
     realm,
     t,
-    trackImageDeleted,
   ] );
 
   const onCropPhoto = useCallback( photo => {

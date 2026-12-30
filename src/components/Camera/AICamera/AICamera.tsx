@@ -32,7 +32,6 @@ import {
   useLayoutPrefs,
   useTranslation,
 } from "sharedHooks";
-import useInputImageTracking from "sharedHooks/useInputImageTracking";
 import type { UserLocation } from "sharedHooks/useWatchPosition";
 import useStore from "stores/useStore";
 import colors from "styles/tailwindColors";
@@ -175,7 +174,6 @@ const AICamera = ( {
   const photoLibraryUris = useStore( state => state.photoLibraryUris );
   const prepareCamera = useStore( state => state.prepareCamera );
   const deletePhotoFromObservation = useStore( state => state.deletePhotoFromObservation );
-  const { trackImageDeleted } = useInputImageTracking( );
 
   const totalObsPhotoUris = cameraUris.length + photoLibraryUris.length;
   const disallowAddingPhotos = totalObsPhotoUris >= MAX_PHOTOS_ALLOWED;
@@ -273,9 +271,8 @@ const AICamera = ( {
   const deletePhotoByUri = useCallback( async ( photoUri: string ) => {
     deletePhotoFromObservation( photoUri );
     await ObservationPhoto.deletePhoto( photoUri );
-    trackImageDeleted( photoUri );
     setNewPhotoUris( newPhotoUris.filter( uri => uri !== photoUri ) );
-  }, [deletePhotoFromObservation, newPhotoUris, setNewPhotoUris, trackImageDeleted] );
+  }, [deletePhotoFromObservation, newPhotoUris, setNewPhotoUris] );
 
   const handleDiscard = useCallback( async ( ) => {
     await Promise.all( newPhotoUris.map( uri => deletePhotoByUri( uri ) ) );

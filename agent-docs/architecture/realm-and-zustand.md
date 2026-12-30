@@ -60,7 +60,9 @@ Key methods:
 
 ### Migration Pattern
 
-**File:** the `migration` function in `src/realmModels/index.ts`
+**File:** the `onMigration` function in `src/realmModels/index.ts`
+
+Realm reads only `onMigration`. The older `migration` function in the same file is ignored by the current Realm version; don't add to it, and don't rename it without checking each branch (some name models that no longer exist).
 
 Migrations are version-gated and process both old and new Realm objects in parallel. Note that not every `schemaVersion` bump adds a migration branch — the highest gate is lower than the current version (many bumps are additive and need no data migration):
 
@@ -72,9 +74,15 @@ if ( oldRealm.schemaVersion < 55 ) { /* older logic */ }
 
 **When changing schema:**
 1. Modify the model file
-2. Add migration logic in `src/realmModels/index.ts` gated by new version
+2. Add migration logic to `onMigration` in `src/realmModels/index.ts` gated by new version
 3. Increment `schemaVersion` in the same file
 4. Test migration from previous version
+
+To remove a model, also call `newRealm.deleteModel( "Name" )` in the migration: without it Realm keeps the table and all its rows.
+
+### File Size
+
+Realm reuses space freed in its file but never gives it back. `shouldCompactRealm` (`src/sharedHelpers/realmSpace.ts`) has the file compacted as it's opened when enough of it is free; `realm.compact( )` can't be used later, since it invalidates every live object. The daily `storage_metrics` log line has the space used at launch (`realmUsedBytes`), rows per table (`realmRows`) and embedded objects per observation (`realmPerObservation`).
 
 ## Zustand Store
 
@@ -254,6 +262,6 @@ Pre-schema-v3 fields were renamed snake_case to match the API wire format but ke
 
 ### Adding a Realm model property
 1. Add property to the model's `static schema` definition
-2. Add migration logic in `src/realmModels/index.ts` gated by new version
+2. Add migration logic to `onMigration` in `src/realmModels/index.ts` gated by new version
 3. Increment `schemaVersion`
 4. Update any mappers (mapApiToRealm, mapForUpload) if needed
