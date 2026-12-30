@@ -7,8 +7,8 @@ CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), from the full
 fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
 Changes: the classifier heads are sliced to the 8,436 outputs, for species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
-per-species heads (~76M of the 105M weights) are stored as int8 with one scale
-per species, and the weights are split across `audio_id.data0-1` to stay under
+per-species heads (~76M of the 105M weights) are stored as int4 with one scale
+per 16 weights, and the weights are split across `audio_id.data0-1` to stay under
 GitHub's file size limit. The result, `ios/iNaturalistReactNative/audio_id.onnx` and its data
 files, is under the same license. The bundled BirdNET geomodel
 (`audio_geo.onnx`, V3.0.3, https://huggingface.co/sammlapp/BirdNET_GeoModel)
@@ -20,22 +20,38 @@ prohibited by BirdNET's terms of use.
 Rebuild and check (from this directory):
 
     python3 build_model.py <repo>     # model, data files, geomodel, audioIdSpecies.json
+    python3 heads_int4.py <repo> <clips>  # the heads from int8 to int4; see its header
     python3 build_splits.py <repo>    # audioIdSplits.json, for species iNaturalist split
     python3 eval_regions.py <repo>    # small accuracy check -> report_regions.json
 
 ## Weight storage
 
-The int8 weights are a file-size measure only: `scripts/onnx_weights.py`
-follows each with a DequantizeLinear node that ONNX Runtime folds while
+The int8 and int4 weights are a file-size measure only:
+`scripts/onnx_weights.py` and `heads_int4.py` follow each with a
+DequantizeLinear node that ONNX Runtime folds while
 loading (with `session.disable_quant_qdq`, set in `AudioBirdId.m`), before
 CoreML takes its part of the graph, so the session runs fp16 weights as
-before. Loading takes ~0.4 s longer and peaks ~100 MB higher on a desktop CPU.
-Rounding the weights moved scores by under 0.008 and changed no recording's or
+before. Loading int8 heads takes ~0.4 s longer than fp16 ones and peaks ~100 MB
+higher on a desktop CPU; int4 heads add ~0.3 s and ~70 MB more to that.
+
+`build_model.py` stores the heads as int8. Rounding them moved scores by under
+0.008 and changed no recording's or
 labeled field clip's detections at 0.5 (400 recent recordings from the sets
 below, 3,255 windows; 327 field clips). That cut the bundled weights from 210 MB to
 135 MB and the geomodel from 14 MB to 7.4 MB. Quantizing the encoder as well
 (110 MB) moved field-clip scores by up to 0.18 and lost 3 detections against
-1 gained; int4 heads (about 98 MB) lost 9 against 4 gained. Neither is used.
+1 gained, so it isn't used.
+
+`heads_int4.py` then takes the heads to int4, which cuts the bundled weights
+from 131 MB to 101 MB. Rounding straight to int4 lost 9 detections against 4
+gained, so it adjusts the later weights for each one's rounding error (GPTQ),
+steered by the heads' inputs on the labeled field clips. It costs a little
+accuracy. At 0.5 on 697 of the recordings below (3,445 windows), against the
+int8 heads: 7 of 509 right species lost and none gained (recall 0.730 to
+0.720), wrong species 265 to 260, top-1 0.735 to 0.736, no score moved by over
+0.05, and every changed detection was within 0.02 of the threshold. The field
+clips' 194 right and 138 wrong detections didn't change. To go back, run
+`build_model.py` alone.
 
 ## Spectrogram front end
 
