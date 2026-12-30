@@ -68,6 +68,7 @@ import {
   OBSERVATIONS_SORT,
   useExploreObservationsSortOptions,
 } from "sharedHelpers/observationsSort";
+import { setPowerProfileView } from "sharedHelpers/powerProfile";
 import type { SpeciesCountsSort } from "sharedHelpers/speciesSort";
 import {
   EXPLORE_SPECIES_SORT_OPTIONS,
@@ -343,6 +344,12 @@ const ExploreResults = ( ) => {
     } );
   }, [state.activeTab, layout, sortedObservations.length] );
   useEffect( ( ) => ( ) => setMemoryContext( "explore" ), [] );
+
+  // Explore uses more CPU than any other screen, so MetricKit reports each view
+  // on its own. On focus too, as one Explore can open over another.
+  useFocusEffect( useCallback( ( ) => {
+    setPowerProfileView( "ExploreResults", `Explore.${state.activeTab}` );
+  }, [state.activeTab] ) );
 
   // Diagnostics: observations sometimes show nothing after switching from
   // another view (e.g. Hotspots) or opening a hotspot in Explore, until a reload
