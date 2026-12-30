@@ -3,6 +3,7 @@ import { log } from "sharedHelpers/logger";
 import { memoryProfileContext } from "sharedHelpers/memoryWatermark";
 import { takeObservationRewriteStats } from "sharedHelpers/observationRewriteStats";
 import { realmListenerCount, realmListenersByType } from "sharedHelpers/realmListenerStats";
+import { takeTaxonRewriteStats } from "sharedHelpers/taxonRewriteStats";
 
 const logger = log.extend( "realmWriteStats" );
 
@@ -95,6 +96,7 @@ export const flushRealmWriteStats = ( now = Date.now( ) ) => {
         .slice( 0, TOP_SCREENS ),
     ) ),
     ...takeObservationRewriteStats( ),
+    ...takeTaxonRewriteStats( ),
   } );
   waitsByListeners = {};
   waitsByScreen = {};
