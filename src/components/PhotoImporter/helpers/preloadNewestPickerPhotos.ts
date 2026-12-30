@@ -17,7 +17,9 @@ import {
   preloadPickerPhoto,
 } from "sharedHelpers/pickerCropPreload";
 import { getRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
-import { devicePhotoKey, listStagedPhotoNodes } from "sharedHelpers/usbStaging";
+import {
+  devicePhotoKey, isStagedPhotoScheduledForDeletion, listStagedPhotoNodes,
+} from "sharedHelpers/usbStaging";
 
 type PhotoNode = PhotoIdentifier["node"];
 
@@ -45,7 +47,7 @@ export const isPickerPreloadable = ( node: PhotoNode ) => !isVideoNode( node )
   && canPreloadPickerPhoto( node.image.uri );
 
 // The photos the picker will open on: its newest, minus the ones it hides as
-// already imported.
+// already imported or scheduled for deletion.
 const newestPickerPhotos = async ( realm: Realm ): Promise<PhotoNode[]> => {
   if ( Platform.OS !== "ios" || PRELOAD_LOOKAHEAD <= 0 || realm.isClosed ) return [];
   try {
@@ -66,7 +68,8 @@ const newestPickerPhotos = async ( realm: Realm ): Promise<PhotoNode[]> => {
     ].map( devicePhotoKey ) );
     const isHidden = ( node: PhotoNode ) => {
       const uri = getDeviceUriFromNode( node );
-      return !!uri && hidden.has( devicePhotoKey( uri ) );
+      if ( !uri ) return false;
+      return isStagedPhotoScheduledForDeletion( uri ) ?? hidden.has( devicePhotoKey( uri ) );
     };
     return [...library, ...staged]
       .sort( ( a, b ) => b.timestamp - a.timestamp )
