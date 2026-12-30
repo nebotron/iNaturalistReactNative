@@ -8,7 +8,7 @@ fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
 Changes: the classifier heads are sliced to the 8,436 outputs, for species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
 per-species heads (~76M of the 105M weights) are stored as int4 with one scale
-per 16 weights, and the weights are split across `audio_id.data0-1` to stay under
+per 16 weights, the encoder's weights are stored as int8, and the weights are split across `audio_id.data0-1` to stay under
 GitHub's file size limit. The result, `ios/iNaturalistReactNative/audio_id.onnx` and its data
 files, is under the same license. The bundled BirdNET geomodel
 (`audio_geo.onnx`, V3.0.3, https://huggingface.co/sammlapp/BirdNET_GeoModel)
@@ -20,7 +20,7 @@ prohibited by BirdNET's terms of use.
 Rebuild and check (from this directory):
 
     python3 build_model.py <repo>     # model, data files, geomodel, audioIdSpecies.json
-    python3 heads_int4.py <repo> <clips>  # the heads from int8 to int4; see its header
+    python3 heads_int4.py <repo> <clips>  # heads to int4, encoder to int8; see its header
     python3 build_splits.py <repo>    # audioIdSplits.json, for species iNaturalist split
     python3 eval_regions.py <repo>    # small accuracy check -> report_regions.json
 
@@ -38,9 +38,7 @@ higher on a desktop CPU; int4 heads add ~0.3 s and ~70 MB more to that.
 0.008 and changed no recording's or
 labeled field clip's detections at 0.5 (400 recent recordings from the sets
 below, 3,255 windows; 327 field clips). That cut the bundled weights from 210 MB to
-135 MB and the geomodel from 14 MB to 7.4 MB. Quantizing the encoder as well
-(110 MB) moved field-clip scores by up to 0.18 and lost 3 detections against
-1 gained, so it isn't used.
+135 MB and the geomodel from 14 MB to 7.4 MB.
 
 `heads_int4.py` then takes the heads to int4, which cuts the bundled weights
 from 131 MB to 101 MB. Rounding straight to int4 lost 9 detections against 4
@@ -50,8 +48,17 @@ accuracy. At 0.5 on 697 of the recordings below (3,445 windows), against the
 int8 heads: 7 of 509 right species lost and none gained (recall 0.730 to
 0.720), wrong species 265 to 260, top-1 0.735 to 0.736, no score moved by over
 0.05, and every changed detection was within 0.02 of the threshold. The field
-clips' 194 right and 138 wrong detections didn't change. To go back, run
-`build_model.py` alone.
+clips' 194 right and 138 wrong detections didn't change.
+
+It also stores the encoder as int8 (one scale per output channel), from 101 MB
+to 76 MB. At 0.5 on 700 of the recordings below (up to two windows each, 1,356
+in all), right species stayed at 476 with none lost or gained, wrong ones went
+from 237 to 236 and top-1 from 493 to 492; the largest score change was 0.16
+(99th percentile 0.06). On 522 field clips, right detections went from 194 to
+192 and wrong ones from 138 to 137. Loading peaks ~160 MB higher on a desktop
+CPU. Most of the change comes from the encoder's first quarter: leaving that as
+fp16 costs 6 MB and keeps field-clip scores within 0.04. To go back to int8
+heads and an fp16 encoder, run `build_model.py` alone.
 
 ## Spectrogram front end
 

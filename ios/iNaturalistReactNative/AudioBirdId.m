@@ -350,8 +350,8 @@ RCT_EXPORT_MODULE( );
   // runs the same model without them, as in ImageCropper.m's detector.
   status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
   if ( status ) ort->ReleaseStatus( status );
-  // audio_id's per-species heads store their weights as int4 and audio_geo as
-  // int8 (scripts/bird_audio/birdnet, scripts/onnx_weights.py). This lets ORT
+  // audio_id's per-species heads store their weights as int4, its encoder and
+  // audio_geo as int8 (scripts/bird_audio/birdnet, scripts/onnx_weights.py). This lets ORT
   // fold them back to fp16 and fp32 while loading, before CoreML takes its part
   // of the graph; without it they'd be dequantized every run.
   status = ort->AddSessionConfigEntry( opts, "session.disable_quant_qdq", "1" );

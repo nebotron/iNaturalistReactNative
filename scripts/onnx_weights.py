@@ -20,9 +20,9 @@ Measured on the bundled models (2026-11):
                   images; int8 lost 0.013, so it is not used.
   audio_geo.onnx  int8: no Audio ID detection changed on 400 recordings.
   audio_id.onnx   int8 on the per-species heads only: no detection changed on
-                  400 recordings or 327 labeled field clips. int8 on every
-                  weight changed some, and heads rounded to int4 changed more;
-                  bird_audio/birdnet/heads_int4.py makes the bundled int4 ones.
+                  400 recordings or 327 labeled field clips. heads rounded to int4
+                  changed more; bird_audio/birdnet/heads_int4.py makes the
+                  bundled int4 ones, and stores the encoder as int8.
 
 Usage:
     python3 scripts/onnx_weights.py {fp16,int8} IN.onnx OUT.onnx [--prefix NAME ...]
