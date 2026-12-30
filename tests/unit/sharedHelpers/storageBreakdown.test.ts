@@ -35,9 +35,10 @@ const tree: Record<string, ReturnType<typeof file>[]> = {
 };
 
 describe( "categoryForDocument", ( ) => {
-  it( "groups a Realm file with its siblings", ( ) => {
-    expect( categoryForDocument( "db.realm" ) ).toBe( "database" );
-    expect( categoryForDocument( "db.realm.management" ) ).toBe( "database" );
+  it( "puts the database and app settings in other", ( ) => {
+    expect( categoryForDocument( "db.realm" ) ).toBe( "other" );
+    expect( categoryForDocument( "db.realm.management" ) ).toBe( "other" );
+    expect( categoryForDocument( "mmkv" ) ).toBe( "other" );
   } );
 
   it( "puts unknown entries in other", ( ) => {
@@ -56,10 +57,9 @@ describe( "getStorageBreakdown", ( ) => {
     const breakdown = await getStorageBreakdown( );
     expect( breakdown.categories ).toEqual( [
       { category: "photos", bytes: 1500 },
-      { category: "database", bytes: 310 },
+      { category: "other", bytes: 317 },
       { category: "temporaryPhotos", bytes: 200 },
       { category: "cache", bytes: 40 },
-      { category: "other", bytes: 7 },
     ] );
     expect( breakdown.totalBytes ).toBe( 2057 );
   } );

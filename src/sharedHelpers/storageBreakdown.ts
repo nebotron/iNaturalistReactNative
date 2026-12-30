@@ -16,8 +16,6 @@ export type StorageCategory =
   | "videos"
   | "usbImports"
   | "audioId"
-  | "database"
-  | "appSettings"
   | "temporaryPhotos"
   | "aiModels"
   | "cache"
@@ -30,16 +28,14 @@ export interface StorageBreakdown {
   totalBytes: number;
 }
 
-// Top-level names in Documents, matched by prefix so a Realm's .lock, .note
-// and .management siblings land with it
+// Top-level names in Documents, matched by prefix. Anything else, such as the
+// database and app settings, is counted as other
 const DOCUMENT_PREFIXES: [string, StorageCategory][] = [
   ["photoUploads", "photos"],
   ["soundUploads", "sounds"],
   ["videoLibrary", "videos"],
   ["usbStaging", "usbImports"],
   ["audioIdClips", "audioId"],
-  ["db.realm", "database"],
-  ["mmkv", "appSettings"],
   ["rotatedOriginalPhotos", "temporaryPhotos"],
   ["galleryPhotos", "temporaryPhotos"],
   ["rollbackPhotos", "temporaryPhotos"],

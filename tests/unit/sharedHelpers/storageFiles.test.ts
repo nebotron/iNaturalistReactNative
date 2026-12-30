@@ -96,7 +96,7 @@ describe( "getStorageFiles", ( ) => {
         paths: [""], sizes: [300], created: [1], modified: [2], accessed: [3],
       } ) ),
     };
-    expect( await getStorageFiles( "database" ) ).toEqual( [
+    expect( await getStorageFiles( "other" ) ).toEqual( [
       expect.objectContaining( { path: "/documents/db.realm", name: "db.realm", bytes: 300 } ),
     ] );
   } );
