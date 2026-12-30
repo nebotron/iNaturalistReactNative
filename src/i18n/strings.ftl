@@ -56,6 +56,12 @@ ABOUT-TRADITIONAL-PROJECTS = ABOUT TRADITIONAL PROJECTS
 # Header on a project's details explaining what umbrella projects are, all caps
 # as a header style
 ABOUT-UMBRELLA-PROJECTS = ABOUT UMBRELLA PROJECTS
+# Row on a hotspot card, for how many species beyond those recorded a model expects to be found there
+About-X-more-species-predicted =
+    { $count ->
+        [one] About { $count } more species predicted
+       *[other] About { $count } more species predicted
+    }
 # Label for a taxon when a user prefers to see or hear the common name first
 accessible-comname-sciname = { $commonName } ({ $scientificName })
 # Label for a taxon when a user prefers to see or hear the scientific name first
@@ -564,6 +570,8 @@ Combine-observations-explanation = Their photos and sounds will be moved into on
 Combine-Photos = Combine Photos
 # Title of an alert confirming that selected observations should be combined
 Combine-x-observations = Combine { $count } observations?
+# Follows a count of observations on a card for public land, e.g. "12 observations, nearby"
+comma-nearby = , nearby
 # Species count following an observation count, e.g. ", 12 species"
 comma-X-species =
     { $count ->
@@ -1335,6 +1343,17 @@ Hotspot-cluster-radius-km = Cluster radius (km)
 Hotspot-letter = Hotspot { $letter }
 # Label for the max detour candidates setting in the hotspot finder filter
 Hotspot-max-detour-candidates = Max detour candidates
+# Label for the setting for what the hotspot finder suggests stops from
+Hotspot-mode = Suggest stops from
+# Hotspot finder option that ranks hotspots by observations plus species a model expects
+Hotspot-mode-model-prediction = Model prediction
+Hotspot-mode-model-prediction-description = Ranks hotspots by observations plus how many more species a model expects there.
+# Hotspot finder option that uses recorded observations alone
+Hotspot-mode-no-prediction = No prediction
+Hotspot-mode-no-prediction-description = Ranks hotspots by recent observations only.
+# Hotspot finder option that also suggests public land with few observations
+Hotspot-mode-undersampled-public-lands = Undersampled public lands
+Hotspot-mode-undersampled-public-lands-description = Also suggests public land near the route with few observations. US only.
 # Label for the observations per page setting in the hotspot finder filter
 Hotspot-obs-per-page = Total observations to fetch
 # Label for the parking time estimate setting in the hotspot finder filter
@@ -1719,6 +1738,8 @@ Listen-to-top-faved-sound-observations = Listen to top-faved sound observations
 Listening = Listening…
 # Screen title for the list of species Audio ID listens for
 LISTENING-FOR = LISTENING FOR
+# On a card for public land with few observations
+Little-recorded-Check-local-rules = Little recorded · Check local rules before visiting
 # Explore filter option for an observation's evidence of presence annotation
 Live-organism--evidence = Live organism
 Load-saved-filter = Load saved filter
@@ -2073,6 +2094,7 @@ No-files--storage = No files
 No-flowers-or-fruits--annotation = No flowers or fruits
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-ID--skipped-upload = no ID
+No-little-recorded-public-land-near-this-route = No little-recorded public land found near this route
 # Option in the observation editor's annotations list, under "Leaves"
 No-live-leaves--annotation = No live leaves
 # Shown in place of a location when an observation has no location
@@ -2092,6 +2114,7 @@ No-parameters-match-search = No parameters match this search.
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-photo-or-sound--skipped-upload = no photo or sound
 No-photos-with-location-data-yet = No photos with location data yet
+No-prediction-for-these-filters = No prediction for these filters
 # Empty-state text on the Projects screen when a search returns no projects
 No-projects-match-that-search = No projects match that search
 No-results-found = No results found
@@ -2308,6 +2331,8 @@ Open-menu = Open menu.
 Open-route-in-Google-Maps = Open route in Google Maps
 # Text for a button that opens the operating system Settings app
 OPEN-SETTINGS = OPEN SETTINGS
+# On a card for land with few observations, when who manages it isn't known
+Open-to-the-public = Open to the public
 # Accessibility hint for the link to the species Audio ID listens for
 Opens-a-searchable-list-of-the-species-it-listens-for = Opens a searchable list of the species it listens for.
 # Accessibility hint for a button that opens a form for adding a comment
@@ -2537,6 +2562,7 @@ PROJECTS-X = PROJECTS ({ $projectCount })
 PROTOZOAN = PROTOZOAN
 # Display name for the iconic taxa category for protozoa
 Protozoans = Protozoans
+Public-land-could-not-be-looked-up = Public land couldn’t be looked up
 # Accessibility label for pull-to-refresh on MyObservations list and grid view
 Pull-to-refresh-and-sync-observations = Pull to refresh and sync observations
 # Accessibility label for pull-to-refresh on Notifications list

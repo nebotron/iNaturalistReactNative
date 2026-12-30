@@ -1,5 +1,5 @@
 import {
-  Body2, Heading4, INatIconButton,
+  Body2, Heading4, INatIconButton, RadioButtonRow,
 } from "components/SharedComponents";
 import {
   KeyboardAvoidingView, Modal, ScrollView, TextInput, View,
@@ -13,9 +13,10 @@ import Animated, {
   Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { EXPECTED_SPECIES_AVAILABLE } from "sharedHelpers/expectedSpecies";
 import { useTranslation } from "sharedHooks";
 import useKeyboardInfo from "sharedHooks/useKeyboardInfo";
-import type { HotspotSettings } from "stores/createLayoutSlice";
+import type { HotspotMode, HotspotSettings } from "stores/createLayoutSlice";
 import useStore from "stores/useStore";
 
 type NumericSettingKey = {
@@ -23,6 +24,30 @@ type NumericSettingKey = {
     ? K
     : never;
 }[keyof HotspotSettings];
+
+const MODES: {
+  mode: HotspotMode;
+  label: ( t: TFunction ) => string;
+  description: ( t: TFunction ) => string;
+}[] = [
+  {
+    mode: "none",
+    label: t => t( "Hotspot-mode-no-prediction" ),
+    description: t => t( "Hotspot-mode-no-prediction-description" ),
+  },
+  ...( EXPECTED_SPECIES_AVAILABLE
+    ? [{
+      mode: "model" as const,
+      label: ( t: TFunction ) => t( "Hotspot-mode-model-prediction" ),
+      description: ( t: TFunction ) => t( "Hotspot-mode-model-prediction-description" ),
+    }]
+    : [] ),
+  {
+    mode: "publicLands",
+    label: t => t( "Hotspot-mode-undersampled-public-lands" ),
+    description: t => t( "Hotspot-mode-undersampled-public-lands-description" ),
+  },
+];
 
 const FIELDS: {
   key: NumericSettingKey;
@@ -114,6 +139,8 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
     ) as Record<NumericSettingKey, string>,
   );
 
+  const [mode, setMode] = useState( saved.hotspotMode );
+
   const setDraft = ( key: NumericSettingKey, text: string ) => {
     setDrafts( prev => ( { ...prev, [key]: text } ) );
   };
@@ -135,6 +162,7 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
   };
 
   const saveAndClose = ( ) => {
+    if ( mode !== saved.hotspotMode ) setHotspotSetting( "hotspotMode", mode );
     FIELDS.forEach( field => {
       const next = parseField( field, drafts[field.key], saved[field.key] );
       if ( next !== saved[field.key] ) setHotspotSetting( field.key, next );
@@ -205,6 +233,22 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
               keyboardShouldPersistTaps="handled"
             >
               <View className="px-7 pt-2 pb-2">
+                <View className="mb-5">
+                  <Body2 className="mb-2">{t( "Hotspot-mode" )}</Body2>
+                  {MODES.map( option => (
+                    <RadioButtonRow
+                      key={option.mode}
+                      checked={mode === option.mode}
+                      classNames="mb-3"
+                      description={option.description( t )}
+                      label={option.label( t )}
+                      onPress={( ) => setMode( option.mode )}
+                      smallLabel
+                      testID={`HotspotSettingsSheet.mode.${option.mode}`}
+                      value={option.mode}
+                    />
+                  ) )}
+                </View>
                 {FIELDS.map( field => (
                   <HotspotSettingField
                     key={field.key}

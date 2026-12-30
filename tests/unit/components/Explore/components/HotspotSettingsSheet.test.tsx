@@ -35,4 +35,16 @@ describe( "HotspotSettingsSheet", ( ) => {
     expect( onPressClose ).toHaveBeenCalledTimes( 1 );
     expect( useStore.getState( ).layout.hotspotSettings.hotspotParkingMinutes ).toBe( 17 );
   } );
+
+  it( "saves the mode picked", ( ) => {
+    render( <HotspotSettingsSheet onPressClose={jest.fn( )} /> );
+    expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "none" );
+    fireEvent.press( screen.getByTestId( "HotspotSettingsSheet.mode.model" ) );
+    fireEvent.press( screen.getByTestId( "HotspotSettingsSheet.mode.publicLands" ) );
+    fireEvent.press( screen.getAllByLabelText( "Close" )[1] );
+    act( ( ) => {
+      jest.advanceTimersByTime( 1000 );
+    } );
+    expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "publicLands" );
+  } );
 } );
