@@ -75,14 +75,6 @@ const showLeastLikely = async ( ) => {
 };
 
 describe( "CropLogViewer", ( ) => {
-  it( "can put the least likely label first and use the AI crop for it", async ( ) => {
-    await showLeastLikely( );
-    fireEvent.press( screen.getAllByLabelText( "Use AI crop" )[0] );
-
-    expect( getAnimalCrop( wrongUrl ) ).toMatchObject( DETECTED );
-    expect( screen.getAllByLabelText( "Keep label" ) ).toHaveLength( 1 );
-  } );
-
   it( "takes a kept label out of the ranking but not the log", async ( ) => {
     await showLeastLikely( );
     fireEvent.press( screen.getAllByLabelText( "Keep label" )[0] );

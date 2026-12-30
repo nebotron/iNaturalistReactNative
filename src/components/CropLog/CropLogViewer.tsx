@@ -94,11 +94,10 @@ interface RowProps {
   onEdit: ( entry: CropLogEntry ) => void;
   // Only while ranking, where it takes the label out of the list
   onKeep?: ( entry: CropLogEntry ) => void;
-  onUseDetected: ( url: string, crop: NormalizedCrop ) => void;
 }
 
 const Row = ( {
-  entry, onDelete, onEdit, onKeep, onUseDetected,
+  entry, onDelete, onEdit, onKeep,
 }: RowProps ) => {
   const { t } = useTranslation( );
   const { width: screenWidth } = useWindowDimensions();
@@ -169,17 +168,6 @@ const Row = ( {
             icon="checkmark-circle"
             mode="contained"
             onPress={( ) => onKeep( entry )}
-            size={22}
-          />
-        )}
-        {detection && detection.confidence > 0 && (
-          <INatIconButton
-            accessibilityLabel={t( "Use-AI-crop" )}
-            backgroundColor={BUTTON_BACKGROUND}
-            color="white"
-            icon="sparkly-label"
-            mode="contained"
-            onPress={( ) => onUseDetected( entry.url, detection.crop )}
             size={22}
           />
         )}
@@ -275,10 +263,6 @@ const CropLogViewer = ( ) => {
     confirm( url, label );
   }, [confirm] );
 
-  const handleUseDetected = useCallback( ( url: string, crop: NormalizedCrop ) => (
-    relabel( url, crop, getAnimalCrop( url )?.notForGrid )
-  ), [relabel] );
-
   const handleEdit = useCallback( ( entry: CropLogEntry ) => {
     const { url } = entry;
     // Where the editor looks for the label to open on
@@ -339,7 +323,6 @@ const CropLogViewer = ( ) => {
             onKeep={ranking
               ? handleKeep
               : undefined}
-            onUseDetected={handleUseDetected}
           />
         )}
         ListHeaderComponent={(
