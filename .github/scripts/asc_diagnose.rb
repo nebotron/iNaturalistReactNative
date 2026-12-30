@@ -76,7 +76,7 @@ def post( token, path, body )
 end
 
 # Named as Xcode names the ones it registers: only letters, digits and spaces
-def register( token, bundle_id )
+def registered?( token, bundle_id )
   attributes = { identifier: bundle_id, name: "XC #{bundle_id.gsub( /[^A-Za-z0-9]+/, ' ' )}", platform: "IOS" }
   response = post( token, "/v1/bundleIds", { data: { type: "bundleIds", attributes: attributes } } )
   puts "  POST /v1/bundleIds: HTTP #{response.code}"
@@ -120,7 +120,7 @@ bundle_ids.each do | bundle_id |
   app_id = ( body["data"] || [] ).find {| d | d.dig( "attributes", "identifier" ) == bundle_id }
   unless app_id
     puts "  No App ID registered with exactly this identifier; registering it"
-    refused = true unless register( token, bundle_id )
+    refused = true unless registered?( token, bundle_id )
     next
   end
   capability_ids = ( app_id.dig( "relationships", "bundleIdCapabilities", "data" ) || [] ).map {| c | c["id"] }
