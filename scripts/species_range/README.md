@@ -15,16 +15,19 @@ python3 predict.py DIR/out/species_range_model.npz map "Ensatina eschscholtzii" 
 
 ## In the app
 
-`ios/iNaturalistReactNative/species_ranges.bin` (18 MB) holds a ready-made range image for 47,006 species, which
-the species page shades on its map (`src/sharedHelpers/speciesRanges.ts`). iOS only. To rebuild it:
+`ios/iNaturalistReactNative/species_ranges.bin` (6.7 MB) holds a ready-made range image for 47,006 species, which
+the species page unpacks and shades on its map (`src/sharedHelpers/speciesRanges.ts`). iOS only. To rebuild it (the
+second step needs Node 22.18 or later, and checks that every image unpacks unchanged):
 
 ```bash
-python3 export_app.py DIR/out/species_range_model.npz ../../ios/iNaturalistReactNative/species_ranges.bin
+python3 export_app.py DIR/out/species_range_model.npz DIR/out/species_range_pngs.bin
+node pack_ranges.js DIR/out/species_range_pngs.bin ../../ios/iNaturalistReactNative/species_ranges.bin
 ```
 
 Pixels are 0.5° and use the average score of the land in them. That shades less than the point-by-point answers
 below: 59% of an IUCN range is shaded (52% on unsampled land) and 80% of what's shaded is right; for eBird, 70%
-(60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this.
+(60%) and 80%. Pixels of 0.3° and 0.4° scored the same and made a bigger file. `check_app.py` measures this,
+on the images before they're packed.
 
 ## Attributes
 
