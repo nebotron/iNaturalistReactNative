@@ -173,6 +173,6 @@ frames = onnx.helper.make_tensor_value_info("frames", onnx.TensorProto.FLOAT, [N
 frames.type.tensor_type.shape.dim[0].CopyFrom(g.output[0].type.tensor_type.shape.dim[0])
 g.output.append(frames)
 fft_frontend(m)
-store_int8(m, ["att_block.", "att_block2.", "head."])  # heads_int4.py then makes these int4
+store_int8(m, ["att_block.", "att_block2.", "head."])
 n = save_weights(m, ios)
-print(len(species), "species,", n, "weight files")
+print(len(species), "species,", n, "weight files; now run heads_int4.py, or the app is ~30 MB bigger")
