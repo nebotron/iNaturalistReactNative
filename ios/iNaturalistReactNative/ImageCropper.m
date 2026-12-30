@@ -22,6 +22,7 @@
 #include "onnxruntime_c_api.h"
 #import "ExposurePreview.h"
 #import "GifClip.h"
+#import "CachedPhotoData.h"
 #import "NetworkStats.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
@@ -1841,6 +1842,37 @@ RCT_EXPORT_METHOD( detectSubjectBounds
 
     NSDictionary *bounds = detectSubjectBoundsForImage( image );
     resolve( bounds ?: [NSNull null] );
+  } );
+}
+
+// detectSubjectBounds for a web photo the app is showing, or downloading ahead
+// of showing it, read from the image cache rather than from a second, smaller
+// download. Decoded at the size of iNaturalist's "large" copy, which that
+// download was, and which the detector scores no better on. Resolves with the
+// size it was decoded at, and the bounds or null; rejects when the photo can't
+// be loaded or decoded.
+RCT_EXPORT_METHOD( detectSubjectInPhoto
+                  : ( NSString * )uri resolver
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  NSURL *url = [NSURL URLWithString:uri];
+  if ( !url ) { reject( @"LOAD_FAILED", @"Not a URL", nil ); return; }
+  INatLoadPhotoData( url, ^( NSData *data ) {
+    if ( !data ) { reject( @"LOAD_FAILED", @"Could not load the photo", nil ); return; }
+    dispatch_async( subjectDetectionQueue( ), ^{
+      CGImageSourceRef src = CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL );
+      UIImage *image = src
+        ? thumbnailFromImageSource( src, kSubjectDetectionMaxPixel )
+        : nil;
+      if ( src ) CFRelease( src );
+      if ( !image ) { reject( @"DECODE_FAILED", @"Could not decode the photo", nil ); return; }
+      resolve( @{
+        @"imageWidth":  @( CGImageGetWidth( image.CGImage ) ),
+        @"imageHeight": @( CGImageGetHeight( image.CGImage ) ),
+        @"bounds":      detectSubjectBoundsForImage( image ) ?: [NSNull null],
+      } );
+    } );
   } );
 }
 
@@ -4273,17 +4305,14 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
     if ( source ) CFRelease( source );
     return;
   }
-  NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url
-                               completionHandler:^( NSData *data, NSURLResponse *response,
-                                                    NSError *error ) {
-    CGImageSourceRef source = data && !error
+  // From the image cache: the photo beneath has it, or is downloading it
+  INatLoadPhotoData( url, ^( NSData *data ) {
+    CGImageSourceRef source = data
       ? CGImageSourceCreateWithData( (__bridge CFDataRef)data, NULL )
       : NULL;
     done( source );
     if ( source ) CFRelease( source );
-  }];
-  task.delegate = [INatNetworkTaskDelegate shared];
-  [task resume];
+  } );
 }
 
 - (void)loadSourceForKey:(NSString *)key uri:(NSString *)uri maxPixel:(CGFloat)maxPixel

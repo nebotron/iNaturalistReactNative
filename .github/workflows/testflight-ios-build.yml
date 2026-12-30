@@ -10,23 +10,96 @@ on:
         description: macOS runner image to build on.
         type: string
         required: true
+      fingerprint:
+        description: Hash of the native code's inputs, from ios_native_fingerprint.sh.
+        type: string
+        required: true
+      reuse:
+        description: '"ios27" or "ios26" to repack the cached native archive made with that SDK; empty to compile.'
+        type: string
+        default: ''
+      upload:
+        description: Upload to TestFlight, rather than stop at a checked .ipa.
+        type: boolean
+        default: true
     outputs:
       started:
         description: '"true" once a runner picked the job up.'
-        value: ${{ jobs.testflight.outputs.started }}
+        value: ${{ jobs.testflight.outputs.started || jobs.repack.outputs.started }}
+
+env:
+  TEAM_ID: DVURLJZFH6
+  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+  UPLOAD: ${{ inputs.upload }}
 
 jobs:
+  # Only JavaScript changed: put this commit's bundle into the native archive an
+  # earlier build cached. Nothing is compiled, so this needs no node_modules,
+  # Pods or Ruby, and the native unit tests already passed on this code.
+  repack:
+    if: inputs.reuse != ''
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    env:
+      ARCHIVE_PATH: ${{ github.workspace }}/ios/build/iNaturalistReactNative.xcarchive
+    outputs:
+      started: ${{ steps.start.outputs.started }}
+    steps:
+    - name: Say that a runner picked this up
+      id: start
+      run: echo "started=true" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v6
+    # macos-15 defaults to Xcode 16, whose SDK App Store Connect refuses
+    - name: Select Xcode 26 on macos-15
+      if: inputs.runner == 'macos-15'
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+    - name: Restore the native archive
+      uses: actions/cache/restore@v4
+      with:
+        path: ios/build/native/archive.enc
+        key: native-${{ inputs.fingerprint }}-${{ inputs.reuse }}
+        fail-on-cache-miss: true
+    - name: Restore the JS bundle
+      uses: actions/cache/restore@v4
+      with:
+        path: ios/build/js
+        key: js-bundle-${{ github.sha }}
+        fail-on-cache-miss: true
+    - name: Unpack the native archive
+      env:
+        ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+      run: .github/scripts/ios_release.sh unpack
+    - name: Set up signing
+      env:
+        ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+        DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+        DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+      run: .github/scripts/ios_release.sh signing
+    # find_build_run.py finds a build by when a step of this name ran
+    - name: Set the build number
+      run: .github/scripts/ios_release.sh build-number
+    - name: Add the JS bundle and sign
+      run: .github/scripts/ios_release.sh finish
+    - name: Upload the symbol table
+      if: inputs.upload
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: symbols-${{ env.BUILD_NUMBER }}
+        path: ${{ runner.temp }}/symbols/${{ env.BUILD_NUMBER }}.*
+        retention-days: 90
+    - name: Export and upload to TestFlight
+      run: .github/scripts/ios_release.sh export
+
   testflight:
+    if: inputs.reuse == ''
     runs-on: ${{ inputs.runner }}
     # Kill the task if not finished after 120 minutes. An Intel runner's
     # archive takes ~80-90 minutes without a warm ccache, so give it longer.
     timeout-minutes: ${{ contains( inputs.runner, 'intel' ) && 180 || 120 }}
     env:
-      TEAM_ID: DVURLJZFH6
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ARCHIVE_PATH: ${{ github.workspace }}/ios/build/iNaturalistReactNative.xcarchive
-      EXPORT_PATH: ${{ github.workspace }}/ios/build/export
       # Makes react_native_post_install wire every target's CC/CXX/LD through
       # react-native/scripts/xcode/ccache-clang.sh
       USE_CCACHE: '1'
@@ -36,7 +109,7 @@ jobs:
     steps:
     # Intel runners keep their own node_modules and Pods cache, which hold
     # host-arch binaries. "macOSX64" doesn't share the "macOS-" prefix the Arm
-    # restore-keys use. The ccache and Metro cache are shared: see below.
+    # restore-keys use. The ccache is shared: see below.
     # Also tells testflight-ios.yml a runner was acquired, so it doesn't retry
     # a build that failed on its own merits.
     - name: Name the cache namespace for this runner
@@ -81,10 +154,17 @@ jobs:
       with:
         bundler-cache: true
 
+    # macos-15 defaults to Xcode 16, whose SDK App Store Connect refuses
+    - name: Select Xcode 26 on macos-15
+      if: inputs.runner == 'macos-15'
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+
     # Required workaround for Firebase & XCode >26.0.1
     # https://github.com/actions/runner-images/issues/13135#issuecomment-3397914993
     - name: Set Xcode Toolchain
-      run: echo "TOOLCHAINS=com.apple.dt.toolchain.XcodeDefault" >> "$GITHUB_ENV"
+      run: |
+        echo "TOOLCHAINS=com.apple.dt.toolchain.XcodeDefault" >> "$GITHUB_ENV"
+        echo "XCODE_ID=$( xcodebuild -version | tr -d ' \n' )" >> "$GITHUB_ENV"
 
     # From April 2027 App Store Connect refuses builds made with an iOS SDK
     # older than 27 (ITMS-90725). Only the xcode-27 image has that SDK; say so
@@ -94,6 +174,7 @@ jobs:
         xcodebuild -version
         sdk=$( xcrun --sdk iphoneos --show-sdk-version )
         echo "iOS SDK $sdk"
+        echo "SDK_MAJOR=${sdk%%.*}" >> "$GITHUB_ENV"
         if [ "${sdk%%.*}" -lt 27 ]; then
           echo "::warning::Built with the iOS $sdk SDK; App Store Connect requires the iOS 27 SDK (the xcode-27 runner) from April 2027"
         fi
@@ -104,23 +185,30 @@ jobs:
     - name: Run the native unit tests
       run: ios/tests/run.sh
 
-    # node_modules and the installed Pods tree in one cache, so an unchanged
-    # set of lockfiles skips npm ci and patch-package entirely. node_modules is
-    # cached after postinstall, so the patches are already applied. No
-    # restore-keys: an installed Pods tree is only reusable for the exact
-    # lockfile that produced it, and pod install still runs on top of it.
+    # node_modules and everything pod install writes, in one cache, so unchanged
+    # inputs skip npm ci, patch-package and pod install entirely. No
+    # restore-keys: an installed Pods tree is only reusable for the exact inputs
+    # that produced it. Saved right after pod install (below), before any later
+    # step edits node_modules: a cache saved at the end of the job once held a
+    # compiler wrapper with another Xcode's version baked in, and ccache then
+    # served Xcode 27 builds objects compiled by Xcode 26.
     - name: Restore node_modules and the installed Pods
       id: deps
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: |
           node_modules
           ios/Pods
-        key: deps-${{ env.CACHE_OS }}-${{ hashFiles( '.nvmrc', 'package-lock.json', 'patches/**', 'ios/Podfile.lock' ) }}
+          ios/build/generated
+          ios/vendor/InatLosslessJpeg/libjpeg-turbo
+        key: deps-pods-${{ env.CACHE_OS }}-${{ env.XCODE_ID }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**', 'react-native.config.js', 'Gemfile.lock', 'ios/Podfile', 'ios/Podfile.lock', 'ios/vendor/InatLosslessJpeg/*', 'ios/vendor/InatLosslessJpeg/libjpeg-turbo/config/**', 'ios/iNaturalistReactNative.xcodeproj/project.pbxproj' ) }}
 
     - name: Install Dependencies
       if: steps.deps.outputs.cache-hit != 'true'
       run: npm ci
+
+    - name: Note whether the Pods are installed
+      run: echo "PODS_CACHED=${{ steps.deps.outputs.cache-hit }}" >> "$GITHUB_ENV"
 
     - name: Create .env file
       env:
@@ -171,54 +259,12 @@ jobs:
         ccache --version | head -1
         echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-        # Xcode exports build settings to script phases but not to CompileC,
-        # so the wrapper's $CCACHE_BINARY is empty there and it runs plain
-        # clang, bypassing ccache. Bake the binary and cache dir into it.
-        #
-        # Both images cross-compile the same arm64 iOS objects with the same
-        # Xcode, from the same paths, so an Arm build's cache entries are hits
-        # on Intel too. But by default ccache keys on the compiler binary's
-        # mtime and size, which needn't match between images. Key on the Xcode
-        # build instead, so the two can share one cache.
-        COMPILER_CHECK="string:$( xcodebuild -version | tr -d ' \n' )"
-        sed -i '' "s|^exec \$CCACHE_BINARY|exec env CCACHE_DIR=$HOME/.ccache CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=$COMPILER_CHECK $( command -v ccache )|" \
-          node_modules/react-native/scripts/xcode/ccache-clang.sh
-        cat node_modules/react-native/scripts/xcode/ccache-clang.sh
-
-    # The ccache, and Metro's transform cache, read by metro.config.js through
-    # METRO_CACHE_DIR so the bundle phase only re-transforms changed files.
-    # Saved under a new key every run so the caches keep up with the code; the
-    # restore-keys fall back to the newest one built against the same
-    # dependencies. react-native-xcode.sh always bundles with --reset-cache,
-    # which would wipe the Metro cache, so the next step drops the flag.
-    # Neither depends on the host's architecture, so Arm and Intel share them:
-    # Intel builds are rare, and their own cache would always be stale or
-    # evicted, leaving the archive to compile all ~2000 files (~80 minutes).
-    #
-    # Worklets bundle mode writes each worklet to its own module under
-    # .worklets as a side effect of transforming the file that holds it, so a
-    # cached transform needs those modules kept alongside it.
-    - name: Restore the ccache and Metro cache
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.ccache
-          ~/.metro-cache
-          node_modules/react-native-worklets/.worklets
-        key: build-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-${{ github.run_id }}
-        restore-keys: |
-          build-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-
-          build-
-
-    - name: Stop the bundle phase resetting the Metro cache
-      run: |
-        sed -i '' '/^  --reset-cache \\$/d' node_modules/react-native/scripts/react-native-xcode.sh
-        ! grep -q -- --reset-cache node_modules/react-native/scripts/react-native-xcode.sh
 
     # Downloaded pod tarballs — Firebase, GoogleSignIn, onnxruntime — are the
     # slow part of a cold pod install and are safe to reuse whatever the
     # lockfile says, since each is stored under its own version.
     - name: Restore the CocoaPods download cache
+      if: steps.deps.outputs.cache-hit != 'true'
       uses: actions/cache@v4
       with:
         path: ~/Library/Caches/CocoaPods
@@ -240,22 +286,74 @@ jobs:
     # for the installed Pods has to know which mode produced the tree.
     # INAT_HERMES_MEMORY_INSTRUMENTATION: TestFlight builds ship the Debug
     # Hermes artifact, which can sample the JS heap (see the Podfile)
+    #
+    # pod install also edits tracked files (Podfile.lock, project.pbxproj,
+    # Info.plist), so those edits are kept as a patch with the cached Pods. If
+    # it no longer applies, install again. No `if:` on this step, because
+    # replay_build_steps.rb skips steps that have one.
     - name: Update Pods
       env:
         INAT_HERMES_MEMORY_INSTRUMENTATION: '1'
       run: |
-        cd ios && pod install
+        patch=ios/Pods/tracked-files.patch
+        if [ "${PODS_CACHED:-}" = "true" ] && [ -f "$patch" ] \
+          && git apply --allow-empty "$patch" \
+          && diff ios/Podfile.lock ios/Pods/Manifest.lock; then
+          echo "Pods restored from the cache"
+        else
+          ( cd ios && pod install )
+          git diff --binary -- ios > "$patch"
+        fi
+    - name: Save node_modules and the installed Pods
+      if: steps.deps.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          node_modules
+          ios/Pods
+          ios/build/generated
+          ios/vendor/InatLosslessJpeg/libjpeg-turbo
+        key: ${{ steps.deps.outputs.cache-primary-key }}
 
-    # altool and xcodebuild both look for the key in ~/.appstoreconnect
-    - name: Install the App Store Connect API key
+    - name: Send the compiler through ccache
+      run: |
+        # Xcode exports build settings to script phases but not to CompileC,
+        # so the wrapper's $CCACHE_BINARY is empty there and it runs plain
+        # clang, bypassing ccache. Bake the binary and cache dir into it.
+        #
+        # Both images cross-compile the same arm64 iOS objects with the same
+        # Xcode, from the same paths, so an Arm build's cache entries are hits
+        # on Intel too. But by default ccache keys on the compiler binary's
+        # mtime and size, which needn't match between images. Key on the Xcode
+        # build instead, so the two can share one cache.
+        COMPILER_CHECK="string:$XCODE_ID"
+        sed -i '' "s|^exec \$CCACHE_BINARY|exec env CCACHE_DIR=$HOME/.ccache CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=$COMPILER_CHECK $( command -v ccache )|" \
+          node_modules/react-native/scripts/xcode/ccache-clang.sh
+        grep -qF "$COMPILER_CHECK" node_modules/react-native/scripts/xcode/ccache-clang.sh
+        cat node_modules/react-native/scripts/xcode/ccache-clang.sh
+
+    # Saved under a new key every run so it keeps up with the code; the
+    # restore-keys fall back to the newest one built against the same
+    # dependencies. It doesn't depend on the host's architecture, so Arm and
+    # Intel share it: Intel's own would often be stale or evicted, leaving the
+    # archive to compile all ~2000 files (~80 minutes).
+    - name: Restore the ccache
+      uses: actions/cache@v4
+      with:
+        path: ~/.ccache
+        key: ccache-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-${{ github.run_id }}
+        restore-keys: |
+          ccache-${{ hashFiles( 'ios/Podfile.lock', 'package-lock.json' ) }}-
+          ccache-
+
+    - name: Set up signing
       env:
         ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
-      run: |
-        mkdir -p "$HOME/.appstoreconnect/private_keys"
-        printf '%s' "$ASC_KEY_BASE64" | base64 --decode \
-          > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+        DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+        DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+      run: .github/scripts/ios_release.sh signing
 
-    # Archive reports a rejected key the same way whether Apple refuses the
+    # The export reports a rejected key the same way whether Apple refuses the
     # key or refuses a signing change it asks for, so ask App Store Connect
     # directly what it thinks of the key and the App IDs' capabilities.
     - name: Check the API key and App IDs with App Store Connect
@@ -266,67 +364,30 @@ jobs:
           com.benhannel.inat.dev com.benhannel.inat.dev.ShareExtensionIOS \
           com.benhannel.inat.dev.ProgressWidget
 
-    # A throwaway keychain holding the reusable certificates, which xcodebuild
-    # then finds instead of creating new ones.
-    - name: Import the signing certificate
-      env:
-        DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
-        DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
-      run: |
-        if [ -z "$DIST_CERT_P12_BASE64" ]; then
-          echo "::warning::No DIST_CERT_P12_BASE64 secret; xcodebuild will create a new certificate"
-          exit 0
-        fi
-        KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
-        KEYCHAIN_PASSWORD="$( uuidgen )"
-        printf '%s' "$DIST_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
-        security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-        security set-keychain-settings -lut 21600 "$KEYCHAIN"
-        security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-        security import "$RUNNER_TEMP/dist.p12" -P "$DIST_CERT_PASSWORD" \
-          -A -t cert -f pkcs12 -k "$KEYCHAIN"
-        security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-        security list-keychains -d user -s "$KEYCHAIN" $( security list-keychains -d user | tr -d '"' )
-        rm "$RUNNER_TEMP/dist.p12"
-
-    # CFBundleVersion is a literal in the app's Info.plist but is generated from
-    # CURRENT_PROJECT_VERSION for the share extension, so both need setting. A
-    # UTC timestamp is unique and always increasing, so no bump gets committed.
     - name: Set the build number
-      run: |
-        BUILD_NUMBER="$( date -u +%Y.%m%d.%H%M%S )"
-        echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-        /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" \
-          ios/iNaturalistReactNative/Info.plist
+      run: .github/scripts/ios_release.sh build-number
 
-    # -allowProvisioningUpdates lets xcodebuild create App Store profiles (and,
-    # without the reusable certificate, certificates) with the API key.
+    # Unsigned and without JavaScript, so that later builds can reuse it; the
+    # "Add the JS bundle and sign" step does both. Unsigned also spares Xcode
+    # asking Apple for development profiles, about a minute.
     #
     # COMPILER_INDEX_STORE_ENABLE=NO drops the index-while-building work, which
     # only feeds Xcode's editor; nothing opens this archive in an editor.
-    # EXTRA_PACKAGER_ARGS has Metro write the JS bundle's source map as well.
-    # The Hermes profiler names JS frames by line:column in that bundle
-    # (CpuProfiler.mm), so the map is what turns them into source files. Not
-    # SOURCEMAP_FILE: with Hermes that keeps only a map composed for bytecode
-    # offsets and deletes this one.
+    # CURRENT_PROJECT_VERSION is compiled into the binary, so ios-symbols.yml
+    # needs it to rebuild the same one.
     - name: Archive
       run: |
         set -o pipefail
         ccache --zero-stats
-        mkdir -p "$RUNNER_TEMP/jsmap"
         xcodebuild archive \
           -workspace ios/iNaturalistReactNative.xcworkspace \
           -scheme iNaturalistReactNative \
           -configuration Release \
           -destination 'generic/platform=iOS' \
           -archivePath "$ARCHIVE_PATH" \
-          -allowProvisioningUpdates \
-          -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" \
-          -authenticationKeyID "$ASC_KEY_ID" \
-          -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
           COMPILER_INDEX_STORE_ENABLE=NO \
-          METRO_CACHE_DIR="$HOME/.metro-cache" \
-          EXTRA_PACKAGER_ARGS="--sourcemap-output $RUNNER_TEMP/jsmap/main.jsbundle.map" \
+          CODE_SIGNING_ALLOWED=NO \
+          SKIP_BUNDLING=1 \
           CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
         {
           echo '### ccache'
@@ -335,27 +396,19 @@ jobs:
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY"
 
-    # MetricKit's CPU and disk-write exception stacks give the app's own frames
-    # as offsets into the stripped binary. The dSYM's function table, demangled
-    # and gzipped, is a few MB rather than the dSYM's hundreds, and is all
-    # scripts/power_report.py --symbols needs to name them. Never fails the
-    # upload: a build without it is only harder to profile.
-    - name: Save the symbol table for MetricKit stacks
-      continue-on-error: true
-      run: |
-        set -o pipefail
-        DWARF="$ARCHIVE_PATH/dSYMs/iNaturalistReactNative.app.dSYM/Contents/Resources/DWARF/iNaturalistReactNative"
-        mkdir -p "$RUNNER_TEMP/symbols"
-        xcrun nm -n -U "$DWARF" | c++filt | xcrun swift-demangle --simplified \
-          | gzip -9 > "$RUNNER_TEMP/symbols/$BUILD_NUMBER.txt.gz"
-        # For the JS frames in the app log's CPU profiles (scripts/symbolicate.py --js)
-        if [ -f "$RUNNER_TEMP/jsmap/main.jsbundle.map" ]; then
-          gzip -9 -c "$RUNNER_TEMP/jsmap/main.jsbundle.map" \
-            > "$RUNNER_TEMP/symbols/$BUILD_NUMBER.jsbundle.map.gz"
-        else
-          echo "::warning::Metro wrote no JS source map; JS profile frames stay unnamed"
-        fi
+    - name: Save the symbol table
+      run: .github/scripts/ios_release.sh symbols
+
+    - name: Restore the JS bundle
+      uses: actions/cache/restore@v4
+      with:
+        path: ios/build/js
+        key: js-bundle-${{ github.sha }}
+        fail-on-cache-miss: true
+    - name: Add the JS bundle and sign
+      run: .github/scripts/ios_release.sh finish
     - name: Upload the symbol table
+      if: inputs.upload
       continue-on-error: true
       uses: actions/upload-artifact@v4
       with:
@@ -363,38 +416,18 @@ jobs:
         path: ${{ runner.temp }}/symbols/${{ env.BUILD_NUMBER }}.*
         retention-days: 90
 
-    # destination=upload has the export sign the IPA and send it to App Store
-    # Connect itself, saving the separate altool upload's repackaging pass.
-    # uploadSymbols is off to keep the upload small, so TestFlight crash
-    # reports arrive unsymbolicated.
     - name: Export and upload to TestFlight
-      run: |
-        cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-          <key>method</key>
-          <string>app-store-connect</string>
-          <key>destination</key>
-          <string>upload</string>
-          <key>teamID</key>
-          <string>$TEAM_ID</string>
-          <key>signingStyle</key>
-          <string>automatic</string>
-          <key>uploadSymbols</key>
-          <false/>
-          <key>manageAppVersionAndBuildNumber</key>
-          <false/>
-        </dict>
-        </plist>
-        PLIST
-        xcodebuild -exportArchive \
-          -archivePath "$ARCHIVE_PATH" \
-          -exportPath "$EXPORT_PATH" \
-          -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-          -allowProvisioningUpdates \
-          -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" \
-          -authenticationKeyID "$ASC_KEY_ID" \
-          -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-        echo "Uploaded build $BUILD_NUMBER to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+      run: .github/scripts/ios_release.sh export
+
+    # Only once App Store Connect has taken it
+    - name: Pack the native archive for later builds
+      continue-on-error: true
+      env:
+        ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+      run: .github/scripts/ios_release.sh pack
+    - name: Save the native archive for later builds
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ios/build/native/archive.enc
+        key: native-${{ inputs.fingerprint }}-ios${{ env.SDK_MAJOR }}
