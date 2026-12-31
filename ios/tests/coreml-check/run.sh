@@ -15,9 +15,6 @@ xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new -Wer
 clang --analyze -o /dev/null -fobjc-arc -fmodules -I "$src" -I "$hdr" main.m
 clang $mac -c -O2 -fobjc-arc -I "$src" -I "$hdr" main.m -o $t/main.o
 clang++ $mac $t/main.o "$lib" -framework Foundation -framework CoreML -framework Accelerate -framework CoreVideo -o $t/check
-mkdir -p $t/new/ios/iNaturalistReactNative; cp $src/audio_id.* $t/new/ios/iNaturalistReactNative/
-$t/v/bin/python $repo/scripts/bird_audio/birdnet/compute_fp32.py $t/new
-mkdir $t/var; $t/v/bin/python variants.py $t/new/ios/iNaturalistReactNative/audio_id.onnx $t/var; ls -l $t/var
 cat > $t/in.py <<'P'
 import numpy as np, sys
 sr=32000; t=np.arange(160000)/sr; rng=np.random.RandomState(1); o=[]
@@ -31,15 +28,14 @@ P
 $t/v/bin/python $t/in.py $t/in.f32
 set +xe
 r() { echo "RESULT $1"; shift; $t/check "$@" 2>&1 | grep "^load\|^per run\|FAILED\|rror" | cut -c1-700; echo "RESULT exit ${PIPESTATUS[0]}"; }
-r "old cpu" $src/audio_id.onnx 0 $t/in.f32 $t/old0.f32
-r "one cpu" $t/var/one.onnx 0 $t/in.f32 $t/one0.f32
-r "one coreml no cache" $t/var/one.onnx 1 $t/in.f32 $t/one1.f32
-for m in one heads; do mkdir $t/c$m; for i in 2 3; do r "$m coreml cached open $((i-1))" $t/var/$m.onnx 1 $t/in.f32 $t/$m$i.f32 $t/c$m; du -sm $t/c$m; find $t/c$m -size +5M -exec ls -l {} + | sed "s/^.* staff//"; done; done
+r "cpu" $src/audio_id.onnx 0 $t/in.f32 $t/cpu.f32
+mkdir $t/c; for i in 1 2; do r "coreml open $i" $src/audio_id.onnx 1 $t/in.f32 $t/coreml$i.f32 $t/c; du -sm $t/c; done
+mkdir $t/moved; cp $src/audio_id.onnx $t/moved; r "coreml after an app update moved the model" $t/moved/audio_id.onnx 1 $t/in.f32 $t/coreml3.f32 $t/c; du -sm $t/c
 $t/v/bin/python - $t <<'P'
 import numpy as np,sys
 import os
-r={k:np.fromfile(f'{sys.argv[1]}/{k}.f32','f4').reshape(-1,8436) for k in ('old0','one0','one1','one2','one3','heads2','heads3') if os.path.exists(f'{sys.argv[1]}/{k}.f32')}
+r={k:np.fromfile(f'{sys.argv[1]}/{k}.f32','f4').reshape(-1,8436) for k in ('cpu','coreml1','coreml2','coreml3') if os.path.exists(f'{sys.argv[1]}/{k}.f32')}
 for k in r:
-    if r[k].shape==r['old0'].shape: print('RESULT max diff vs old cpu',k,np.nanmax(abs(r[k]-r['old0'])),'nan',np.isnan(r[k]).any())
+    if r[k].shape==r['cpu'].shape: print('RESULT max diff vs cpu',k,np.nanmax(abs(r[k]-r['cpu'])),'nan',np.isnan(r[k]).any())
 P
 # recheck

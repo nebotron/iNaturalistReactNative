@@ -6,6 +6,7 @@ import {
   noteCropPrepareReleased,
   noteCropPreparesCleared,
 } from "sharedHelpers/cropPrepareStats";
+import type { NoteCropOrigin } from "sharedHelpers/ensureLocalImageForCrop";
 import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -34,6 +35,8 @@ interface PreloadTiming {
   // its export started.
   queuedMs: number;
   exportMs: number;
+  // Where the export got the photo, each place tried in turn: "libraryFailed>download"
+  origin?: string;
   prepareMs: number;
   finishedAt: number;
   stageMs?: Record<string, number>;
@@ -94,7 +97,7 @@ let cropSourceGeneration = 0;
 
 // Writes the file a preload decodes, where the default export
 // (ensureLocalImageForCrop) isn't the one wanted.
-type PreloadExport = ( ) => Promise<string>;
+type PreloadExport = ( noteOrigin: NoteCropOrigin ) => Promise<string>;
 
 // Last launch's preloads, back in the cache once their files are confirmed
 // still there. One that has gone unused too long is dropped with its files.
@@ -134,10 +137,13 @@ async function loadImageData(
   const kept = preloadCache.get( imageUri );
   if ( kept ) return kept;
   const startedAt = Date.now( );
+  const origins: string[] = [];
+  const noteOrigin: NoteCropOrigin = origin => { origins.push( origin ); };
   const resolvedUri = exportSource
-    ? await exportSource( )
-    : await ensureLocalImageForCrop( cropSourceUri, "original" );
+    ? await exportSource( noteOrigin )
+    : await ensureLocalImageForCrop( cropSourceUri, "original", noteOrigin );
   const exportedAt = Date.now( );
+  const origin = origins.join( ">" ) || undefined;
   // One decode of the photo, off the screen the user is still cropping on,
   // producing the size, the framing and the file the cropper will draw.
   const prepared = await prepareCropSource( imageUri, resolvedUri, existingSavedCrop );
@@ -158,6 +164,7 @@ async function loadImageData(
       requestedAt,
       queuedMs: startedAt - requestedAt,
       exportMs: exportedAt - startedAt,
+      origin,
       prepareMs: finishedAt - exportedAt,
       finishedAt,
       stageMs: prepared.stageMs,

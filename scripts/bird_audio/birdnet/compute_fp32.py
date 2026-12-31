@@ -1,19 +1,22 @@
-# Makes audio_id.onnx calculate in fp32 instead of fp16 (run last, after
-# heads_int4.py). CoreML's NeuralNetwork format, the only one that opens this
+# Makes audio_id.onnx calculate in fp32 instead of fp16, in one file (run last,
+# after heads_int4.py). CoreML's NeuralNetwork format, the only one that opens this
 # model (AudioBirdId.m), takes no fp16 nodes, and ONNX Runtime hands CoreML its
 # part of the graph before turning fp16 nodes the CPU can't run into fp32 ones,
-# so the fp16 model stayed on the CPU. The weights are stored as before: int4
-# and int8 with their scales, so the files stay the same size.
+# so the fp16 model stayed on the CPU. ONNX Runtime also can't give CoreML weights
+# that are in separate files. The weights are stored as before: int4 and int8 with
+# their scales, so the size stays the same, under GitHub's 100 MB limit.
+#
+# The per-species heads stay fp16, which keeps them on the CPU. They are five
+# matrix products, but nearly three quarters of the weights: with them, CoreML
+# wrote 805 MB to disk to open the model and peaked at 1.3 GB of memory, against
+# 195 MB and 0.8 GB without.
 #
 #   python3 compute_fp32.py <repo>
-import os, sys
+import glob, os, sys
 
 import numpy as np
 import onnx
-from onnx import TensorProto, numpy_helper
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from model_files import save_weights
+from onnx import TensorProto, helper, numpy_helper
 
 FP16, FP32 = TensorProto.FLOAT16, TensorProto.FLOAT
 
@@ -50,9 +53,37 @@ def compute_fp32(m):
     return changed
 
 
+def heads_to_fp16(m):
+    """Has the nodes that use the int4 weights calculate in fp16. Returns how many."""
+    g = m.graph
+    users = {}
+    for n in g.node:
+        for i in n.input: users.setdefault(i, []).append(n)
+    heads, todo = [], [t.name for t in g.initializer if t.name.endswith("_int4")]
+    while todo:
+        for n in users.get(todo.pop(), []):
+            if n.op_type in ("DequantizeLinear", "Reshape", "Cast", "Transpose"): todo += n.output
+            elif n not in heads: heads.append(n)
+    nodes = []
+    for n in g.node:
+        if n not in heads: nodes.append(n); continue
+        for i, name in enumerate(n.input):
+            n.input[i] = f"{n.name}_input{i}_fp16"
+            nodes.append(helper.make_node("Cast", [name], [n.input[i]], to=FP16))
+        out = n.output[0]; n.output[0] = out + "_fp16"
+        nodes += [n, helper.make_node("Cast", [n.output[0]], [out], to=FP32)]
+    del g.node[:]; g.node.extend(nodes); del g.value_info[:]
+    return len(heads)
+
+
 if __name__ == "__main__":
     ios = f"{sys.argv[1]}/ios/iNaturalistReactNative"
     m = onnx.load(f"{ios}/audio_id.onnx")
-    first_head = next(t.name for t in m.graph.initializer if t.name.endswith("_int4"))
-    if not compute_fp32(m): sys.exit("already calculates in fp32")
-    print(save_weights(m, ios, first_of_file=first_head), "weight files")
+    if any(p.key == "COREML_CACHE_KEY" for p in m.metadata_props): sys.exit("already converted")
+    compute_fp32(m)
+    print(heads_to_fp16(m), "nodes left in fp16")
+    # Names what CoreML keeps on disk. The default is a hash of the model's path,
+    # which changes with every app update.
+    m.metadata_props.add(key="COREML_CACHE_KEY", value="audioid")
+    for f in glob.glob(f"{ios}/audio_id.data*"): os.remove(f)
+    onnx.save(m, f"{ios}/audio_id.onnx")

@@ -1,6 +1,5 @@
 # Writes audio_id.onnx with its weights in audio_id.data<N> files under 95 MB
-# each (GitHub's limit is 100 MB). The Xcode project bundles audio_id.data0-1,
-# so update it if the count changes.
+# each (GitHub's limit is 100 MB), as the scripts before compute_fp32.py leave it.
 import glob, os
 import onnx
 from onnx.external_data_helper import set_external_data

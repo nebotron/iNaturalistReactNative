@@ -13,6 +13,14 @@ export const CROP_SOURCE_TTL_MS = 60 * 60 * 1000;
 
 const DOWNLOAD_TIMEOUT_MS = 60 * 1000;
 
+// Told each place a photo's file is fetched from, as it's known, for the log to say
+// what a slow crop waited on (crop_photo_slow): a crop source written earlier, the
+// Photos library with the file on the phone (library) or in iCloud, or without a
+// copy to be had, the image cache, or a download from iNaturalist
+export type NoteCropOrigin = (
+  origin: "cropSource" | "library" | "icloud" | "libraryFailed" | "imageCache" | "download",
+) => void;
+
 // djb2 hash → stable hex filename for a given URL
 function urlToFilename( url: string ): string {
   let hash = 5381;
@@ -67,7 +75,7 @@ interface CurrentVersionExporter {
   exportPHAssetCurrentVersion?: (
     phUri: string,
     destPath: string,
-  ) => Promise<{ uri: string; uti: string }>;
+  ) => Promise<{ uri: string; uti: string; downloaded?: boolean }>;
 }
 
 // The asset's own bytes keep their format, so its file is named for it. Other
@@ -83,22 +91,28 @@ const EXPORTED_EXTENSIONS: Record<string, string> = {
 // which made the crop editor one of the app's heaviest disk writers; the
 // exact bytes are also strictly better quality than a re-encode of them.
 const exportsInFlight = new Map<string, Promise<string>>( );
-const exportPhotoLibraryAsset = ( uri: string ): Promise<string> => {
+const exportPhotoLibraryAsset = ( uri: string, noteOrigin?: NoteCropOrigin ): Promise<string> => {
   const inFlight = exportsInFlight.get( uri );
   if ( inFlight ) return inFlight;
   // eslint-disable-next-line no-use-before-define
-  const promise = exportPhotoLibraryAssetOnce( uri )
+  const promise = exportPhotoLibraryAssetOnce( uri, noteOrigin )
     .finally( ( ) => exportsInFlight.delete( uri ) );
   exportsInFlight.set( uri, promise );
   return promise;
 };
 
-const exportPhotoLibraryAssetOnce = async ( uri: string ): Promise<string> => {
+const exportPhotoLibraryAssetOnce = async (
+  uri: string,
+  noteOrigin?: NoteCropOrigin,
+): Promise<string> => {
   const base = `${cropSourcesPath}/${urlToFilename( uri ).replace( /\.jpg$/, "" )}`;
   const heicPath = `${base}.heic`;
   const jpgPath = `${base}.jpg`;
   const cached = await getCachedOrNull( heicPath ) ?? await getCachedOrNull( jpgPath );
-  if ( cached ) return cached;
+  if ( cached ) {
+    noteOrigin?.( "cropSource" );
+    return cached;
+  }
 
   const { ImageCropper } = NativeModules as { ImageCropper?: CurrentVersionExporter };
   if ( ImageCropper?.exportPHAssetCurrentVersion ) {
@@ -106,7 +120,10 @@ const exportPhotoLibraryAssetOnce = async ( uri: string ): Promise<string> => {
     // only ever holds a whole file of the type its extension says
     const tmpPath = `${base}.${Date.now( )}.export.tmp`;
     try {
-      const { uti } = await ImageCropper.exportPHAssetCurrentVersion( uri, tmpPath );
+      const { uti, downloaded } = await ImageCropper.exportPHAssetCurrentVersion( uri, tmpPath );
+      noteOrigin?.( downloaded
+        ? "icloud"
+        : "library" );
       const extension = EXPORTED_EXTENSIONS[uti];
       if ( extension ) {
         const destPath = `${base}.${extension}`;
@@ -115,6 +132,7 @@ const exportPhotoLibraryAssetOnce = async ( uri: string ): Promise<string> => {
         return `file://${destPath}`;
       }
     } catch {
+      noteOrigin?.( "libraryFailed" );
       // Fall back to copyAssetsFileIOS below
     }
     await unlink( tmpPath ).catch( ( ) => {} );
@@ -157,17 +175,26 @@ const ensureLocalImageForCrop = async (
   // bounding box. The crop editor passes "original" so the photo it actually
   // crops -- and saves -- is never downsampled below what was uploaded.
   targetSize: "large" | "original" = "large",
+  // Not called for a photo that is a file already, or that another call is fetching
+  noteOrigin: NoteCropOrigin = ( ) => undefined,
 ): Promise<string> => {
   if ( uri.match( /^https?:\/\// ) ) {
     await mkdir( cropSourcesPath );
     const downloadUrl = cropDownloadUrl( uri, targetSize );
     const destPath = `${cropSourcesPath}/${urlToFilename( downloadUrl )}`;
     const cached = await getCachedOrNull( destPath );
-    if ( cached ) return cached;
+    if ( cached ) {
+      noteOrigin( "cropSource" );
+      return cached;
+    }
     await writeAtomically( destPath, async tmpPath => {
       // Not for "large": an upload is cached under that name at its full size,
       // and the detector and computer vision expect iNaturalist's own copy
-      if ( targetSize === "original" && await copyCachedOriginal( downloadUrl, tmpPath ) ) return;
+      if ( targetSize === "original" && await copyCachedOriginal( downloadUrl, tmpPath ) ) {
+        noteOrigin( "imageCache" );
+        return;
+      }
+      noteOrigin( "download" );
       const { statusCode } = await downloadToFile( {
         fromUrl: downloadUrl,
         toFile: tmpPath,
@@ -192,7 +219,7 @@ const ensureLocalImageForCrop = async (
     }
     if ( Platform.OS === "ios" ) {
       await mkdir( cropSourcesPath );
-      return exportPhotoLibraryAsset( uri );
+      return exportPhotoLibraryAsset( uri, noteOrigin );
     }
   }
 
