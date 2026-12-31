@@ -499,7 +499,8 @@ const VideoStabilizer = ( ) => {
         <Button
           className="mt-8"
           text={t( "CHOOSE-ANOTHER-VIDEO" )}
-          disabled={disabled}
+          // A picked video can take a while to load, and only one is at a time
+          disabled={disabled || busy?.phase === "importing"}
           onPress={importVideo}
         />
         {comparison}

@@ -87,6 +87,25 @@ describe( "VideoStabilizer", ( ) => {
     expect( screen.queryByText( "IMPORT FROM FILES" ) ).toBeNull( );
   } );
 
+  it( "can't choose another video while one is loading", async ( ) => {
+    const user = userEvent.setup( );
+    renderComponent( <VideoStabilizer /> );
+    await importVideo( user );
+    await previewShown( );
+    mockPickVideo.mockClear( );
+    let pick: ( path: string | null ) => void = ( ) => undefined;
+    mockPickVideo.mockImplementation( ( ) => new Promise( resolve => { pick = resolve; } ) );
+    const button = screen.getByText( i18next.t( "CHOOSE-ANOTHER-VIDEO" ) );
+    fireEvent.press( button );
+    // Past the button's own debounce
+    await new Promise( resolve => { setTimeout( resolve, 400 ); } );
+    fireEvent.press( button );
+    expect( mockPickVideo ).toHaveBeenCalledTimes( 1 );
+    expect( useVideoStabilizer.getState( ).busy?.phase ).toBe( "importing" );
+    pick( null );
+    await waitFor( ( ) => expect( useVideoStabilizer.getState( ).busy ).toBeNull( ) );
+  } );
+
   it( "analyzes and previews on import, then exports with sound", async ( ) => {
     const user = userEvent.setup( );
     renderComponent( <VideoStabilizer /> );
