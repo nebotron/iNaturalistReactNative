@@ -14,8 +14,8 @@ const SHOWN_STYLE = { ...HIDDEN_STYLE, backgroundColor: KEY_COLOR };
 // Key for the shaded area on a species map, which also shows and hides it
 const PredictedRangeToggle = ( ) => {
   const { t } = useTranslation( );
-  const isShown = useStore( state => state.layout.showPredictedRange );
-  const setIsShown = useStore( state => state.layout.setShowPredictedRange );
+  const isShown = useStore( state => state.layout.isPredictedRangeShown );
+  const setIsShown = useStore( state => state.layout.setIsPredictedRangeShown );
 
   return (
     <Pressable

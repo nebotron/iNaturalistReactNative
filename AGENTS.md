@@ -340,6 +340,10 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   latched. On iOS, `perf_transition_js` names the JS functions sampled
   during each slow transition, slow UI work and launch (`launch > screen`), by
   `from > to` label.
+- **What sets off React's updates**: `perf_render` (`sharedHelpers/renderStats.ts`)
+  counts updates by screen about every 10 minutes and on backgrounding, and, for
+  one update in ten, names the topmost component that rendered (`starters`, under
+  its closest named parent) with how many components rendered or mounted under it.
 - **Sentinel files** (`sharedHelpers/sentinelFiles.ts`) - Debug difficult hardware issues:
   - Created at flow start, deleted on success
   - Log stages during flow (e.g., camera permissions, save photo, location fetch)
