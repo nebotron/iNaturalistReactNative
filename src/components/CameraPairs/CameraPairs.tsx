@@ -252,12 +252,16 @@ const SAME_COLOR = "#9CA3AF";
 const UNDECIDED_COLOR = "#E5E7EB";
 const SECOND_COLOR = "#DC2626";
 
-// One stretch of a preference bar, sized by and labeled with its vote count
+// One stretch of a preference bar, labeled with its vote count. It starts at the
+// width of its number and grows by its count, so a small share never cuts it off.
 const BarSegment = ( { count, color, darkText = false }: {
   count: number; color: string; darkText?: boolean;
 } ) => ( count > 0
   ? (
-    <View className="justify-center" style={{ flex: count, backgroundColor: color }}>
+    <View
+      className="justify-center px-1 shrink-0 basis-auto"
+      style={{ flexGrow: count, backgroundColor: color }}
+    >
       <Text
         numberOfLines={1}
         className={`text-xs font-bold text-center ${darkText
@@ -568,7 +572,7 @@ const CameraPairs = ( ) => {
                       ? "opacity-40"
                       : ""}`}
                   >
-                    <View className="flex-row h-6 rounded overflow-hidden bg-lightGray">
+                    <View className="flex-row min-h-6 rounded overflow-hidden bg-lightGray">
                       <BarSegment count={row.firstWins} color={FIRST_COLOR} />
                       <BarSegment count={row.same} color={SAME_COLOR} darkText />
                       <BarSegment count={row.undecided} color={UNDECIDED_COLOR} darkText />
