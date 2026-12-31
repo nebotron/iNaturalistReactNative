@@ -1,7 +1,12 @@
 import { photoUploadPath } from "appConstants/paths";
+import { NativeModules } from "react-native";
 import { Images } from "react-native-nitro-image";
 import Photo from "realmModels/Photo";
+import cropImageFile from "sharedHelpers/cropImageFile";
 import type { CropRectangle } from "sharedHelpers/getCropRectangle";
+import imageFileSize from "sharedHelpers/imageFileSize";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
+import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import * as uuid from "uuid";
 
 export type PhotoRotation = 0 | 90 | 180 | 270;
@@ -23,6 +28,19 @@ const editLocalPhoto = async (
   const sourceUri = Photo.getLocalPhotoUri( localFilePath );
   if ( !sourceUri ) {
     throw new Error( `editLocalPhoto: not a photoUploads path: ${localFilePath}` );
+  }
+  // nitro-image would write a single frame of a GIF
+  if ( cropRectangle && rotation === 0
+    && isAnimatedImageUri( sourceUri ) && NativeModules.ImageCropper?.cropImage ) {
+    const size = await imageFileSize( sourceUri );
+    if ( !size ) throw new Error( "editLocalPhoto: could not read the size of a GIF" );
+    const croppedUri = await cropImageFile( sourceUri, {
+      x: cropRectangle.startX / size.w,
+      y: cropRectangle.startY / size.h,
+      w: ( cropRectangle.endX - cropRectangle.startX ) / size.w,
+      h: ( cropRectangle.endY - cropRectangle.startY ) / size.h,
+    }, size.w, size.h );
+    return stripFilePrefix( croppedUri );
   }
   // nitro-image takes file paths, not file:// URIs
   let image = await Images.loadFromFileAsync( sourceUri.replace( /^file:\/\//, "" ) );

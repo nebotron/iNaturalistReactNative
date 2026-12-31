@@ -75,5 +75,10 @@ describe( "cropPhotoMetadata", ( ) => {
         .toMatch( /^photoUploads\/.*-crop-original\.jpg$/ );
       expect( copyFile ).toHaveBeenCalledTimes( 1 );
     } );
+
+    it( "keeps a GIF a GIF, so it still plays", async ( ) => {
+      expect( await preserveCropOriginalPath( "file:///caches/inatCropSources/a.gif" ) )
+        .toMatch( /^photoUploads\/.*-crop-original\.gif$/ );
+    } );
   } );
 } );

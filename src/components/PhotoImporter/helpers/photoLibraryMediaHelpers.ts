@@ -26,11 +26,9 @@ export interface GroupedMediaPhotoItem {
   // cell Group Photos draws for it stands in for a photo the import has not
   // written yet (see PhotoLibrary's placeholderGroup).
   pending?: boolean;
-  // False for media the crop editor will never open: a video (it becomes a
-  // GIF, and cropping that would write one still frame back over the
-  // animation) or a GIF picked from the library. A bulk crop that counts these
-  // as photos it is waiting for sits on a spinner through a transcode whose
-  // output it never shows.
+  // False on the placeholder of a video, which is still being made into a GIF.
+  // A bulk crop that waited for it would sit on a spinner through the
+  // transcode. See isCroppable.
   croppable?: boolean;
   // On a GIF made from a video: the video, and the part of it the GIF shows
   // (absent until the user changes it). See VideoGifEditor.

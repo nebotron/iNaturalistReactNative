@@ -86,6 +86,13 @@ describe( "ensureLocalImageForCrop with an original in the image cache", ( ) => 
     expect( mockDownload.mock.calls[0][0].fromUrl ).toBe( original );
   } );
 
+  it( "keeps a GIF's extension, which is what plays it", async ( ) => {
+    await expect( ensureLocalImageForCrop(
+      original.replace( /\.\w+$/, ".gif" ),
+      "original",
+    ) ).resolves.toMatch( /\.gif$/ );
+  } );
+
   it( "still downloads iNaturalist's large copy", async ( ) => {
     await ensureLocalImageForCrop( original );
 

@@ -43,8 +43,8 @@ interface Props {
   onSuggestionChosen: ( suggestion: ApiSuggestion ) => void;
   scrollRef: React.RefObject<ScrollView | null>;
   iconicTaxon?: RealmTaxon;
-  onIconicTaxonChosen: ( taxon: RealmTaxon ) => void;
-  taxonToSave?: ApiTaxon | RealmTaxon;
+  setIconicTaxon: ( taxon: RealmTaxon ) => void;
+  taxonToSave?: ApiTaxon;
   onEditPhoto?: ( uri: string, newLocalFilePath: string ) => void;
   onMediaViewerClosed?: ( ) => void;
 }
@@ -62,7 +62,7 @@ const Match = ( {
   onSuggestionChosen,
   scrollRef,
   iconicTaxon,
-  onIconicTaxonChosen,
+  setIconicTaxon,
   taxonToSave,
   onEditPhoto,
   onMediaViewerClosed,
@@ -107,7 +107,7 @@ const Match = ( {
               </Heading3>
               <IconicSuggestionsScroll
                 iconicTaxonChosen={iconicTaxon}
-                onIconicTaxonChosen={onIconicTaxonChosen}
+                onIconicTaxonChosen={setIconicTaxon}
               />
               <Body2 className="mx-5 my-[30px]">
                 {t( "If-you-save-this-observation-and-upload-it-to-iNaturalist" )}

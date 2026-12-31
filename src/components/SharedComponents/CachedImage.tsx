@@ -7,7 +7,8 @@ import type {
   StyleProp,
   ViewStyle,
 } from "react-native";
-import { NativeModules, StyleSheet } from "react-native";
+import { NativeModules, Platform, StyleSheet } from "react-native";
+import imageFileSize from "sharedHelpers/imageFileSize";
 import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 
@@ -126,7 +127,8 @@ export const stopPrefetchingImageData = ( urls: string[] ) => {
 // Whether CachedImage draws this uri with FasterImageView, i.e. whether
 // maxPixelSize applies to it
 export const decodesWithFasterImage = ( uri: string, fullResolution = false ) => (
-  !!remoteUriFor( { uri } ) || ( fullResolution && uri.startsWith( "file://" ) )
+  !!remoteUriFor( { uri } )
+  || ( fullResolution && uri.startsWith( "file://" ) && !isAnimatedImageUri( uri ) )
 );
 
 // iNaturalist photo sizes, smallest first. They share a URL apart from the
@@ -234,9 +236,18 @@ const CachedImage = ( {
     nativeEvent: { source: { width: number; height: number } };
   } ) => {
     setLoadedUri( remoteUri );
+    if ( !onLoad ) return;
     const { width, height } = event.nativeEvent.source;
-    onLoad?.( { width, height } );
-  }, [onLoad, remoteUri] );
+    if ( Platform.OS !== "ios" || !playsAnimation || !sourceUri ) {
+      onLoad( { width, height } );
+      return;
+    }
+    // On iOS, <Image> reports the size it's drawn at, not the picture's, and a
+    // crop framed against the wrong shape cuts the wrong part
+    imageFileSize( sourceUri ).catch( ( ) => null ).then( size => onLoad( size
+      ? { width: size.w, height: size.h }
+      : { width, height } ) );
+  }, [onLoad, playsAnimation, remoteUri, sourceUri] );
 
   return (
     <View

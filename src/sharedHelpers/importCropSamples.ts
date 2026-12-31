@@ -130,6 +130,9 @@ const sendDeletion = async ( id: string ) => {
   undeleted.remove( id );
 };
 
+export const countUnsentImportCrops = ( ) => Object.keys( unsent.loadAll( ) ).length
+  + Object.keys( undeleted.loadAll( ) ).length;
+
 let sending: Promise<void> | null = null;
 
 const sendUnsent = async ( ) => {

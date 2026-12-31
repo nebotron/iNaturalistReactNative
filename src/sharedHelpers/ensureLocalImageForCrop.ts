@@ -5,6 +5,7 @@ import { cropSourcesPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
 import { countDiskWrite } from "sharedHelpers/diskWriters";
 import downloadToFile from "sharedHelpers/downloadToFile";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 
 // A source is released once its crop is done (releaseCropSource); one never
 // cropped is swept an hour after it was last written.
@@ -21,7 +22,10 @@ function urlToFilename( url: string ): string {
     // eslint-disable-next-line no-bitwise
     hash >>>= 0; // keep unsigned 32-bit
   }
-  return `${hash.toString( 16 )}.jpg`;
+  // A GIF is only played, and only cropped as one, under its own extension
+  return `${hash.toString( 16 )}.${isAnimatedImageUri( url )
+    ? "gif"
+    : "jpg"}`;
 }
 
 async function getCachedOrNull( filePath: string ): Promise<string | null> {
@@ -128,15 +132,21 @@ interface CachedPhotoCopier {
   copyCached?: ( source: string, path: string ) => Promise<number>;
 }
 
+const imageCache = ( ) => ( NativeModules as {
+  FasterImageViewManager?: CachedPhotoCopier;
+} ).FasterImageViewManager;
+
+// The URL a remote photo is downloaded from at that size, and cached under
+const cropDownloadUrl = ( uri: string, targetSize: "large" | "original" ) => uri
+  .replace( /(square|small|medium|large|original)/i, targetSize );
+
 // Writes the original the image cache holds (iOS): of a photo shown at full
 // size, or uploaded from this phone (Photo.seedImageCache). Downloading it again
 // kept the crop editor waiting 1.4 to 18 s.
 const copyCachedOriginal = async ( url: string, toFile: string ): Promise<boolean> => {
-  const { FasterImageViewManager } = NativeModules as {
-    FasterImageViewManager?: CachedPhotoCopier;
-  };
-  if ( !FasterImageViewManager?.copyCached ) return false;
-  const bytes = await FasterImageViewManager.copyCached( url, toFile ).catch( ( ) => 0 );
+  const cache = imageCache( );
+  if ( !cache?.copyCached ) return false;
+  const bytes = await cache.copyCached( url, toFile ).catch( ( ) => 0 );
   countDiskWrite( "cachedOriginal", bytes );
   return bytes > 0;
 };
@@ -150,7 +160,7 @@ const ensureLocalImageForCrop = async (
 ): Promise<string> => {
   if ( uri.match( /^https?:\/\// ) ) {
     await mkdir( cropSourcesPath );
-    const downloadUrl = uri.replace( /(square|small|medium|large|original)/i, targetSize );
+    const downloadUrl = cropDownloadUrl( uri, targetSize );
     const destPath = `${cropSourcesPath}/${urlToFilename( downloadUrl )}`;
     const cached = await getCachedOrNull( destPath );
     if ( cached ) return cached;

@@ -55,7 +55,7 @@ export interface GroupedPhoto {
     // cell drawn for it is a placeholder standing in for a file the import has
     // not written yet.
     pending?: boolean;
-    // False for media the crop editor will never open -- a video, or a GIF.
+    // False while a video is still being made into a GIF.
     // See GroupedMediaPhotoItem in photoLibraryMediaHelpers.
     croppable?: boolean;
     // On a GIF made from a video: the video, and the part of it the GIF shows
@@ -585,7 +585,8 @@ const createObservationFlowSlice: StateCreator<ObservationFlowSlice> = ( set, ge
     ? { groupPhotosUndoStack: [] }
     : state ) ),
   addCameraRollUris: ( uris: string[] ) => set( state => {
-    const savedUris = state.cameraRollUris;
+    // A copy, because the array may be DEFAULT_STATE's
+    const savedUris = [...state.cameraRollUris];
     // A placeholder uri means we don't know the real URI, probably b/c we
     // only had write permission so we were able to write the photo to the
     // camera roll but not read anything about it. Keep in mind this is just

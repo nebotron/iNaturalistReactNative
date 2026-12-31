@@ -7,7 +7,8 @@
 #   symbols       write the archive's symbol table, then drop its dSYMs
 #   pack          encrypt the native archive, without JavaScript, for the cache
 #   unpack        the reverse
-#   finish        add the JS bundle and build number to the archive and sign it
+#   finish        add the JS bundle, this commit's fonts and models, and the
+#                 build number to the archive and sign it
 #   export        upload the archive, or with UPLOAD=false check the .ipa
 #
 # The archive is made unsigned and without JavaScript, so the same one can carry
@@ -100,6 +101,20 @@ finish() {
     || { echo "::error::The native archive already holds a JS bundle"; exit 1; }
   cp "$JS/app/main.jsbundle" "$APP/"
   cp -R "$JS/app/assets" "$APP/"
+
+  # The archive may be from a commit with older fonts, models or data
+  # (ios_native_fingerprint.sh). The extension has the icon font too.
+  local resources file bundle copies
+  resources=$( .github/scripts/ios_native_fingerprint.sh --resources )
+  while IFS= read -r file; do
+    copies=0
+    for bundle in "$APP" "$APPEX"; do
+      [ -e "$bundle/${file##*/}" ] || continue
+      cp "$file" "$bundle/"
+      copies=$(( copies + 1 ))
+    done
+    [ "$copies" -gt 0 ] || { echo "::error::The archive has no ${file##*/}"; exit 1; }
+  done <<< "$resources"
 
   plist "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Info.plist"
   plist "Set :CFBundleVersion $BUILD_NUMBER" "$APPEX/Info.plist"

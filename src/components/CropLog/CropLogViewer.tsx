@@ -42,6 +42,7 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
 
+import CropLogReview from "./CropLogReview";
 import type { CropLogEntry } from "./useCropLogRanking";
 import useCropLogRanking from "./useCropLogRanking";
 
@@ -92,13 +93,9 @@ interface RowProps {
   entry: CropLogEntry;
   onDelete: ( url: string ) => void;
   onEdit: ( entry: CropLogEntry ) => void;
-  // Only while ranking, where it takes the label out of the list
-  onKeep?: ( entry: CropLogEntry ) => void;
 }
 
-const Row = ( {
-  entry, onDelete, onEdit, onKeep,
-}: RowProps ) => {
+const Row = ( { entry, onDelete, onEdit }: RowProps ) => {
   const { t } = useTranslation( );
   const { width: screenWidth } = useWindowDimensions();
   const [detection, setDetection] = useState<CropLogDetection | null>(
@@ -160,17 +157,6 @@ const Row = ( {
         <ActivityIndicator size="small" style={styles.spinner} />
       )}
       <View style={styles.buttons}>
-        {onKeep && (
-          <INatIconButton
-            accessibilityLabel={t( "Keep-label" )}
-            backgroundColor={BUTTON_BACKGROUND}
-            color="white"
-            icon="checkmark-circle"
-            mode="contained"
-            onPress={( ) => onKeep( entry )}
-            size={22}
-          />
-        )}
         <INatIconButton
           accessibilityLabel={t( "Crop-photo" )}
           backgroundColor={BUTTON_BACKGROUND}
@@ -194,24 +180,13 @@ const Row = ( {
   );
 };
 
-interface ListHeaderProps {
-  count: number;
-  // Labels checked so far, while there are more to check
-  checked?: number;
-}
-
-const ListHeader = ( { count, checked }: ListHeaderProps ) => {
+const ListHeader = ( { count }: { count: number } ) => {
   const { t } = useTranslation( );
   return (
     <View className="p-4 border-b border-lightGray">
       <Text className="text-sm font-bold mb-2">
         {t( "X-entries", { count } )}
       </Text>
-      {checked !== undefined && (
-        <Text className="text-xs text-gray-500 mb-2">
-          {t( "Checked-X-of-Y-labels", { checked, total: count } )}
-        </Text>
-      )}
       <View className="flex-row items-center">
         <View style={[styles.legendBox, { borderColor: LABEL_COLOR }]} />
         <Text className="text-xs text-gray-500 mr-4">{t( "Ground-truth" )}</Text>
@@ -241,8 +216,13 @@ const CropLogViewer = ( ) => {
   const [sortMode, setSortMode] = useState<SortMode>( "recent" );
   const ranking = sortMode === "leastLikely";
   const {
-    checked, confirm, onScroll, ranked, restart,
+    checked, confirm, ranked, refresh,
   } = useCropLogRanking( entries, ranking && isFocused );
+
+  // Dragging a photo in the cropper from the screen's edge would leave
+  useEffect( ( ) => {
+    navigation.setOptions( { gestureEnabled: !ranking } );
+  }, [navigation, ranking] );
 
   useEffect( ( ) => {
     const reload = ( ) => setEntries( loadEntries( ) );
@@ -281,10 +261,9 @@ const CropLogViewer = ( ) => {
     } );
   }, [navigation, relabel] );
 
-  const handleKeep = useCallback(
-    ( entry: CropLogEntry ) => confirm( entry.url, entry ),
-    [confirm],
-  );
+  const handleReviewed = useCallback( ( url: string, crop: NormalizedCrop ) => {
+    relabel( url, crop, getAnimalCrop( url )?.notForGrid );
+  }, [relabel] );
 
   const tabs = [
     {
@@ -296,7 +275,7 @@ const CropLogViewer = ( ) => {
       id: "leastLikely",
       text: t( "Least-likely--crop-log-sort" ),
       onPress: ( ) => {
-        restart( );
+        refresh( );
         setSortMode( "leastLikely" );
       },
     },
@@ -305,38 +284,27 @@ const CropLogViewer = ( ) => {
   return (
     <View className="flex-1">
       {canRankCropLog( ) && <Tabs activeId={sortMode} tabs={tabs} />}
-      <FlatList
-        // Each order keeps its own place, starting from the top
-        key={sortMode}
-        data={ranking
-          ? ranked
-          : entries}
-        keyExtractor={item => item.url}
-        onScroll={ranking
-          ? onScroll
-          : undefined}
-        renderItem={( { item } ) => (
-          <Row
-            entry={item}
+      {ranking && entries.length > 0
+        ? (
+          <CropLogReview
+            checked={checked}
+            entries={ranked}
+            onConfirm={handleReviewed}
             onDelete={handleDelete}
-            onEdit={handleEdit}
-            onKeep={ranking
-              ? handleKeep
-              : undefined}
+            total={entries.length}
+          />
+        )
+        : (
+          <FlatList
+            data={entries}
+            keyExtractor={item => item.url}
+            renderItem={( { item } ) => (
+              <Row entry={item} onDelete={handleDelete} onEdit={handleEdit} />
+            )}
+            ListHeaderComponent={<ListHeader count={entries.length} />}
+            ListEmptyComponent={ListEmpty}
           />
         )}
-        ListHeaderComponent={(
-          <ListHeader
-            checked={ranking && checked < entries.length
-              ? checked
-              : undefined}
-            count={entries.length}
-          />
-        )}
-        ListEmptyComponent={entries.length === 0
-          ? ListEmpty
-          : null}
-      />
     </View>
   );
 };

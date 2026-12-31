@@ -101,7 +101,7 @@ flowchart TD
 
 ### Copies of the original
 
-A crop keeps its untouched original for re-cropping (`cropOriginalLocalFilePath`). For an imported photo that is the imported file itself (`preserveCropOriginalPath`), referred to by a path relative to Documents; only other sources (downloads, exports in `inatCropSources`) are copied to `photoUploads/*-crop-original.jpg`. So nothing may edit, overwrite or delete a file in `galleryPhotos` or `usbStaging` on behalf of one photo.
+A crop keeps its untouched original for re-cropping (`cropOriginalLocalFilePath`). For an imported photo that is the imported file itself (`preserveCropOriginalPath`), referred to by a path relative to Documents; only other sources (downloads, exports in `inatCropSources`) are copied to `photoUploads/*-crop-original.jpg`. A GIF, its copy and its crop all keep the `.gif` extension: that is what tells `CachedImage` to play it and the native cropper to crop every frame (`ios/iNaturalistReactNative/GifCrop.h`). So nothing may edit, overwrite or delete a file in `galleryPhotos` or `usbStaging` on behalf of one photo.
 
 Until they are cleaned up:
 
@@ -112,7 +112,7 @@ Until they are cleaned up:
 | USB drive | `usbStaging` + `photoUploads` (original + resized) |
 | Share | `photoUploads` only (1 copy) |
 
-`galleryPhotos` is cleared a minute after an import or edit ends, when the app goes to the background, and on deferred startup (`watchGalleryPhotos`, `clearGalleryPhotos`). A staged USB photo expires days after its upload or removal (`usbStaging.ts`). Both keep whatever `importedOriginalsInUse` lists: photos in Group Photos or its undo, on an observation being edited, or on one not yet uploaded. Work that uses originals nothing refers to (an import copying, or being saved after Group Photos closed) must wrap itself in `holdImportedOriginals`. `rotatedOriginalPhotos` is cleared on deferred startup.
+`galleryPhotos` is cleared a minute after an import or edit ends, when the app goes to the background, and on deferred startup (`watchGalleryPhotos`, `clearGalleryPhotos`). A staged USB photo expires days after its upload or removal (`usbStaging.ts`). The photo picker hides a staged photo only once that clock is running, so none is kept out of sight. Both keep whatever `importedOriginalsInUse` lists: photos in Group Photos or its undo, on an observation being edited, or on one not yet uploaded. Work that uses originals nothing refers to (an import copying, or being saved after Group Photos closed) must wrap itself in `holdImportedOriginals`. `rotatedOriginalPhotos` is cleared on deferred startup.
 
 ### Display and upload
 

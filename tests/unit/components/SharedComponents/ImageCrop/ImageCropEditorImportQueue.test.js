@@ -133,8 +133,8 @@ describe( "ImageCropEditor cropping a photo library import", ( ) => {
     expect( await screen.findByTestId( "ImageCropView" ) ).toHaveTextContent( IMPORTED_URI );
   } );
 
-  // A video is imported as a GIF and a GIF is never cropped, so a video still
-  // being transcoded is not a photo this editor is waiting for. Counting it as
+  // Making a video into a GIF can take minutes, so one still being transcoded
+  // is not a photo this editor is waiting for. Counting it as
   // one left the user on a black spinner for the length of the transcode, and
   // for good when the extraction never came back.
   it( "does not wait on a video that is still being imported", async ( ) => {
@@ -168,12 +168,9 @@ describe( "ImageCropEditor cropping a photo library import", ( ) => {
     expect( onCropSaved ).not.toHaveBeenCalled( );
   } );
 
-  // The GIF a video was imported as, once it has landed: still not a photo to
-  // crop, and not something to hold the editor open for either.
-  it( "does not offer an imported GIF to crop", async ( ) => {
-    const onCropSaved = jest.fn( );
+  it( "offers an imported GIF to crop", async ( ) => {
     useRoute.mockReturnValue( {
-      params: { context: "groupPhotos", cropImport: true, onCropSaved },
+      params: { context: "groupPhotos", cropImport: true },
     } );
     preloadCache.set( GIF_URI, mockPreloadResult( GIF_URI ) );
     useStore.setState( {
@@ -181,7 +178,6 @@ describe( "ImageCropEditor cropping a photo library import", ( ) => {
     } );
     renderComponent( <ImageCropEditor /> );
 
-    await waitFor( ( ) => expect( onCropSaved ).toHaveBeenCalled( ) );
-    expect( screen.queryByTestId( "ImageCropView" ) ).toBeNull( );
+    expect( await screen.findByTestId( "ImageCropView" ) ).toHaveTextContent( GIF_URI );
   } );
 } );

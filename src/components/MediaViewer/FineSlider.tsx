@@ -30,6 +30,7 @@ const THUMB_SIZE = 20;
 const TRACK_HEIGHT = 4;
 const ROW_HEIGHT = 36;
 const TICK_HEIGHT = 12;
+const TICK_WIDTH = 2;
 // A drag that starts on the snap value leaves it after this share of
 // snapThreshold: enough that a stray touch doesn't move it, without a stretch
 // of travel that does nothing.
@@ -65,13 +66,13 @@ const styles = StyleSheet.create( {
     height: TICK_HEIGHT,
     position: "absolute",
     top: ( ROW_HEIGHT - TICK_HEIGHT ) / 2,
-    width: 2,
+    width: TICK_WIDTH,
   },
   thumb: {
     backgroundColor: colors.inatGreen,
     borderRadius: THUMB_SIZE / 2,
     height: THUMB_SIZE,
-    left: -THUMB_SIZE / 2,
+    left: 0,
     position: "absolute",
     top: ( ROW_HEIGHT - THUMB_SIZE ) / 2,
     width: THUMB_SIZE,
@@ -310,9 +311,10 @@ const FineSlider = ( {
     trackWidthSV,
   ] );
 
-  // Absolute children are laid out from the row's content edge, so this is
-  // already inside the row's thumb-radius padding: the thumb centre lands on
-  // the track position and never overflows the row.
+  // Absolute children are laid out from the row's outer edge, ignoring its
+  // padding, and the track starts a thumb radius inside that. So a thumb at
+  // left 0 has its centre on the start of the track, and the tick is moved in
+  // by the thumb radius.
   // Moved with a transform: animating left or width lays the screen out again
   // on every frame of a drag. The filled part moves by the same amount.
   const positionStyle = useAnimatedStyle( ( ) => ( {
@@ -347,8 +349,15 @@ const FineSlider = ( {
         >
           <Animated.View style={[styles.filled, positionStyle]} />
         </View>
-        {snapValue !== undefined && (
-          <View style={[styles.tick, { left: toPos( snapValue ) * trackWidth - 1 }]} />
+        {snapValue !== undefined && trackWidth > 0 && (
+          <View
+            testID="FineSlider.tick"
+            style={[
+              styles.tick,
+              // Within the track even when the snap value is at either end
+              { left: THUMB_SIZE / 2 + toPos( snapValue ) * ( trackWidth - TICK_WIDTH ) },
+            ]}
+          />
         )}
         <Animated.View style={[styles.thumb, positionStyle]} />
       </View>

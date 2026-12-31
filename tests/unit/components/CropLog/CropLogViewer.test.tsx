@@ -10,17 +10,39 @@ import {
 import {
   deleteAnimalCrop, getAnimalCrop, getAnimalCropLogAsArray, saveAnimalCrop,
 } from "sharedHelpers/animalCropLog";
+import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
+import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
 import { deleteImportCrop, getImportCrops, saveImportCrop } from "sharedHelpers/importCropSamples";
+import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { renderComponent } from "tests/helpers/render";
 
+jest.mock( "react-native-config", ( ) => ( { CROP_LOG_FIREBASE_URL: "https://log.example" } ) );
+
 const mockNavigate = jest.fn( );
+const mockNavigation = { navigate: mockNavigate, setOptions: jest.fn( ) };
 jest.mock( "@react-navigation/native", ( ) => ( {
   ...jest.requireActual( "@react-navigation/native" ),
   useIsFocused: ( ) => true,
-  useNavigation: ( ) => ( { navigate: mockNavigate } ),
+  useNavigation: ( ) => mockNavigation,
+} ) );
+
+interface CropViewProps {
+  sourceUri: string;
+  initialCrop: NormalizedCrop;
+  onConfirm: ( crop: NormalizedCrop ) => void;
+  onDelete: ( ) => void;
+}
+let mockCropper: CropViewProps | null = null;
+jest.mock( "components/SharedComponents/ImageCrop/ImageCropView", ( ) => ( {
+  __esModule: true,
+  default: ( props: CropViewProps ) => {
+    mockCropper = props;
+    return null;
+  },
 } ) );
 
 jest.mock( "sharedHelpers/ensureLocalImageForCrop", ( ) => ( {
+  ...jest.requireActual( "sharedHelpers/ensureLocalImageForCrop" ),
   __esModule: true,
   default: jest.fn( uri => Promise.resolve( uri ) ),
 } ) );
@@ -54,7 +76,9 @@ beforeEach( ( ) => {
     detectSubjectBounds: jest.fn( ( ) => Promise.resolve( {
       x: 0.5, y: 0.5, width: 0.25, height: 0.25, confidence: 0.8,
     } ) ),
+    prepareCropSource: jest.fn( async uri => ( { displayUri: uri, width: 1000, height: 500 } ) ),
   };
+  mockCropper = null;
   getAnimalCropLogAsArray( ).forEach( entry => deleteAnimalCrop( entry.url ) );
   photoId += 2;
   wrongUrl = url( photoId );
@@ -71,21 +95,98 @@ afterAll( ( ) => { NativeModules.ImageCropper = originalImageCropper; } );
 const showLeastLikely = async ( ) => {
   renderComponent( <CropLogViewer /> );
   fireEvent.press( screen.getByText( "Least likely" ) );
-  await waitFor( ( ) => expect( screen.getAllByLabelText( "Keep label" ) ).toHaveLength( 2 ) );
+  await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( wrongUrl ), { timeout: 5000 } );
 };
+// What Firebase was last sent for each photo
+const sentToFirebase = async ( ) => {
+  await act( ( ) => flushFirebaseWrites( ) );
+  const writes = jest.mocked( global.fetch ).mock.calls
+    .filter( ( [url] ) => url === "https://log.example/crop_log.json" )
+    .map( ( [, options] ) => JSON.parse( options?.body as string ) );
+  return Object.assign( {}, ...writes );
+};
+const key = ( photoUrl: string ) => encodeURIComponent( photoUrl ).replace( /\./g, "%2E" );
 
 describe( "CropLogViewer", ( ) => {
-  it( "takes a kept label out of the ranking but not the log", async ( ) => {
-    await showLeastLikely( );
-    fireEvent.press( screen.getAllByLabelText( "Keep label" )[0] );
+  describe( "by least likely", ( ) => {
+    it( "opens the cropper on the least likely label", async ( ) => {
+      await showLeastLikely( );
+      expect( mockCropper?.initialCrop ).toMatchObject( WRONG );
+      expect( mockNavigate ).not.toHaveBeenCalled( );
+    } );
 
-    expect( screen.getAllByLabelText( "Keep label" ) ).toHaveLength( 1 );
-    expect( getAnimalCrop( wrongUrl ) ).toMatchObject( WRONG );
+    it( "shows progress without taking room from the cropper", async ( ) => {
+      jest.mocked( ensureLocalImageForCrop ).mockImplementation( uri => ( uri === rightUrl
+        ? new Promise( ( ) => {} )
+        : Promise.resolve( uri ) ) );
+      await showLeastLikely( );
+
+      expect( screen.getByText( "Checked 1 of 2 labels" ) ).toBeVisible( );
+      expect( screen.getByTestId( "CropLogReview.progress" ) )
+        .toHaveStyle( { position: "absolute" } );
+      jest.mocked( ensureLocalImageForCrop ).mockImplementation( uri => Promise.resolve( uri ) );
+    } );
+
+    it( "saves a new framing to Firebase and goes on to the next", async ( ) => {
+      saveAnimalCrop( wrongUrl, WRONG );
+      await showLeastLikely( );
+      const moved = {
+        x: 0.25, y: 0.25, w: 0.25, h: 0.5,
+      };
+      act( ( ) => mockCropper?.onConfirm( moved ) );
+
+      expect( getAnimalCrop( wrongUrl ) ).toEqual( moved );
+      await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
+      expect( ( await sentToFirebase( ) )[key( wrongUrl )] ).toEqual( { url: wrongUrl, ...moved } );
+    } );
+
+    it( "leaves a label nobody moved exactly as it was", async ( ) => {
+      await showLeastLikely( );
+      // The cropper's square around it: 100 of 1000 px wide, so 100 of 500 high,
+      // which starts above the photo
+      act( ( ) => mockCropper?.onConfirm( {
+        x: 0, y: 0, w: 0.1, h: 0.15,
+      } ) );
+
+      expect( getAnimalCrop( wrongUrl ) ).toEqual( WRONG );
+      await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
+      expect( ( await sentToFirebase( ) )[key( wrongUrl )] ).toEqual( { url: wrongUrl, ...WRONG } );
+    } );
+
+    it( "deletes an entry here and in Firebase, at every size", async ( ) => {
+      await showLeastLikely( );
+      act( ( ) => mockCropper?.onDelete( ) );
+
+      expect( getAnimalCropLogAsArray( ).map( entry => entry.url ) ).toEqual( [rightUrl] );
+      await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
+      expect( await sentToFirebase( ) ).toMatchObject( {
+        [key( wrongUrl )]: null,
+        [key( wrongUrl.replace( "large", "original" ) )]: null,
+        [key( wrongUrl.replace( "large", "medium" ) )]: null,
+      } );
+    } );
+
+    it( "says so once every label is reviewed", async ( ) => {
+      await showLeastLikely( );
+      act( ( ) => mockCropper?.onDelete( ) );
+      await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
+      act( ( ) => mockCropper?.onConfirm( DETECTED ) );
+      expect( await screen.findByText( "All labels reviewed" ) ).toBeVisible( );
+    } );
+
+    it( "offers to skip a photo that can't be opened", async ( ) => {
+      jest.mocked( NativeModules.ImageCropper.prepareCropSource ).mockResolvedValueOnce( null );
+      renderComponent( <CropLogViewer /> );
+      fireEvent.press( screen.getByText( "Least likely" ) );
+      fireEvent.press( await screen.findByText( "Next", {}, { timeout: 5000 } ) );
+      await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
+      expect( getAnimalCrop( wrongUrl ) ).toEqual( WRONG );
+    } );
   } );
 
   it( "keeps a label in use for the grid after it's redrawn in the editor", async ( ) => {
-    await showLeastLikely( );
-    fireEvent.press( screen.getAllByLabelText( "Crop photo" )[0] );
+    renderComponent( <CropLogViewer /> );
+    fireEvent.press( screen.getAllByLabelText( "Crop photo" )[1] );
     const [screenName, params] = mockNavigate.mock.calls[0];
     expect( screenName ).toBe( "ImageCropEditor" );
     expect( params ).toMatchObject( { imageUri: wrongUrl, cvOnly: true } );
@@ -103,19 +204,21 @@ describe( "CropLogViewer", ( ) => {
   } );
 
   it( "frames the photo on both the label and the AI crop", async ( ) => {
-    await showLeastLikely( );
+    renderComponent( <CropLogViewer /> );
     const { width } = Dimensions.get( "window" );
 
-    // The first label is far from the AI crop, together covering 3/4 of the
-    // photo; the second matches it, so the photo is framed on that 1/4
-    const [wrong, right] = screen.getAllByTestId( "CropLogViewer.photo" );
-    expect( StyleSheet.flatten( wrong.props.style ).width ).toBeCloseTo( width / 0.75 );
-    expect( StyleSheet.flatten( right.props.style ).width ).toBeCloseTo( width / 0.25 );
+    // The wrong label is far from the AI crop, together covering 3/4 of the
+    // photo; the right one matches it, so the photo is framed on that 1/4
+    const photoWidth = ( index: number ) => StyleSheet.flatten(
+      screen.getAllByTestId( "CropLogViewer.photo" )[index].props.style,
+    ).width;
+    await waitFor( ( ) => expect( photoWidth( 1 ) ).toBeCloseTo( width / 0.75 ) );
+    expect( photoWidth( 0 ) ).toBeCloseTo( width / 0.25 );
   } );
 
   it( "deletes an entry without asking", async ( ) => {
-    await showLeastLikely( );
-    fireEvent.press( screen.getAllByLabelText( "Delete entry" )[0] );
+    renderComponent( <CropLogViewer /> );
+    fireEvent.press( screen.getAllByLabelText( "Delete entry" )[1] );
 
     expect( getAnimalCrop( wrongUrl ) ).toBeNull( );
   } );

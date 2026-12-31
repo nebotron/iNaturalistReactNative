@@ -90,6 +90,12 @@ describe( "editLibraryPhoto", ( ) => {
     expect( unlink ).toHaveBeenCalledWith( "/cropSources/full.heic" );
   } );
 
+  it( "leaves a GIF, or the video it was made from, as it is in Photos", async ( ) => {
+    await editLibraryPhoto( { ...edit, originalUri: "file:///videoLibrary/clip.gif" } );
+    expect( mockExport ).not.toHaveBeenCalled( );
+    expect( mockEditAsset ).not.toHaveBeenCalled( );
+  } );
+
   it( "falls back to the copy the app kept", async ( ) => {
     mockExport.mockResolvedValue( null );
     await editLibraryPhoto( edit );

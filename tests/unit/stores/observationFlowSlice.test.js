@@ -8,6 +8,18 @@ describe( "observation flow slice", ( ) => {
     useStore.getState( ).resetObservationFlowSlice( );
   } );
 
+  describe( "addCameraRollUris", ( ) => {
+    it( "keeps every photo of an observation, and none after a reset", ( ) => {
+      const { addCameraRollUris, resetObservationFlowSlice } = useStore.getState( );
+      addCameraRollUris( ["ph://1"] );
+      addCameraRollUris( ["ph://2"] );
+      expect( useStore.getState( ).cameraRollUris ).toEqual( ["ph://1", "ph://2"] );
+
+      resetObservationFlowSlice( );
+      expect( useStore.getState( ).cameraRollUris ).toEqual( [] );
+    } );
+  } );
+
   describe( "setObservations", ( ) => {
     it( "clamps currentObservationIndex when replacing with a shorter list", ( ) => {
       const obsAt = index => factory( "LocalObservation", {

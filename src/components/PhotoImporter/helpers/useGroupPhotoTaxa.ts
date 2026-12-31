@@ -2,8 +2,8 @@ import { RealmContext } from "providers/contexts";
 import { useEffect, useMemo, useState } from "react";
 import type Realm from "realm";
 import { firstDevicePhotoLocation } from "sharedHelpers/devicePhotoLocation";
+import { predictOffline } from "sharedHooks/useSuggestions/predictOffline";
 import type { UseSuggestionsOfflineSuggestion } from "sharedHooks/useSuggestions/types";
-import { predictOffline } from "sharedHooks/useSuggestions/useOfflineSuggestions";
 import type { GroupedPhoto } from "stores/createObservationFlowSlice";
 
 import groupedPhotoKey from "./groupedPhotoKey";

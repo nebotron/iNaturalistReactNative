@@ -45,10 +45,11 @@ import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
 import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
+import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
-import { sweepSuggestionsCache } from "sharedHelpers/suggestionsCache";
+import { compactSuggestionsCache } from "sharedHelpers/suggestionsCache";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -252,8 +253,9 @@ const useDeferredStartup = ( ) => {
     const galleryPhotos = watchGalleryPhotos( realm );
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
+      logRealmContents( realm );
       galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
-      sweepSuggestionsCache( );
+      compactSuggestionsCache( );
       maintainFirebaseLogs( );
       sendImportCrops( );
     } );

@@ -27,10 +27,7 @@ const OftenMistaken = ( ) => {
   }, [actions] );
 
   const renderItem: ListRenderItem<ApiSimilarSpecies> = useCallback( ( { item } ) => (
-    <SimilarSpeciesCard
-      similarSpecies={item}
-      onPress={openTaxonDetails}
-    />
+    <SimilarSpeciesCard similarSpecies={item} onPress={openTaxonDetails} />
   ), [openTaxonDetails] );
 
   const isLoading = similarSpecies.status === "loading";

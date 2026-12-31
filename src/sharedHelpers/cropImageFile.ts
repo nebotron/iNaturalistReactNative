@@ -2,6 +2,7 @@ import { mkdir } from "@dr.pogodin/react-native-fs";
 import { UPLOAD_MAX_DIMENSION } from "appConstants/limits";
 import { photoUploadPath } from "appConstants/paths";
 import { NativeModules } from "react-native";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import { trackMemoryWork } from "sharedHelpers/memoryWatermark";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -52,13 +53,19 @@ const cropImageFile = async (
   // larger one is scaled down to it in the same native pass, so the upload copy
   // is the crop file itself: one JPEG encode, never a second one on upload.
   maxSide = UPLOAD_MAX_DIMENSION,
+  // Writes one still frame of a GIF, rather than a GIF of every frame
+  still = false,
 ): Promise<string> => {
   if ( !ImageCropper?.cropImage ) {
     throw new Error( "ImageCropper native module is unavailable" );
   }
 
   await mkdir( outputDir );
-  const outputPath = `${outputDir}/${uuid.v4()}.jpg`;
+  // The native side goes by this: asked for a .gif, it crops every frame
+  const extension = isAnimatedImageUri( imageUri ) && !still
+    ? "gif"
+    : "jpg";
+  const outputPath = `${outputDir}/${uuid.v4()}.${extension}`;
   const inputPath = stripFilePrefix( imageUri );
 
   const pixelCrop = pixelCropFromNormalizedCrop(

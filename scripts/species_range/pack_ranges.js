@@ -7,7 +7,8 @@
 //
 // Layout, little-endian:
 //   "SRN2", uint32 species count n, width and height of the full image, 100 x
-//     the latitude of its top edge, then the shading's red, green, blue, alpha
+//     the latitude of its top edge, then a color the app ignores
+//     (RANGE_COLOR in speciesRangeImage.ts)
 //   2048 uint16: the odds every range starts from (speciesRangeImage.ts)
 //   the land, 1 bit per pixel of the full image, rows padded to whole bytes
 //   n rows as in the PNGs' file: taxon id, file offset, byte length,

@@ -7,8 +7,9 @@ import {
   ZoomBrightnessSliders,
 } from "components/MediaViewer/IdentifyPhoto";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
-import { BackButton, INatIconButton } from "components/SharedComponents";
+import { INatIconButton } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
+import CropBackButton from "components/SharedComponents/ImageCrop/CropBackButton";
 import { View } from "components/styledComponents";
 import { useStackHost } from "navigation/StackHostContext";
 import React, {
@@ -149,6 +150,9 @@ interface Props {
   onCropChange?: ( crop: NormalizedCrop ) => void;
   onDelete?: () => void;
   onBack?: () => void;
+  // Leaves out the button that snaps the crop to the upload size, where the
+  // crop isn't for an upload
+  hideUploadSize?: boolean;
 }
 
 const ImageCropView = ( {
@@ -165,6 +169,7 @@ const ImageCropView = ( {
   onCropChange,
   onDelete,
   onBack,
+  hideUploadSize = false,
 }: Props ) => {
   const { t } = useTranslation( );
   const insets = useSafeAreaInsets( );
@@ -309,6 +314,13 @@ const ImageCropView = ( {
       ? Math.min( MIN_ZOOM, cropMin )
       : MIN_ZOOM;
   }, [cropPanContext] );
+
+  // The scale at which the crop is exactly the upload size, marked on the zoom
+  // slider. A photo no larger than that has nothing to mark: no crop of it is
+  // downsized.
+  const uploadSizeScale = Math.max( imageWidth, imageHeight ) > UPLOAD_MAX_DIMENSION
+    ? cropSidePxFromScale( 1 ) / UPLOAD_MAX_DIMENSION
+    : undefined;
 
   // Rescale the image while keeping whatever sits at the crop-box centre (the
   // viewport centre) fixed there, rather than snapping back to the image
@@ -613,11 +625,7 @@ const ImageCropView = ( {
           </>
         )}
 
-        {onBack && (
-          <View className="absolute top-8 left-0">
-            <BackButton color={colors.white} onPress={onBack} />
-          </View>
-        )}
+        {onBack && <CropBackButton onPress={onBack} />}
       </View>
 
       {/* Single bottom control panel: the zoom + brightness sliders sit
@@ -636,7 +644,7 @@ const ImageCropView = ( {
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}
           iconColor={colors.white}
-          zoomSnapScale={cropSidePxFromScale( 1 ) / UPLOAD_MAX_DIMENSION}
+          zoomSnapScale={uploadSizeScale}
           minZoom={minZoom}
           gestureLock={gestureLock}
         />
@@ -659,16 +667,18 @@ const ImageCropView = ( {
               />
             )
             : <View style={styles.confirmSlot} />}
-          <INatIconButton
-            icon="crop"
-            accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_DIMENSION } )}
-            color={colors.inatGreen}
-            height={CROP_BUTTON_SIZE}
-            width={CROP_BUTTON_SIZE}
-            size={CROP_ICON_SIZE}
-            onPress={handleSetUploadSize}
-            disabled={saving}
-          />
+          {!hideUploadSize && (
+            <INatIconButton
+              icon="crop"
+              accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_DIMENSION } )}
+              color={colors.inatGreen}
+              height={CROP_BUTTON_SIZE}
+              width={CROP_BUTTON_SIZE}
+              size={CROP_ICON_SIZE}
+              onPress={handleSetUploadSize}
+              disabled={saving}
+            />
+          )}
           {saving
             ? (
               <View style={styles.confirmSlot}>

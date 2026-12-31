@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react-native";
+import SharedZoomableImage from "components/MediaViewer/SharedZoomableImage";
 import GroupPhotoImage from "components/PhotoImporter/GroupPhotoImage";
 import { FasterImageView } from "components/styledComponents";
 import initI18next from "i18n/initI18next";
@@ -28,18 +29,35 @@ describe( "GroupPhotoImage", ( ) => {
   // GIF looked like a photo
   it( "draws a video's GIF with the image view that plays it", ( ) => {
     const uri = "file:///videoLibrary/clip.gif";
-    renderCell( { image: { uri }, croppable: false } );
+    renderCell( { image: { uri } } );
 
     expect( screen.UNSAFE_getByType( Image ).props.source ).toEqual( { uri } );
     expect( screen.UNSAFE_queryByType( FasterImageView ) ).toBeNull( );
   } );
 
-  // Its cell once copied out of the library no longer says it isn't croppable
   it( "plays a GIF picked from the library", ( ) => {
     const uri = "file:///galleryPhotos/IMG_1.GIF";
     renderCell( { image: { uri } } );
 
     expect( screen.UNSAFE_getByType( Image ).props.source ).toEqual( { uri } );
+    expect( screen.UNSAFE_queryByType( FasterImageView ) ).toBeNull( );
+  } );
+
+  // The sharper copy a cropped photo gets on top would freeze the animation
+  it( "can be pinched, and plays while cropped", ( ) => {
+    const original = "file:///videoLibrary/clip.gif";
+    renderCell( {
+      image: {
+        uri: "file:///photoUploads/cropped.gif",
+        cropOriginalUri: original,
+        crop: {
+          x: 0.2, y: 0.2, w: 0.3, h: 0.3,
+        },
+      },
+    } );
+
+    expect( screen.UNSAFE_getByType( SharedZoomableImage ) ).toBeTruthy( );
+    expect( screen.UNSAFE_getByType( Image ).props.source ).toEqual( { uri: original } );
     expect( screen.UNSAFE_queryByType( FasterImageView ) ).toBeNull( );
   } );
 } );

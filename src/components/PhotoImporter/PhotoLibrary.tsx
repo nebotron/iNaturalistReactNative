@@ -61,7 +61,7 @@ import {
   updatePhotoImportProgress,
 } from "sharedHelpers/photoImportMarker";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
-import { useInputImageTracking, useLayoutPrefs, useTranslation } from "sharedHooks";
+import { useLayoutPrefs, useTranslation } from "sharedHooks";
 import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
 import type { GroupedPhoto, GroupedPhotoResolution } from "stores/createObservationFlowSlice";
 import useStore from "stores/useStore";
@@ -113,15 +113,12 @@ const nodeToSourceAsset = ( node: PhotoNode ): ImportedAsset & { uri: string } =
   deviceLocation: toDevicePhotoLocation( node.location ) ?? undefined,
 } );
 
-// Whether the crop editor will ever have something to show for this asset. A
-// video is imported as a GIF, and a GIF picked from the library is one
-// already: cropping either would write a single still frame back over the
-// animation, so the editor skips both. A placeholder that doesn't say so is
-// indistinguishable from a photo still being copied, and a bulk crop waits on
-// it -- a black spinner for the length of the transcode, and forever if the
-// extraction never comes back.
-const isCroppableNode = ( node: PhotoNode ): boolean => !isVideoNode( node )
-  && !( node.image.filename ?? "" ).toLowerCase( ).endsWith( ".gif" );
+// Whether the crop editor should wait for this asset. A video has to be made
+// into a GIF first, and a placeholder that doesn't say so is indistinguishable
+// from a photo still being copied, so a bulk crop waits on it -- a black
+// spinner for the length of the transcode, and forever if the extraction never
+// comes back. Its GIF joins the crop if it lands before that's over.
+const isCroppableNode = ( node: PhotoNode ): boolean => !isVideoNode( node );
 
 // The cell Group Photos shows for a selected asset while its file is still
 // being copied out of the library. It draws the device library thumbnail, so
@@ -136,7 +133,6 @@ const placeholderGroup = ( node: PhotoNode ): GroupedMediaItem => ( {
 } );
 
 const gifPhotoItem = ( node: PhotoNode, gifUri: string ): GroupedMediaPhotoItem => ( {
-  croppable: false,
   // The video in the library the GIF was made from. Removing the GIF in Group
   // Photos leaves that video alone (see isVideoDerivedPhoto).
   originalDevicePhotoUri: deviceVideoUriFromNode( node ),
@@ -183,7 +179,6 @@ const PhotoLibrary = ( ) => {
   const numOfObsPhotos: number = currentObservation?.observationPhotos?.length || 0;
   const exitObservationFlow = useExitObservationFlow( );
   const realm = useRealm( );
-  const { trackImagesLoaded } = useInputImageTracking( );
   const { t } = useTranslation( );
   const { isDefaultMode } = useLayoutPrefs( );
 
@@ -497,9 +492,6 @@ const PhotoLibrary = ( ) => {
       clearPhotoImportMarker( );
     }
 
-    if ( importedUris.length > 0 ) {
-      trackImagesLoaded( importedUris, "photoLibrary" );
-    }
     const ms = Date.now( ) - startedAt;
     if ( ms > 3000 ) {
       // What limits the copy: slow per photo with local files would gain from
@@ -542,7 +534,6 @@ const PhotoLibrary = ( ) => {
     realm,
     resolveGroupedPhotoPlaceholder,
     t,
-    trackImagesLoaded,
   ] );
 
   const handleGalleryDone = useCallback( async (
@@ -589,7 +580,7 @@ const PhotoLibrary = ( ) => {
         // it and drops the user on the grid after the last one. Coming back
         // here to add more only crops the photos being added, so the ones
         // already in the grid are skipped. A selection of nothing but videos
-        // and GIFs has nothing for it to show, so it isn't opened at all.
+        // has nothing for it to show yet, so it isn't opened at all.
         if ( newNodes.some( isCroppableNode ) ) {
           navigation.navigate( "ImageCropEditor", {
             context: "groupPhotos",
@@ -647,10 +638,6 @@ const PhotoLibrary = ( ) => {
             localUri: photo.image.uri,
             deviceUri: photo.originalDevicePhotoUri,
           } ) ),
-        );
-        trackImagesLoaded(
-          selectedPhotos.map( ( { image } ) => image.uri ).filter( Boolean ) as string[],
-          "photoLibrary",
         );
       }
 
@@ -725,7 +712,6 @@ const PhotoLibrary = ( ) => {
     setPhotoImporterState,
     skipGroupPhotos,
     t,
-    trackImagesLoaded,
     updateObservations,
   ] );
 

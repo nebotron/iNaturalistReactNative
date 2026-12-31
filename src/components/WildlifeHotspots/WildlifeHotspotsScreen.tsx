@@ -520,12 +520,37 @@ const WildlifeHotspotsScreen = ( {
   // route are at their stops
   const movedHotspots = useStore( state => state.layout.movedHotspots );
   const moveHotspot = useStore( state => state.layout.moveHotspot );
-  const hotspots = useMemo( () => placeHotspotsAtStops( foundHotspots.map( hotspot => {
+  const placedHotspots = useMemo( () => placeHotspotsAtStops( foundHotspots.map( hotspot => {
     const moved = movedHotspots[hotspot.id];
     return moved
       ? { ...hotspot, centerLatitude: moved.latitude, centerLongitude: moved.longitude }
       : hotspot;
   } ), stops, clusterRadiusKm ), [foundHotspots, movedHotspots, stops, clusterRadiusKm] );
+
+  const hotspotStops = useMemo(
+    () => stops
+      .filter( s => s.fromHotspot && s.point )
+      .map( ( stop, index ) => ( { stop, letter: stopLetter( index ) } ) ),
+    [stops],
+  );
+  const letterForStop = useCallback(
+    ( stop: Stop ) => hotspotStops.find( s => s.stop.id === stop.id )?.letter,
+    [hotspotStops],
+  );
+  const letterForHotspot = useCallback(
+    ( hotspot: Hotspot ) => hotspotStops
+      .find( ( { stop } ) => !!stop.point && isAtPoint( hotspot, stop.point ) )?.letter,
+    [hotspotStops],
+  );
+  // In the order their cards are swiped through: those on the route by letter,
+  // then the rest by rank
+  const hotspots = useMemo( () => {
+    const onRoute = hotspotStops.flatMap( ( { letter } ) => placedHotspots
+      .filter( h => letterForHotspot( h ) === letter ) );
+    return [...onRoute, ...placedHotspots.filter( h => !letterForHotspot( h ) )];
+  }, [placedHotspots, hotspotStops, letterForHotspot] );
+  // Hotspot 1, or the first on the route if they're all on it
+  const firstHotspotIndex = Math.max( 0, hotspots.findIndex( h => !letterForHotspot( h ) ) );
 
   useEffect( () => {
     const initializeLocation = async () => {
@@ -796,7 +821,7 @@ const WildlifeHotspotsScreen = ( {
       ? selectedHotspotId
       : useStore.getState( ).layout.hotspotSelectedId;
     selectionRestoredRef.current = true;
-    const target = hotspots.find( h => h.id === savedId ) ?? hotspots[0];
+    const target = hotspots.find( h => h.id === savedId ) ?? hotspots[firstHotspotIndex];
     // handleHotspotPress toggles, so it isn't called if it's already selected
     if ( selectedHotspotId === target.id ) return;
     handleHotspotPressRef.current( target );
@@ -820,21 +845,6 @@ const WildlifeHotspotsScreen = ( {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, t] );
 
-  const hotspotStops = useMemo(
-    () => stops
-      .filter( s => s.fromHotspot && s.point )
-      .map( ( stop, index ) => ( { stop, letter: stopLetter( index ) } ) ),
-    [stops],
-  );
-  const letterForStop = useCallback(
-    ( stop: Stop ) => hotspotStops.find( s => s.stop.id === stop.id )?.letter,
-    [hotspotStops],
-  );
-  const letterForHotspot = useCallback(
-    ( hotspot: Hotspot ) => hotspotStops
-      .find( ( { stop } ) => !!stop.point && isAtPoint( hotspot, stop.point ) )?.letter,
-    [hotspotStops],
-  );
   // What each hotspot's pin and card show: its stop's letter if it's on the
   // route, or else its rank among the hotspots that aren't
   const hotspotLabels = useMemo( () => {
@@ -898,15 +908,18 @@ const WildlifeHotspotsScreen = ( {
     selectHotspot( { ...hotspot, centerLatitude: latitude, centerLongitude: longitude } );
   }, [moveHotspot, letterForHotspot, selectedHotspotId, scrollToHotspotCard, selectHotspot] );
 
-  // Pressing the Explore tab again goes back to the first hotspot and searches
+  // Pressing the Explore tab again goes back to hotspot 1 and searches
   // the route again
   const handleTabPress = useCallback( () => {
     if ( !routeReady ) return;
-    if ( hotspots.length > 0 && selectedHotspotId !== hotspots[0].id ) {
-      handleHotspotMarkerPress( hotspots[0], 0 );
+    const firstHotspot = hotspots[firstHotspotIndex];
+    if ( firstHotspot && selectedHotspotId !== firstHotspot.id ) {
+      handleHotspotMarkerPress( firstHotspot, firstHotspotIndex );
     }
     refetch( { cancelRefetch: false } );
-  }, [routeReady, hotspots, selectedHotspotId, handleHotspotMarkerPress, refetch] );
+  }, [
+    routeReady, hotspots, firstHotspotIndex, selectedHotspotId, handleHotspotMarkerPress, refetch,
+  ] );
   useActiveTabPress( handleTabPress );
 
   // Card height is driven by the number of rows of text, so the hotspot

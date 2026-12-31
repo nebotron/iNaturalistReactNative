@@ -4,6 +4,7 @@ import { cropOriginalPathFromUri, cropOriginalUriFromPath } from "sharedHelpers/
 import exportLibraryOriginalForCrop from "sharedHelpers/exportLibraryOriginalForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { enqueuePhotoLibraryWrite } from "sharedHelpers/promptDeleteOriginalDevicePhotos";
@@ -147,9 +148,12 @@ export const retryLibraryPhotoEdits = async ( ): Promise<void> => {
 // Applies the crop and brightness of an observation's photo to the photo in
 // the Photos library it came from, as an edit that Revert in Photos undoes.
 // A photo from a USB drive that isn't in Photos yet gets its edits when it's
-// saved there. Never rejects; the observation has the edit either way. iOS only.
+// saved there. A GIF is left alone there: Photos would get one still frame, or
+// have it over the video the GIF was made from. Never rejects; the observation
+// has the edit either way. iOS only.
 const editLibraryPhoto = async ( edit: LibraryPhotoEdit ): Promise<void> => {
   if ( Platform.OS !== "ios" || !ImageCropper?.editAsset ) return;
+  if ( isAnimatedImageUri( edit.originalUri ) ) return;
   const deviceUri = normalizeDevicePhotoUri( edit.deviceUri );
   if ( !deviceUri ) {
     logger.info( "Photos copy not edited: the observation photo has no link to one" );

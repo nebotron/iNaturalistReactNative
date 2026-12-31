@@ -13,7 +13,17 @@ export enum TopSuggestionType {
 }
 
 export interface UseSuggestionsOnlineSuggestion {
-  score: number;
+  combined_score: number;
+  vision_score: number;
+  taxon: {
+    id: number;
+    name: string;
+  };
+}
+
+// The online common ancestor has no vision score. The API sends only `score`,
+// which onlineSuggestions copies into combined_score
+export interface UseSuggestionsOnlineCommonAncestor {
   combined_score: number;
   taxon: {
     id: number;
@@ -32,9 +42,19 @@ export interface UseSuggestionsOfflineSuggestion {
   };
 }
 
+// A common ancestor can be the top suggestion
 export type UseSuggestionsSuggestion =
-    UseSuggestionsOnlineSuggestion | UseSuggestionsOfflineSuggestion;
+    UseSuggestionsOnlineSuggestion
+    | UseSuggestionsOnlineCommonAncestor
+    | UseSuggestionsOfflineSuggestion;
 
+export interface ScoreImageFile {
+  uri: string;
+  name: string;
+  type: string;
+}
+
+// The rest is for useProgressiveSuggestions
 export interface UseSuggestionsResult {
   suggestions: {
     otherSuggestions: UseSuggestionsSuggestion[];
@@ -54,12 +74,6 @@ export interface UseSuggestionsResult {
 }
 
 type MaybeLatLng = { lat: number; lng: number } | { lat: undefined; lng: undefined };
-
-export interface ScoreImageFile {
-  uri: string;
-  name: string;
-  type: string;
-}
 
 export type ScoreImageParams = MaybeLatLng & {
   image: ScoreImageFile;

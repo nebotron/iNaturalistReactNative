@@ -34,7 +34,7 @@ jest.mock( "sharedHelpers/animalCropLog", ( ) => ( {
   getAnimalCrop: ( ) => null,
 } ) );
 
-jest.mock( "sharedHooks/useSuggestions/useOfflineSuggestions", ( ) => ( {
+jest.mock( "sharedHooks/useSuggestions/predictOffline", ( ) => ( {
   predictOffline: jest.fn( ( ) => Promise.resolve( null ) ),
 } ) );
 
@@ -73,6 +73,19 @@ describe( "prefetchObservationSuggestions", ( ) => {
 
   afterEach( ( ) => {
     queryClient.clear( );
+  } );
+
+  it( "saves only the taxon fields the app reads", async ( ) => {
+    scoreImage.mockResolvedValue( {
+      results: [],
+      common_ancestor: { score: 90, taxon: { id: 1, name: "Aves", listed_taxa: [{ id: 2 }] } },
+    } );
+    await prefetchObservationSuggestions( queryClient, makeObservation( ), realm );
+
+    const [saved] = [...mockCache.values( )].filter( Boolean );
+    expect( saved.common_ancestor ).toEqual( {
+      score: 90, combined_score: 90, taxon: { id: 1, name: "Aves" },
+    } );
   } );
 
   it( "retries a failed online request", async ( ) => {

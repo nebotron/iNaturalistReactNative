@@ -1,5 +1,6 @@
 import { copyFile, exists, mkdir } from "@dr.pogodin/react-native-fs";
 import { photoUploadPath } from "appConstants/paths";
+import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import {
   currentOriginalPath, isImportedOriginal, relativeOriginalPath,
 } from "sharedHelpers/importedOriginalPaths";
@@ -93,7 +94,11 @@ export async function preserveCropOriginalPath(
       ? `file://${sourceUri}`
       : sourceUri,
   );
-  const destPath = `${photoUploadPath}/${uuid.v4()}-crop-original.jpg`;
+  // A GIF is only played, and only cropped as one, under its own extension
+  const extension = isAnimatedImageUri( sourceUri )
+    ? "gif"
+    : "jpg";
+  const destPath = `${photoUploadPath}/${uuid.v4()}-crop-original.${extension}`;
   await copyFile( sourcePath, destPath );
   return toLocalFilePath( destPath );
 }

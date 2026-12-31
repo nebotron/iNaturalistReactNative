@@ -57,6 +57,8 @@ export const saveAnimalCrop = (
 
 export const deleteAnimalCrop = ( photoUrl: string ) => animalCropLog.remove( photoUrl );
 
+export const countUnsentAnimalCrops = ( ) => animalCropLog.countUnsent( );
+
 export const maintainAnimalCropLog = ( ) => animalCropLog.maintain( );
 
 export const getAnimalCrop = ( url: string ): LoggedCrop | null => animalCropLog.get( url );

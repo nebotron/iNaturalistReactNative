@@ -1,8 +1,14 @@
-import { MainBundlePath, read } from "@dr.pogodin/react-native-fs";
+import { MainBundlePath } from "@dr.pogodin/react-native-fs";
 import { Platform } from "react-native";
-import { Bytes } from "sharedHelpers/cr3Metadata";
-import type { RangeTables } from "sharedHelpers/speciesRangeImage";
-import { CONTEXTS, pngFromScanlines, unpackRange } from "sharedHelpers/speciesRangeImage";
+import { findTaxonRow, readFileBytes } from "sharedHelpers/bundledTable";
+import type { Bytes } from "sharedHelpers/cr3Metadata";
+import type { RangeBox, RangeTables } from "sharedHelpers/speciesRangeImage";
+import {
+  CONTEXTS,
+  pngFromScanlines,
+  RANGE_COLOR,
+  unpackRange,
+} from "sharedHelpers/speciesRangeImage";
 
 // Where each species may occur, predicted by scripts/species_range. The file
 // holds a ready-made Web Mercator image per species, so the app only looks up
@@ -11,24 +17,33 @@ import { CONTEXTS, pngFromScanlines, unpackRange } from "sharedHelpers/speciesRa
 const RANGES_PATH = `${MainBundlePath}/species_ranges.bin`;
 const HEADER_BYTES = 24;
 const ROW_BYTES = 20;
-// Rows of the index read at once when the search has narrowed this far
-const BLOCK_ROWS = 64;
+
+export interface RangePixels {
+  // PNG scanlines: a filter byte, then a bit per pixel
+  lines: Uint8Array;
+  box: RangeBox;
+  // Width of the world in pixels, and the latitude the first row starts at
+  worldWidth: number;
+  north: number;
+}
 
 export interface SpeciesRange {
   uri: string;
   // [north, east], [south, west], as react-native-maps' Overlay takes them
   bounds: [[number, number], [number, number]];
+  // What the image was drawn from, for the detail drawn once zoomed in
+  pixels: RangePixels;
 }
 
-const readBytes = async ( length: number, position: number ) => new Bytes(
-  await read( RANGES_PATH, length, position, "ascii" ),
+const readBytes = ( length: number, position: number ) => (
+  readFileBytes( RANGES_PATH, length, position )
 );
 
 const RAD = Math.PI / 180;
-const mercatorY = ( latitude: number ) => Math.log(
+export const mercatorY = ( latitude: number ) => Math.log(
   Math.tan( ( Math.PI / 4 ) + ( ( latitude * RAD ) / 2 ) ),
 );
-const latitudeAt = ( y: number ) => ( 2 * Math.atan( Math.exp( y ) ) - Math.PI / 2 ) / RAD;
+export const latitudeAt = ( y: number ) => ( 2 * Math.atan( Math.exp( y ) ) - Math.PI / 2 ) / RAD;
 
 const toUint8Array = ( bytes: Bytes ) => Uint8Array.from(
   { length: bytes.length },
@@ -44,7 +59,6 @@ const toBase64 = ( bytes: Uint8Array ) => {
 };
 
 interface Header {
-  color: number[];
   count: number;
   indexAt: number;
   landBytes: number;
@@ -59,7 +73,6 @@ const readHeader = ( ) => {
     const width = bytes.u32le( 8 );
     const landBytes = Math.ceil( width / 8 ) * bytes.u32le( 12 );
     return {
-      color: [20, 21, 22, 23].map( at => bytes.u8( at ) ),
       count: bytes.u32le( 4 ),
       indexAt: HEADER_BYTES + CONTEXTS * 2 + landBytes,
       landBytes,
@@ -94,47 +107,36 @@ const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null
   if ( Platform.OS !== "ios" ) return null;
   const fileHeader = await readHeader( );
   const {
-    color, count, indexAt, north, width: worldWidth,
+    count, indexAt, north, width: worldWidth,
   } = fileHeader;
-  let first = 0;
-  let last = count;
-  while ( last - first > BLOCK_ROWS ) {
-    const middle = Math.floor( ( first + last ) / 2 );
-    // eslint-disable-next-line no-await-in-loop
-    const id = ( await readBytes( 4, indexAt + middle * ROW_BYTES ) ).u32le( 0 );
-    if ( id <= taxonId ) first = middle;
-    else last = middle;
-  }
-  const rows = await readBytes( ( last - first ) * ROW_BYTES, indexAt + first * ROW_BYTES );
-  for ( let row = 0; row < rows.length; row += ROW_BYTES ) {
-    if ( rows.u32le( row ) === taxonId ) {
-      const left = rows.u16le( row + 12 );
-      const top = rows.u16le( row + 14 );
-      const width = rows.u16le( row + 16 );
-      const height = rows.u16le( row + 18 );
-      const box = {
-        left, top, width, height,
-      };
-      // eslint-disable-next-line no-await-in-loop
-      const [packed, rangeTables] = await Promise.all( [
-        readBytes( rows.u32le( row + 8 ), rows.u32le( row + 4 ) ),
-        readTables( fileHeader ),
-      ] );
-      const lines = unpackRange( toUint8Array( packed ), box, rangeTables );
-      const longitudeAt = ( x: number ) => ( x / worldWidth ) * 360 - 180;
-      const latitudeOfRow = ( y: number ) => latitudeAt(
-        mercatorY( north ) - ( y / worldWidth ) * 2 * Math.PI,
-      );
-      return {
-        uri: `data:image/png;base64,${toBase64( pngFromScanlines( lines, box, color ) )}`,
-        bounds: [
-          [latitudeOfRow( top ), longitudeAt( left + width )],
-          [latitudeOfRow( top + height ), longitudeAt( left )],
-        ],
-      };
-    }
-  }
-  return null;
+  const row = await findTaxonRow( {
+    path: RANGES_PATH, position: indexAt, rowBytes: ROW_BYTES, count,
+  }, taxonId );
+  if ( !row ) return null;
+  const { bytes, at } = row;
+  const [left, top, width, height] = [12, 14, 16, 18].map( field => bytes.u16le( at + field ) );
+  const box = {
+    left, top, width, height,
+  };
+  const [packed, rangeTables] = await Promise.all( [
+    readBytes( bytes.u32le( at + 8 ), bytes.u32le( at + 4 ) ),
+    readTables( fileHeader ),
+  ] );
+  const lines = unpackRange( toUint8Array( packed ), box, rangeTables );
+  const longitudeAt = ( x: number ) => ( x / worldWidth ) * 360 - 180;
+  const latitudeOfRow = ( y: number ) => latitudeAt(
+    mercatorY( north ) - ( y / worldWidth ) * 2 * Math.PI,
+  );
+  return {
+    uri: `data:image/png;base64,${toBase64( pngFromScanlines( lines, box, RANGE_COLOR ) )}`,
+    bounds: [
+      [latitudeOfRow( top ), longitudeAt( left + width )],
+      [latitudeOfRow( top + height ), longitudeAt( left )],
+    ],
+    pixels: {
+      lines, box, worldWidth, north,
+    },
+  };
 };
 
 export default fetchSpeciesRange;

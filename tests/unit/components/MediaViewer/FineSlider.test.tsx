@@ -10,13 +10,17 @@ const TRACK_WIDTH = 500;
 
 // One point of travel is 0.01, and the snap zone reaches 20 points either side
 // of 0
-const renderSlider = async ( value: number, onComplete: ( value: number ) => void ) => {
+const renderSlider = async (
+  value: number,
+  onComplete: ( value: number ) => void,
+  snapValue = 0,
+) => {
   renderComponent(
     <FineSlider
       value={value}
       minimumValue={-1}
       maximumValue={4}
-      snapValue={0}
+      snapValue={snapValue}
       snapThreshold={0.2}
       onComplete={onComplete}
       accessibilityLabel="Brightness"
@@ -74,5 +78,14 @@ describe( "FineSlider", ( ) => {
     await renderSlider( 1, onComplete );
     await drag( -50, -90 );
     expect( onComplete ).toHaveBeenLastCalledWith( 0 );
+  } );
+
+  // The track starts 10 points into the row, which absolute children ignore
+  it.each( [
+    ["start", -1, 10],
+    ["end", 4, 10 + TRACK_WIDTH - 2],
+  ] )( "keeps the tick within the track at its %s", async ( _end, snapValue, left ) => {
+    await renderSlider( 1, jest.fn( ), snapValue );
+    expect( screen.getByTestId( "FineSlider.tick" ) ).toHaveStyle( { left } );
   } );
 } );

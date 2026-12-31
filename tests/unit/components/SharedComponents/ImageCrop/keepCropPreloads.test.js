@@ -44,7 +44,7 @@ describe( "keepCropPreloads", ( ) => {
   } );
 
   it( "picks Group Photos' first photos still to crop, in grid order", ( ) => {
-    // Cropped, GIF and still-copying photos are skipped
+    // Cropped and still-copying photos are skipped
     expect( groupPhotosFirstUris( grid ) ).toEqual( ["file:///a.jpg", "file:///b.jpg"] );
   } );
 
