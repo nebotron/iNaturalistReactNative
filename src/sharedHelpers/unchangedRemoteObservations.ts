@@ -93,7 +93,7 @@ const deleteHash = ( key: string ) => {
 // (and which are still in Realm), and returns the rest with a function that
 // records them as written. Call it only once their write has committed, so a
 // failed write is retried in full next time. fromList: the payloads are from a
-// request for listFields, which every other request must include.
+// request for a list, and listFields what it shares with every other request.
 const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
   remoteObservations: T[],
   realm: Realm,

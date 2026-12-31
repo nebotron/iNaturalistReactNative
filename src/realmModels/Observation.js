@@ -188,6 +188,15 @@ class Observation extends Realm.Object {
     votes: Vote.VOTE_FIELDS,
   };
 
+  // What a list's payload has in common with a detail one. The API leaves most of a
+  // project out of search results even when asked for it (its title, and
+  // project_id), so an observation in one never matched. Only these are saved
+  // (ProjectObservation.mapApiToRealm).
+  static LIST_FIELDS_TO_COMPARE = {
+    ...Observation.ADVANCED_MODE_LIST_FIELDS,
+    project_observations: { id: true, project: { id: true }, uuid: true },
+  };
+
   static async new( obs ) {
     return {
       ...obs,
@@ -221,7 +230,7 @@ class Observation extends Realm.Object {
         : remoteObservations.filter( obs => !Observation.isUnsyncedObservation( realm, obs ) ),
       realm,
       {
-        listFields: Observation.ADVANCED_MODE_LIST_FIELDS,
+        listFields: Observation.LIST_FIELDS_TO_COMPARE,
         fromList: !!options.fromList,
       },
     );
