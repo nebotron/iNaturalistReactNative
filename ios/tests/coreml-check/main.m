@@ -1,11 +1,18 @@
 #import <Foundation/Foundation.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
+extern int proc_pid_rusage( int, int, rusage_info_t * );
 #import "AudioModelProviders.h"
 static double footprint( void ) {
   task_vm_info_data_t i; mach_msg_type_number_t c = TASK_VM_INFO_COUNT;
   task_info( mach_task_self( ), TASK_VM_INFO, (task_info_t)&i, &c );
   return i.phys_footprint / 1048576.0;
+}
+static double peak( void ) {
+  struct rusage_info_v4 r; proc_pid_rusage( getpid( ), RUSAGE_INFO_V4, (rusage_info_t *)&r ); return r.ri_lifetime_max_phys_footprint / 1048576.0;
+}
+static double written( void ) {
+  struct rusage_info_v4 r; proc_pid_rusage( getpid( ), RUSAGE_INFO_V4, (rusage_info_t *)&r ); return r.ri_logical_writes / 1048576.0;
 }
 static double cpu( void ) {
   struct rusage u; getrusage( RUSAGE_SELF, &u );
@@ -25,12 +32,13 @@ int main( int argc, char **argv ) { @autoreleasepool {
   CHECK( ort->AddFreeDimensionOverrideByName( o, "batch", 1 ) );
   CHECK( ort->AddSessionConfigEntry( o, AB_RECORD_PROVIDERS, "1" ) );
   if ( atoi( argv[2] ) ) {
-    const char *k[] = { "MLComputeUnits", "ModelFormat" }, *v[] = { "CPUAndNeuralEngine", "NeuralNetwork" };
-    CHECK( ort->SessionOptionsAppendExecutionProvider( o, "CoreML", k, v, 2 ) );
+    const char *k[] = { "MLComputeUnits", "ModelFormat", "ModelCacheDirectory" }, *v[] = { "CPUAndNeuralEngine", "NeuralNetwork", argc > 5 ? argv[5] : "" };
+    CHECK( ort->SessionOptionsAppendExecutionProvider( o, "CoreML", k, v, argc > 5 ? 3 : 2 ) );
   }
   CFAbsoluteTime t = CFAbsoluteTimeGetCurrent( );
   CHECK( ort->CreateSession( env, argv[1], o, &s ) );
   printf( "load %.0f ms, %s\n", ( CFAbsoluteTimeGetCurrent( ) - t ) * 1000, ABModelProviders( ort, s ).UTF8String );
+  printf( "load peak %.0f MB, now %.0f MB, wrote %.0f MB, %.0f CPU ms\n", peak( ), footprint( ), written( ), cpu( ) * 1000 );
   NSData *in = [NSData dataWithContentsOfFile:@( argv[3] )]; int windows = (int)( in.length / 4 / 160000 );
   OrtMemoryInfo *mi = NULL; CHECK( ort->CreateCpuMemoryInfo( OrtArenaAllocator, OrtMemTypeDefault, &mi ) );
   FILE *f = fopen( argv[4], "wb" ); int64_t dims[] = { 1, 160000 }; const char *ins[] = { "input" }, *outs[] = { "output", "frames" };
