@@ -41,6 +41,7 @@ import {
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
+import useStore from "stores/useStore";
 
 import { DETECTOR_COLOR, LABEL_COLOR } from "./boxColors";
 import CropLogReview from "./CropLogReview";
@@ -77,8 +78,6 @@ const styles = StyleSheet.create( {
 } );
 
 const BUTTON_BACKGROUND = "rgba(0, 0, 0, 0.6)";
-
-type SortMode = "recent" | "leastLikely";
 
 const loadEntries = ( ): CropLogEntry[] => [...getAnimalCropLogAsArray( ), ...getImportCrops( )]
   .sort( ( a, b ) => b.savedAt - a.savedAt );
@@ -212,8 +211,10 @@ const CropLogViewer = ( ) => {
   // The app never reads the remote log back (write-only sync), so the viewer
   // shows this device's local log — the same entries it synced up.
   const [entries, setEntries] = useState<CropLogEntry[]>( loadEntries );
-  const [sortMode, setSortMode] = useState<SortMode>( "recent" );
-  const ranking = sortMode === "leastLikely";
+  const sortMode = useStore( state => state.layout.cropLogSort );
+  const setSortMode = useStore( state => state.layout.setCropLogSort );
+  const canRank = canRankCropLog( );
+  const ranking = canRank && sortMode === "leastLikely";
   const {
     checking, confirm, ranked, refresh,
   } = useCropLogRanking( entries, ranking && isFocused );
@@ -282,7 +283,7 @@ const CropLogViewer = ( ) => {
 
   return (
     <View className="flex-1">
-      {canRankCropLog( ) && <Tabs activeId={sortMode} tabs={tabs} />}
+      {canRank && <Tabs activeId={sortMode} tabs={tabs} />}
       {ranking && entries.length > 0
         ? (
           <CropLogReview

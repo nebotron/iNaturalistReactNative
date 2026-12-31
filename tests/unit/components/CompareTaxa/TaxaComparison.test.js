@@ -79,7 +79,8 @@ describe( "TaxaComparison", ( ) => {
       } ) ),
     ) );
     compare( 5212, 5115 );
-    expect( await screen.findByText( /Red-Tailed Hawk · Buse/i ) ).toBeVisible( );
+    expect( await screen.findByTestId( "CladogramRow.5212" ) )
+      .toHaveTextContent( /Red-Tailed Hawk · Buse/i );
     expect( screen.queryByText( /RTHA|COHA/i ) ).toBeNull( );
     expect( screen.getByTestId( "CladogramRow.5115" ) ).toHaveTextContent( /Accipiter cooperii/ );
   } );

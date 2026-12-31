@@ -36,7 +36,11 @@ const rank = ( entries: CropLogEntry[] ): string[] => entries
 // Orders the log by how unlikely each label is, checking photos not checked
 // yet for as long as it's enabled.
 const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
-  const [order, setOrder] = useState<string[]>( [] );
+  // Ranked from the start when it opens enabled, as nothing else ranks the log
+  // if every photo is already checked
+  const [order, setOrder] = useState<string[]>( ( ) => ( enabled
+    ? rank( entries )
+    : [] ) );
   const [checking, setChecking] = useState( true );
   const latestEntries = useRef( entries );
   useEffect( ( ) => { latestEntries.current = entries; }, [entries] );
