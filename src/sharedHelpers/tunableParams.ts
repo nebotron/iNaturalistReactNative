@@ -45,7 +45,6 @@ export const TUNABLE_PARAMS = {
   audioIdCallPaddingBins: def( "audio", 1, 0, 45 ),
 
   targetLocationAccuracyM: def( "location", 10, 1, 1000 ),
-  locationHistoryDistanceM: def( "location", 50, 1, 10000 ),
 
   uploadMaxRetries: def( "uploads", 3, 0, 10 ),
   importSectionGapMinutes: def( "uploads", 5, 0.1, 1440, false ),
