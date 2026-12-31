@@ -28,6 +28,8 @@ import { useZoomable } from "sharedHooks/imageZoom/useZoomable";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 
 import ExposureImageOverlay, { exposureOverlaySupported } from "./ExposureImageOverlay";
+import type { PhotoBox } from "./ZoomedBox";
+import ZoomedBox from "./ZoomedBox";
 
 // The exposure preview's decode for a photo drawn at full resolution; the
 // native view caps any larger request at this.
@@ -77,6 +79,8 @@ type SharedZoomableImageProps = ImageZoomProps & {
   // points, before the zoom transform): a tile framed on a small subject
   // shows a few hundred pixels of a copy decoded at thousands. iOS only.
   detailRegion?: DetailRegion;
+  // Outlined on the photo. Needs cropPanContext, for the photo's shape.
+  boxes?: PhotoBox[];
   onLongPress?: () => void;
   onScaleChange?: ( scale: number ) => void;
   onImageDimensionsChange?: ( dims: { width: number; height: number } ) => void;
@@ -158,6 +162,7 @@ const SharedZoomableImage: ForwardRefRenderFunction<
     detail = false,
     detailUri,
     detailRegion,
+    boxes,
     onLongPress,
     onScaleChange,
     onImageDimensionsChange,
@@ -373,6 +378,14 @@ const SharedZoomableImage: ForwardRefRenderFunction<
             />
           )}
         </Animated.View>
+        {cropPanContext && boxes?.map( box => (
+          <ZoomedBox
+            key={box.color}
+            box={box}
+            context={cropPanContext}
+            transform={transform}
+          />
+        ) )}
       </View>
     </GestureDetector>
   );
