@@ -14,19 +14,18 @@ import type { Hotspot, HotspotSpecies } from "./hooks/useRouteHotspots";
 
 // The rows of text under a card's heading, which set its height
 export const hotspotCardRows = ( hotspot: Hotspot ) => hotspot.topSpecies.length
-  + ( hotspot.expectedSpecies === undefined
-    ? 0
-    : 1 )
-  + ( hotspot.publicLand
-    ? 3
+  // The names of the species predicted can wrap
+  + ( hotspot.predictedSpecies
+    ? 2
     : 0 );
 
-export const hotspotPinColor = ( hotspot: Hotspot | undefined, selected: boolean ) => {
-  if ( selected ) return colors.inatGreen;
-  return hotspot?.publicLand
-    ? colors.publicLandBrown
-    : colors.warningYellow;
-};
+export const hotspotPinColor = ( selected: boolean ) => ( selected
+  ? colors.inatGreen
+  : colors.warningYellow );
+
+const speciesName = ( species: HotspotSpecies ) => (
+  species.preferred_common_name || species.name
+);
 
 interface Props {
   hotspot: Hotspot;
@@ -37,6 +36,8 @@ interface Props {
   selected: boolean;
   onPress: () => void;
   onAddToRoute?: () => void;
+  // Opens the page of a predicted species
+  onSpeciesPress?: ( species: HotspotSpecies ) => void;
   onSpeciesCountPress?: ( species: HotspotSpecies ) => void;
   onObservationCountPress?: () => void;
 }
@@ -48,6 +49,7 @@ const HotspotListItem = ( {
   selected,
   onPress,
   onAddToRoute,
+  onSpeciesPress,
   onSpeciesCountPress,
   onObservationCountPress,
 }: Props ) => {
@@ -55,6 +57,16 @@ const HotspotListItem = ( {
   const detourText = detourMinutes !== null && ( detourMinutes < 1
     ? t( "On-route" )
     : t( "X-min-detour", { minutes: detourMinutes } ) );
+  const isRecorded = hotspot.observationCount > 0;
+  const speciesLink = ( species: HotspotSpecies ) => (
+    <Body3
+      className="text-inatGreen underline"
+      onPress={() => onSpeciesPress?.( species )}
+      accessibilityRole="link"
+    >
+      {speciesName( species )}
+    </Body3>
+  );
 
   return (
     <Pressable
@@ -71,27 +83,29 @@ const HotspotListItem = ( {
           <View
             className="w-6 h-6 rounded-full items-center justify-center mr-2 border border-white"
             style={{
-              backgroundColor: hotspotPinColor( hotspot, selected ),
+              backgroundColor: hotspotPinColor( selected ),
             }}
           >
             <Body4 className="text-white font-bold">{label}</Body4>
           </View>
           <View className="flex-1">
-            <Body2 className="font-bold">
-              <Body2
-                className="font-bold text-inatGreen underline"
-                onPress={onObservationCountPress}
-                accessibilityRole="button"
-                accessibilityLabel={t( "View-X-observations-in-Explore", {
-                  count: hotspot.observationCount,
-                } )}
-              >
-                {t( "X-observations--lowercase", { count: hotspot.observationCount } )}
-              </Body2>
-              {hotspot.publicLand
-                ? t( "comma-nearby" )
-                : t( "comma-X-species", { count: hotspot.speciesCount } )}
-            </Body2>
+            {isRecorded
+              ? (
+                <Body2 className="font-bold">
+                  <Body2
+                    className="font-bold text-inatGreen underline"
+                    onPress={onObservationCountPress}
+                    accessibilityRole="button"
+                    accessibilityLabel={t( "View-X-observations-in-Explore", {
+                      count: hotspot.observationCount,
+                    } )}
+                  >
+                    {t( "X-observations--lowercase", { count: hotspot.observationCount } )}
+                  </Body2>
+                  {t( "comma-X-species", { count: hotspot.speciesCount } )}
+                </Body2>
+              )
+              : <Body2 className="font-bold">{t( "No-recent-observations-here" )}</Body2>}
           </View>
           {detourText && (
             <View className="flex-row items-center">
@@ -112,24 +126,21 @@ const HotspotListItem = ( {
           )}
         </View>
 
-        {hotspot.expectedSpecies !== undefined && (
-          <Body3 className="mt-1 text-darkGray" numberOfLines={1}>
-            {t( "About-X-more-species-predicted", {
-              count: Math.round( hotspot.expectedSpecies ),
-            } )}
+        {hotspot.predictedSpecies && (
+          <Body3 className="mt-1 text-darkGray" numberOfLines={2}>
+            {isRecorded
+              ? t( "Ranked-higher-for-predicted-species" )
+              : t( "Suggested-for-predicted-species" )}
+            {/* With nothing recorded, they're the ones listed below */}
+            {isRecorded && hotspot.predictedSpecies.map( ( species, i ) => (
+              <React.Fragment key={species.id}>
+                {i === 0
+                  ? " "
+                  : ", "}
+                {speciesLink( species )}
+              </React.Fragment>
+            ) )}
           </Body3>
-        )}
-
-        {hotspot.publicLand && (
-          <View className="mt-1">
-            <Body3 className="font-bold" numberOfLines={1}>{hotspot.publicLand.name}</Body3>
-            <Body3 className="text-darkGray" numberOfLines={1}>
-              {hotspot.publicLand.manager ?? t( "Open-to-the-public" )}
-            </Body3>
-            <Body3 className="text-darkGray" numberOfLines={1}>
-              {t( "Little-recorded-Check-local-rules" )}
-            </Body3>
-          </View>
         )}
 
         {hotspot.topSpecies.length > 0 && (
@@ -150,9 +161,12 @@ const HotspotListItem = ( {
                   className="ml-2 flex-1 text-darkGray"
                   numberOfLines={1}
                 >
-                  {species.preferred_common_name || species.name}
+                  {species.count === 0
+                    ? speciesLink( species )
+                    : speciesName( species )}
                   {"  ·  "}
-                  {species.id
+                  {species.count === 0 && t( "predicted--species" )}
+                  {species.count > 0 && ( species.id
                     ? (
                       <Body3
                         className="text-inatGreen underline"
@@ -160,13 +174,13 @@ const HotspotListItem = ( {
                         accessibilityRole="button"
                         accessibilityLabel={t( "View-X-observations-of-taxon-in-Explore", {
                           count: species.count,
-                          taxon: species.preferred_common_name || species.name,
+                          taxon: speciesName( species ),
                         } )}
                       >
                         {species.count}
                       </Body3>
                     )
-                    : species.count}
+                    : species.count )}
                 </Body3>
               </View>
             ) )}

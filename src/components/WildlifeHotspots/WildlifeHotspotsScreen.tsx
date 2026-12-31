@@ -13,6 +13,7 @@ import {
 import Map from "components/SharedComponents/Map/Map";
 import { TextInput, View } from "components/styledComponents";
 import { useStackHost } from "navigation/StackHostContext";
+import type { TabStackScreenProps } from "navigation/types";
 import type { ExploreState } from "providers/ExploreContext";
 import { EXPLORE_PLACE_MODE } from "providers/ExploreContext";
 import React, {
@@ -351,8 +352,6 @@ const styles = StyleSheet.create( {
 } );
 
 interface HotspotPinProps {
-  // Missing for a stop added from a hotspot the search didn't find again
-  hotspot?: Hotspot;
   label: string;
   selected?: boolean;
 }
@@ -361,12 +360,12 @@ interface HotspotPinProps {
 // transparent 44pt square; a tap just off the circle would otherwise land on
 // the map and do nothing. collapsable keeps the wrapper from being flattened
 // away.
-const HotspotPin = ( { hotspot, label, selected = false }: HotspotPinProps ) => (
+const HotspotPin = ( { label, selected = false }: HotspotPinProps ) => (
   <View collapsable={false} className="w-11 h-11 items-center justify-center">
     <View
       className="w-6 h-6 rounded-full items-center justify-center border border-white"
       style={{
-        backgroundColor: hotspotPinColor( hotspot, selected ),
+        backgroundColor: hotspotPinColor( selected ),
       }}
     >
       <Body4 className="text-white font-bold">{label}</Body4>
@@ -378,7 +377,7 @@ const WildlifeHotspotsScreen = ( {
   filterParams: filterParamsProp, exploreV2State, onViewportChange,
 }: Props ) => {
   const { t } = useTranslation();
-  const navigation = useNavigation();
+  const navigation = useNavigation<TabStackScreenProps<"Explore">["navigation"]>();
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { hasBottomTabBar } = useStackHost();
@@ -1010,6 +1009,10 @@ const WildlifeHotspotsScreen = ( {
     [openHotspotInExplore],
   );
 
+  const handleSpeciesPress = useCallback( ( species: HotspotSpecies ) => {
+    navigation.push( "TaxonDetails", { id: species.id } );
+  }, [navigation] );
+
   const handleObservationCountPress = useCallback(
     ( hotspot: Hotspot ) => openHotspotInExplore( hotspot ),
     [openHotspotInExplore],
@@ -1147,8 +1150,7 @@ const WildlifeHotspotsScreen = ( {
   // Why there's less here than the settings ask for
   const noticeText = notice && {
     no_prediction: t( "No-prediction-for-these-filters" ),
-    no_public_land: t( "No-little-recorded-public-land-near-this-route" ),
-    public_land_failed: t( "Public-land-could-not-be-looked-up" ),
+    prediction_failed: t( "Species-could-not-be-predicted" ),
   }[notice];
 
   const collapseStops = useCallback( () => {
@@ -1362,7 +1364,6 @@ const WildlifeHotspotsScreen = ( {
                   testID={`WildlifeHotspotsScreen.hotspotMarker.${hotspot.id}`}
                 >
                   <HotspotPin
-                    hotspot={hotspot}
                     label={hotspotLabels[idx]}
                     selected={selectedHotspotId === hotspot.id}
                   />
@@ -1489,6 +1490,7 @@ const WildlifeHotspotsScreen = ( {
                       onAddToRoute={letterForHotspot( hotspot )
                         ? undefined
                         : () => handleAddHotspotToRoute( hotspot )}
+                      onSpeciesPress={handleSpeciesPress}
                       onSpeciesCountPress={species => handleSpeciesCountPress( hotspot, species )}
                       onObservationCountPress={() => handleObservationCountPress( hotspot )}
                     />

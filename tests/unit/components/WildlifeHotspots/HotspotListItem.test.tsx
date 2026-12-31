@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react-native";
+import { fireEvent, screen } from "@testing-library/react-native";
 import HotspotListItem from "components/WildlifeHotspots/HotspotListItem";
 import initI18next from "i18n/initI18next";
 import React from "react";
@@ -15,6 +15,9 @@ const hotspot = {
   topSpecies: [],
   observations: [],
 };
+const wren = { id: 7, name: "Troglodytes pacificus", preferred_common_name: "Pacific Wren" };
+const robin = { id: 8, name: "Turdus migratorius", preferred_common_name: "American Robin" };
+const onSpeciesPress = jest.fn( );
 const renderCard = ( extra: object ) => renderComponent(
   <HotspotListItem
     hotspot={{ ...hotspot, ...extra }}
@@ -22,6 +25,7 @@ const renderCard = ( extra: object ) => renderComponent(
     label="1"
     selected={false}
     onPress={jest.fn( )}
+    onSpeciesPress={onSpeciesPress}
   />,
 );
 
@@ -30,18 +34,43 @@ describe( "HotspotListItem", ( ) => {
     await initI18next( );
   } );
 
-  it( "shows how many more species are predicted", ( ) => {
-    renderCard( { expectedSpecies: 17.6 } );
-    expect( screen.getByText( "About 18 more species predicted" ) ).toBeVisible( );
+  beforeEach( ( ) => onSpeciesPress.mockReset( ) );
+
+  it( "doesn't mention predictions that didn't matter", ( ) => {
+    renderCard( { topSpecies: [{ ...robin, count: 4 }] } );
+    expect( screen.getByText( /American Robin/ ) ).toBeVisible( );
+    expect( screen.queryByText( /predicted/i ) ).toBeNull( );
   } );
 
-  it( "names public land and who manages it, without a species count", ( ) => {
+  it( "says which predicted species ranked it higher, linked to their pages", ( ) => {
     renderCard( {
-      speciesCount: 0,
-      publicLand: { name: "Quiet Hills", manager: "Bureau of Land Management" },
+      topSpecies: [{ ...robin, count: 4 }],
+      predictedSpecies: [{ ...wren, count: 0 }],
     } );
-    expect( screen.getByText( "Quiet Hills" ) ).toBeVisible( );
-    expect( screen.getByText( "Bureau of Land Management" ) ).toBeVisible( );
-    expect( screen.queryByText( /species/ ) ).toBeNull( );
+    expect( screen.getByText( /Ranked higher for predicted species: Pacific Wren/ ) )
+      .toBeVisible( );
+    fireEvent.press( screen.getByRole( "link", { name: "Pacific Wren" } ) );
+    expect( onSpeciesPress ).toHaveBeenCalledWith( { ...wren, count: 0 } );
+  } );
+
+  it( "lists recorded and predicted species together", ( ) => {
+    renderCard( {
+      topSpecies: [{ ...robin, count: 4 }, { ...wren, count: 0 }],
+      predictedSpecies: [{ ...wren, count: 0 }],
+    } );
+    expect( screen.getByText( /American Robin · 4/ ) ).toBeVisible( );
+    expect( screen.getByText( /Pacific Wren · predicted/ ) ).toBeVisible( );
+  } );
+
+  it( "says when a place has nothing recorded", ( ) => {
+    renderCard( {
+      observationCount: 0,
+      speciesCount: 0,
+      topSpecies: [{ ...wren, count: 0 }],
+      predictedSpecies: [{ ...wren, count: 0 }],
+    } );
+    expect( screen.getByText( "No recent observations" ) ).toBeVisible( );
+    expect( screen.getByText( "Suggested for predicted species:" ) ).toBeVisible( );
+    expect( screen.getAllByRole( "link", { name: "Pacific Wren" } ) ).toHaveLength( 1 );
   } );
 } );

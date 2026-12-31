@@ -3,19 +3,21 @@ import { renderHook, waitFor } from "@testing-library/react-native";
 import { searchObservations } from "api/observations";
 import { useRouteHotspots } from "components/WildlifeHotspots/hooks/useRouteHotspots";
 import React from "react";
-import fetchExpectedSpecies from "sharedHelpers/expectedSpecies";
+import { fetchHabitatWeights, fetchSuitedShares } from "sharedHelpers/speciesHabitats";
 
 jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
   getJWT: jest.fn( ( ) => Promise.resolve( null ) ),
   isLoggedIn: jest.fn( ( ) => Promise.resolve( false ) ),
 } ) );
 jest.mock( "api/observations", ( ) => ( { searchObservations: jest.fn( ) } ) );
-jest.mock( "sharedHelpers/expectedSpecies", ( ) => ( {
-  __esModule: true,
-  default: jest.fn( ),
+jest.mock( "sharedHelpers/speciesHabitats", ( ) => ( {
+  HABITATS_AVAILABLE: true,
+  fetchHabitatWeights: jest.fn( ),
+  fetchSuitedShares: jest.fn( ),
 } ) );
 const mockSearch = searchObservations as jest.Mock;
-const mockExpected = fetchExpectedSpecies as jest.Mock;
+const mockWeights = fetchHabitatWeights as jest.Mock;
+const mockShares = fetchSuitedShares as jest.Mock;
 
 // Due east along 40°N, with 3 observations at one place and 1 at another
 const stops = [{ latitude: 40, longitude: -117 }, { latitude: 40, longitude: -116 }];
@@ -32,25 +34,20 @@ const observations = [
   observationAt( 4, -116.2 ),
 ];
 
-const square = ( west: number, east: number, south = 39.8, north = 40.2 ) => [[
-  [west, south], [west, north], [east, north], [east, south], [west, south],
-]];
-const land = ( name: string, access: string, rings: number[][][] ) => ( {
-  attributes: { Unit_Nm: name, Mang_Name: "BLM", Pub_Access: access },
-  geometry: { rings },
-} );
-
-let lands: object[] | null;
-let localCount: ( longitude: number ) => number;
+// How many observations of anything there are at each longitude, or null to fail
+let visited: Record<number, number> | null;
 
 const mockFetch = jest.fn( async ( url: string ) => {
   const json = ( body: object ) => ( { ok: true, status: 200, json: async ( ) => body } );
-  if ( url.includes( "PAD-US" ) ) {
-    return lands
-      ? json( { features: lands } )
+  if ( url.includes( ".grid.json" ) ) {
+    return visited
+      ? json( {
+        data: Object.fromEntries( Object.entries( visited ).map( ( [longitude, cellCount] ) => [
+          longitude, { latitude: 40, longitude: Number( longitude ), cellCount },
+        ] ) ),
+      } )
       : { ok: false, status: 500 };
   }
-  if ( url.includes( ".grid.json" ) ) return json( { data: {} } );
   const points = ( url.split( "/" ).pop( ) ?? "" ).split( "?" )[0].split( ";" )
     .map( pair => pair.split( "," ).map( Number ) );
   if ( url.includes( "/table/" ) ) {
@@ -73,86 +70,89 @@ const search = async ( filterParams: Record<string, unknown> ) => {
   return result.current;
 };
 
+const names = ( species?: { name: string }[] ) => species?.map( ( { name } ) => name );
+
 describe( "hotspot modes", ( ) => {
   beforeEach( ( ) => {
     global.fetch = mockFetch as unknown as typeof fetch;
     mockFetch.mockClear( );
-    mockExpected.mockReset( );
-    lands = [];
-    localCount = ( ) => 0;
-    mockSearch.mockImplementation( async ( { per_page: perPage, lng } ) => ( perPage === 0
-      ? { total_results: localCount( lng ), results: [] }
-      : { results: observations } ) );
+    visited = {};
+    mockWeights.mockReset( );
+    mockWeights.mockImplementation( async ( ids: number[] ) => (
+      new Map( ids.map( id => [id, [id]] ) )
+    ) );
+    mockShares.mockReset( );
+    mockShares.mockImplementation( async ( _place, _radius, weights ) => (
+      weights.map( ( ) => 1 )
+    ) );
+    mockSearch.mockResolvedValue( { results: observations } );
   } );
 
-  it( "looks nothing up without prediction", async ( ) => {
+  it( "looks nothing up for actual species only", async ( ) => {
     const { hotspots, notice } = await search( {} );
     expect( hotspots.map( h => h.observationCount ) ).toEqual( [3, 1] );
+    expect( hotspots.some( h => h.predictedSpecies ) ).toBe( false );
     expect( notice ).toBeNull( );
-    expect( mockExpected ).not.toHaveBeenCalled( );
-    expect( mockFetch.mock.calls.some( ( [url] ) => url.includes( "PAD-US" ) ) ).toBe( false );
+    expect( mockWeights ).not.toHaveBeenCalled( );
+    expect( mockFetch.mock.calls.some( ( [url] ) => url.includes( "grid.json" ) ) ).toBe( false );
   } );
 
-  it( "ranks by observations plus species predicted", async ( ) => {
-    mockExpected.mockImplementation( async ( points: { longitude: number }[] ) => (
-      points.map( p => ( p.longitude > -116.5
-        ? 20
-        : 5 ) )
+  it( "suggests visited places the search found nothing at, for named species", async ( ) => {
+    // One is where species were recorded, and one has too few observations
+    visited = { [-116.8]: 900, [-116.5]: 400, [-116.4]: 5 };
+    const { hotspots, notice } = await search( { hotspotMode: "model" } );
+    expect( notice ).toBeNull( );
+    const added = hotspots.filter( h => h.observationCount === 0 );
+    expect( added.map( h => h.centerLongitude ) ).toEqual( [-116.5] );
+    expect( added[0].predictedSpecies ).toHaveLength( 3 );
+    expect( added[0].topSpecies ).toEqual( added[0].predictedSpecies );
+    expect( added[0].topSpecies.every( ( { count } ) => count === 0 ) ).toBe( true );
+  } );
+
+  it( "mentions predictions only where they matter, after species recorded", async ( ) => {
+    const { hotspots } = await search( { hotspotMode: "model" } );
+    const [full, sparse] = [3, 1].map( n => hotspots.find( h => h.observationCount === n ) );
+    expect( full?.predictedSpecies ).toBeUndefined( );
+    expect( names( full?.topSpecies ) ).toEqual( ["Species 1", "Species 2", "Species 3"] );
+    expect( names( sparse?.predictedSpecies ) ).toEqual( ["Species 1", "Species 2", "Species 3"] );
+    expect( names( sparse?.topSpecies ) ).toEqual( ["Species 4", "Species 1", "Species 2"] );
+  } );
+
+  it( "doesn't predict species where the habitat doesn't suit them", async ( ) => {
+    visited = { [-116.5]: 400 };
+    mockShares.mockImplementation( async ( _place, _radius, weights: number[][] ) => (
+      weights.map( ( [id] ) => ( id === 2
+        ? 1
+        : 0 ) )
     ) );
-    const { hotspots } = await search( { hotspotMode: "model", taxon_id: "3,47126" } );
-    expect( hotspots.map( h => [h.observationCount, h.expectedSpecies] ) )
-      .toEqual( [[1, 20], [3, 5]] );
-    expect( mockExpected.mock.calls[0][1] ).toEqual( [3, 47126] );
+    const { hotspots } = await search( { hotspotMode: "model" } );
+    expect( names( hotspots.find( h => h.observationCount === 0 )?.topSpecies ) )
+      .toEqual( ["Species 2"] );
+    mockShares.mockImplementation( async ( _place, _radius, weights ) => weights.map( ( ) => 0 ) );
+    const none = await search( { hotspotMode: "model" } );
+    expect( none.hotspots.map( h => h.observationCount ) ).toEqual( [3, 1] );
   } );
 
-  it( "says so when there's no prediction for the filters", async ( ) => {
-    mockExpected.mockResolvedValue( null );
-    const { hotspots, notice } = await search( { hotspotMode: "model", taxon_id: 5 } );
-    expect( hotspots.map( h => h.observationCount ) ).toEqual( [3, 1] );
-    expect( notice ).toBe( "no_prediction" );
+  it( "suggests at most 5 new places", async ( ) => {
+    visited = Object.fromEntries( Array.from( { length: 9 }, ( _, i ) => [-116.7 + i / 20, 99] ) );
+    const { hotspots } = await search( { hotspotMode: "model" } );
+    expect( hotspots.filter( h => h.observationCount === 0 ) ).toHaveLength( 5 );
+    expect( hotspots.filter( h => h.observationCount > 0 ) ).toHaveLength( 2 );
   } );
 
-  it( "adds open public land with few observations between hotspots", async ( ) => {
-    lands = [
-      land( "Quiet Hills", "OA", square( -116.95, -116.85 ) ),
-      land( "Busy Park", "OA", square( -116.6, -116.5 ) ),
-      land( "Old Range", "OA", square( -116.4, -116.3 ) ),
-      land( "Firing Range", "XA", square( -116.4, -116.3 ) ),
-    ];
-    localCount = longitude => ( longitude > -116.7
-      ? 500
-      : 7 );
-    const { hotspots, notice } = await search( { hotspotMode: "publicLands", taxon_id: 3 } );
-    expect( hotspots.map( h => h.publicLand?.name ?? h.observationCount ) )
-      .toEqual( [3, "Quiet Hills", 1] );
-    expect( hotspots[1].observationCount ).toBe( 7 );
-    expect( hotspots[1].publicLand?.manager ).toBe( "Bureau of Land Management" );
-    expect( hotspots[1].centerLongitude ).toBeGreaterThan( -116.95 );
-    expect( hotspots[1].centerLongitude ).toBeLessThan( -116.85 );
-    expect( notice ).toBeNull( );
-  } );
+  it( "keeps the recorded hotspots when nothing can be predicted", async ( ) => {
+    mockWeights.mockResolvedValue( new Map( ) );
+    const unknown = await search( { hotspotMode: "model" } );
+    expect( unknown.notice ).toBe( "no_prediction" );
+    expect( unknown.hotspots.map( h => h.observationCount ) ).toEqual( [3, 1] );
 
-  it( "doesn't suggest the hole in a piece of land", async ( ) => {
-    lands = [land( "Ring", "OA", [
-      ...square( -116.95, -116.05, 39.7, 40.3 ),
-      ...square( -116.94, -116.06, 39.71, 40.29 ),
-    ] )];
-    const { hotspots } = await search( { hotspotMode: "publicLands" } );
-    hotspots.filter( h => h.publicLand ).forEach( h => {
-      const inHole = h.centerLongitude > -116.94 && h.centerLongitude < -116.06
-        && h.centerLatitude > 39.71 && h.centerLatitude < 40.29;
-      expect( inHole ).toBe( false );
-    } );
-  } );
-
-  it( "keeps the hotspots when there's no public land or it can't be looked up", async ( ) => {
-    const none = await search( { hotspotMode: "publicLands" } );
-    expect( none.notice ).toBe( "no_public_land" );
-    expect( none.hotspots ).toHaveLength( 2 );
-    lands = null;
-    const failed = await search( { hotspotMode: "publicLands" } );
-    expect( failed.notice ).toBe( "public_land_failed" );
-    expect( failed.hotspots ).toHaveLength( 2 );
+    mockWeights.mockResolvedValue( new Map( [[1, [1]]] ) );
+    mockShares.mockRejectedValue( new Error( "offline" ) );
+    visited = null;
+    const failed = await search( { hotspotMode: "model" } );
+    expect( failed.notice ).toBe( "prediction_failed" );
+    expect( failed.hotspots.map( h => h.observationCount ) ).toEqual( [3, 1] );
+    expect( failed.hotspots.some( h => h.predictedSpecies ) ).toBe( false );
     expect( failed.error ).toBeNull( );
   } );
 } );

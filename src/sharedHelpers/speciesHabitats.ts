@@ -45,6 +45,16 @@ interface HabitatMapModule {
     span: number,
     color: number[],
   ) => Promise<string | null>;
+  suitedShares: (
+    weights: number[],
+    z: number,
+    x: number,
+    y: number,
+    seaLevel: number[],
+    across: number,
+    down: number,
+    radiusMeters: number,
+  ) => Promise<number[]>;
 }
 
 export interface TileSpan {
@@ -63,7 +73,7 @@ export interface HabitatTile {
 }
 
 export interface SpeciesHabitat {
-  // What the tile's scores are made of, then the species' usual temperature
+  // See weightsAt
   weights: number[];
   temperatures: Bytes;
 }
@@ -96,30 +106,71 @@ export const seaLevelTemperature = ( grid: Bytes, latitude: number, longitude: n
   return along( row ) + ( down - row ) * ( along( row + 1 ) - along( row ) );
 };
 
+const signedAt = ( bytes: Bytes, at: number ) => signed( bytes.u8( at ), 8 );
+
+// What suits the species whose row starts here, as the native module takes it:
+// what a place's score is made of, then the species' usual temperature
+const weightsAt = ( bytes: Bytes, at: number ) => [
+  ...Array.from( { length: FEATURES }, ( _, i ) => WEIGHT_UNIT * signedAt( bytes, at + 5 + i ) ),
+  // In half degrees
+  signedAt( bytes, at + 4 ) / 2,
+];
+
+const readHeader = async ( ) => {
+  const header = await readFileBytes( HABITATS_PATH, HEADER_BYTES, 0 );
+  if ( header.text( 0, 4 ) !== "SHB2" ) throw new Error( "Not a species habitat file" );
+  return { count: header.u32le( 4 ) };
+};
+
 // What suits a species, or null if there's too little to tell: it had few
 // records, or its habitat didn't predict where the rest of them were
 export const fetchSpeciesHabitat = async (
   taxonId: number,
 ): Promise<SpeciesHabitat | null> => {
   if ( Platform.OS !== "ios" || !NativeModules.HabitatMap ) return null;
-  const header = await readFileBytes( HABITATS_PATH, HEADER_BYTES, 0 );
-  if ( header.text( 0, 4 ) !== "SHB2" ) throw new Error( "Not a species habitat file" );
+  const { count } = await readHeader( );
   const row = await findTaxonRow( {
     path: HABITATS_PATH,
     position: HEADER_BYTES + GRID_BYTES,
     rowBytes: ROW_BYTES,
-    count: header.u32le( 4 ),
+    count,
   }, taxonId );
-  if ( !row ) return null;
-  const numberAt = ( i: number ) => signed( row.bytes.u8( row.at + 4 + i ), 8 );
-  return {
-    weights: [
-      ...Array.from( { length: FEATURES }, ( _, i ) => WEIGHT_UNIT * numberAt( i + 1 ) ),
-      // In half degrees
-      numberAt( 0 ) / 2,
-    ],
+  return row && {
+    weights: weightsAt( row.bytes, row.at ),
     temperatures: await readTemperatures( ),
   };
+};
+
+// The file is in the iOS app only, like the other models this fork adds
+export const HABITATS_AVAILABLE = Platform.OS === "ios";
+
+// What suits each of these species, without those there's too little to tell of.
+// Reads the whole table at once (1.3 MB), which for many species beats
+// searching the file for each.
+export const fetchHabitatWeights = async (
+  taxonIds: number[],
+): Promise<Map<number, number[]>> => {
+  const { count } = await readHeader( );
+  const table = await readFileBytes(
+    HABITATS_PATH,
+    count * ROW_BYTES,
+    HEADER_BYTES + GRID_BYTES,
+  );
+  const found = new Map<number, number[]>( );
+  taxonIds.forEach( taxonId => {
+    let first = 0;
+    let last = count;
+    while ( first < last ) {
+      const middle = Math.floor( ( first + last ) / 2 );
+      if ( table.u32le( middle * ROW_BYTES ) < taxonId ) first = middle + 1;
+      else last = middle;
+    }
+    const at = first * ROW_BYTES;
+    if ( first < count && table.u32le( at ) === taxonId ) {
+      found.set( taxonId, weightsAt( table, at ) );
+    }
+  } );
+  return found;
 };
 
 const tileRow = ( latitude: number, z: number ) => Math.min(
@@ -185,6 +236,45 @@ const tileEdges = ( z: number, x: number, y: number ) => {
   };
 };
 
+// Sea-level temperatures at a tile's corners: NW, NE, SW, SE
+const cornerTemperatures = ( grid: Bytes, z: number, x: number, y: number ) => {
+  const {
+    north, east, south, west,
+  } = tileEdges( z, x, y );
+  return [[north, west], [north, east], [south, west], [south, east]]
+    .map( ( [latitude, longitude] ) => seaLevelTemperature( grid, latitude, longitude ) );
+};
+
+// About 7 km across at mid-latitudes, with pixels of about 25 m
+const PLACE_ZOOM = 12;
+
+// How much of the land and water around a point suits each species, 0 to 1,
+// given what fetchHabitatWeights has for them. The part of the circle in the
+// next map tile, if any, is left out. Downloads the land cover and elevation
+// there, so it fails offline.
+export const fetchSuitedShares = async (
+  { latitude, longitude }: { latitude: number; longitude: number },
+  radiusKm: number,
+  weights: number[][],
+): Promise<number[]> => {
+  if ( weights.length === 0 ) return [];
+  const world = 2 ** PLACE_ZOOM;
+  const across = ( ( ( longitude + 180 ) / 360 ) * world ) % world;
+  const down = ( 0.5 - mercatorY( latitude ) / ( 2 * Math.PI ) ) * world;
+  const [x, y] = [Math.floor( across ), tileRow( latitude, PLACE_ZOOM )];
+  const { HabitatMap } = NativeModules as { HabitatMap: HabitatMapModule };
+  return HabitatMap.suitedShares(
+    weights.flat( ),
+    PLACE_ZOOM,
+    x,
+    y,
+    cornerTemperatures( await readTemperatures( ), PLACE_ZOOM, x, y ),
+    across - x,
+    down - y,
+    radiusKm * 1000,
+  );
+};
+
 const drawn = new Map<string, Promise<string | null>>( );
 
 const drawTile = (
@@ -203,11 +293,7 @@ const drawTile = (
   const known = drawn.get( key );
   // The most recently used go last, and the first are dropped
   drawn.delete( key );
-  const {
-    north, east, south, west,
-  } = tileEdges( z, x, y );
-  const seaLevel = [[north, west], [north, east], [south, west], [south, east]]
-    .map( ( [latitude, longitude] ) => seaLevelTemperature( grid, latitude, longitude ) );
+  const seaLevel = cornerTemperatures( grid, z, x, y );
   const { HabitatMap } = NativeModules as { HabitatMap: HabitatMapModule };
   const tile = known ?? HabitatMap
     .drawTile( weights, z, x, y, seaLevel, range, u, v, span, RANGE_COLOR )

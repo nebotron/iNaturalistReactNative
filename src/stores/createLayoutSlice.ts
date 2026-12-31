@@ -21,14 +21,12 @@ export enum MAP_TYPES {
   HYBRID = "hybrid",
 }
 
-// What Wildlife Hotspots suggests stops from, besides recorded observations
+// What Wildlife Hotspots suggests stops from
 export type HotspotMode =
-  // Nothing else
+  // Species recorded there
   | "none"
-  // How many more species a model expects at each hotspot
-  | "model"
-  // Public land near the route where little has been recorded
-  | "publicLands";
+  // Those, and species a model predicts there
+  | "model";
 
 export interface HotspotSettings {
   hotspotMode: HotspotMode;

@@ -3,7 +3,9 @@ import { NativeModules, Platform } from "react-native";
 import { Bytes } from "sharedHelpers/cr3Metadata";
 import {
   fetchHabitatTiles,
+  fetchHabitatWeights,
   fetchSpeciesHabitat,
+  fetchSuitedShares,
   rangeAroundTile,
   seaLevelTemperature,
   tilesInRegion,
@@ -71,6 +73,26 @@ describe( "species habitats", ( ) => {
       const file = makeFile( 300 );
       read.mockImplementation( async ( _path, length, position ) => file
         .subarray( position, position + length ).toString( "latin1" ) );
+    } );
+
+    it( "reads many species at once as it does each, without those not there", async ( ) => {
+      const found = await fetchHabitatWeights( [3000, 10, 15, 640, 9999] );
+      expect( [...found.keys( )] ).toEqual( [3000, 10, 640] );
+      const { weights } = await fetchSpeciesHabitat( 640 );
+      expect( found.get( 640 ) ).toEqual( weights );
+    } );
+
+    it( "asks how well a place suits species in the map tile it's in", async ( ) => {
+      const suitedShares = jest.fn( async ( ) => [0.5, 1] );
+      NativeModules.HabitatMap = { suitedShares };
+      expect( await fetchSuitedShares( SEATTLE, 1.5, [[1, 2], [3, 4]] ) ).toEqual( [0.5, 1] );
+      const [weights, z, x, y, seaLevel, across, down, meters] = suitedShares.mock.calls[0];
+      expect( [weights, z, x, y, meters] ).toEqual( [[1, 2, 3, 4], 12, 656, 1430, 1500] );
+      expect( seaLevel ).toHaveLength( 4 );
+      // 122.3 W is 656.498 tiles from the date line
+      expect( across ).toBeCloseTo( 0.498, 2 );
+      expect( down ).toBeGreaterThan( 0 );
+      expect( down ).toBeLessThan( 1 );
     } );
 
     it.each( [1, 64, 65, 299, 300] )( "reads what suits species %i", async nth => {
