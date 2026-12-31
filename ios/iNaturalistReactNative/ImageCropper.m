@@ -1025,7 +1025,10 @@ RCT_EXPORT_METHOD( exportPHAssetCurrentVersion
     __block BOOL settled = NO;
     __block double lastProgress = 0;
     __block NSTimeInterval lastProgressAt = [NSDate timeIntervalSinceReferenceDate];
+    // Progress is only reported for a file Photos has to fetch from iCloud
+    __block BOOL downloaded = NO;
     options.progressHandler = ^( double progress ) {
+      downloaded = YES;
       lastProgress = progress;
       lastProgressAt = [NSDate timeIntervalSinceReferenceDate];
     };
@@ -1055,6 +1058,7 @@ RCT_EXPORT_METHOD( exportPHAssetCurrentVersion
               resolve( @{
                 @"uri": [NSString stringWithFormat:@"file://%@", dest],
                 @"attempts": @( attemptNumber + 1 ),
+                @"downloaded": @( downloaded ),
                 @"uti": photoResource.uniformTypeIdentifier ?: @"",
               } );
               attemptExport = nil;
