@@ -42,12 +42,11 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
 
+import { DETECTOR_COLOR, LABEL_COLOR } from "./boxColors";
 import CropLogReview from "./CropLogReview";
 import type { CropLogEntry } from "./useCropLogRanking";
 import useCropLogRanking from "./useCropLogRanking";
 
-const LABEL_COLOR = "#22c55e";
-const DETECTOR_COLOR = "#eab308";
 const WHOLE_PHOTO: NormalizedCrop = {
   x: 0, y: 0, w: 1, h: 1,
 };

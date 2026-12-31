@@ -31,6 +31,8 @@ interface CropViewProps {
   initialCrop: NormalizedCrop;
   onConfirm: ( crop: NormalizedCrop ) => void;
   onDelete: ( ) => void;
+  boxes: { crop: NormalizedCrop; color: string }[];
+  acceptBox: { onPress: ( ) => void };
 }
 let mockCropper: CropViewProps | null = null;
 jest.mock( "components/SharedComponents/ImageCrop/ImageCropView", ( ) => ( {
@@ -109,9 +111,13 @@ const key = ( photoUrl: string ) => encodeURIComponent( photoUrl ).replace( /\./
 
 describe( "CropLogViewer", ( ) => {
   describe( "by least likely", ( ) => {
-    it( "opens the cropper on the least likely label", async ( ) => {
+    it( "opens the cropper framed on the least likely label and the AI crop", async ( ) => {
       await showLeastLikely( );
-      expect( mockCropper?.initialCrop ).toMatchObject( WRONG );
+      expect( mockCropper?.boxes.map( box => box.crop ) ).toEqual( [DETECTED, WRONG] );
+      // Together 750 px wide of 1000, so all of the 500 px height
+      expect( mockCropper?.initialCrop ).toEqual( {
+        x: 0, y: 0, w: 0.75, h: 1,
+      } );
       expect( mockNavigate ).not.toHaveBeenCalled( );
     } );
 
@@ -140,17 +146,35 @@ describe( "CropLogViewer", ( ) => {
       expect( ( await sentToFirebase( ) )[key( wrongUrl )] ).toEqual( { url: wrongUrl, ...moved } );
     } );
 
-    it( "leaves a label nobody moved exactly as it was", async ( ) => {
+    it( "keeps the label exactly as it was when its box is accepted", async ( ) => {
       await showLeastLikely( );
-      // The cropper's square around it: 100 of 1000 px wide, so 100 of 500 high,
-      // which starts above the photo
-      act( ( ) => mockCropper?.onConfirm( {
-        x: 0, y: 0, w: 0.1, h: 0.15,
-      } ) );
+      act( ( ) => mockCropper?.acceptBox.onPress( ) );
 
       expect( getAnimalCrop( wrongUrl ) ).toEqual( WRONG );
       await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
       expect( ( await sentToFirebase( ) )[key( wrongUrl )] ).toEqual( { url: wrongUrl, ...WRONG } );
+    } );
+
+    it( "saves the framing it opened on when that is confirmed", async ( ) => {
+      await showLeastLikely( );
+      const framing = mockCropper?.initialCrop as NormalizedCrop;
+      act( ( ) => mockCropper?.onConfirm( framing ) );
+
+      expect( getAnimalCrop( wrongUrl ) ).toEqual( framing );
+    } );
+
+    it( "leaves a label exactly as it was when nobody moved a framing of just it", async ( ) => {
+      // Around the AI crop, so the framing is the label's square
+      const around = {
+        x: 0.4, y: 0.4, w: 0.4, h: 0.4,
+      };
+      saveAnimalCrop( wrongUrl, around );
+      await showLeastLikely( );
+      // 400 of 1000 px wide, so 400 of 500 high
+      expect( mockCropper?.initialCrop.h ).toBeCloseTo( 0.8 );
+      act( ( ) => mockCropper?.onConfirm( mockCropper.initialCrop ) );
+
+      expect( getAnimalCrop( wrongUrl ) ).toEqual( around );
     } );
 
     it( "deletes an entry here and in Firebase, at every size", async ( ) => {

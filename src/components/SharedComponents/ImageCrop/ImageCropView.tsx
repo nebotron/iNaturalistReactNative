@@ -7,6 +7,7 @@ import {
   ZoomBrightnessSliders,
 } from "components/MediaViewer/IdentifyPhoto";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
+import type { PhotoBox } from "components/MediaViewer/ZoomedBox";
 import { INatIconButton } from "components/SharedComponents";
 import CachedImage from "components/SharedComponents/CachedImage";
 import CropBackButton from "components/SharedComponents/ImageCrop/CropBackButton";
@@ -81,6 +82,9 @@ const isDownsized = ( sizePx: number, wasDownsized: boolean ) => ( wasDownsized
   : sizePx > DOWNSIZE_THRESHOLD_PX );
 
 const styles = StyleSheet.create( {
+  acceptBox: {
+    borderWidth: 2,
+  },
   confirmSlot: {
     alignItems: "center",
     height: CROP_BUTTON_SIZE,
@@ -153,6 +157,11 @@ interface Props {
   // Leaves out the button that snaps the crop to the upload size, where the
   // crop isn't for an upload
   hideUploadSize?: boolean;
+  // Outlined on the photo
+  boxes?: PhotoBox[];
+  // Adds a button, outlined in its box's color, that takes that box instead of
+  // what's framed
+  acceptBox?: { color: string; label: string; onPress: ( ) => void };
 }
 
 const ImageCropView = ( {
@@ -170,6 +179,8 @@ const ImageCropView = ( {
   onDelete,
   onBack,
   hideUploadSize = false,
+  boxes,
+  acceptBox,
 }: Props ) => {
   const { t } = useTranslation( );
   const insets = useSafeAreaInsets( );
@@ -592,6 +603,7 @@ const ImageCropView = ( {
               // sourceUri is already full size (DISPLAY_MAX_PIXEL in
               // prepareCropSource.ts), so don't pass maxPixelSize or detail.
               fullResolution
+              boxes={boxes}
               testID={`ImageCropView.${sourceUri}`}
               onInteractionEnd={updateDownsizeStatus}
               onLoad={handleImageLoad}
@@ -679,6 +691,19 @@ const ImageCropView = ( {
               disabled={saving}
             />
           )}
+          {acceptBox && (
+            <INatIconButton
+              icon="checkmark"
+              accessibilityLabel={acceptBox.label}
+              color={acceptBox.color}
+              height={CROP_BUTTON_SIZE}
+              width={CROP_BUTTON_SIZE}
+              size={CROP_ICON_SIZE}
+              style={{ ...styles.acceptBox, borderColor: acceptBox.color }}
+              onPress={acceptBox.onPress}
+              disabled={saving}
+            />
+          )}
           {saving
             ? (
               <View style={styles.confirmSlot}>
@@ -689,7 +714,10 @@ const ImageCropView = ( {
               <INatIconButton
                 icon="checkmark"
                 accessibilityLabel={labels.confirm}
-                color={colors.inatGreen}
+                // White like the frame, next to a button in its box's color
+                color={acceptBox
+                  ? colors.white
+                  : colors.inatGreen}
                 height={CROP_BUTTON_SIZE}
                 width={CROP_BUTTON_SIZE}
                 size={CROP_ICON_SIZE}

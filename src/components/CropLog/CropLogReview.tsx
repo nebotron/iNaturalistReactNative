@@ -7,15 +7,16 @@ import React, {
 } from "react";
 import { ActivityIndicator, StyleSheet } from "react-native";
 import { countUnsentAnimalCrops } from "sharedHelpers/animalCropLog";
-import { visibleCrop } from "sharedHelpers/cropLogReview";
+import { getCropLogDetection, visibleCrop } from "sharedHelpers/cropLogReview";
 import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
 import { countUnsentImportCrops } from "sharedHelpers/importCropSamples";
 import { log } from "sharedHelpers/logger";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
-import { isSameCrop } from "sharedHelpers/normalizedCropTypes";
+import { isSameCrop, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
+import { DETECTOR_COLOR, LABEL_COLOR } from "./boxColors";
 import type { CropLogEntry } from "./useCropLogRanking";
 import usePreparedPhotos from "./usePreparedPhotos";
 
@@ -33,20 +34,6 @@ const styles = StyleSheet.create( {
     top: 0,
   },
 } );
-
-// What the cropper gives back for a label nobody moved: the square around its
-// middle, clipped to the photo
-const cropAsOpened = ( label: NormalizedCrop, width: number, height: number ) => {
-  const side = Math.max( label.w * width, label.h * height );
-  const w = side / width;
-  const h = side / height;
-  return visibleCrop( {
-    x: label.x + ( label.w - w ) / 2,
-    y: label.y + ( label.h - h ) / 2,
-    w,
-    h,
-  } );
-};
 
 interface Props {
   // Labels checked against the detector so far, out of total
@@ -90,6 +77,22 @@ const CropLogReview = ( {
     : [] ), [nextUri] );
   useEffect( ( ) => holdFullSizeImages( ), [] );
 
+  // Opens framed on both the label and what the detector found
+  const { boxes, framing } = useMemo( ( ) => {
+    if ( !entry || !photo ) return { boxes: [], framing: null };
+    const detection = getCropLogDetection( entry.url );
+    const shown = [
+      ...( detection
+        ? [{ crop: visibleCrop( detection.crop ), color: DETECTOR_COLOR }]
+        : [] ),
+      { crop: visibleCrop( entry ), color: LABEL_COLOR },
+    ];
+    return {
+      boxes: shown,
+      framing: squareAroundCrops( shown.map( box => box.crop ), photo.size.w, photo.size.h ),
+    };
+  }, [entry, photo] );
+
   const labels = useMemo( ( ) => ( {
     confirm: t( "SAVE-CROP" ),
     delete: t( "Delete-entry" ),
@@ -112,16 +115,23 @@ const CropLogReview = ( {
     };
   }, [] );
 
+  // Saved again though it's the same, so Firebase has every label reviewed
+  const keepLabel = ( ) => {
+    if ( !entry ) return;
+    counts.current.kept += 1;
+    onConfirm( entry.url, entry );
+  };
+
   const handleConfirm = ( crop: NormalizedCrop ) => {
     if ( !entry || !photo ) return;
     const { w, h } = photo.size;
-    const same = isSameCrop( crop, cropAsOpened( entry, w, h ) );
-    if ( same ) counts.current.kept += 1;
-    else counts.current.moved += 1;
-    // Saved again even if it's the same, so Firebase has every label reviewed
-    onConfirm( entry.url, same
-      ? entry
-      : crop );
+    // Framed on just the label, as when the detector's box is inside it
+    if ( isSameCrop( crop, squareAroundCrops( [visibleCrop( entry )], w, h ) ) ) {
+      keepLabel( );
+      return;
+    }
+    counts.current.moved += 1;
+    onConfirm( entry.url, crop );
   };
 
   const handleDelete = ( ) => {
@@ -139,13 +149,19 @@ const CropLogReview = ( {
           sourceUri={photo.displayUri}
           imageWidth={photo.size.w}
           imageHeight={photo.size.h}
-          initialCrop={entry}
+          initialCrop={framing}
           labels={labels}
           brightnessLogKey={entry.url}
           warmUris={warmUris}
           onConfirm={handleConfirm}
           onDelete={handleDelete}
           hideUploadSize
+          boxes={boxes}
+          acceptBox={{
+            color: LABEL_COLOR,
+            label: t( "Keep-ground-truth-crop" ),
+            onPress: keepLabel,
+          }}
         />
       )}
       {entry && photo === null && (
