@@ -3,6 +3,7 @@ import type Realm from "realm";
 import type { RealmObservation } from "realmModels/types";
 import { log } from "sharedHelpers/logger";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
+import { parseCameraInfo } from "sharedHelpers/savedCameraInfo";
 
 const logger = log.extend( "photoMetadataStats" );
 
@@ -47,7 +48,7 @@ export const getPhotoMetadataStats = async ( realm: Realm ) => {
     bytes += json.length;
     let info: PhotoCameraInfo;
     try {
-      info = JSON.parse( json );
+      info = parseCameraInfo( json );
     } catch {
       return;
     }

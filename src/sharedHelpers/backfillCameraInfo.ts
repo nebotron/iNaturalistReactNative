@@ -7,6 +7,7 @@ import {
 } from "sharedHelpers/findLibraryOriginal";
 import { log } from "sharedHelpers/logger";
 import { readCameraInfo } from "sharedHelpers/photoCameraInfo";
+import { stringifyCameraInfo } from "sharedHelpers/savedCameraInfo";
 
 const logger = log.extend( "backfillCameraInfo" );
 
@@ -94,7 +95,7 @@ const backfillCameraInfo = async (
     realm.write( ( ) => {
       batch.forEach( ( { obsPhoto }, index ) => {
         if ( infos[index] && obsPhoto.isValid( ) && !obsPhoto.cameraInfo ) {
-          obsPhoto.cameraInfo = JSON.stringify( infos[index] );
+          obsPhoto.cameraInfo = stringifyCameraInfo( infos[index] );
         }
       } );
     } );

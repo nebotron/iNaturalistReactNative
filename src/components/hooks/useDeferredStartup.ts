@@ -45,6 +45,7 @@ import { logPhotoMetadataStats } from "sharedHelpers/photoMetadataStats";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
+import shortenSavedCameraInfo from "sharedHelpers/shortenSavedCameraInfo";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
@@ -236,6 +237,7 @@ const useDeferredStartup = ( ) => {
       if ( state !== "background" ) return;
       logRealmContents( realm );
       logPhotoMetadataStats( realm );
+      shortenSavedCameraInfo( realm );
       galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
       // Camera settings of newly downloaded observations' photos, newest first, a
       // few at a time: originals in iCloud are downloaded to be read, which is

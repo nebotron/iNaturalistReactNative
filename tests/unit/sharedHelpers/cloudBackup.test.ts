@@ -300,7 +300,8 @@ describe( "cloudBackup", ( ) => {
       } );
       expect( photoBackup?.restoredDevicePhoto( "op-1" ) ).toEqual( {
         originalDevicePhotoUri: "ph://A/L0/001",
-        cameraInfo,
+        // Backed up before it was saved in the shorter form
+        cameraInfo: JSON.stringify( { camera: "Canon EOS R5", tags: { o: "Off" } } ),
       } );
       expect( photoBackup?.restoredDevicePhoto( "op-2" ) ).toEqual( {} );
 

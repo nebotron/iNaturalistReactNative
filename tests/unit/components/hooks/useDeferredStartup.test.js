@@ -2,11 +2,13 @@ import { renderHook } from "@testing-library/react-native";
 import useDeferredStartup from "components/hooks/useDeferredStartup";
 import { AppState } from "react-native";
 import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
+import shortenSavedCameraInfo from "sharedHelpers/shortenSavedCameraInfo";
 import { timeStartupTask } from "sharedHelpers/startupTaskTimes";
 
 jest.mock( "sharedHelpers/backfillCameraInfo", ( ) => ( {
   backfillDownloadedCameraInfo: jest.fn( async ( ) => undefined ),
 } ) );
+jest.mock( "sharedHelpers/shortenSavedCameraInfo", ( ) => jest.fn( async ( ) => undefined ) );
 jest.mock( "sharedHelpers/clearCaches", ( ) => ( {
   evictCaches: jest.fn( async ( ) => undefined ),
   watchGalleryPhotos: jest.fn( ( ) => ( {
@@ -47,9 +49,11 @@ describe( "useDeferredStartup", ( ) => {
     expect( tasks ).not.toContain( "backfillCameraInfo" );
     listeners.forEach( listener => listener( "active" ) );
     expect( backfillDownloadedCameraInfo ).not.toHaveBeenCalled( );
+    expect( shortenSavedCameraInfo ).not.toHaveBeenCalled( );
 
     listeners.forEach( listener => listener( "background" ) );
     expect( backfillDownloadedCameraInfo ).toHaveBeenCalledWith( "realm" );
+    expect( shortenSavedCameraInfo ).toHaveBeenCalledWith( "realm" );
 
     unmount( );
     addEventListener.mockRestore( );

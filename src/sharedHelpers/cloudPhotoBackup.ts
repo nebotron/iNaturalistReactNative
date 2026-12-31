@@ -5,6 +5,7 @@ import { cloud, hash, wait } from "sharedHelpers/cloudStore";
 import { log } from "sharedHelpers/logger";
 import { CLOUD_PHOTO_RESTORE_MMKV_ID } from "sharedHelpers/mmkvRecordStore";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import { shortenCameraInfo } from "sharedHelpers/savedCameraInfo";
 
 // What Realm knows about the user's device photos that the API never returns,
 // kept in iCloud Drive so a reinstall keeps it: which library photos have
@@ -58,7 +59,8 @@ export const restoredDevicePhoto = ( uuid: string ): Partial<Pick<
       ? { originalDevicePhotoUri }
       : {} ),
     ...( cameraInfo
-      ? { cameraInfo }
+      // A backup may be from before they were shortened
+      ? { cameraInfo: shortenCameraInfo( cameraInfo ) }
       : {} ),
   };
 };
