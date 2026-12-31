@@ -4,8 +4,44 @@ import { UpdateMode } from "realm";
 import ProjectObservationField from "realmModels/ProjectObservationField";
 import ProjectObservationRule from "realmModels/ProjectObservationRule";
 import Taxon from "realmModels/Taxon";
-import type { RealmProject } from "realmModels/types";
+import type {
+  RealmProject,
+  RealmProjectObservationField,
+  RealmProjectObservationRule,
+} from "realmModels/types";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+
+// The saved properties of a project's fields and rules as strings, the same for
+// a mapped API response and for what's in Realm
+const comparableFields = (
+  fields: Iterable<Pick<RealmProjectObservationField, "id" | "obsField" | "position" | "required">>,
+) => JSON.stringify( Array.from( fields, ( {
+  id, obsField, position, required,
+} ) => [
+  id,
+  position,
+  required,
+  obsField
+    ? [
+      obsField.id,
+      obsField.name ?? null,
+      obsField.datatype ?? null,
+      obsField.description ?? null,
+      Array.from( obsField.allowedValues ),
+    ]
+    : null,
+] ) );
+
+const comparableRules = (
+  rules: Iterable<Pick<
+    RealmProjectObservationRule, "id" | "operand_id" | "operator" | "place_display_name"
+  >>,
+) => JSON.stringify( Array.from( rules, rule => [
+  rule.id,
+  rule.operand_id ?? null,
+  rule.operator,
+  rule.place_display_name ?? null,
+] ) );
 
 class Project extends Realm.Object {
   static mapApiToRealm( apiProject: ApiProjectSummaryWithPOF ) {
@@ -29,11 +65,40 @@ class Project extends Realm.Object {
     return localProject;
   }
 
+  // Whether writing this project would leave it, and the taxa its rules need, as
+  // they are. Joined projects are fetched at every launch and rarely change.
+  static isSavedUnchanged( apiProject: ApiProjectSummaryWithPOF, realm: Realm ) {
+    const saved = realm.objectForPrimaryKey<RealmProject>( "Project", apiProject.id );
+    if ( !saved ) return false;
+    const mapped = Project.mapApiToRealm( apiProject );
+    // Realm keeps the saved value of a field the response lacks
+    const sameFields = ( ["icon", "project_type", "title"] as const ).every(
+      key => mapped[key] === undefined || mapped[key] === saved[key],
+    );
+    if ( !sameFields ) return false;
+    if (
+      comparableFields( mapped.projectObservationFields )
+        !== comparableFields( saved.projectObservationFields )
+      || comparableRules( mapped.project_observation_rules )
+        !== comparableRules( saved.project_observation_rules )
+    ) return false;
+    return ( apiProject.project_observation_rules || [] ).every( rule => (
+      rule.operator !== "in_taxon?"
+      || !rule.taxon?.id
+      || Taxon.savedDifferences( Taxon.mapApiToRealm( rule.taxon, realm ), realm ).length === 0
+    ) );
+  }
+
   static upsertRemoteProjects( apiProjects: ApiProjectSummaryWithPOF[], realm: Realm ) {
     if ( !apiProjects || apiProjects.length === 0 ) return;
 
+    const changedProjects = apiProjects.filter(
+      apiProject => !Project.isSavedUnchanged( apiProject, realm ),
+    );
+    if ( changedProjects.length === 0 ) return;
+
     safeRealmWrite( realm, ( ) => {
-      apiProjects.forEach( apiProject => {
+      changedProjects.forEach( apiProject => {
         // For rules that require a taxon, map it to Taxon realm for offline capabilities
         ( apiProject.project_observation_rules || [] ).forEach( rule => {
           if ( rule.operator !== "in_taxon?" ) return;

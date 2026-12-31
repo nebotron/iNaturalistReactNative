@@ -25,8 +25,13 @@ const useIconicTaxa = ( options: { reload: boolean } = { reload: false } ) => {
   useEffect( ( ) => {
     if ( iconicTaxa?.length > 0 && !isUpdatingRealm ) {
       setIsUpdatingRealm( true );
+      // These are fetched at every launch and almost never change
+      const changedTaxa = iconicTaxa.filter( ( taxon: ApiTaxon ) => (
+        Taxon.savedDifferences( { ...taxon, isIconic: true }, realm ).length > 0
+      ) );
+      if ( changedTaxa.length === 0 ) return;
       safeRealmWrite( realm, ( ) => {
-        iconicTaxa.forEach( ( taxon: ApiTaxon ) => {
+        changedTaxa.forEach( ( taxon: ApiTaxon ) => {
           realm.create(
             "Taxon",
             Taxon.forUpdate( taxon, { isIconic: true } ),

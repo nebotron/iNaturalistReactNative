@@ -16,11 +16,13 @@ const MAX_PAGES = 100;
 
 const deleteNotRemoteProjects = ( remoteProjects: number[], realm: Realm ) => {
   if ( !remoteProjects ) { return; }
+  const localProjectsToDelete = remoteProjects.length === 0
+    ? realm.objects( "Project" )
+    : realm.objects( "Project" )
+      .filtered( `NOT (id IN { ${remoteProjects} })` );
+  // Even a write that changes nothing is a commit, which blocks the JS thread
+  if ( localProjectsToDelete.length === 0 ) { return; }
   safeRealmWrite( realm, ( ) => {
-    const localProjectsToDelete = remoteProjects.length === 0
-      ? realm.objects( "Project" )
-      : realm.objects( "Project" )
-        .filtered( `NOT (id IN { ${remoteProjects} })` );
     localProjectsToDelete.forEach( project => {
       realm.delete( project );
     } );
