@@ -1,6 +1,4 @@
-import { t } from "i18next";
-import { AppState, NativeModules, Platform } from "react-native";
-import BackgroundService from "react-native-background-actions";
+import { AppState, NativeModules } from "react-native";
 import { useMMKVBoolean } from "react-native-mmkv";
 import {
   checkMultiple,
@@ -11,48 +9,25 @@ import {
 import Realm from "realm";
 import realmConfig from "realmModels/index";
 import LocationHistoryPoint from "realmModels/LocationHistoryPoint";
-import { clearWatch, watchPosition } from "sharedHelpers/geolocationWrapper";
 import { store } from "sharedHelpers/installData";
 import { log } from "sharedHelpers/logger";
 import {
   LOCATION_PERMISSIONS,
 } from "sharedHelpers/permissions";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
-import { getTunable } from "sharedHelpers/tunableParams";
-import { sleep } from "sharedHelpers/util";
 
 const logger = log.extend( "locationHistoryTracker" );
 
 const TRACKING_ENABLED_KEY = "locationHistoryTrackingEnabled";
-const BACKGROUND_TASK_NAME = "location-history-tracking";
-// The OS only delivers a new fix once the user has moved this far (the watch's
-// distanceFilter), which keeps background tracking power-efficient. Every fix
-// it does deliver is stored; accuracy filtering happens at interpolation time.
-const MIN_DISTANCE_METERS = getTunable( "locationHistoryDistanceM" );
-// Requested update interval for the Android background watch
-const MIN_INTERVAL_MS = 2 * 60 * 1000;
-const POLL_MS = 1000;
 // How often JS pulls the fixes the iOS native monitor has buffered into Realm.
 // Everything that reads the history drains first (drainTrackedLocationFixes),
 // so this only bounds how far Realm lags, and a longer one means fewer writes.
 const DRAIN_INTERVAL_MS = 5 * 60 * 1000;
 
-const usesAndroidBackgroundLocationPermission = Platform.OS === "android" && Platform.Version >= 29;
-
-const getBackgroundLocationPermissions = ( ) => {
-  if ( Platform.OS === "ios" ) return [PERMISSIONS.IOS.LOCATION_ALWAYS];
-  if ( usesAndroidBackgroundLocationPermission ) {
-    return [PERMISSIONS.ANDROID.ACCESS_BACKGROUND_LOCATION];
-  }
-  return [];
-};
-
-const BACKGROUND_LOCATION_PERMISSIONS = getBackgroundLocationPermissions();
-
-// iOS-only native location monitor. It owns its own CLLocationManager, tuned
-// for continuous background tracking, and buffers every fix it receives (see
-// LocationRelaunch.h). We deliberately don't use
-// @react-native-community/geolocation for iOS background tracking: it drives a
+// Native location monitor, on iOS only, so tracking is too. It owns its own
+// CLLocationManager, tuned for continuous background tracking, and buffers
+// every fix it receives (see LocationRelaunch.h). We deliberately don't use
+// @react-native-community/geolocation for background tracking: it drives a
 // single shared CLLocationManager for the whole app, and its one-shot
 // getCurrentPosition path stops the running watch without ever restarting it
 // (`[self startObserving]` resolves to RCTEventEmitter's no-op), so the first
@@ -75,7 +50,6 @@ const locationRelaunch = ( NativeModules as {
   LocationRelaunch?: LocationRelaunchModule;
 } ).LocationRelaunch;
 
-let watchIds: number[] = [];
 let realmInstance: Realm | null = null;
 let drainInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -130,15 +104,6 @@ const recordFixes = async ( fixes: {
   } catch ( error ) {
     logger.error( "Failed to save location history points", error );
   }
-};
-
-const recordPosition = ( ) => async ( position: {
-  coords: { latitude: number; longitude: number; accuracy: number | null };
-} ) => {
-  const { latitude, longitude, accuracy } = position.coords;
-  await recordFixes( [{
-    latitude, longitude, accuracy, recordedAt: new Date(),
-  }] );
 };
 
 // Move the fixes the native monitor has buffered into Realm, keeping their
@@ -202,50 +167,6 @@ const stopDraining = ( ) => {
   drainInterval = null;
 };
 
-const backgroundTask = async ( ) => {
-  await new Promise<void>( resolve => {
-    watchIds = [watchPosition(
-      recordPosition( ),
-      error => logger.warn( "watchPosition error", error ),
-      {
-        // ~100 m from Wi-Fi and cell towers, with the GPS mostly off, as on
-        // iOS (LocationRelaunch.m): fixes coarser than locationHistoryMaxAccuracyM
-        // (100 m) are never used anyway. While the camera's precise watch runs,
-        // androidWatchOptions raises this watch to high accuracy with it, so the
-        // track is as fine as on iOS when the GPS is on regardless.
-        enableHighAccuracy: false,
-        balancedPowerAccuracy: true,
-        distanceFilter: MIN_DISTANCE_METERS,
-        interval: MIN_INTERVAL_MS,
-        fastestInterval: MIN_INTERVAL_MS,
-        useSignificantChanges: true,
-      },
-    )];
-
-    const keepJsAlive = async ( ) => {
-      while ( BackgroundService.isRunning( ) ) {
-        // eslint-disable-next-line no-await-in-loop
-        await sleep( POLL_MS );
-      }
-      resolve( );
-    };
-    keepJsAlive( );
-  } );
-};
-
-const getBackgroundServiceOptions = ( ) => ( {
-  taskName: BACKGROUND_TASK_NAME,
-  taskTitle: t( "Tracking-your-location" ),
-  taskDesc: t( "Location-history-notification-description" ),
-  taskIcon: {
-    name: "ic_launcher",
-    type: "mipmap",
-  },
-  color: "#74ac00",
-  foregroundServiceType: ["location"],
-  parameters: {},
-} );
-
 interface StartTrackingResult {
   success: boolean;
   // Human-readable diagnostic detail, only set when success is false
@@ -284,9 +205,7 @@ const ensureLocationHistoryTrackingPermissions = async (
     return { success: false, reason: describePermissionResults( foregroundResult ) };
   }
 
-  if ( BACKGROUND_LOCATION_PERMISSIONS.length === 0 ) return { success: true };
-
-  const backgroundResult = await resolve( BACKGROUND_LOCATION_PERMISSIONS );
+  const backgroundResult = await resolve( [PERMISSIONS.IOS.LOCATION_ALWAYS] );
   const backgroundGranted = Object.values( backgroundResult )
     .every( result => result === RESULTS.GRANTED );
   if ( !backgroundGranted ) {
@@ -298,6 +217,7 @@ const ensureLocationHistoryTrackingPermissions = async (
 export const startLocationHistoryTracking = async (
   { requestPermissions = true }: { requestPermissions?: boolean } = {},
 ): Promise<StartTrackingResult> => {
+  if ( !locationRelaunch ) return { success: false, reason: "Only available on iOS" };
   try {
     const permissionResult = await ensureLocationHistoryTrackingPermissions(
       requestPermissions
@@ -309,17 +229,13 @@ export const startLocationHistoryTracking = async (
       return permissionResult;
     }
 
-    if ( Platform.OS === "android" && !BackgroundService.isRunning( ) ) {
-      await BackgroundService.start( backgroundTask, getBackgroundServiceOptions( ) );
-    } else if ( Platform.OS !== "android" ) {
-      // The native monitor runs both the continuous background watch and
-      // significant-change monitoring (so iOS relaunches us after terminating
-      // the app), buffering every fix. Backfill whatever it captured while JS
-      // was down, then keep pulling new fixes into Realm.
-      locationRelaunch?.start();
-      await drainPendingFixes();
-      startDraining();
-    }
+    // The native monitor runs both the continuous background watch and
+    // significant-change monitoring (so iOS relaunches us after terminating
+    // the app), buffering every fix. Backfill whatever it captured while JS
+    // was down, then keep pulling new fixes into Realm.
+    locationRelaunch.start();
+    await drainPendingFixes();
+    startDraining();
     store.set( TRACKING_ENABLED_KEY, true );
     return { success: true };
   } catch ( error ) {
@@ -332,19 +248,10 @@ export const startLocationHistoryTracking = async (
 };
 
 export const stopLocationHistoryTracking = async ( ) => {
-  watchIds.forEach( clearWatch );
-  watchIds = [];
   stopDraining( );
   locationRelaunch?.stop();
   // Anything already captured still belongs in the history
   await drainPendingFixes( );
-  if ( BackgroundService.isRunning( ) ) {
-    try {
-      await BackgroundService.stop( );
-    } catch {
-      // Ignore stop failures when the service is already shutting down.
-    }
-  }
   store.set( TRACKING_ENABLED_KEY, false );
 };
 

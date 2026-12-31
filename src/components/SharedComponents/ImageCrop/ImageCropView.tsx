@@ -3,7 +3,6 @@ import CustomImageZoom from "components/MediaViewer/CustomImageZoom";
 import {
   MAX_PHOTO_ZOOM,
   MIN_ZOOM,
-  transformZoomedAroundCentre,
   ZoomBrightnessSliders,
 } from "components/MediaViewer/IdentifyPhoto";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
@@ -28,10 +27,7 @@ import {
 } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  clampToCropPanLimits,
-  computeCropMinScale,
-} from "sharedHelpers/cropPanTranslateLimits";
+import { computeCropMinScale } from "sharedHelpers/cropPanTranslateLimits";
 import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTransformToCrop";
 import { log } from "sharedHelpers/logger";
 import {
@@ -339,22 +335,9 @@ const ImageCropView = ( {
   // square within the photo the way panning does, so zooming out recentres
   // the photo instead of leaving part of it outside the square.
   const applyZoom = useCallback( ( scale: number ) => {
-    const img = zoomRef.current;
-    if ( !img || windowWidth <= 0 || cropAreaHeight <= 0 ) {
-      return;
-    }
-    const zoomed = transformZoomedAroundCentre(
-      img.readTransform( ),
-      scale,
-      windowWidth / 2,
-      cropAreaHeight / 2,
-    );
-    if ( !cropPanContext ) {
-      img.applyTransform( zoomed );
-      return;
-    }
-    img.applyTransform( clampToCropPanLimits( cropPanContext, zoomed ) );
-  }, [cropAreaHeight, cropPanContext, windowWidth] );
+    if ( windowWidth <= 0 || cropAreaHeight <= 0 ) return;
+    zoomRef.current?.zoomAround( scale, windowWidth / 2, cropAreaHeight / 2 );
+  }, [cropAreaHeight, windowWidth] );
 
   // Zoom slider plus exposure. Brightness drives the preview live, is
   // recorded to the brightness log on release, and is baked into the cropped

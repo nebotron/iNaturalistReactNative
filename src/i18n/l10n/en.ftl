@@ -1763,8 +1763,6 @@ Location-Applied = Location Applied
 LOCATION-HISTORY = LOCATION HISTORY
 # Explanation on the Location History screen of what background location tracking does
 Location-history-explanation = When this is enabled, the app will track your location in the background at all times. This data will not leave your device. The location data will be applied to any observations which are imported with no GPS metadata. This is helpful for importing photos from a camera with no GPS module.
-# Android notification text shown while location history tracks in the background
-Location-history-notification-description = Recording your location for photos imported without GPS. This data stays on your device.
 Location-Permission-Required = Location Permission Required
 # Header for traditonal projects join flow: curator access to hidden observation coordinates (not device GPS)
 LOCATION-PERMISSIONS = LOCATION PERMISSIONS
@@ -3578,8 +3576,6 @@ Track--evidence = Track
 Track-location-in-the-background = Track location in the background
 # Legend label for the marker showing a location from tracked history
 Tracked-location = Tracked location
-# Title of the Android foreground service notification while tracking location
-Tracking-your-location = Tracking your location
 # Title of a camera tip about mammals
 Tracks-and-scat = Tracks and scat
 # Project type label shown in project lists and on the project details screen
@@ -3643,10 +3639,6 @@ Tunable-importMaxSectionSize-description = Largest number of photos one photo im
 Tunable-importSectionGapMinutes = Photo import grouping gap (minutes)
 # Description of a tunable parameter in settings
 Tunable-importSectionGapMinutes-description = In the photo importer, photos taken this many minutes or more apart are put in separate sections. Photos taken closer together than this are grouped, as they are often of the same organism.
-# Label for a tunable parameter in settings
-Tunable-locationHistoryDistanceM = Location history distance (m)
-# Description of a tunable parameter in settings
-Tunable-locationHistoryDistanceM-description = While location history is on, a new point is recorded only after you move at least this many meters. Larger values save battery and storage but give a coarser track.
 # Settings button and screen title for adjusting hard-coded app parameters
 TUNABLE-PARAMETERS = TUNABLE PARAMETERS
 # Note at the top of the tunable parameters settings screen

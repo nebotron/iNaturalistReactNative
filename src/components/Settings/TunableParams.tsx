@@ -73,10 +73,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
     t( "Tunable-targetLocationAccuracyM" ),
     t( "Tunable-targetLocationAccuracyM-description" ),
   ],
-  locationHistoryDistanceM: [
-    t( "Tunable-locationHistoryDistanceM" ),
-    t( "Tunable-locationHistoryDistanceM-description" ),
-  ],
   uploadMaxRetries: [
     t( "Tunable-uploadMaxRetries" ),
     t( "Tunable-uploadMaxRetries-description" ),

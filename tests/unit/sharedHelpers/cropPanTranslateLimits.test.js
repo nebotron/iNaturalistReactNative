@@ -1,4 +1,3 @@
-import { transformZoomedAroundCentre } from "components/MediaViewer/IdentifyPhoto";
 import {
   clampToCropPanLimits,
   computeCropMinScale,
@@ -8,6 +7,7 @@ import { imageZoomTransformToNormalizedCrop } from "sharedHelpers/imageZoomTrans
 import {
   normalizedCropToImageZoomTransform,
 } from "sharedHelpers/normalizedCropToImageZoomTransform";
+import transformZoomedAroundCentre from "sharedHelpers/transformZoomedAroundCentre";
 
 describe( "computeCropPanTranslateLimits", ( ) => {
   const imageWidth = 2000;

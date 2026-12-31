@@ -15,6 +15,7 @@
 
 #import "AudioClipWriter.h"
 #import "AudioModelKeeper.h"
+#import "AudioModelMemory.h"
 #import "AudioModelProviders.h"
 #import "AudioModelTrial.h"
 #import "PowerProfile.h"
@@ -265,6 +266,7 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   float             _minScore;
   OrtSession       *_geoSession;
   ABModelKeeper     _keeper; // inferQueue only: when _session can be freed
+  BOOL              _ranSinceLoad; // inferQueue only: whether listening has run _session
   // inferQueue only: the model on CoreML, while it's compared with _session on
   // the CPU (AudioModelTrial.h). Nothing else runs it.
   OrtSession       *_trialSession;
@@ -589,7 +591,10 @@ static double ABCpuMs( void )
   dispatch_sync( _inferQueue, ^{
     if ( !self->_session ) {
       NSString *path = [[NSBundle mainBundle] pathForResource:@"audio_id" ofType:@"onnx"];
+      ABMemory before = ABMemoryNow( );
       self->_session = path ? [self openAudioModel:path] : NULL;
+      self->_ranSinceLoad = NO;
+      if ( self->_session ) [self logMemory:"loaded" since:before];
     }
     ok = self->_session != NULL;
     if ( !ok ) return;
@@ -613,12 +618,21 @@ static double ABCpuMs( void )
   } );
 }
 
+- (void)logMemory:(const char *)stage since:(ABMemory)before
+{
+  char line[160];
+  ABMemoryLine( line, sizeof( line ), stage, before, ABMemoryNow( ) );
+  [self status:@( line )];
+}
+
 // inferQueue only
 - (void)releaseModel:(NSString *)reason
 {
   if ( !_session ) return;
+  ABMemory before = ABMemoryNow( );
   OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( _session );
   _session = NULL;
+  [self logMemory:"released" since:before];
   if ( _trialKey ) [self cutTrialShort:_trialKey];
   _trialKey = nil;
   [self status:[@"model released: " stringByAppendingString:reason]];
@@ -1644,6 +1658,8 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
       NSData *frames = nil;
       NSInteger frameCount = 0;
       NSInteger generation = self->_outputsGeneration;
+      BOOL firstRun = self->_session && !self->_ranSinceLoad;
+      ABMemory before = firstRun ? ABMemoryNow( ) : (ABMemory){ 0 };
       CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
       double used0 = ABCpuMs( );
       NSData *probs = [self run:self->_session input:(const float *)window.bytes length:AB_WIN
@@ -1654,6 +1670,10 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         if ( self->_frameRuns.count > AB_FRAME_RUNS ) [self->_frameRuns removeObjectAtIndex:0];
       }
       double ms = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
+      if ( firstRun ) {
+        self->_ranSinceLoad = YES;
+        [self logMemory:"first run" since:before];
+      }
       if ( probs ) [self tryWindow:window scores:probs ms:ms usedMs:ABCpuMs( ) - used0];
       dispatch_async( self->_bufferQueue, ^{ self->_busy = NO; } );
       double memMB = [self footprintMB];

@@ -108,6 +108,39 @@ describe( "importCropSamples", ( ) => {
     expect( mockFetch ).not.toHaveBeenCalled( );
   } );
 
+  it( "tells the crop log once of photos brought back together", async ( ) => {
+    let importCrops = {} as typeof ImportCropSamples;
+    jest.isolateModules( ( ) => {
+      const native = jest.requireActual( "react-native" ).NativeModules;
+      native.ImageCropper = {
+        saveDetectionCopy, imageSize: async ( ) => ( { width: 4000, height: 3000 } ),
+      };
+      const { MMKV } = jest.requireMock( "react-native-mmkv" );
+      ["a", "b", "c"].forEach( id => {
+        new MMKV( { id: "import-crop-samples" } ).set( `/device/${id}.jpg`, JSON.stringify( {
+          id,
+          batch: 1,
+          kind: "corrected",
+          crop: CORRECTED,
+          startCrop: START,
+          width: 4000,
+          height: 3000,
+          imageSent: true,
+          croppedAt: 1,
+        } ) );
+      } );
+      importCrops = jest.requireActual( "sharedHelpers/importCropSamples" );
+    } );
+    const listener = jest.fn( );
+    const unsubscribe = importCrops.subscribeImportCrops( listener );
+    await importCrops.recoverImportCropImages( );
+    unsubscribe( );
+
+    expect( importCrops.getImportCrops( ).map( ( { url } ) => url.split( "/" ).pop( ) ) )
+      .toEqual( expect.arrayContaining( ["a.jpg", "b.jpg", "c.jpg"] ) );
+    expect( listener ).toHaveBeenCalledTimes( 1 );
+  } );
+
   it( "sends the photo, then its label, keeping its copy, without the photo's uri", async ( ) => {
     await crop( );
 

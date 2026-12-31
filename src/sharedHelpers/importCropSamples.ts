@@ -215,6 +215,24 @@ const nativeCropper = ( ) => ( NativeModules as {
   ImageCropper?: SavesDetectionCopy;
 } ).ImageCropper;
 
+// The viewer reads and sorts its whole log again each time it's told (4 MB:
+// over 100 of 121 JS samples in one burst, Dec 30), so photos recovered close
+// together are told of once
+const RECOVERED_NOTIFY_MS = 5000;
+let recoveredTimer: ReturnType<typeof setTimeout> | null = null;
+const notifyRecovered = ( ) => {
+  recoveredTimer ??= setTimeout( ( ) => {
+    recoveredTimer = null;
+    notify( );
+  }, RECOVERED_NOTIFY_MS );
+};
+const notifyRecoveredNow = ( ) => {
+  if ( !recoveredTimer ) return;
+  clearTimeout( recoveredTimer );
+  recoveredTimer = null;
+  notify( );
+};
+
 // Copies again a photo whose copy was deleted once sent, if it's still on the
 // phone
 const recoverImage = async ( key: string, { id, width, height }: Sample ) => {
@@ -233,7 +251,7 @@ const recoverImage = async ( key: string, { id, width, height }: Sample ) => {
   const latest = samples.get( key );
   if ( latest?.id !== id ) return;
   samples.put( key, { ...latest, imageKept: true } );
-  notify( );
+  notifyRecovered( );
 };
 
 let recovering = false;
@@ -248,6 +266,7 @@ export const recoverImportCropImages = async ( ) => {
       await recoverImage( key, sample ).catch( ( ) => undefined );
     }
   }
+  notifyRecoveredNow( );
   recovering = false;
 };
 
