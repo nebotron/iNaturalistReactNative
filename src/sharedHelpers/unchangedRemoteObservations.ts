@@ -3,7 +3,11 @@ import type Realm from "realm";
 import { OBSERVATION_SAVING_FINGERPRINT } from "sharedHelpers/appCommit";
 import hashString from "sharedHelpers/hashString";
 import type { RewriteReason } from "sharedHelpers/observationRewriteStats";
-import { recordObservationRewrite } from "sharedHelpers/observationRewriteStats";
+import {
+  recordListFields,
+  recordListMismatch,
+  recordObservationRewrite,
+} from "sharedHelpers/observationRewriteStats";
 
 // A list refetch (My Observations pages, pull to refresh, every return to the
 // tab) mostly returns observations exactly as they were, and writing one anyway
@@ -40,18 +44,23 @@ const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation
   return rest;
 };
 
-// The payload's values for these fields alone, in the fields' order. uuids come
-// with every response, asked for or not.
+// The payload's values for these fields alone, in the fields' order, less the empty
+// ones: null and absent are saved the same. uuids come with every response, asked
+// for or not.
 const pickFields = ( value: unknown, fields: RequestedFields ): unknown => {
   if ( Array.isArray( value ) ) return value.map( item => pickFields( item, fields ) );
   if ( typeof value !== "object" || value === null ) return value;
   const values = value as Record<string, unknown>;
-  return Object.entries( fields ).map( ( [field, nested] ) => [
-    field,
-    typeof nested === "object"
-      ? pickFields( values[field], nested )
-      : values[field],
-  ] );
+  return Object.fromEntries(
+    Object.entries( fields )
+      .filter( ( [field] ) => values[field] !== undefined && values[field] !== null )
+      .map( ( [field, nested] ) => [
+        field,
+        typeof nested === "object"
+          ? pickFields( values[field], nested )
+          : values[field],
+      ] ),
+  );
 };
 
 // Hash of the API payload each observation was last written from, by uuid, so
@@ -99,26 +108,27 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
   realm: Realm,
   { listFields, fromList }: { listFields: RequestedFields; fromList: boolean },
 ): [T[], ( ) => void] => {
-  const listHash = ( obs: T ) => hashString(
-    JSON.stringify( pickFields( comparable( obs ), listFields ) ),
-  );
-  const changed: [T, number, RewriteReason][] = [];
+  const listValues = ( obs: T ) => pickFields( comparable( obs ), listFields );
+  const hashOf = ( values: unknown ) => hashString( JSON.stringify( values ) );
+  // With the payload's hash and list values from before it's mapped for Realm, which
+  // can add to it
+  const changed: [T, number, unknown, RewriteReason][] = [];
   remoteObservations.forEach( obs => {
-    const payloadHash = hashString( JSON.stringify( comparable( obs ) ) );
+    const payloadHash = hashOf( comparable( obs ) );
     const lastHash = obs.uuid
       ? lastWrittenHashes.getNumber( obs.uuid )
       : undefined;
     // Not in Realm, though written before, if deleted locally since (e.g.
     // signed out, or removed while offline)
     if ( !obs.uuid || !realm.objectForPrimaryKey( "Observation", obs.uuid ) ) {
-      changed.push( [obs, payloadHash, "new"] );
+      changed.push( [obs, payloadHash, listValues( obs ), "new"] );
     } else if ( lastHash === payloadHash ) {
       recordObservationRewrite( "unchanged", obs );
     } else if ( fromList
-      && lastWrittenHashes.getNumber( listKey( obs.uuid ) ) === listHash( obs ) ) {
+      && lastWrittenHashes.getNumber( listKey( obs.uuid ) ) === hashOf( listValues( obs ) ) ) {
       recordObservationRewrite( "unchangedInList", obs );
     } else {
-      changed.push( [obs, payloadHash, lastHash === undefined
+      changed.push( [obs, payloadHash, listValues( obs ), lastHash === undefined
         ? "unrecorded"
         : "changed"] );
     }
@@ -131,14 +141,23 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
       resetHashes( );
       hashCount = 1;
     }
-    changed.forEach( ( [obs, payloadHash, reason] ) => {
+    changed.forEach( ( [obs, payloadHash, values, reason] ) => {
       recordObservationRewrite( reason, comparable( obs ) );
       if ( !obs.uuid ) return;
+      if ( fromList && reason === "changed" ) {
+        recordListMismatch(
+          obs.uuid,
+          lastWrittenHashes.getNumber( listKey( obs.uuid ) ) === undefined
+            ? null
+            : values,
+        );
+      }
       setHash( obs.uuid, payloadHash );
       if ( fromList ) {
         deleteHash( listKey( obs.uuid ) );
       } else {
-        setHash( listKey( obs.uuid ), listHash( obs ) );
+        setHash( listKey( obs.uuid ), hashOf( values ) );
+        recordListFields( obs.uuid, values );
       }
     } );
   };
