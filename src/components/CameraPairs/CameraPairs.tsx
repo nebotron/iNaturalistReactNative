@@ -15,6 +15,8 @@ import type { RealmObservation } from "realmModels/types";
 import type { GearKind } from "sharedHelpers/gearNicknames";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
+import type { GearComparison } from "sharedHelpers/qualityShufflePValue";
+import qualityShufflePValue from "sharedHelpers/qualityShufflePValue";
 import { useBackfillCameraInfo, useGearNicknames, useTranslation } from "sharedHooks";
 import { zustandStorage } from "stores/useStore";
 
@@ -284,7 +286,32 @@ interface BreakdownRow {
   secondWins: number;
   same: number;
   undecided: number;
+  // The votes that picked a winner
+  comparisons: GearComparison[];
 }
+
+// Last p value per gear combination, so a vote recalculates only its own bar
+const pValues = new Map<string, { votes: string; p: number }>( );
+const pValueFor = ( { key, comparisons }: BreakdownRow ) => {
+  // Sorted, because the list's order changes as pairs are decided, and the
+  // p value would shift slightly with it
+  const sorted = [...comparisons].sort( ( x, y ) => (
+    `${x.firstPhoto}|${x.secondPhoto}` < `${y.firstPhoto}|${y.secondPhoto}`
+      ? -1
+      : 1
+  ) );
+  const votes = JSON.stringify( sorted );
+  const known = pValues.get( key );
+  if ( known?.votes === votes ) return known.p;
+  const p = qualityShufflePValue( sorted );
+  pValues.set( key, { votes, p } );
+  return p;
+};
+
+// Enough digits that a value just over 0.05 doesn't read as 0.05
+const formatPValue = ( p: number ) => p.toFixed( p < 0.1
+  ? 3
+  : 2 );
 
 const PairItem = ( {
   pair, vote, onOpen, onVote, nameGear,
@@ -500,12 +527,24 @@ const CameraPairs = ( ) => {
       const [first, second] = [pair.a.gear, pair.b.gear].sort( );
       const key = gearKey( pair );
       const row = rows.get( key ) ?? {
-        key, first, second, firstWins: 0, secondWins: 0, same: 0, undecided: 0,
+        key, first, second, firstWins: 0, secondWins: 0, same: 0, undecided: 0, comparisons: [],
       };
       if ( winner === "same" ) row.same += 1;
       else if ( winner === first ) row.firstWins += 1;
       else if ( winner === second ) row.secondWins += 1;
       else row.undecided += 1;
+      if ( winner === first || winner === second ) {
+        const [firstEntry, secondEntry] = pair.a.gear === first
+          ? [pair.a, pair.b]
+          : [pair.b, pair.a];
+        row.comparisons.push( {
+          firstPhoto: firstEntry.photoUuid,
+          secondPhoto: secondEntry.photoUuid,
+          winner: winner === first
+            ? "first"
+            : "second",
+        } );
+      }
       rows.set( key, row );
     } );
     const total = ( row: BreakdownRow ) => (
@@ -513,6 +552,12 @@ const CameraPairs = ( ) => {
     );
     // The winning gear always goes on the right
     return [...rows.values( )]
+      .map( row => ( {
+        ...row,
+        pValue: row.comparisons.length > 0
+          ? pValueFor( row )
+          : null,
+      } ) )
       .map( row => ( row.firstWins > row.secondWins
         ? {
           ...row,
@@ -552,6 +597,12 @@ const CameraPairs = ( ) => {
                 const selected = activeFilter === key;
                 const first = nicknamedGear( row.first, nameGear );
                 const second = nicknamedGear( row.second, nameGear );
+                let pValueText: string | null = null;
+                if ( row.pValue !== null ) {
+                  pValueText = row.pValue < 0.001
+                    ? t( "p-value-below-0-001" )
+                    : t( "p-value", { value: formatPValue( row.pValue ) } );
+                }
                 // Each gear is labeled once, under its own half of the bar, in the
                 // color of its segment.
                 // Tapping a bar shows only that combination's pairs; tapping
@@ -561,7 +612,8 @@ const CameraPairs = ( ) => {
                     key={key}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={t( "X-vs-Y", { first, second } )}
+                    accessibilityLabel={[t( "X-vs-Y", { first, second } ), pValueText]
+                      .filter( Boolean ).join( ", " )}
                     accessibilityHint={selected
                       ? t( "Shows-all-pairs" )
                       : t( "Shows-only-pairs-with-this-gear" )}
@@ -585,6 +637,9 @@ const CameraPairs = ( ) => {
                       >
                         {first}
                       </Text>
+                      {pValueText && (
+                        <Text className="text-xs">{pValueText}</Text>
+                      )}
                       <Text
                         className="flex-1 pl-2 text-xs font-bold text-right"
                         style={{ color: SECOND_COLOR }}

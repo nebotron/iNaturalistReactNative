@@ -1018,6 +1018,8 @@
   "Others-can-help-identify-this-from-here": "Others can help identify this from here. Share this observation with the community!",
   "Our-global-community-works-together-to-help-identify-the-species-youre-looking-at": "Our global community works together to help identify the species you're looking at.",
   "Overwrite-saved-filter": "Overwrite saved filter",
+  "p-value": "p = { $value }",
+  "p-value-below-0-001": "p < 0.001",
   "PASSWORD": "PASSWORD",
   "Pause--audio": "Pause",
   "Pause-GIF": "Pause GIF",
