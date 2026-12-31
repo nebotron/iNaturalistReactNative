@@ -19,8 +19,10 @@ const safeRealmWrite = (
   const beginMs = Date.now( ) - started;
   try {
     const response = action( );
+    const changed = Date.now( );
     realm.commitTransaction( );
-    recordRealmWrite( description, Date.now( ) - started, beginMs );
+    const committed = Date.now( );
+    recordRealmWrite( description, committed - started, beginMs, committed - changed );
     return response;
   } catch ( e ) {
     realm.cancelTransaction( );
