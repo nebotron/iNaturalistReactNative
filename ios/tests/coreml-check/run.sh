@@ -41,3 +41,4 @@ r={k:np.fromfile(f'{sys.argv[1]}/{k}.f32','f4').reshape(-1,8436) for k in ('old0
 for k in r:
     if r[k].shape==r['old0'].shape: print('RESULT max diff vs old cpu',k,np.nanmax(abs(r[k]-r['old0'])),'nan',np.isnan(r[k]).any())
 P
+# recheck
