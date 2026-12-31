@@ -143,6 +143,27 @@ describe( "list and detail payloads of the same observation", ( ) => {
     expect( saved( ).description ).toBe( "By the lake" );
   } );
 
+  it( "names the list fields that differ from the detail payload", ( ) => {
+    takeObservationRewriteStats( );
+    upsertList( {
+      ...listPayload,
+      quality_grade: "research",
+      place_guess: "Reykjavík",
+      identifications: [{ ...listPayload.identifications[0], current: false }],
+    } );
+    // The list's write was the last one, so there's no detail to compare with
+    upsertList( listPayload );
+    const stats = takeObservationRewriteStats( );
+    expect( JSON.parse( stats.listMismatchFields ) ).toEqual( {
+      quality_grade: 1,
+      "+place_guess": 1,
+      "identifications[].current": 1,
+    } );
+    expect( stats ).toMatchObject( { listMismatches: 1, listUnrecorded: 1 } );
+    expect( takeObservationRewriteStats( ) )
+      .toMatchObject( { listMismatches: 0, listUnrecorded: 0, listMismatchFields: "{}" } );
+  } );
+
   it( "relies on the detail request asking for every list field", ( ) => {
     const missing = ( list, detail, path = "" ) => Object.entries( list )
       .flatMap( ( [field, nested] ) => {
