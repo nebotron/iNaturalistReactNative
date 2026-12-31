@@ -204,6 +204,8 @@ const currentContext = ( ): MemoryContext => ( {
 } );
 
 // For the heap profiles (heapProfile.ts): what was on screen
+export const memoryScreen = ( ) => screen;
+
 export const memoryProfileContext = ( ) => ( {
   screen,
   trail: trail.join( " > " ),

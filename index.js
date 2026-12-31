@@ -3,6 +3,8 @@
 // https://www.npmjs.com/package/uuid#react-native--expo
 // eslint-disable-next-line simple-import-sort/imports
 import "react-native-get-random-values";
+// Before React's renderer loads, which looks for it only then
+import "sharedHelpers/reactCommitHook";
 // React Native doesn't have a functional URL as of Feb 2024
 import "react-native-url-polyfill/auto";
 // Before inatjs is imported, so its requests go through the cache
@@ -40,6 +42,7 @@ import { setHttpCacheErrorHandler } from "sharedHelpers/httpCache";
 import { reactQueryRetry } from "sharedHelpers/logging";
 import { setMemoryQueryClient } from "sharedHelpers/memoryWatermark";
 import { persistQueries } from "sharedHelpers/persistedQueries";
+import { startRenderStats } from "sharedHelpers/renderStats";
 import { startRealmListenerStats } from "sharedHelpers/realmListenerStats";
 import DeviceInfo from "react-native-device-info";
 import useRozenite, { HaltedLaunch, shouldHaltLaunchForDebug } from "sharedHooks/useRozenite";
@@ -54,6 +57,7 @@ setHttpCacheErrorHandler( ( message, error ) => {
   log.extend( "httpCache" ).warn( `HTTP cache ${message} failed`, error );
 } );
 startRealmListenerStats( );
+startRenderStats( );
 
 this.RNFB_SILENCE_MODULAR_DEPRECATION_WARNINGS = true;
 
