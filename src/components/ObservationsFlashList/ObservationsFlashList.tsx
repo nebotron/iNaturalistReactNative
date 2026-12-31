@@ -59,7 +59,7 @@ const GRID_DRAW_SCREENS = 1.5 * GRID_LOOKAHEAD_SCALE;
 // How far past the viewport photo data is prefetched into the disk cache, in
 // screen heights, so the mounted-ahead cells above find it already there
 const GRID_PREFETCH_SCREENS = 4 * GRID_LOOKAHEAD_SCALE;
-// The list layout's rows vary in height, so it prefetches a fixed count
+// The list layout prefetches a fixed count
 const LIST_PREFETCH_ITEMS = 5;
 
 // unlike the other FlashList Component props, Separator does _not_ accept an Element
@@ -417,10 +417,10 @@ const ObservationsFlashList = ( {
 
   // The URL each layout's tile draws its photo from (before ObsImage picks a
   // size for the tile), so a prefetch fills the cache entry the tile reads:
-  // ObsGridItem uses large, ObsListItem small.
+  // ObsGridItem uses large, ObsListItem medium.
   const tilePhotoUri = useCallback( ( photo: RealmPhoto ) => ( layout === "grid"
     ? Photo.displayLocalOrRemoteLargePhoto( photo )
-    : Photo.displayLocalOrRemoteSmallPhoto( photo ) ), [layout] );
+    : Photo.displayLocalOrRemoteMediumPhoto( photo ) ), [layout] );
 
   // Photos this list has already asked to prefetch. The look-ahead window moves
   // an item or two at a time, and asking for all of it again each time made

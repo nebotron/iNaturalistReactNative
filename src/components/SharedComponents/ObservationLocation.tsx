@@ -29,6 +29,7 @@ export interface ObservationLocationObservation {
 interface Props {
   classNameMargin?: string;
   details?: boolean; // Same as withCoordinates && withGeoprivacy
+  numberOfLines?: number;
   observation: ObservationLocationObservation;
   withCoordinates?: boolean;
   withGeoprivacy?: boolean;
@@ -37,6 +38,7 @@ interface Props {
 const ObservationLocation = ( {
   classNameMargin,
   details,
+  numberOfLines,
   observation,
   withCoordinates,
   withGeoprivacy,
@@ -95,6 +97,7 @@ const ObservationLocation = ( {
     <View className="flex-1 flex-col gap-y-[11px]">
       <Body4
         className="text-darkGray"
+        numberOfLines={numberOfLines}
         ellipsizeMode="tail"
       >
         {displayLocation}
@@ -114,6 +117,7 @@ const ObservationLocation = ( {
     details,
     displayCoords,
     displayLocation,
+    numberOfLines,
     withCoordinates,
   ] );
 

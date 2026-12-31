@@ -14,6 +14,7 @@ import type {
 } from "components/SharedComponents/ObservationLocation";
 import { View } from "components/styledComponents";
 import React, { useMemo } from "react";
+import { useWindowDimensions } from "react-native";
 import Photo from "realmModels/Photo";
 import type { RealmTaxon } from "realmModels/types";
 import type { UserPojo } from "realmModels/User";
@@ -51,6 +52,14 @@ interface ObsListItemObservation extends
   observed_time_zone?: string | null;
 }
 
+// Every row is this tall, and its photo fills it as a square, so all the photos
+// are the same size. Fits a two-line name, or a one-line name and a label, at
+// the default text size.
+const ROW_HEIGHT = 100;
+// Rows grow with the system text size up to this much; beyond it the photo
+// would leave too little width for the text
+const MAX_ROW_SCALE = 1.5;
+
 interface Props {
   currentUser: UserPojo | null;
   explore: boolean;
@@ -83,6 +92,10 @@ const ObsListItem = ( {
   const { t } = useTranslation();
   const uploadStatus = useStore( state => state.uploadStatus );
   const { isDebug } = useDebugMode( );
+  const { fontScale } = useWindowDimensions( );
+  const rowHeight = Math.round(
+    ROW_HEIGHT * Math.min( Math.max( fontScale, 1 ), MAX_ROW_SCALE ),
+  );
   const showUploadErrorMessage = isDebug
     && observation.uploadErrorMessage;
 
@@ -102,38 +115,49 @@ const ObsListItem = ( {
 
   const qualityGrade = checkCamelAndSnakeCase( observation, "qualityGrade" );
 
+  const showRGLabel = !hideRGLabel && qualityGrade === "research";
+  const isSkipped = useStore( state => state.skippedUploadUuids.includes( observation.uuid ) )
+    && observation.needs_sync;
+  const nameLines = showRGLabel || isSkipped || showUploadErrorMessage || fontScale > MAX_ROW_SCALE
+    ? 1
+    : 2;
+
   const displayTaxonName = useMemo( ( ) => (
     <DisplayTaxonName
       taxon={observation?.taxon}
       keyBase={observation?.uuid}
       scientificNameFirst={currentUser?.prefers_scientific_name_first}
       prefersCommonNames={currentUser?.prefers_common_names}
+      numberOfLinesTopText={nameLines}
+      numberOfLinesBottomText={1}
     />
   ), [
     currentUser?.prefers_common_names,
     currentUser?.prefers_scientific_name_first,
+    nameLines,
     observation?.taxon,
     observation?.uuid,
   ] );
 
-  // The small size: the row draws its photos as thumbnails, and originals
-  // (up to 2048px, often over a megabyte) were most of what memory climbed on
-  // while scrolling the list
+  // The medium size (500px) covers the row's square photo at 3x; small (240px)
+  // would be stretched. Not originals (up to 2048px, often over a megabyte):
+  // they were most of what memory climbed on while scrolling the list
   const allPhotos = useMemo( ( ) => photosFromObservation( observation ).map(
-    p => ( { uri: Photo.displayLocalOrRemoteSmallPhoto( p ) } ),
+    p => ( { uri: Photo.displayLocalOrRemoteMediumPhoto( p ) } ),
   ), [observation] );
 
   return (
     <View
       testID={`MyObservations.obsListItem.${observation.uuid}`}
-      className="flex-row px-[15px] my-[11px]"
+      className="flex-row pr-[15px] overflow-hidden"
+      style={{ height: rowHeight }}
     >
       <View>
         <ObsImagePreview
           key={observation.uuid}
           autoDetectSubject={explore && !belongsToCurrentUser}
           source={{
-            uri: Photo.displayLocalOrRemoteSmallPhoto(
+            uri: Photo.displayLocalOrRemoteMediumPhoto(
               photoFromObservation( observation ),
             ),
           }}
@@ -144,6 +168,9 @@ const ObsListItem = ( {
           soundUri={soundUriFromObservation( observation )}
           opaque={!!currentUser && unsynced}
           isSmall
+          squareCorners
+          testID={`ObsListItem.photo.${observation.uuid}`}
+          style={{ width: rowHeight, height: rowHeight }}
           iconicTaxonName={observation.taxon?.iconic_taxon_name}
         />
         {missingBasics && (
@@ -156,13 +183,14 @@ const ObsListItem = ( {
           </View>
         )}
       </View>
-      <View className="pr-[25px] flex-1 ml-[10px] justify-center">
+      <View className="pr-[5px] flex-1 ml-[10px] justify-center">
         {displayTaxonName}
         {!hideMetadata && (
           <>
             <ObservationLocation
               observation={observation}
               classNameMargin="mt-1"
+              numberOfLines={1}
             />
             <DateDisplay
               // TS errors: DateDisplay's props don't accept null or a missing date.
@@ -181,8 +209,8 @@ const ObsListItem = ( {
             />
           </>
         )}
-        <SkippedUploadReason observation={observation} className="mt-1" />
-        {!hideRGLabel && qualityGrade === "research" && (
+        <SkippedUploadReason observation={observation} className="mt-1" singleLine />
+        {showRGLabel && (
           <Heading6 className="mt-[10px] text-inatGreen">
             {t( "RESEARCH-GRADE--quality-grade" )}
           </Heading6>
@@ -198,7 +226,7 @@ const ObsListItem = ( {
       </View>
       <View
         className={classnames(
-          "flex-0 justify-start flex-row",
+          "flex-0 self-center justify-start flex-row",
           // Hard-coding these dimensions keeps the layout from jumping around
           // when the children change
           "w-[51px]",

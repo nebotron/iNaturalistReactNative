@@ -13,10 +13,12 @@ interface Props {
     needs_sync?: boolean;
     uuid: string;
   };
+  // Shrinks the text to fit one line instead of wrapping
+  singleLine?: boolean;
 }
 
 // Says why the last sync didn't upload this observation. Goes away once nothing is missing.
-const SkippedUploadReason = ( { className, observation }: Props ) => {
+const SkippedUploadReason = ( { className, observation, singleLine = false }: Props ) => {
   const { t } = useTranslation( );
   const skipped = useStore( state => state.skippedUploadUuids.includes( observation.uuid ) );
   const missing = observation.missing_basics_fields ?? [];
@@ -34,7 +36,13 @@ const SkippedUploadReason = ( { className, observation }: Props ) => {
       className={classnames( "self-start rounded-sm bg-warningRed px-1.5 py-0.5", className )}
       testID={`SkippedUploadReason.${observation.uuid}`}
     >
-      <Body4 className="text-white">
+      <Body4
+        className="text-white"
+        numberOfLines={singleLine
+          ? 1
+          : undefined}
+        adjustsFontSizeToFit={singleLine}
+      >
         {t( "Not-uploaded-reasons", {
           reasons: missing.map( field => reasons[field] ).join( ", " ),
         } )}

@@ -26,6 +26,7 @@ interface Props {
   color?: string;
   ellipsizeCommonName?: boolean;
   numberOfLinesBottomText?: number;
+  numberOfLinesTopText?: number;
   keyBase?: string;
   layout?: "horizontal" | "vertical";
   removeStyling?: boolean;
@@ -46,6 +47,7 @@ const DisplayTaxonName = ( {
   color,
   ellipsizeCommonName,
   numberOfLinesBottomText,
+  numberOfLinesTopText,
   keyBase = "",
   layout = "vertical",
   removeStyling = false,
@@ -133,7 +135,7 @@ const DisplayTaxonName = ( {
           underline: underlineTopText,
         },
       )}
-      numberOfLines={setNumberOfLines( )}
+      numberOfLines={numberOfLinesTopText ?? setNumberOfLines( )}
       ellipsizeMode="tail"
       selectable={selectable}
       maxFontSizeMultiplier={1.5}

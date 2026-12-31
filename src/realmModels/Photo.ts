@@ -258,8 +258,8 @@ class Photo extends Realm.Object {
   // observations would all download bytes the device already has. Store the
   // uploaded file in the image cache under the sizes the app's photo-heavy
   // screens load: original (Identify and the media viewer), large
-  // (observation details), medium (the Me tab's grids) and small (observation
-  // lists). It is kept once, under the original, and the other sizes point at it.
+  // (observation details), medium (the Me tab's grids and observation lists)
+  // and small. It is kept once, under the original, and the other sizes point at it.
   // The file is the
   // upload itself, so it is the same picture the server serves. Must finish
   // before the photo is marked synced, or a screen can request the remote URL
