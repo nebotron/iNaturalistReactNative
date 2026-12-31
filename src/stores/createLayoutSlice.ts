@@ -129,9 +129,10 @@ export interface LayoutSlice {
     toggleDebugMode: ( ) => void;
     mapType: MAP_TYPES;
     setMapType: ( mapType: MAP_TYPES ) => void;
-    // Shades a species' predicted range on its map
-    showPredictedRange: boolean;
-    setShowPredictedRange: ( showPredictedRange: boolean ) => void;
+    // Shades a species' predicted range on its map. Was showPredictedRange, on by
+    // default, which every install has saved whether or not it was ever changed.
+    isPredictedRangeShown: boolean;
+    setIsPredictedRangeShown: ( isPredictedRangeShown: boolean ) => void;
     exploreObserversSortBy: ObserversSort;
     setExploreObserversSortBy: ( sortBy: ObserversSort ) => void;
     groupPhotosByTaxon: boolean;
@@ -344,11 +345,11 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
         mapType: newMapType,
       },
     } ) ),
-    showPredictedRange: true,
-    setShowPredictedRange: showPredictedRange => set( state => ( {
+    isPredictedRangeShown: false,
+    setIsPredictedRangeShown: isPredictedRangeShown => set( state => ( {
       layout: {
         ...state.layout,
-        showPredictedRange,
+        isPredictedRangeShown,
       },
     } ) ),
     // How the Explore observers view is ordered

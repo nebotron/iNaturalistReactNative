@@ -68,7 +68,7 @@ const TaxonMapPreview = ( {
     },
   );
 
-  const showPredictedRange = useStore( state => state.layout.showPredictedRange );
+  const isPredictedRangeShown = useStore( state => state.layout.isPredictedRangeShown );
   const { data: range } = useQuery(
     ["fetchSpeciesRange", taxon.id],
     async ( ) => ( taxon.id
@@ -82,7 +82,7 @@ const TaxonMapPreview = ( {
       staleTime: Infinity,
     },
   );
-  const renderRange = ( region: Region ) => !!range && showPredictedRange && (
+  const renderRange = ( region: Region ) => !!range && isPredictedRangeShown && (
     <PredictedRangeOverlay range={range} region={region} taxonId={taxon.id} />
   );
   const rangeToggle = !!range && <PredictedRangeToggle />;

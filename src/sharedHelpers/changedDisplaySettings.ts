@@ -29,7 +29,7 @@ const layoutSettings = (
   isAllAddObsOptionsMode: layout.isAllAddObsOptionsMode,
   isPhotoLibraryAddObsMode: layout.isPhotoLibraryAddObsMode,
   mapType: layout.mapType,
-  showPredictedRange: layout.showPredictedRange,
+  isPredictedRangeShown: layout.isPredictedRangeShown,
   exploreObserversSortBy: layout.exploreObserversSortBy,
   exploreLifeListSortBy: layout.exploreLifeListSortBy,
   groupPhotosByTaxon: layout.groupPhotosByTaxon,

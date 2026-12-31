@@ -2,7 +2,6 @@ import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import TaxonMapPreview from "components/TaxonDetails/TaxonMapPreview";
 import React from "react";
 import fetchSpeciesRange from "sharedHelpers/speciesRanges";
-import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
 const mockRange = {
@@ -40,11 +39,11 @@ describe( "TaxonMapPreview", ( ) => {
   beforeEach( ( ) => {
     fetchSpeciesRange.mockReset( );
     fetchSpeciesRange.mockResolvedValue( mockRange );
-    useStore.getState( ).layout.setShowPredictedRange( true );
   } );
 
-  it( "shades the predicted range until it's switched off", async ( ) => {
+  it( "shades the predicted range only once it's switched on", async ( ) => {
     renderPreview( );
+    fireEvent.press( await screen.findByRole( "switch", { checked: false } ) );
     const toggle = await screen.findByRole( "switch", { name: "Predicted range" } );
     expect( toggle ).toBeChecked( );
     expect( overlays( ).length ).toBeGreaterThan( 0 );
