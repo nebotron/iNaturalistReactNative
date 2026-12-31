@@ -14,6 +14,7 @@ import Photo from "realmModels/Photo";
 import type { RealmObservation } from "realmModels/types";
 import type { GearKind } from "sharedHelpers/gearNicknames";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
+import orderCameraPairs from "sharedHelpers/orderCameraPairs";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
 import type { GearComparison } from "sharedHelpers/qualityShufflePValue";
 import qualityShufflePValue from "sharedHelpers/qualityShufflePValue";
@@ -136,6 +137,15 @@ const nicknamedGear = (
 };
 
 const voteKey = ( pair: Pair ) => [pair.a.photoUuid, pair.b.photoUuid].sort( ).join( "|" );
+
+const voteResult = ( pair: Pair, votes: Votes ) => {
+  const winner = votes[voteKey( pair )]?.winner;
+  if ( winner === "same" ) return "same";
+  if ( winner === pair.a.gear ) return "a";
+  return winner === pair.b.gear
+    ? "b"
+    : undefined;
+};
 
 // Same key the preference breakdown uses for a gear combination
 const gearKey = ( pair: Pair ) => [pair.a.gear, pair.b.gear].sort( ).join( "|" );
@@ -486,20 +496,20 @@ const CameraPairs = ( ) => {
   const open = ( uuid: string ) => navigation.navigate( "ObsDetails", { uuid } );
 
   const [votes, setVotes] = useState<Votes>( loadVotes );
-  // Pairs decided as of the last time the screen gained focus. Snapshotting
-  // keeps the list from reshuffling under the user while they vote; on
-  // return, undecided pairs move to the top.
-  const [decided, setDecided] = useState( ( ) => new Set( Object.keys( votes ) ) );
+  // Votes as of the last time the screen gained focus. Snapshotting keeps the
+  // list from reshuffling under the user while they vote; on return, the pairs
+  // most worth voting on move to the top.
+  const [orderingVotes, setOrderingVotes] = useState( votes );
   useFocusEffect( useCallback( ( ) => {
-    setDecided( new Set( Object.keys( loadVotes( ) ) ) );
+    setOrderingVotes( loadVotes( ) );
   }, [] ) );
 
-  const pairs = useMemo( ( ) => {
-    const within = allPairs.filter( pair => pair.score <= tolerance );
-    // Stable sort, so each group keeps its closest-distance-first order
-    return within.sort( ( x, y ) => Number( decided.has( voteKey( x ) ) )
-      - Number( decided.has( voteKey( y ) ) ) );
-  }, [allPairs, tolerance, decided] );
+  // Closest distance first within what orderCameraPairs leaves tied
+  const pairs = useMemo( ( ) => orderCameraPairs(
+    allPairs,
+    allPairs.filter( pair => pair.score <= tolerance ),
+    pair => voteResult( pair, orderingVotes ),
+  ), [allPairs, tolerance, orderingVotes] );
 
   const castVote = useCallback( ( pair: Pair, winner: string | "same" ) => {
     setVotes( current => {
