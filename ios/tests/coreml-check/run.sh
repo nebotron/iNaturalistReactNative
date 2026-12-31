@@ -17,6 +17,7 @@ clang $mac -c -O2 -fobjc-arc -I "$src" -I "$hdr" main.m -o $t/main.o
 clang++ $mac $t/main.o "$lib" -framework Foundation -framework CoreML -framework Accelerate -framework CoreVideo -o $t/check
 mkdir -p $t/new/ios/iNaturalistReactNative; cp $src/audio_id.* $t/new/ios/iNaturalistReactNative/
 $t/v/bin/python $repo/scripts/bird_audio/birdnet/compute_fp32.py $t/new
+mkdir -p $t/one; $t/v/bin/python -c "import onnx,sys; onnx.save(onnx.load(sys.argv[1]),sys.argv[2])" $t/new/ios/iNaturalistReactNative/audio_id.onnx $t/one/audio_id.onnx; ls -l $t/one
 cat > $t/in.py <<'P'
 import numpy as np, sys
 sr=32000; t=np.arange(160000)/sr; rng=np.random.RandomState(1); o=[]
@@ -28,14 +29,15 @@ for k in range(13):
 np.array(o,'f4').tofile(sys.argv[1])
 P
 $t/v/bin/python $t/in.py $t/in.f32
-set +x
-for m in old new; do for c in 0 1; do
-  dir=$src; [ $m = new ] && dir=$t/new/ios/iNaturalistReactNative
-  echo "RESULT $m coreml=$c"; $t/check $dir/audio_id.onnx $c $t/in.f32 $t/$m$c.f32 2>&1 | grep "^load\|^per run\|FAILED\|rror" | cut -c1-600 || true
+set +xe
+for m in old new one; do for c in 0 1; do
+  dir=$src; [ $m = new ] && dir=$t/new/ios/iNaturalistReactNative; [ $m = one ] && dir=$t/one
+  echo "RESULT $m coreml=$c"; $t/check $dir/audio_id.onnx $c $t/in.f32 $t/$m$c.f32 2>&1 | grep "^load\|^per run\|FAILED\|rror" | cut -c1-900; echo "RESULT exit ${PIPESTATUS[0]}"
 done; done
 $t/v/bin/python - $t <<'P'
 import numpy as np,sys
-r={k:np.fromfile(f'{sys.argv[1]}/{k}.f32','f4').reshape(-1,8436) for k in ('old0','old1','new0','new1')}
-for k in ('old1','new0','new1'):
+import os
+r={k:np.fromfile(f'{sys.argv[1]}/{k}.f32','f4').reshape(-1,8436) for k in ('old0','old1','new0','new1','one0','one1') if os.path.exists(f'{sys.argv[1]}/{k}.f32')}
+for k in r:
     if r[k].shape==r['old0'].shape: print('RESULT max diff vs old cpu',k,np.nanmax(abs(r[k]-r['old0'])),'nan',np.isnan(r[k]).any())
 P

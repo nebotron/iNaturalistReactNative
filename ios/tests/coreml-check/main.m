@@ -11,9 +11,10 @@ static double cpu( void ) {
   struct rusage u; getrusage( RUSAGE_SELF, &u );
   return u.ru_utime.tv_sec + u.ru_stime.tv_sec + ( u.ru_utime.tv_usec + u.ru_stime.tv_usec ) / 1e6;
 }
-#define CHECK( e ) do { OrtStatus *s = ( e ); if ( s ) { printf( "FAILED %s\n", ort->GetErrorMessage( s ) ); return 1; } } while ( 0 )
+#define CHECK( e ) do { OrtStatus *st_ = ( e ); if ( st_ ) { printf( "FAILED %s\n", ort->GetErrorMessage( st_ ) ); return 1; } } while ( 0 )
 // main <model> <coreml 0/1> <input.f32> <out.f32>
 int main( int argc, char **argv ) { @autoreleasepool {
+  setbuf( stdout, NULL );
   const OrtApi *ort = OrtGetApiBase( )->GetApi( ORT_API_VERSION );
   OrtEnv *env = NULL; OrtSessionOptions *o = NULL; OrtSession *s = NULL;
   CHECK( ort->CreateEnv( ORT_LOGGING_LEVEL_WARNING, "t", &env ) );
