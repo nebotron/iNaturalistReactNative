@@ -35,6 +35,7 @@ import {
   getUsedUuids,
   recordGuess,
 } from "sharedHelpers/speciesGameStats";
+import { fetchRangePixels, rangesOverlap } from "sharedHelpers/speciesRanges";
 import {
   preloadSubjectDetectionForUri,
   resolveSubjectDetectionForUri,
@@ -76,6 +77,10 @@ const MAX_POOL_PAGES = 25;
 const LOOKALIKE_RADIUS_KM = 500;
 const LOOKALIKE_CACHE_KEY = "speciesGameLookalikes";
 const MAX_LOOKALIKE_OBS = 1000;
+// Lookalikes in use that the list shows. Rejected ones are all shown.
+const MAX_LISTED_LOOKALIKES = 10;
+// Most taxa the API returns for one request
+const TAXA_PER_REQUEST = 30;
 const FETCH_MORE_OBS_COUNT = 400;
 const LOOKALIKE_PAGE_SIZE = 200;
 
@@ -245,12 +250,17 @@ interface PhotoEntry {
   observationUuid: string;
 }
 
+// Why a species mistaken for the target isn't used in the game: its range doesn't overlap
+// the target's, or it isn't found near the user
+type LookalikeRejection = "range" | "distance";
+
 interface LookalikeEntry {
   taxonId: number;
   name: string;
   commonName?: string;
   count: number;
   observationUuids: string[];
+  rejection?: LookalikeRejection;
 }
 
 interface LookalikeCandidate {
@@ -289,6 +299,9 @@ const SpeciesGame = ( ) => {
   const [showLookalikesModal, setShowLookalikesModal] = useState( false );
   const [lookalikesData, setLookalikesData] = useState<LookalikeEntry[]>( [] );
   const [usedMisidentifications, setUsedMisidentifications] = useState( false );
+  // Lookalikes left out because they have no photos or sounds that fit the filters, as
+  // noMediaKey gives them
+  const [noMediaKeys, setNoMediaKeys] = useState<Set<string>>( new Set( ) );
   const [obsScannedCount, setObsScannedCount] = useState( 0 );
   const [isFetchingMoreObs, setIsFetchingMoreObs] = useState( false );
   const [selectedObsTypes, setSelectedObsTypes] = useState<ObservationType[]>( [] );
@@ -305,6 +318,8 @@ const SpeciesGame = ( ) => {
   const userLocationRef = useRef<UserLocation | null>( null );
   // Known isFoundNear answers, keyed by media type, location and taxon id.
   const nearbyCacheRef = useRef<Map<string, boolean>>( new Map( ) );
+  // Whether each taxon's range overlaps the target's, keyed by both taxon ids. Null if unknown.
+  const rangeCacheRef = useRef<Map<string, boolean | null>>( new Map( ) );
   // Next API page already loaded per taxon id, so refills fetch new observations.
   const poolPagesRef = useRef<Record<number, number>>( {} );
 
@@ -519,16 +534,32 @@ const SpeciesGame = ( ) => {
     upcoming.forEach( e => preloadSubjectDetectionForUri( e.url ) );
   }, [mediaType, taxonId, unusedIn, unusedWithRefill] );
 
-  // Keeps only the entries whose species has been observed within LOOKALIKE_RADIUS_KM of
-  // location, so every batch of misidentifications (the initial scan and each "search more"
-  // batch) offers only species found nearby. Entries whose check fails are kept (fail open),
-  // as are all entries when there's no location to check against.
-  const filterNearby = useCallback( async <T extends { taxonId: number }>(
+  // Adds why each entry can't be used in the game, if it can't: its predicted range doesn't
+  // overlap the target's, or it hasn't been observed within LOOKALIKE_RADIUS_KM of location.
+  // Checks that can't be made (no range for either species, no location, a failed request)
+  // reject nothing.
+  const checkLookalikes = useCallback( async <T extends { taxonId: number }>(
     entries: T[],
     location: UserLocation | null,
-  ): Promise<T[]> => {
-    if ( !location ) return entries;
-    const checks = await Promise.all( entries.map( async ( { taxonId: id } ) => {
+  ): Promise<( T & { rejection?: LookalikeRejection } )[]> => {
+    const rangeKey = ( id: number ) => `${taxonId}:${id}`;
+    const unchecked = entries.filter( e => !rangeCacheRef.current.has( rangeKey( e.taxonId ) ) );
+    if ( unchecked.length > 0 ) {
+      // Only species have ranges, so a subspecies takes its parent's
+      const parentId = targetAncestorIdsRef.current.filter( id => id !== taxonId ).at( -1 );
+      const targetRange = await fetchRangePixels( taxonId ).catch( ( ) => null )
+        ?? ( parentId
+          ? await fetchRangePixels( parentId ).catch( ( ) => null )
+          : null );
+      await Promise.all( unchecked.map( async ( { taxonId: id } ) => {
+        const range = targetRange && await fetchRangePixels( id ).catch( ( ) => null );
+        rangeCacheRef.current.set( rangeKey( id ), targetRange && range
+          ? rangesOverlap( targetRange, range )
+          : null );
+      } ) );
+    }
+    const isNear = async ( id: number ) => {
+      if ( !location ) return true;
       const key = `${mediaType}:${location.latitude},${location.longitude}:${id}`;
       const known = nearbyCacheRef.current.get( key );
       if ( known !== undefined ) return known;
@@ -536,13 +567,20 @@ const SpeciesGame = ( ) => {
       if ( near === null ) return true;
       nearbyCacheRef.current.set( key, near );
       return near;
+    };
+    return Promise.all( entries.map( async entry => {
+      if ( rangeCacheRef.current.get( rangeKey( entry.taxonId ) ) === false ) {
+        return { ...entry, rejection: "range" as const };
+      }
+      return await isNear( entry.taxonId )
+        ? entry
+        : { ...entry, rejection: "distance" as const };
     } ) );
-    return entries.filter( ( _, i ) => checks[i] );
-  }, [mediaType] );
+  }, [mediaType, taxonId] );
 
   // Scans up to 2000 random observations of taxonId near the user's location and returns all
   // species-level taxa that appeared as alternate identifications, sorted by frequency.
-  // Stops fetching early once lookalikes found near the user are found. Results are cached in
+  // Stops fetching early once lookalikes the game can use are found. Results are cached in
   // persistent storage.
   const findMisidentifiedLookalikes = useCallback( async (
     id: number,
@@ -585,7 +623,8 @@ const SpeciesGame = ( ) => {
       }
       const interim = computeLookalikesFromObs( allResults, id, targetAncestorIds );
       // eslint-disable-next-line no-await-in-loop
-      if ( ( await filterNearby( interim.entries, location ) ).length > 0 ) break;
+      const checked = await checkLookalikes( interim.entries, location );
+      if ( checked.some( e => !e.rejection ) ) break;
     }
 
     const result = computeLookalikesFromObs( allResults, id, targetAncestorIds );
@@ -596,7 +635,7 @@ const SpeciesGame = ( ) => {
     setCachedLookalikes( id, mediaType, cacheEntry );
 
     return { ...result, obsScanned: allResults.length };
-  }, [mediaType, filterNearby] );
+  }, [mediaType, checkLookalikes] );
 
   // Fetches basic taxon info (name, common name) by ID.
   const fetchTaxonInfo = useCallback( async ( id: number ): Promise<TaxonInfo | null> => {
@@ -614,6 +653,62 @@ const SpeciesGame = ( ) => {
       preferredCommonName: t.preferred_common_name,
     };
   }, [] );
+
+  // Adds names to the entries, for the list of lookalikes
+  const fetchLookalikeNames = useCallback( async (
+    entries: Omit<LookalikeEntry, "name" | "commonName">[],
+  ): Promise<LookalikeEntry[]> => {
+    const requests = [];
+    for ( let i = 0; i < entries.length; i += TAXA_PER_REQUEST ) {
+      const ids = entries.slice( i, i + TAXA_PER_REQUEST ).map( e => e.taxonId ).join( "," );
+      requests.push(
+        fetch( `${INATURALIST_API}/taxa/${ids}?fields=preferred_common_name,name` )
+          .then( async res => ( res.ok
+            ? ( await res.json( ) ).results ?? []
+            : [] ) )
+          .catch( ( ) => [] ),
+      );
+    }
+    const taxa: { id: number; name: string; preferred_common_name?: string }[]
+      = ( await Promise.all( requests ) ).flat( );
+    const taxaById = new Map( taxa.map( taxon => [taxon.id, taxon] ) );
+    return entries.map( entry => {
+      const taxon = taxaById.get( entry.taxonId );
+      return {
+        ...entry,
+        name: taxon?.name ?? String( entry.taxonId ),
+        commonName: taxon?.preferred_common_name,
+      };
+    } );
+  }, [] );
+
+  const noMediaKey = useCallback(
+    ( id: number ) => [mediaType, selectedObsTypes, selectedSexes, id].join( ":" ),
+    [mediaType, selectedObsTypes, selectedSexes],
+  );
+
+  // Fetches what the game needs to show a lookalike, or null if it can't be shown.
+  const fetchCandidate = useCallback( async (
+    id: number,
+    weight: number,
+  ): Promise<LookalikeCandidate | null> => {
+    const [info, pool] = await Promise.all( [
+      fetchTaxonInfo( id ),
+      fetchMediaPool(
+        id,
+        selectedObsTypes.length > 0
+          ? selectedObsTypes
+          : undefined,
+        selectedSexes.length > 0
+          ? selectedSexes
+          : undefined,
+      ),
+    ] );
+    if ( pool.length === 0 ) setNoMediaKeys( prev => new Set( prev ).add( noMediaKey( id ) ) );
+    return info && pool.length > 0
+      ? { info, pool, weight }
+      : null;
+  }, [fetchMediaPool, fetchTaxonInfo, noMediaKey, selectedObsTypes, selectedSexes] );
 
   // Fetches another batch of random observations of the target taxon and merges any
   // newly found misidentifications into the cached lookalike data and the modal display.
@@ -658,8 +753,8 @@ const SpeciesGame = ( ) => {
         obsScanned: newObsScanned,
       } );
       setObsScannedCount( newObsScanned );
-      const nearbyEntries = await filterNearby( merged.entries, location );
-      setUsedMisidentifications( nearbyEntries.length > 0 );
+      const checkedEntries = await checkLookalikes( merged.entries, location );
+      setUsedMisidentifications( checkedEntries.length > 0 );
 
       // Add any newly discovered species to the game's candidate pool so the IDing
       // game actually uses every lookalike surfaced by the "? List", not just the
@@ -667,30 +762,14 @@ const SpeciesGame = ( ) => {
       const existingCandidateIds = new Set(
         lookalikeCandidatesRef.current.map( c => c.info.id ),
       );
-      const newWeightedCandidates = nearbyEntries.filter(
-        e => !isInTargetLineage( e.taxonId, taxonId, targetAncestorIdsRef.current )
+      const newWeightedCandidates = checkedEntries.filter(
+        e => !e.rejection
+          && !isInTargetLineage( e.taxonId, taxonId, targetAncestorIdsRef.current )
           && !existingCandidateIds.has( e.taxonId ),
       );
       if ( newWeightedCandidates.length > 0 ) {
         const newCandidateResults = await Promise.all(
-          newWeightedCandidates.map( async ( { taxonId: id, count } ) => {
-            const [info, pool] = await Promise.all( [
-              fetchTaxonInfo( id ),
-              fetchMediaPool(
-                id,
-                selectedObsTypes.length > 0
-                  ? selectedObsTypes
-                  : undefined,
-                selectedSexes.length > 0
-                  ? selectedSexes
-                  : undefined,
-              ),
-            ] );
-            if ( info && pool.length > 0 ) {
-              return { info, pool, weight: count } as LookalikeCandidate;
-            }
-            return null;
-          } ),
+          newWeightedCandidates.map( e => fetchCandidate( e.taxonId, e.count ) ),
         );
         const validNewCandidates = newCandidateResults.filter(
           ( r ): r is LookalikeCandidate => r !== null,
@@ -703,37 +782,17 @@ const SpeciesGame = ( ) => {
         }
       }
 
-      const knownNames = new Map(
-        lookalikesData.map( e => [e.taxonId, { name: e.name, commonName: e.commonName }] ),
-      );
-      const withNames = await Promise.all(
-        nearbyEntries.slice( 0, 10 ).map( async entry => {
-          const known = knownNames.get( entry.taxonId );
-          if ( known ) return { ...entry, ...known };
-          const info = await fetchTaxonInfo( entry.taxonId );
-          return {
-            taxonId: entry.taxonId,
-            count: entry.count,
-            observationUuids: entry.observationUuids,
-            name: info?.name ?? String( entry.taxonId ),
-            commonName: info?.preferredCommonName,
-          };
-        } ),
-      );
-      setLookalikesData( withNames );
+      setLookalikesData( await fetchLookalikeNames( checkedEntries ) );
     } finally {
       setIsFetchingMoreObs( false );
     }
   }, [
     taxonId,
     obsScannedCount,
-    lookalikesData,
-    fetchTaxonInfo,
-    fetchMediaPool,
-    selectedObsTypes,
-    selectedSexes,
+    fetchCandidate,
+    fetchLookalikeNames,
     mediaType,
-    filterNearby,
+    checkLookalikes,
   ] );
 
   useEffect( ( ) => {
@@ -750,6 +809,11 @@ const SpeciesGame = ( ) => {
         if ( !taxon || cancelled ) return;
         const targetAncestorIds: number[] = taxon.ancestor_ids ?? [];
         targetAncestorIdsRef.current = targetAncestorIds;
+        setTarget( {
+          id: taxonId,
+          name: taxon.name,
+          preferredCommonName: taxon.preferred_common_name,
+        } );
 
         // Fetch user location once so it can be reused for both lookalike detection
         // and candidate filtering without duplicate GPS/network calls.
@@ -758,22 +822,26 @@ const SpeciesGame = ( ) => {
 
         // Find the most-confused species via identification disagreements.
         const {
-          topId: misidentifiedId,
           entries: misidentEntries,
           obsScanned,
         } = await findMisidentifiedLookalikes( taxonId, targetAncestorIds, userLocation );
 
-        // Filter misidentification candidates to species actually found nearby.
-        const nearbyMisidentEntries = await filterNearby( misidentEntries, userLocation );
+        const checkedEntries = await checkLookalikes( misidentEntries, userLocation );
+        if ( cancelled ) return;
 
-        // Build weighted candidate list from misidentified species only.
-        // Exclude the target species itself from all candidate lists.
-        const weightedCandidates: { id: number; weight: number }[] = nearbyMisidentEntries
-          .filter( ( e: { taxonId: number } ) => e.taxonId !== taxonId )
-          .map( ( e: { taxonId: number; count: number } ) => ( {
-            id: e.taxonId,
-            weight: e.count,
-          } ) );
+        // Fetch names for the list of lookalikes in the background so the game starts
+        // immediately without waiting.
+        setLookalikesData( [] );
+        setUsedMisidentifications( checkedEntries.length > 0 );
+        setObsScannedCount( obsScanned );
+        fetchLookalikeNames( checkedEntries ).then( withNames => {
+          if ( !cancelled ) setLookalikesData( withNames );
+        } );
+
+        // Build weighted candidate list from the misidentified species that can be used.
+        const weightedCandidates: { id: number; weight: number }[] = checkedEntries
+          .filter( e => !e.rejection )
+          .map( e => ( { id: e.taxonId, weight: e.count } ) );
 
         if ( weightedCandidates.length === 0 ) {
           if ( !cancelled ) setLoadError( t( "No-similar-species-found-to-compare-against" ) );
@@ -807,20 +875,9 @@ const SpeciesGame = ( ) => {
           const { id: candidateId, weight } = weightedCandidates[i];
           // Sequential fetching is intentional: we try each candidate until one has photos.
           // eslint-disable-next-line no-await-in-loop
-          const [info, pool] = await Promise.all( [
-            fetchTaxonInfo( candidateId ),
-            fetchMediaPool(
-              candidateId,
-              selectedObsTypes.length > 0
-                ? selectedObsTypes
-                : undefined,
-              selectedSexes.length > 0
-                ? selectedSexes
-                : undefined,
-            ),
-          ] );
-          if ( info && pool.length > 0 ) {
-            firstLookalike = { info, pool, weight };
+          const candidate = await fetchCandidate( candidateId, weight );
+          if ( candidate ) {
+            firstLookalike = candidate;
             firstIndex = i;
             break;
           }
@@ -842,36 +899,7 @@ const SpeciesGame = ( ) => {
         lookalikePoolRef.current = firstLookalike.pool;
         lookalikeIdRef.current = firstLookalike.info.id;
 
-        setTarget( {
-          id: taxonId,
-          name: taxon.name,
-          preferredCommonName: taxon.preferred_common_name,
-        } );
         setLookalike( firstLookalike.info );
-
-        // Fetch names for all misidentification-based lookalikes in the background
-        // so the game starts immediately without waiting.
-        if ( misidentifiedId !== null && nearbyMisidentEntries.length > 0 ) {
-          setUsedMisidentifications( true );
-          setObsScannedCount( obsScanned );
-          Promise.all(
-            nearbyMisidentEntries
-              .filter( e => e.taxonId !== taxonId )
-              .slice( 0, 10 )
-              .map( async entry => {
-                const info = await fetchTaxonInfo( entry.taxonId );
-                return {
-                  taxonId: entry.taxonId,
-                  count: entry.count,
-                  observationUuids: entry.observationUuids,
-                  name: info?.name ?? String( entry.taxonId ),
-                  commonName: info?.preferredCommonName,
-                };
-              } ),
-          ).then( withNames => {
-            if ( !cancelled ) setLookalikesData( withNames );
-          } ).catch( ( ) => { /* best-effort, ignore errors */ } );
-        }
 
         startRound( targetPool, firstLookalike.pool );
 
@@ -879,24 +907,7 @@ const SpeciesGame = ( ) => {
         // rotate through all species weighted by misidentification frequency.
         const remainingCandidates = weightedCandidates.filter( ( _, i ) => i !== firstIndex );
         Promise.all(
-          remainingCandidates.map( async ( { id, weight } ) => {
-            const [info, pool] = await Promise.all( [
-              fetchTaxonInfo( id ),
-              fetchMediaPool(
-                id,
-                selectedObsTypes.length > 0
-                  ? selectedObsTypes
-                  : undefined,
-                selectedSexes.length > 0
-                  ? selectedSexes
-                  : undefined,
-              ),
-            ] );
-            if ( info && pool.length > 0 ) {
-              return { info, pool, weight } as LookalikeCandidate;
-            }
-            return null;
-          } ),
+          remainingCandidates.map( ( { id, weight } ) => fetchCandidate( id, weight ) ),
         ).then( results => {
           if ( cancelled ) return;
           const valid = results.filter( ( r ): r is LookalikeCandidate => r !== null );
@@ -916,9 +927,10 @@ const SpeciesGame = ( ) => {
   }, [
     taxonId,
     fetchMediaPool,
-    fetchTaxonInfo,
+    fetchCandidate,
+    fetchLookalikeNames,
     findMisidentifiedLookalikes,
-    filterNearby,
+    checkLookalikes,
     startRound,
     selectedObsTypes,
     selectedSexes,
@@ -958,11 +970,174 @@ const SpeciesGame = ( ) => {
     } )
     : t( "Species-game-score", { score: 0, total: 0 } );
 
+  const windowHeight = Dimensions.get( "window" ).height;
+  const modalContainerStyle = { maxHeight: windowHeight * 0.82, flex: 1 };
+
+  const targetLabel = target
+    ? taxonLabel( target )
+    : "";
+  const rejectionReason = ( { rejection, taxonId: id }: LookalikeEntry ): string | null => {
+    const isSound = mediaType === "sound";
+    if ( rejection === "range" ) {
+      return t( "Not-used-range-does-not-overlap", { taxon: targetLabel } );
+    }
+    if ( rejection === "distance" ) {
+      return isSound
+        ? t( "Not-used-no-sounds-within-X-km", { distance: LOOKALIKE_RADIUS_KM } )
+        : t( "Not-used-no-photos-within-X-km", { distance: LOOKALIKE_RADIUS_KM } );
+    }
+    if ( noMediaKeys.has( noMediaKey( id ) ) ) {
+      return isSound
+        ? t( "Not-used-no-suitable-sounds-found" )
+        : t( "Not-used-no-suitable-photos-found" );
+    }
+    return null;
+  };
+  // The ones in the game first, then the rejected ones
+  const lookalikesWithReasons = lookalikesData.map(
+    entry => ( { ...entry, reason: rejectionReason( entry ) } ),
+  );
+  const listedLookalikes = [
+    ...lookalikesWithReasons.filter( e => !e.reason ).slice( 0, MAX_LISTED_LOOKALIKES ),
+    ...lookalikesWithReasons.filter( e => e.reason ),
+  ];
+
+  const lookalikesModalContent = (
+    <View
+      className="bg-white rounded-t-3xl"
+      style={modalContainerStyle}
+    >
+      <View className="items-center pt-3 pb-1">
+        <View className="w-10 h-1 bg-lightGray rounded-full" />
+      </View>
+      <Body1 className="text-center font-bold px-4 pt-2 pb-1">
+        {t( "Why-these-species" )}
+      </Body1>
+
+      <ScrollView className="px-4" style={gameStyles.modalScrollView}>
+        {usedMisidentifications
+          ? (
+            <>
+              <Body2 className="text-center text-darkGray pb-3">
+                {t( "Species-game-lookalikes-explanation", {
+                  count: obsScannedCount,
+                  taxon: targetLabel,
+                } )}
+              </Body2>
+              {lookalikesData.length === 0
+                ? <ActivityIndicator />
+                : listedLookalikes.map( entry => (
+                  <View key={entry.taxonId} className="mb-4 p-3 bg-lightGray rounded-lg">
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setShowLookalikesModal( false );
+                        navigation.navigate(
+                          "TaxonDetails" as never,
+                          { id: entry.taxonId } as never,
+                        );
+                      }}
+                    >
+                      <Body1 className="font-bold text-inatGreen">
+                        {entry.commonName ?? entry.name}
+                      </Body1>
+                      {entry.commonName && (
+                        <Body2 className="italic text-inatGreen">{entry.name}</Body2>
+                      )}
+                    </Pressable>
+                    <Body2 className="mt-1">
+                      {t( "Misidentified-X-times", { count: entry.count } )}
+                    </Body2>
+                    {entry.reason && (
+                      <Body2 className="mt-1 text-warningRed">{entry.reason}</Body2>
+                    )}
+                    <View className="flex-row flex-wrap mt-1 gap-x-3">
+                      {entry.observationUuids.map( ( uuid, i ) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          key={uuid}
+                          onPress={() => {
+                            setShowLookalikesModal( false );
+                            navigation.navigate(
+                              "ObsDetails" as never,
+                              { uuid } as never,
+                            );
+                          }}
+                        >
+                          <Body2 className="text-inatGreen underline">
+                            {t( "Obs-X--short", { number: i + 1 } )}
+                          </Body2>
+                        </Pressable>
+                      ) )}
+                    </View>
+                  </View>
+                ) )}
+            </>
+          )
+          : (
+            <Body2 className="text-center text-darkGray pb-3">
+              {t( "Species-game-no-misidentification-data", {
+                taxon: lookalike
+                  ? taxonLabel( lookalike )
+                  : "",
+              } )}
+            </Body2>
+          )}
+        {lookalike && (
+          <View className="pt-2 pb-2">
+            <Button
+              text={t( "SEARCH-X-MORE-OBSERVATIONS", { count: 400 } )}
+              onPress={handleFetchMoreObservations}
+              disabled={isFetchingMoreObs}
+              loading={isFetchingMoreObs}
+              className="w-full"
+            />
+          </View>
+        )}
+        <View className="pt-2 pb-6">
+          <Button
+            text={t( "CLOSE" )}
+            onPress={() => setShowLookalikesModal( false )}
+            level="focus"
+            className="w-full"
+          />
+        </View>
+      </ScrollView>
+    </View>
+  );
+
+  const lookalikesModal = (
+    <Modal
+      showModal={showLookalikesModal}
+      closeModal={() => setShowLookalikesModal( false )}
+      modal={lookalikesModalContent}
+      // the swipe-to-dismiss gesture swallows the ScrollView's pan gesture
+      disableSwipeDirection
+    />
+  );
+
+  const lookalikesButton = (
+    <Pressable
+      accessibilityRole="button"
+      className="w-11 h-11 items-center justify-center"
+      onPress={() => setShowLookalikesModal( true )}
+      accessibilityLabel={t( "Why-these-species" )}
+    >
+      <Body1 className="text-inatGreen font-bold">?</Body1>
+    </Pressable>
+  );
+
   if ( phase === "loading" || !target || !lookalike ) {
     return (
       <SharedStackViewWrapper>
-        <View className="flex-row items-center px-3 py-2 bg-white border-b border-lightGray">
+        {lookalikesModal}
+        <View
+          // eslint-disable-next-line max-len
+          className="flex-row items-center justify-between px-3 py-2 bg-white border-b border-lightGray"
+        >
           <BackButton inCustomHeader />
+          {/* With every lookalike rejected there's no game, but the list says why */}
+          {loadError && lookalikesData.length > 0 && lookalikesButton}
         </View>
         <View className="flex-1 items-center justify-center px-6">
           {loadError
@@ -979,8 +1154,6 @@ const SpeciesGame = ( ) => {
     ? target!
     : lookalike!;
 
-  const windowHeight = Dimensions.get( "window" ).height;
-  const modalContainerStyle = { maxHeight: windowHeight * 0.82, flex: 1 };
   const bottomPanelStyle = { paddingBottom: Math.max( 8, bottomInset ) };
 
   let resultHeaderColor = "text-warningRed";
@@ -1107,101 +1280,6 @@ const SpeciesGame = ( ) => {
     </View>
   );
 
-  const lookalikesModalContent = (
-    <View
-      className="bg-white rounded-t-3xl"
-      style={modalContainerStyle}
-    >
-      <View className="items-center pt-3 pb-1">
-        <View className="w-10 h-1 bg-lightGray rounded-full" />
-      </View>
-      <Body1 className="text-center font-bold px-4 pt-2 pb-1">
-        {t( "Why-these-species" )}
-      </Body1>
-
-      <ScrollView className="px-4" style={gameStyles.modalScrollView}>
-        {usedMisidentifications
-          ? (
-            <>
-              <Body2 className="text-center text-darkGray pb-3">
-                {t( "Species-game-lookalikes-explanation", {
-                  count: obsScannedCount,
-                  taxon: taxonLabel( target! ),
-                } )}
-              </Body2>
-              {lookalikesData.length === 0
-                ? <ActivityIndicator />
-                : lookalikesData.map( entry => (
-                  <View key={entry.taxonId} className="mb-4 p-3 bg-lightGray rounded-lg">
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setShowLookalikesModal( false );
-                        navigation.navigate(
-                          "TaxonDetails" as never,
-                          { id: entry.taxonId } as never,
-                        );
-                      }}
-                    >
-                      <Body1 className="font-bold text-inatGreen">
-                        {entry.commonName ?? entry.name}
-                      </Body1>
-                      {entry.commonName && (
-                        <Body2 className="italic text-inatGreen">{entry.name}</Body2>
-                      )}
-                    </Pressable>
-                    <Body2 className="mt-1">
-                      {t( "Misidentified-X-times", { count: entry.count } )}
-                    </Body2>
-                    <View className="flex-row flex-wrap mt-1 gap-x-3">
-                      {entry.observationUuids.map( ( uuid, i ) => (
-                        <Pressable
-                          accessibilityRole="button"
-                          key={uuid}
-                          onPress={() => {
-                            setShowLookalikesModal( false );
-                            navigation.navigate(
-                              "ObsDetails" as never,
-                              { uuid } as never,
-                            );
-                          }}
-                        >
-                          <Body2 className="text-inatGreen underline">
-                            {t( "Obs-X--short", { number: i + 1 } )}
-                          </Body2>
-                        </Pressable>
-                      ) )}
-                    </View>
-                  </View>
-                ) )}
-            </>
-          )
-          : (
-            <Body2 className="text-center text-darkGray pb-3">
-              {t( "Species-game-no-misidentification-data", { taxon: taxonLabel( lookalike! ) } )}
-            </Body2>
-          )}
-        <View className="pt-2 pb-2">
-          <Button
-            text={t( "SEARCH-X-MORE-OBSERVATIONS", { count: 400 } )}
-            onPress={handleFetchMoreObservations}
-            disabled={isFetchingMoreObs}
-            loading={isFetchingMoreObs}
-            className="w-full"
-          />
-        </View>
-        <View className="pt-2 pb-6">
-          <Button
-            text={t( "CLOSE" )}
-            onPress={() => setShowLookalikesModal( false )}
-            level="focus"
-            className="w-full"
-          />
-        </View>
-      </ScrollView>
-    </View>
-  );
-
   return (
     <SharedStackViewWrapper>
       {/* Filter modal */}
@@ -1213,14 +1291,7 @@ const SpeciesGame = ( ) => {
         disableSwipeDirection
       />
 
-      {/* Lookalikes explanation modal */}
-      <Modal
-        showModal={showLookalikesModal}
-        closeModal={() => setShowLookalikesModal( false )}
-        modal={lookalikesModalContent}
-        // the swipe-to-dismiss gesture swallows the ScrollView's pan gesture
-        disableSwipeDirection
-      />
+      {lookalikesModal}
 
       {/* Header bar */}
       <View
@@ -1249,14 +1320,7 @@ const SpeciesGame = ( ) => {
             </Body1>
             {/* eslint-enable i18next/no-literal-string */}
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            className="w-11 h-11 items-center justify-center"
-            onPress={() => setShowLookalikesModal( true )}
-            accessibilityLabel={t( "Why-these-species" )}
-          >
-            <Body1 className="text-inatGreen font-bold">?</Body1>
-          </Pressable>
+          {lookalikesButton}
         </View>
       </View>
 

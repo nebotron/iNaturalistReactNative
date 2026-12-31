@@ -2145,9 +2145,20 @@ not-pets-garden-plants-or-zoo-animals-only-things-living-freely = not pets, gard
 # Label on an observation that syncing did not upload because it is incomplete.
 # $reasons is a comma-separated list of what is missing, e.g. "no ID, no location"
 Not-uploaded-reasons = Not uploaded: { $reasons }
+# Label for section in ObsDetails with notes/description of observation
+# Why the species game leaves out a species that gets mistaken for the one being played
+Not-used-no-photos-within-X-km = Not used: no photos of it within { $distance } km of your location
+# Why the species game leaves out a species that gets mistaken for the one being played
+Not-used-no-sounds-within-X-km = Not used: no sounds of it within { $distance } km of your location
+# Why the species game leaves out a species that gets mistaken for the one being played
+Not-used-no-suitable-photos-found = Not used: no suitable photos found
+# Why the species game leaves out a species that gets mistaken for the one being played
+Not-used-no-suitable-sounds-found = Not used: no suitable sounds found
+# Why the species game leaves out a species that gets mistaken for the one being
+# played; taxon is the name of the species being played
+Not-used-range-does-not-overlap = Not used: range does not overlap with { $taxon }
 # Header for observation description on observation detail
 NOTES = NOTES
-# Label for section in ObsDetails with notes/description of observation
 Notes = Notes
 # Shown on Audio ID before any species has been heard
 Nothing-heard-yet = Nothing yet.
