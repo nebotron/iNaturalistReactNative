@@ -94,6 +94,8 @@ const useTreePosition = ( { id, tree }: Options ) => {
     return positions;
   }, [rowY] );
 
+  const getScrollY = useCallback( ( ) => currentScrollY.current, [] );
+
   const onScroll = useCallback( ( scrollY: number ) => {
     currentScrollY.current = scrollY;
   }, [] );
@@ -105,6 +107,7 @@ const useTreePosition = ( { id, tree }: Options ) => {
   return {
     contentRef,
     getRowPositions,
+    getScrollY,
     initialScrollY,
     keepPosition,
     onContentSizeChange,

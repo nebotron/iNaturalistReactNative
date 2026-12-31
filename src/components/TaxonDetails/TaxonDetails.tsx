@@ -76,6 +76,7 @@ import TaxonDetailsTitle from "./TaxonDetailsTitle";
 import TaxonMapPreview from "./TaxonMapPreview";
 import TaxonMedia from "./TaxonMedia";
 import Taxonomy from "./Taxonomy";
+import useNearScreen from "./useNearScreen";
 import useTreePosition from "./useTreePosition";
 import Wikipedia from "./Wikipedia";
 
@@ -132,6 +133,11 @@ const TaxonDetails = ( ) => {
   const treePosition = useTreePosition( { id: Number( id ), tree: taxonTree } );
   const { initialScrollY } = treePosition;
   const { height: windowHeight } = useWindowDimensions( );
+  const map = useNearScreen( {
+    contentRef: treePosition.contentRef,
+    getScrollY: treePosition.getScrollY,
+    windowHeight,
+  } );
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const { remoteUser } = useUserMe( );
@@ -424,6 +430,9 @@ const TaxonDetails = ( ) => {
         />
         {hasFullTaxon && (
           <TaxonMapPreview
+            containerRef={map.ref}
+            isNearScreen={map.isNear}
+            onLayout={map.check}
             observation={mappableObservation}
             taxon={taxon}
             showSpeciesSeenCheckmark={currentUserHasSeenTaxon}
@@ -534,6 +543,7 @@ const TaxonDetails = ( ) => {
   const handleScroll = e => {
     const scrollY = e.nativeEvent.contentOffset.y;
     treePosition.onScroll( scrollY );
+    map.check( );
     const shouldInvert = !!( scrollY > 150 );
     if ( shouldInvert !== invertToWhiteBackground ) {
       setInvertToWhiteBackground( shouldInvert );
@@ -556,7 +566,10 @@ const TaxonDetails = ( ) => {
           testID={`TaxonDetails.${taxon?.id}`}
           onScroll={handleScroll}
           ref={treePosition.scrollRef}
-          onContentSizeChange={treePosition.onContentSizeChange}
+          onContentSizeChange={( ) => {
+            treePosition.onContentSizeChange( );
+            map.check( );
+          }}
           onScrollBeginDrag={treePosition.onScrollBeginDrag}
           contentOffset={initialScrollY === undefined
             ? undefined

@@ -7,7 +7,7 @@ import {
 import TaxonDetails from "components/TaxonDetails/TaxonDetails";
 import INatPaperProvider from "providers/INatPaperProvider";
 import React from "react";
-import { Linking } from "react-native";
+import { Dimensions, Linking, View } from "react-native";
 import Photo from "realmModels/Photo";
 import { useAuthenticatedQuery } from "sharedHooks";
 import * as useCurrentUser from "sharedHooks/useCurrentUser";
@@ -150,6 +150,64 @@ describe( "TaxonDetails", ( ) => {
     } ) );
     renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
+  } );
+
+  it( "makes the map only once it's nearly scrolled to, and keeps it", ( ) => {
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      data: {
+        ...mockTaxon,
+        total_results: 3,
+        total_bounds: {
+          swlat: 30, swlng: -125, nelat: 50, nelng: -110,
+        },
+      },
+      isLoading: false,
+      isError: false,
+    } ) );
+    // Two screens down the page
+    const { height } = Dimensions.get( "window" );
+    const measureLayout = jest.spyOn( View.prototype, "measureLayout" )
+      .mockImplementation( ( _relativeTo, onSuccess ) => onSuccess( 0, height * 2, 0, 390 ) );
+    renderTaxonDetails( );
+    const scrollTo = y => fireEvent.scroll(
+      screen.getByTestId( `TaxonDetails.${mockTaxon.id}` ),
+      { nativeEvent: { contentOffset: { x: 0, y } } },
+    );
+
+    fireEvent( screen.getByTestId( "TaxonMapPreview" ), "layout" );
+    scrollTo( height * 0.7 );
+    expect( screen.getByText( "EXPAND MAP" ) ).toBeVisible( );
+    expect( screen.getByTestId( "TaxonMapPreview.space" ) ).toBeVisible( );
+    expect( screen.queryByTestId( "Map.MapView" ) ).toBeNull( );
+
+    scrollTo( height * 0.8 );
+    expect( screen.getByTestId( "Map.MapView" ) ).toBeVisible( );
+    expect( screen.queryByTestId( "TaxonMapPreview.space" ) ).toBeNull( );
+
+    scrollTo( 0 );
+    expect( screen.getByTestId( "Map.MapView" ) ).toBeVisible( );
+    measureLayout.mockRestore( );
+  } );
+
+  it( "makes the map without a scroll when the page starts with it nearly on screen", ( ) => {
+    useAuthenticatedQuery.mockImplementation( ( ) => ( {
+      data: {
+        ...mockTaxon,
+        total_results: 3,
+        total_bounds: {
+          swlat: 30, swlng: -125, nelat: 50, nelng: -110,
+        },
+      },
+      isLoading: false,
+      isError: false,
+    } ) );
+    const measureLayout = jest.spyOn( View.prototype, "measureLayout" )
+      .mockImplementation( ( _relativeTo, onSuccess ) => onSuccess( 0, 500, 0, 390 ) );
+    renderTaxonDetails( );
+    expect( screen.queryByTestId( "Map.MapView" ) ).toBeNull( );
+    fireEvent( screen.getByTestId( "TaxonMapPreview" ), "layout" );
+    expect( screen.getByTestId( "Map.MapView" ) ).toBeVisible( );
+    measureLayout.mockRestore( );
   } );
 
   it( "opens the compare screen from the menu", async ( ) => {

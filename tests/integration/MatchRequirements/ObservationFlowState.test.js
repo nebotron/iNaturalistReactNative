@@ -11,7 +11,7 @@ import {
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  render, screen, userEvent, waitFor,
+  fireEvent, render, screen, userEvent, waitFor,
 } from "@testing-library/react-native";
 import * as apiError from "api/error";
 import SuggestionsContainer from "components/Suggestions/SuggestionsContainer";
@@ -20,7 +20,7 @@ import initI18next from "i18n/initI18next";
 import inatjs from "inaturalistjs";
 import INatPaperProvider from "providers/INatPaperProvider";
 import React from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import useStore from "stores/useStore";
 import factory, { makeResponse } from "tests/factory";
@@ -183,6 +183,12 @@ describe( "Observation flow state that outlives the observation", ( ) => {
       { name: "RootExplore" },
       { name: "TaxonDetails", params: { id: TAXA.human.id } },
     ], { TaxonDetails } );
+
+    // The map is only made once the page is scrolled to near it
+    const measureLayout = jest.spyOn( View.prototype, "measureLayout" )
+      .mockImplementation( ( _relativeTo, onSuccess ) => onSuccess( 0, 0, 0, 390 ) );
+    fireEvent( await screen.findByTestId( "TaxonMapPreview" ), "layout" );
+    measureLayout.mockRestore( );
 
     const pin = await screen.findByTestId( "Map.LocationIndicator" );
     expect( pin.parent.parent.props.coordinate ).toEqual( { latitude: 41.5, longitude: -93.6 } );

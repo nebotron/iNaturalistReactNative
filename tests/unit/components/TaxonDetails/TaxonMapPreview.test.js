@@ -30,7 +30,7 @@ let nextTaxonId = 1;
 const renderPreview = ( taxon = {} ) => {
   nextTaxonId += 1;
   renderComponent(
-    <TaxonMapPreview taxon={{ id: nextTaxonId, rank_level: 10, ...taxon }} />,
+    <TaxonMapPreview isNearScreen taxon={{ id: nextTaxonId, rank_level: 10, ...taxon }} />,
   );
 };
 const overlays = ( ) => screen.root.findAll( node => node.props.image?.uri === mockRange.uri );

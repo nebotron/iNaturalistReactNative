@@ -11,6 +11,7 @@ import { getMapRegion } from "components/SharedComponents/Map/helpers/mapHelpers
 import {
   View,
 } from "components/styledComponents";
+import type { ComponentRef, Ref } from "react";
 import React, { useState } from "react";
 import type { Region } from "react-native-maps";
 import type { RealmTaxon } from "realmModels/types";
@@ -25,15 +26,24 @@ import TaxonDetailsTitle from "./TaxonDetailsTitle";
 
 const ONE_HOUR_MS = 3600000;
 const SPECIES_RANK_LEVEL = 10;
+const MAP_HEIGHT = 230;
+const MAP_SPACE_STYLE = { height: MAP_HEIGHT };
 
 interface Props {
+  containerRef?: Ref<ComponentRef<typeof View>>;
+  // The map is left out until then: making one takes hundreds of MB of memory
+  isNearScreen: boolean;
+  onLayout?: ( ) => void;
   observation: object;
   showSpeciesSeenCheckmark: boolean;
   taxon: ApiTaxon | RealmTaxon;
 }
 
 const TaxonMapPreview = ( {
+  containerRef,
+  isNearScreen,
   observation,
+  onLayout,
   showSpeciesSeenCheckmark,
   taxon,
 }: Props ) => {
@@ -108,23 +118,39 @@ const TaxonMapPreview = ( {
     }
 
     return (
-      <View className="relative h-[390px]">
+      <View
+        ref={containerRef}
+        className="relative h-[390px]"
+        onLayout={onLayout}
+        testID="TaxonMapPreview"
+      >
         <Heading4 className="mb-3">{t( "MAP" )}</Heading4>
-        <Map
-          mapHeight={230}
-          mapViewClassName="-mx-3"
-          observation={observation}
-          openMapScreen={() => setShowMapModal( true )}
-          initialRegion={region}
-          mapChildren={renderRange( region )}
-          scrollEnabled={false}
-          tileMapParams={obsParams}
-          withObsTiles
-          zoomEnabled={false}
-          zoomTapEnabled={false}
-        >
-          {rangeToggle}
-        </Map>
+        {isNearScreen
+          ? (
+            <Map
+              mapHeight={MAP_HEIGHT}
+              mapViewClassName="-mx-3"
+              observation={observation}
+              openMapScreen={() => setShowMapModal( true )}
+              initialRegion={region}
+              mapChildren={renderRange( region )}
+              scrollEnabled={false}
+              tileMapParams={obsParams}
+              withObsTiles
+              zoomEnabled={false}
+              zoomTapEnabled={false}
+            >
+              {rangeToggle}
+            </Map>
+          )
+          : (
+            // Laid out as the map is, so nothing moves when that takes its place
+            <View
+              className="flex-1 h-full -mx-3 bg-lightGray"
+              style={MAP_SPACE_STYLE}
+              testID="TaxonMapPreview.space"
+            />
+          )}
         <Button
           text={t( "EXPAND-MAP" )}
           className="mt-4"
