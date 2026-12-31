@@ -370,6 +370,9 @@ const ImageCropEditor = ( ) => {
       // Time it sat in the JS preload queue behind other photos
       queuedMs: timing?.queuedMs ?? null,
       exportMs: timing?.exportMs ?? null,
+      // Where exportMs went for it (NoteCropOrigin). Null for a file already in
+      // the app
+      origin: timing?.origin ?? null,
       prepareMs: timing?.prepareMs ?? null,
       // Native split of prepareMs: waits (queue, lock) versus work
       stageMs: timing?.stageMs ?? null,

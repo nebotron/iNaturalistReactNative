@@ -93,6 +93,17 @@ describe( "ensureLocalImageForCrop with an original in the image cache", ( ) => 
     ) ).resolves.toMatch( /\.gif$/ );
   } );
 
+  it( "says where the photo came from", async ( ) => {
+    const noteOrigin = jest.fn( );
+    await ensureLocalImageForCrop( original, "original", noteOrigin );
+    await ensureLocalImageForCrop( original, "original", noteOrigin );
+    mockFiles.clear( );
+    mockCopyCached.mockImplementation( async ( ) => 0 );
+    await ensureLocalImageForCrop( original, "original", noteOrigin );
+
+    expect( noteOrigin.mock.calls.flat( ) ).toEqual( ["imageCache", "cropSource", "download"] );
+  } );
+
   it( "still downloads iNaturalist's large copy", async ( ) => {
     await ensureLocalImageForCrop( original );
 
@@ -120,6 +131,20 @@ describe( "ensureLocalImageForCrop with a Photos library asset", ( ) => {
       ...NativeModules.ImageCropper,
       exportPHAssetCurrentVersion: ( ...args ) => mockExport( ...args ),
     };
+  } );
+
+  it.each( [
+    [false, "library"],
+    [true, "icloud"],
+  ] )( "says where an asset came from when downloaded is %s", async ( downloaded, origin ) => {
+    mockExport.mockImplementation( async ( _uri, path ) => {
+      mockFiles.add( path );
+      return { uri: `file://${path}`, uti: "public.jpeg", downloaded };
+    } );
+    const noteOrigin = jest.fn( );
+    await ensureLocalImageForCrop( "ph://ASSET-ORIGIN", "original", noteOrigin );
+
+    expect( noteOrigin ).toHaveBeenLastCalledWith( origin );
   } );
 
   it( "exports the photo's own HEIC bytes instead of re-encoding them", async ( ) => {
