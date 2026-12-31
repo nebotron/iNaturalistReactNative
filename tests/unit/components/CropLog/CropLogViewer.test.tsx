@@ -10,7 +10,6 @@ import {
 import {
   deleteAnimalCrop, getAnimalCrop, getAnimalCropLogAsArray, saveAnimalCrop,
 } from "sharedHelpers/animalCropLog";
-import ensureLocalImageForCrop from "sharedHelpers/ensureLocalImageForCrop";
 import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
 import { deleteImportCrop, getImportCrops, saveImportCrop } from "sharedHelpers/importCropSamples";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
@@ -119,18 +118,6 @@ describe( "CropLogViewer", ( ) => {
         x: 0, y: 0, w: 0.75, h: 1,
       } );
       expect( mockNavigate ).not.toHaveBeenCalled( );
-    } );
-
-    it( "shows progress without taking room from the cropper", async ( ) => {
-      jest.mocked( ensureLocalImageForCrop ).mockImplementation( uri => ( uri === rightUrl
-        ? new Promise( ( ) => {} )
-        : Promise.resolve( uri ) ) );
-      await showLeastLikely( );
-
-      expect( screen.getByText( "Checked 1 of 2 labels" ) ).toBeVisible( );
-      expect( screen.getByTestId( "CropLogReview.progress" ) )
-        .toHaveStyle( { position: "absolute" } );
-      jest.mocked( ensureLocalImageForCrop ).mockImplementation( uri => Promise.resolve( uri ) );
     } );
 
     it( "saves a new framing to Firebase and goes on to the next", async ( ) => {

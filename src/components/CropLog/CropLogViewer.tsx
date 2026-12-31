@@ -215,7 +215,7 @@ const CropLogViewer = ( ) => {
   const [sortMode, setSortMode] = useState<SortMode>( "recent" );
   const ranking = sortMode === "leastLikely";
   const {
-    checked, confirm, ranked, refresh,
+    checking, confirm, ranked, refresh,
   } = useCropLogRanking( entries, ranking && isFocused );
 
   // Dragging a photo in the cropper from the screen's edge would leave
@@ -286,11 +286,10 @@ const CropLogViewer = ( ) => {
       {ranking && entries.length > 0
         ? (
           <CropLogReview
-            checked={checked}
+            checking={checking}
             entries={ranked}
             onConfirm={handleReviewed}
             onDelete={handleDelete}
-            total={entries.length}
           />
         )
         : (

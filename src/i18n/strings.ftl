@@ -489,8 +489,6 @@ Change-view-options = Change view options
 Change-zoom = Change zoom
 # Notification that appears after pressing the reset password button
 CHECK-YOUR-EMAIL = CHECK YOUR EMAIL!
-# Progress of checking crop log labels against what the AI detects
-Checked-X-of-Y-labels = Checked { $checked } of { $total } labels
 # Placeholder for a date-type project field on the Add to Projects screen
 Choose-a-date = Choose a date
 # Placeholder for a date-and-time project field on the Add to Projects screen
