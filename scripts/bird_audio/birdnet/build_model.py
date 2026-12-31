@@ -5,8 +5,8 @@
 #    scientific name, or by a synonym where the two use
 #    different names (BirdNET's Hyliola regilla is iNaturalist's Pseudacris
 #    regilla). Weights go in ios/iNaturalistReactNative/audio_id.data<N>
-#    files under 95 MB each (GitHub's limit is 100 MB) next to audio_id.onnx;
-#    the Xcode project bundles audio_id.data0-1, so update it if the count changes.
+#    files under 95 MB each (GitHub's limit is 100 MB) next to audio_id.onnx,
+#    until compute_fp32.py puts it all in one file, which is what the app bundles.
 #    The per-species head weights (~76M of the model's 105M) are stored as
 #    int8 per class, which ORT turns back into fp16 at load (onnx_weights.py):
 #    no detection changed on 400 recordings or 327 labeled field clips.

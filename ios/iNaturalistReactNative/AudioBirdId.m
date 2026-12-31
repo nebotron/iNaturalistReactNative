@@ -16,14 +16,14 @@
 #import "AudioClipWriter.h"
 #import "AudioModelKeeper.h"
 #import "AudioModelProviders.h"
+#import "AudioModelTrial.h"
 #import "PowerProfile.h"
 
 // Live bird identification by sound. Taps the microphone, resamples to
 // 32 kHz mono, keeps the most recent 5 s in a sliding window, and every 2.5 s
 // runs the bundled audio_id.onnx on it: BirdNET v3.0 (CC BY-SA 4.0, "Powered
 // by BirdNET") cut down to the species iNaturalist has sound observations of,
-// with its weights in audio_id.data<N> (scripts/bird_audio/birdnet/
-// build_model.py). Scores go out only for the outputs JS asks for, and of
+// built by the scripts in scripts/bird_audio/birdnet. Scores go out only for the outputs JS asks for, and of
 // those only the top one and any at or above JS's minimum score. Everything
 // runs offline. The model contains its own
 // spectrogram frontend, so the window goes in as raw samples and one
@@ -42,6 +42,7 @@
 // once and stitch the results, because its spectrogram normalization,
 // squeeze-excitation blocks and attention pooling all span the whole window.
 #define AB_STEP     80000
+#define AB_TRIAL_DEFAULT @"audioModelCoreMLTrial"
 #define AB_FRAME_RUNS 16 // runs' frame logits kept, covering a 15 s context clip
 #define AB_SPEC_HOP 400     // spectrogram columns, 80 per second
 #define AB_SPEC_LOG2N 10
@@ -264,6 +265,12 @@ static AVAudioPCMBuffer *ABReadMono( NSURL *url, NSError **error )
   float             _minScore;
   OrtSession       *_geoSession;
   ABModelKeeper     _keeper; // inferQueue only: when _session can be freed
+  // inferQueue only: the model on CoreML, while it's compared with _session on
+  // the CPU (AudioModelTrial.h). Nothing else runs it.
+  OrtSession       *_trialSession;
+  ABModelTrial      _trial;
+  BOOL              _trialOpening;
+  NSString         *_trialKey; // set while _session is one to compare with
   BOOL              _wantListening;
   dispatch_source_t _watchdog;
   CHHapticEngine   *_haptics;
@@ -313,6 +320,7 @@ RCT_EXPORT_MODULE( );
   [self stopEngine];
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
   if ( _session ) ort->ReleaseSession( _session );
+  if ( _trialSession ) ort->ReleaseSession( _trialSession );
   if ( _geoSession ) ort->ReleaseSession( _geoSession );
   if ( _env ) ort->ReleaseEnv( _env );
   free( _window );
@@ -321,15 +329,17 @@ RCT_EXPORT_MODULE( );
 
 - (OrtSession *)openSession:(NSString *)path
 {
-  return [self openSession:path coreML:NO error:NULL];
+  return [self openSession:path coreMLCache:nil error:NULL];
 }
 
-// With `coreML`, the parts of the model CoreML supports run there (on the
+// With `coreMLCache`, a directory for what CoreML makes of the model, the parts of the model CoreML supports run there (on the
 // Neural Engine, which draws far less power than two CPU cores), and the
 // rest stay on the CPU. Only the NeuralNetwork format opens: MLProgram, with
 // or without static input shapes, failed with an ORT initializer error on
-// every build that tried it. On failure, `errorMessage` says why.
-- (OrtSession *)openSession:(NSString *)path coreML:(BOOL)coreML
+// every build that tried it. Opening the model for the first time writes 195 MB
+// to that directory; after that it opens from there. On failure, `errorMessage`
+// says why.
+- (OrtSession *)openSession:(NSString *)path coreMLCache:(NSString *)coreMLCache
                       error:(NSString **)errorMessage
 {
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
@@ -356,16 +366,17 @@ RCT_EXPORT_MODULE( );
   // fold them back to fp16 and fp32 while loading, before CoreML takes its part
   // of the graph; without it they'd be dequantized every run.
   status = ort->AddSessionConfigEntry( opts, "session.disable_quant_qdq", "1" );
-  if ( !status && coreML ) {
+  if ( !status && coreMLCache ) {
     // Every run is one window, and a fixed batch lets the shape arithmetic
     // fold away, leaving CoreML larger static pieces of the graph.
     status = ort->AddFreeDimensionOverrideByName( opts, "batch", 1 );
     // For ABModelProviders
     if ( !status ) status = ort->AddSessionConfigEntry( opts, AB_RECORD_PROVIDERS, "1" );
     if ( !status ) {
-      const char *keys[] = { "MLComputeUnits", "ModelFormat" };
-      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork" };
-      status = ort->SessionOptionsAppendExecutionProvider( opts, "CoreML", keys, values, 2 );
+      const char *keys[] = { "MLComputeUnits", "ModelFormat", "ModelCacheDirectory" };
+      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork",
+                               coreMLCache.fileSystemRepresentation };
+      status = ort->SessionOptionsAppendExecutionProvider( opts, "CoreML", keys, values, 3 );
     }
   }
   OrtSession *session = NULL;
@@ -379,23 +390,194 @@ RCT_EXPORT_MODULE( );
   return session;
 }
 
-// inferQueue only. The model on CoreML, else on the CPU. Its scores on CoreML
-// matched the CPU's to 0.0005 on every build checked, at the same run time and
-// with Audio ID's CPU use going from ~25% to ~14% while listening.
+// Where CoreML keeps what it makes of the model. ONNX Runtime doesn't check that it
+// still fits, so each model and iOS version gets its own.
+- (NSString *)coreMLCacheFor:(NSString *)key
+{
+  NSString *caches = NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask, YES )
+    .firstObject;
+  return [[caches stringByAppendingPathComponent:@"audioModelCoreML"] stringByAppendingPathComponent:key];
+}
+
+- (void)deleteCoreMLCache
+{
+  [[NSFileManager defaultManager]
+    removeItemAtPath:[self coreMLCacheFor:@"x"].stringByDeletingLastPathComponent error:nil];
+}
+
+// Names this model on this iOS version, for the outcome of its trial
+- (NSString *)trialKeyFor:(NSString *)path
+{
+  NSData *model = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedAlways error:nil];
+  if ( !model ) return nil;
+  unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256( model.bytes, (CC_LONG)model.length, hash );
+  NSMutableString *key = [NSMutableString string];
+  for ( int i = 0; i < 6; i++ ) [key appendFormat:@"%02x", hash[i]];
+  [key appendFormat:@"-%@", [UIDevice currentDevice].systemVersion];
+  return key;
+}
+
+// The outcome of this phone's trial of CoreML, kept for one model and iOS version:
+// "passed", "failed", or how many trials have started without one
+- (NSString *)trialOutcome:(NSString *)key
+{
+  NSDictionary *saved = [[NSUserDefaults standardUserDefaults] dictionaryForKey:AB_TRIAL_DEFAULT];
+  return [saved[@"key"] isEqual:key] ? saved[@"outcome"] : @"0";
+}
+
+- (void)saveTrialOutcome:(NSString *)outcome key:(NSString *)key
+{
+  [[NSUserDefaults standardUserDefaults] setObject:@{ @"key": key, @"outcome": outcome }
+                                            forKey:AB_TRIAL_DEFAULT];
+}
+
+// inferQueue only. The model on CoreML if this phone's trial of it passed, else on
+// the CPU, with a trial to come if there hasn't been one.
 - (OrtSession *)openAudioModel:(NSString *)path
 {
   CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
-  NSString *error = nil;
-  OrtSession *session = [self openSession:path coreML:YES error:&error];
-  double loadMs = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
-  if ( session ) {
-    NSString *providers = ABModelProviders( OrtGetApiBase()->GetApi( ORT_API_VERSION ), session );
-    [self status:[NSString stringWithFormat:@"model provider coreml: load %.0f ms, %@", loadMs, providers]];
-    return session;
+  NSString *key = [self trialKeyFor:path];
+  NSString *outcome = key ? [self trialOutcome:key] : @"failed";
+  _trialKey = nil;
+  // iOS clears caches when the phone is short of space. Making it again takes many
+  // seconds, so that waits for another trial instead of holding up listening.
+  if ( [outcome isEqual:@"passed"]
+       && ![[NSFileManager defaultManager] fileExistsAtPath:[self coreMLCacheFor:key]] ) {
+    outcome = @"0";
+    [self saveTrialOutcome:outcome key:key];
   }
-  [self status:[NSString stringWithFormat:@"model provider cpu: CoreML failed to open: %@",
-                error ?: @"unknown"]];
-  return [self openSession:path];
+  if ( [outcome isEqual:@"passed"] ) {
+    NSString *error = nil;
+    OrtSession *session = [self openSession:path coreMLCache:[self coreMLCacheFor:key] error:&error];
+    if ( session ) {
+      NSString *providers = ABModelProviders( OrtGetApiBase()->GetApi( ORT_API_VERSION ), session );
+      [self status:[NSString stringWithFormat:@"model provider coreml: load %.0f ms, %@",
+                    ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000, providers]];
+      return session;
+    }
+    [self status:[NSString stringWithFormat:@"model provider cpu: CoreML failed to open: %@",
+                  error ?: @"unknown"]];
+    [self deleteCoreMLCache];
+    [self saveTrialOutcome:@"1" key:key];
+    return [self openSession:path];
+  }
+  OrtSession *session = [self openSession:path];
+  [self status:[NSString stringWithFormat:@"model provider cpu: load %.0f ms, coreml trial %@",
+                ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000, outcome]];
+  if ( session && ![outcome isEqual:@"failed"] ) _trialKey = key;
+  return session;
+}
+
+// inferQueue only. Opens the model on CoreML to compare with, off the queue, since
+// the first time takes many seconds and listening goes on meanwhile.
+- (void)startTrial
+{
+  NSString *key = _trialKey;
+  NSInteger starts = [self trialOutcome:key].integerValue;
+  if ( starts >= AB_TRIAL_MAX_STARTS ) {
+    [self endTrial:@"failed" because:@"unfinished too often"];
+    return;
+  }
+  // Counted while it might end the app, and taken back if it's only cut short
+  [self saveTrialOutcome:[@( starts + 1 ) stringValue] key:key];
+  _trialOpening = YES;
+  _trial = (ABModelTrial){ 0 };
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"audio_id" ofType:@"onnx"];
+    NSString *cache = [self coreMLCacheFor:key];
+    // Another model's or iOS version's
+    if ( ![[NSFileManager defaultManager] fileExistsAtPath:cache] ) [self deleteCoreMLCache];
+    [[NSFileManager defaultManager] createDirectoryAtPath:cache withIntermediateDirectories:YES
+                                               attributes:nil error:nil];
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
+    NSString *error = nil;
+    OrtSession *session = [self openSession:path coreMLCache:cache error:&error];
+    double loadMs = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
+    dispatch_async( self->_inferQueue, ^{
+      self->_trialOpening = NO;
+      if ( !session ) {
+        self->_trialKey = key;
+        [self endTrial:@"failed" because:error ?: @"didn't open"];
+        return;
+      }
+      [self status:[NSString stringWithFormat:@"coreml trial: load %.0f ms, %@", loadMs,
+                    ABModelProviders( OrtGetApiBase()->GetApi( ORT_API_VERSION ), session )]];
+      self->_trialSession = session;
+      // The model was released while this opened
+      if ( !self->_trialKey ) [self cutTrialShort:key];
+    } );
+  } );
+}
+
+// inferQueue only
+- (void)releaseTrialSession
+{
+  if ( _trialSession ) OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( _trialSession );
+  _trialSession = NULL;
+}
+
+// inferQueue only. The model was let go of before the trial had enough windows, so
+// this start doesn't count.
+- (void)cutTrialShort:(NSString *)key
+{
+  if ( !_trialSession ) return;
+  [self releaseTrialSession];
+  [self saveTrialOutcome:[@( MAX( [self trialOutcome:key].integerValue - 1, 0 ) ) stringValue] key:key];
+}
+
+// inferQueue only
+- (void)endTrial:(NSString *)outcome because:(NSString *)reason
+{
+  [self saveTrialOutcome:outcome key:_trialKey ?: @""];
+  [self releaseTrialSession];
+  _trialKey = nil;
+  if ( [outcome isEqual:@"failed"] ) [self deleteCoreMLCache];
+  [self status:[NSString stringWithFormat:@"coreml trial %@: %@", outcome, reason]];
+}
+
+static double ABCpuMs( void )
+{
+  struct timespec t;
+  clock_gettime( CLOCK_PROCESS_CPUTIME_ID, &t );
+  return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+// inferQueue only. Runs a window the CPU has scored on CoreML as well, if there's a
+// trial and the window has something in it.
+- (void)tryWindow:(NSData *)window scores:(NSData *)cpu ms:(double)ms usedMs:(double)usedMs
+{
+  size_t count = cpu.length / sizeof( float );
+  if ( !_trialKey || _trialOpening || !ABModelTrialWants( (const float *)cpu.bytes, count ) ) return;
+  if ( !_trialSession ) {
+    [self startTrial];
+    return;
+  }
+  NSString *error = nil;
+  CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
+  double used0 = ABCpuMs( );
+  NSData *frames = nil;
+  NSInteger frameCount = 0;
+  NSData *coreML = [self run:_trialSession input:(const float *)window.bytes length:AB_WIN
+                   inputName:"input" outputName:"output" outputs:_outputs
+                      frames:&frames frameCount:&frameCount error:&error];
+  if ( coreML.length != cpu.length ) {
+    [self endTrial:@"failed" because:error ?: @"no scores"];
+    return;
+  }
+  ABModelTrialAdd( &_trial, (const float *)cpu.bytes, (const float *)coreML.bytes, count );
+  _trial.cpuMs += ms;
+  _trial.cpuUsedMs += usedMs;
+  _trial.coreMLMs += ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
+  _trial.coreMLUsedMs += ABCpuMs( ) - used0;
+  ABTrialResult result = ABModelTrialResult( &_trial );
+  if ( result == ABTrialGoing ) return;
+  int n = _trial.windows;
+  [self endTrial:result == ABTrialPassed ? @"passed" : @"failed"
+         because:[NSString stringWithFormat:@"%d windows, mean largest diff %.4f%@, run %.0f ms (cpu %.0f), "
+                  "CPU time %.0f ms (cpu %.0f)", n, _trial.diffs / n,
+                  _trial.notANumber ? @" and NaN" : @"", _trial.coreMLMs / n, _trial.cpuMs / n,
+                  _trial.coreMLUsedMs / n, _trial.cpuUsedMs / n]];
 }
 
 // Opens the audio model if it isn't open, and marks it in use: by listening,
@@ -437,6 +619,8 @@ RCT_EXPORT_MODULE( );
   if ( !_session ) return;
   OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( _session );
   _session = NULL;
+  if ( _trialKey ) [self cutTrialShort:_trialKey];
+  _trialKey = nil;
   [self status:[@"model released: " stringByAppendingString:reason]];
 }
 
@@ -1461,6 +1645,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
       NSInteger frameCount = 0;
       NSInteger generation = self->_outputsGeneration;
       CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
+      double used0 = ABCpuMs( );
       NSData *probs = [self run:self->_session input:(const float *)window.bytes length:AB_WIN
                       inputName:"input" outputName:"output" outputs:self->_outputs
                          frames:&frames frameCount:&frameCount error:&inferError];
@@ -1469,6 +1654,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         if ( self->_frameRuns.count > AB_FRAME_RUNS ) [self->_frameRuns removeObjectAtIndex:0];
       }
       double ms = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
+      if ( probs ) [self tryWindow:window scores:probs ms:ms usedMs:ABCpuMs( ) - used0];
       dispatch_async( self->_bufferQueue, ^{ self->_busy = NO; } );
       double memMB = [self footprintMB];
       malloc_statistics_t heap = { 0 };
