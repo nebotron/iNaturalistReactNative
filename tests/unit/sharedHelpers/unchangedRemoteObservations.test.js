@@ -61,6 +61,8 @@ describe( "list and detail payloads of the same observation", ( ) => {
     identifications: [{
       uuid: "ident-1", current: true, taxon: { id: 3, is_active: true }, user: { id: 1 },
     }],
+    // All that search results have of a project, whatever fields are asked for
+    project_observations: [{ id: 8, uuid: "po-1", project: { id: 9 } }],
   };
   const detailPayload = {
     description: "By the river",
@@ -71,6 +73,13 @@ describe( "list and detail payloads of the same observation", ( ) => {
       photo: { license_code: "cc-by", id: 6, url: "a.jpg" },
     }],
     identifications: [{ ...listPayload.identifications[0], taxon, user }],
+    project_observations: [{
+      ...listPayload.project_observations[0],
+      project_id: 9,
+      project: {
+        id: 9, title: "Ravens", icon: "icon.jpg", project_type: "",
+      },
+    }],
   };
   const upsertList = payload => Observation.upsertRemoteObservations(
     [payload],
@@ -116,6 +125,17 @@ describe( "list and detail payloads of the same observation", ( ) => {
       identifications: [{ ...listPayload.identifications[0], current: false }],
     } );
     expect( saved( ).identifications[0].current ).toBe( false );
+  } );
+
+  it( "are written when the observation was added to another project", ( ) => {
+    upsertList( {
+      ...listPayload,
+      project_observations: [
+        ...listPayload.project_observations,
+        { id: 10, uuid: "po-2", project: { id: 11 } },
+      ],
+    } );
+    expect( saved( ).projectObservations.map( po => po.projectId ) ).toEqual( [9, 11] );
   } );
 
   it( "are written when only a detail field changed", ( ) => {
