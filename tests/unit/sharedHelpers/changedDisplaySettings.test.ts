@@ -18,14 +18,14 @@ describe( "changedDisplaySettings", ( ) => {
 
   it( "names each setting changed, wherever it's stored", ( ) => {
     const { layout } = useStore.getState( );
-    layout.setHotspotSetting( "hotspotMode", "publicLands" );
+    layout.setHotspotSetting( "hotspotMode", "model" );
     layout.setExploreGridOverlay( "iso", true );
     layout.setHotspotLinkView( { sortBy: OBSERVATIONS_SORT.MOST_FAVED } );
     zustandStorage.setItem( "myObservationsLayout", "list" );
     expect( changedDisplaySettings( ).split( "," ).sort( ) ).toEqual( [
       "exploreGrid.iso=true",
       "hotspotLink.sortBy=MOST_FAVED",
-      "hotspots.hotspotMode=publicLands",
+      "hotspots.hotspotMode=model",
       "myObservationsLayout=list",
     ] );
   } );

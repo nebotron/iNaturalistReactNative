@@ -229,6 +229,42 @@ static void testDraw( void )
   free( rgb );
 }
 
+static void testSuitedShares( void )
+{
+  // Water to the left of the middle, trees to the right, all at sea level
+  const int z = 12, x = 656, y = 1430, pad = 40, size = HABITAT_TILE + 2 * pad;
+  const float meters = 26, seaLevel[4] = { 10, 10, 10, 10 };
+  enum { SPECIES = 3, STRIDE = HABITAT_FEATURES + 1 };
+  // One of the trees, one of the water, and one of trees 10 degrees warmer
+  float weights[SPECIES * STRIDE] = { 0 }, shares[SPECIES];
+  weights[0] = 1;
+  weights[HABITAT_WATER] = -1;
+  weights[STRIDE] = -1;
+  weights[STRIDE + HABITAT_WATER] = 1;
+  weights[2 * STRIDE] = 1;
+  weights[2 * STRIDE + HABITAT_COVER_FEATURES + 1] = -1;
+  weights[STRIDE - 1] = weights[2 * STRIDE - 1] = 10;
+  weights[3 * STRIDE - 1] = 20;
+  uint8_t *codes = malloc( (size_t)size * size );
+  uint8_t *rgb = calloc( HABITAT_GROUND * HABITAT_GROUND, 3 );
+  if ( !codes || !rgb ) abort( );
+  // How far across the circle is, its radius, and how much of it is trees
+  static const float places[5][3] = {
+    { 0.5f, 1500, 0.5f }, { 0.9f, 1500, 1 }, { 0.1f, 1500, 0 }, { 0.75f, 1e6f, 0.5f }, { 1, 0, 1 },
+  };
+  for ( int i = 0; i < 5; i++ ) {
+    for ( int j = 0; j < size * size; j++ ) codes[j] = j % size < size / 2 ? 80 : 10;
+    int ok = habitatSuitedShares( weights, SPECIES, z, x, y, seaLevel, places[i][0], 0.5f,
+                                  places[i][1], pad, meters, codes, rgb, shares );
+    CHECK( ok, "no memory" );
+    CHECK( fabsf( shares[0] - places[i][2] ) < 0.02f, "place %d trees %f", i, shares[0] );
+    CHECK( fabsf( shares[0] + shares[1] - 1 ) < 1e-4f, "place %d water %f", i, shares[1] );
+    CHECK( shares[2] == 0, "place %d too cold %f", i, shares[2] );
+  }
+  free( codes );
+  free( rgb );
+}
+
 int main( void )
 {
   testFeatures( 0 );
@@ -239,6 +275,7 @@ int main( void )
   testGround( );
   testUnfilter( );
   testDraw( );
+  testSuitedShares( );
   if ( failures == 0 ) printf( "HabitatTile: all passed\n" );
   return failures ? 1 : 0;
 }

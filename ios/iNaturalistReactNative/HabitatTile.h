@@ -480,3 +480,65 @@ static int habitatDrawTile(
   habitatGroundFree( &ground );
   return any;
 }
+
+// The score's cut-off is 0, so a place suits a species if it scores above that.
+// Every other pixel across and down is enough to tell how much of a place does.
+#define HABITAT_SHARE_STEP 2
+
+// Fills `shares` with how much of a circle in tile z/x/y suits each of `species`
+// species, 0 to 1. `weights` holds HABITAT_FEATURES numbers for each, then its
+// usual temperature. The circle is (across, down) from the tile's top left, as
+// shares of its width, and what's past the tile's edge is left out. `codes`,
+// `pad`, `rgb` and `seaLevel` are as for habitatDrawTile. Returns 0 without memory.
+static int habitatSuitedShares(
+  const float *weights, int species, int z, int x, int y, const float *seaLevel,
+  float across, float down, float radiusMeters, int pad, float metersPerPixel,
+  uint8_t *codes, const uint8_t *rgb, float *shares
+) {
+  int size = HABITAT_TILE + 2 * pad;
+  size_t count = (size_t)size * size;
+  for ( size_t i = 0; i < count; i++ ) codes[i] = habitatClass( codes[i] );
+  int deeper = z - HABITAT_GROUND_ZOOM;
+  HabitatLand map;
+  HabitatGround ground;
+  if ( deeper < 0 || !habitatPrepare( &map, codes, size, size, metersPerPixel ) ) return 0;
+  if ( !habitatPrepareGround( &ground, rgb, y >> deeper ) ) {
+    habitatFree( &map );
+    return 0;
+  }
+  const int perGround = 1 << deeper;
+  float middleX = fminf( fmaxf( across, 0 ), 1 ) * HABITAT_TILE;
+  float middleY = fminf( fmaxf( down, 0 ), 1 ) * HABITAT_TILE;
+  // Never so small that it falls between the pixels looked at
+  float radius = fmaxf( radiusMeters / metersPerPixel, 2 * HABITAT_SHARE_STEP );
+  int looked = 0;
+  for ( int k = 0; k < species; k++ ) shares[k] = 0;
+  for ( int row = 0; row < HABITAT_TILE; row += HABITAT_SHARE_STEP ) {
+    for ( int column = 0; column < HABITAT_TILE; column += HABITAT_SHARE_STEP ) {
+      if ( hypotf( column + 0.5f - middleX, row + 0.5f - middleY ) > radius ) continue;
+      looked++;
+      float right = ( column + 0.5f ) / HABITAT_TILE, below = ( row + 0.5f ) / HABITAT_TILE;
+      float features[HABITAT_FEATURES], terrain[3];
+      habitatFeaturesAt( &map, column + pad, row + pad, features );
+      habitatGroundAt(
+        &ground, ( x % perGround + right ) * HABITAT_GROUND / perGround,
+        ( y % perGround + below ) * HABITAT_GROUND / perGround, terrain
+      );
+      float here = ( seaLevel[0] * ( 1 - right ) + seaLevel[1] * right ) * ( 1 - below )
+        + ( seaLevel[2] * ( 1 - right ) + seaLevel[3] * right ) * below;
+      for ( int k = 0; k < species; k++ ) {
+        const float *w = weights + (size_t)k * ( HABITAT_FEATURES + 1 );
+        habitatTerrainFeatures(
+          terrain, here, w[HABITAT_FEATURES], features + HABITAT_COVER_FEATURES
+        );
+        float score = 0;
+        for ( int j = 0; j < HABITAT_FEATURES; j++ ) score += features[j] * w[j];
+        if ( score > 0 ) shares[k]++;
+      }
+    }
+  }
+  for ( int k = 0; k < species; k++ ) shares[k] /= looked;
+  habitatFree( &map );
+  habitatGroundFree( &ground );
+  return 1;
+}

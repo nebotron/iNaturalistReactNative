@@ -1,4 +1,5 @@
 import mergeWith from "lodash/mergeWith";
+import { Platform } from "react-native";
 import withCurrentContainerPaths from "sharedHelpers/currentContainerPaths";
 import { holdKeepAwake, releaseKeepAwake } from "sharedHelpers/keepAwake";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
@@ -13,7 +14,7 @@ import type { FeatureFlagSlice } from "./createFeatureFlagSlice";
 import createFeatureFlagSlice from "./createFeatureFlagSlice";
 import type { FirebaseTraceSlice } from "./createFirebaseTraceSlice";
 import createFirebaseTraceSlice from "./createFirebaseTraceSlice";
-import type { LayoutSlice } from "./createLayoutSlice";
+import type { HotspotMode, LayoutSlice } from "./createLayoutSlice";
 import createLayoutSlice from "./createLayoutSlice";
 import type { MyObservationsSlice } from "./createMyObservationsSlice";
 import createMyObservationsSlice from "./createMyObservationsSlice";
@@ -85,6 +86,21 @@ export const withoutTaxonomicSort = ( persisted?: Partial<StoreState> ) => {
     ...( layout?.hotspotLinkView && {
       layout: { ...layout, hotspotLinkView: withKnownSort( layout.hotspotLinkView ) },
     } ),
+  };
+};
+
+// Wildlife Hotspots could once suggest public land where little was recorded. The mode that
+// suggests places from predicted species, on iOS only, is the closest to it now.
+export const withKnownHotspotMode = ( persisted?: Partial<StoreState> ) => {
+  const layout = persisted?.layout;
+  const savedMode: string | undefined = layout?.hotspotSettings?.hotspotMode;
+  if ( !layout || savedMode !== "publicLands" ) return persisted;
+  const hotspotMode: HotspotMode = Platform.OS === "ios"
+    ? "model"
+    : "none";
+  return {
+    ...persisted,
+    layout: { ...layout, hotspotSettings: { ...layout.hotspotSettings, hotspotMode } },
   };
 };
 
@@ -192,7 +208,9 @@ const useStore = create<StoreState>()( persist(
     merge: ( persisted, current ) => mergeWith(
       current,
       withCurrentGroupPhotoPaths(
-        withoutTaxonomicSort( persisted as Partial<StoreState> | undefined ),
+        withoutTaxonomicSort(
+          withKnownHotspotMode( persisted as Partial<StoreState> | undefined ),
+        ),
       ),
       ( _objValue, srcValue ) => (
         Array.isArray( srcValue )

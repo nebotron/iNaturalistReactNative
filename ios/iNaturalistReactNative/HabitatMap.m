@@ -4,9 +4,12 @@
 #import "LandCover.h"
 
 // Draws where the land cover and terrain suit a species, one map tile at a time, for its
-// predicted range once the map is zoomed in (sharedHelpers/speciesHabitats.ts).
+// predicted range once the map is zoomed in, and says how well a place suits many species, for
+// Wildlife Hotspots (sharedHelpers/speciesHabitats.ts).
 @interface HabitatMap : NSObject <RCTBridgeModule>
 @end
+
+typedef void ( ^HabitatGroundDone )( NSMutableData *codes, NSData *elevation, NSError *error );
 
 @implementation HabitatMap {
   INatLandCover *_landCover;
@@ -93,6 +96,32 @@ static NSData *habitatPng( const uint8_t *alpha, NSArray<NSNumber *> *color )
   return ok ? png : nil;
 }
 
+// The land cover under the plan, which is freed, and the elevation of its tile z/x/y
+- (void)groundForPlan:(HabitatPlan *)plan z:(int)z x:(int)x y:(int)y done:(HabitatGroundDone)done
+{
+  dispatch_group_t group = dispatch_group_create( );
+  __block NSMutableData *codes = nil;
+  __block NSData *elevation = nil;
+  __block NSError *codesError = nil, *elevationError = nil;
+  dispatch_group_enter( group );
+  [_landCover codesForPlan:plan done:^( NSMutableData *data, NSError *error ) {
+    codes = data;
+    codesError = error;
+    dispatch_group_leave( group );
+  }];
+  habitatPlanFree( plan );
+  dispatch_group_enter( group );
+  [_landCover elevationForZoom:z x:x y:y done:^( NSData *data, NSError *error ) {
+    elevation = data;
+    elevationError = error;
+    dispatch_group_leave( group );
+  }];
+  dispatch_group_notify( group, dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    if ( codes && elevation ) done( codes, elevation, nil );
+    else done( nil, nil, codesError ?: elevationError );
+  } );
+}
+
 // Resolves with a data URI, or null where nothing in the tile suits the
 // species. `weights` are followed by the species' usual temperature, and
 // `seaLevel` is the temperature at sea level at the tile's corners: NW, NE, SW,
@@ -131,27 +160,9 @@ RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
   request.u = u.floatValue;
   request.v = v.floatValue;
   request.span = span.floatValue;
-  dispatch_group_t group = dispatch_group_create( );
-  __block NSMutableData *codes = nil;
-  __block NSData *elevation = nil;
-  __block NSError *codesError = nil, *elevationError = nil;
-  dispatch_group_enter( group );
-  [_landCover codesForPlan:&plan done:^( NSMutableData *data, NSError *error ) {
-    codes = data;
-    codesError = error;
-    dispatch_group_leave( group );
-  }];
-  habitatPlanFree( &plan );
-  dispatch_group_enter( group );
-  [_landCover elevationForZoom:z.intValue x:x.intValue y:y.intValue
-                          done:^( NSData *data, NSError *error ) {
-    elevation = data;
-    elevationError = error;
-    dispatch_group_leave( group );
-  }];
-  dispatch_group_notify( group, dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
-    if ( !codes || !elevation ) {
-      NSError *error = codesError ?: elevationError;
+  [self groundForPlan:&plan z:z.intValue x:x.intValue y:y.intValue
+                 done:^( NSMutableData *codes, NSData *elevation, NSError *error ) {
+    if ( !codes ) {
       reject( @"habitat_tile", error.localizedDescription, error );
       return;
     }
@@ -169,7 +180,59 @@ RCT_EXPORT_METHOD( drawTile:( NSArray<NSNumber *> * )weights
     }
     resolve( [@"data:image/png;base64,"
       stringByAppendingString:[png base64EncodedStringWithOptions:0]] );
-  } );
+  }];
+}
+
+// Resolves with how much of a circle in tile z/x/y suits each species, 0 to 1.
+// `weights` are as for drawTile, one species after another. The circle's middle
+// is (across, down) from the tile's top left, as shares of its width.
+RCT_EXPORT_METHOD( suitedShares:( NSArray<NSNumber *> * )weights
+                   z:( nonnull NSNumber * )z
+                   x:( nonnull NSNumber * )x
+                   y:( nonnull NSNumber * )y
+                   seaLevel:( NSArray<NSNumber *> * )seaLevel
+                   across:( nonnull NSNumber * )across
+                   down:( nonnull NSNumber * )down
+                   radiusMeters:( nonnull NSNumber * )radiusMeters
+                   resolve:( RCTPromiseResolveBlock )resolve
+                   reject:( RCTPromiseRejectBlock )reject )
+{
+  NSUInteger species = weights.count / ( HABITAT_FEATURES + 1 );
+  if ( species == 0 || weights.count % ( HABITAT_FEATURES + 1 ) != 0 || seaLevel.count != 4 ) {
+    reject( @"habitat_shares", @"Unexpected arguments", nil );
+    return;
+  }
+  HabitatPlan plan;
+  if ( !habitatPlanTile( &plan, z.intValue, x.intValue, y.intValue ) ) {
+    reject( @"habitat_shares", @"Out of memory", nil );
+    return;
+  }
+  int pad = plan.pad;
+  float metersPerPixel = plan.metersPerPixel;
+  [self groundForPlan:&plan z:z.intValue x:x.intValue y:y.intValue
+                 done:^( NSMutableData *codes, NSData *elevation, NSError *error ) {
+    if ( !codes ) {
+      reject( @"habitat_shares", error.localizedDescription, error );
+      return;
+    }
+    NSMutableData *numbers = [NSMutableData dataWithLength:weights.count * sizeof( float )];
+    float *each = numbers.mutableBytes;
+    for ( NSUInteger i = 0; i < weights.count; i++ ) each[i] = weights[i].floatValue;
+    float corners[4];
+    for ( int i = 0; i < 4; i++ ) corners[i] = seaLevel[i].floatValue;
+    NSMutableData *shares = [NSMutableData dataWithLength:species * sizeof( float )];
+    if ( !habitatSuitedShares( each, (int)species, z.intValue, x.intValue, y.intValue, corners,
+                               across.floatValue, down.floatValue, radiusMeters.floatValue, pad,
+                               metersPerPixel, codes.mutableBytes, elevation.bytes,
+                               shares.mutableBytes ) ) {
+      reject( @"habitat_shares", @"Out of memory", nil );
+      return;
+    }
+    const float *found = shares.bytes;
+    NSMutableArray<NSNumber *> *result = [NSMutableArray arrayWithCapacity:species];
+    for ( NSUInteger i = 0; i < species; i++ ) [result addObject:@( found[i] )];
+    resolve( result );
+  }];
 }
 
 @end

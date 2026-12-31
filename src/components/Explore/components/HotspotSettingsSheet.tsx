@@ -13,7 +13,7 @@ import Animated, {
   Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { EXPECTED_SPECIES_AVAILABLE } from "sharedHelpers/expectedSpecies";
+import { HABITATS_AVAILABLE } from "sharedHelpers/speciesHabitats";
 import { useTranslation } from "sharedHooks";
 import useKeyboardInfo from "sharedHooks/useKeyboardInfo";
 import type { HotspotMode, HotspotSettings } from "stores/createLayoutSlice";
@@ -32,21 +32,16 @@ const MODES: {
 }[] = [
   {
     mode: "none",
-    label: t => t( "Hotspot-mode-no-prediction" ),
-    description: t => t( "Hotspot-mode-no-prediction-description" ),
+    label: t => t( "Hotspot-mode-actual-species" ),
+    description: t => t( "Hotspot-mode-actual-species-description" ),
   },
-  ...( EXPECTED_SPECIES_AVAILABLE
+  ...( HABITATS_AVAILABLE
     ? [{
       mode: "model" as const,
-      label: ( t: TFunction ) => t( "Hotspot-mode-model-prediction" ),
-      description: ( t: TFunction ) => t( "Hotspot-mode-model-prediction-description" ),
+      label: ( t: TFunction ) => t( "Hotspot-mode-actual-and-predicted-species" ),
+      description: ( t: TFunction ) => t( "Hotspot-mode-actual-and-predicted-species-description" ),
     }]
     : [] ),
-  {
-    mode: "publicLands",
-    label: t => t( "Hotspot-mode-undersampled-public-lands" ),
-    description: t => t( "Hotspot-mode-undersampled-public-lands-description" ),
-  },
 ];
 
 const FIELDS: {

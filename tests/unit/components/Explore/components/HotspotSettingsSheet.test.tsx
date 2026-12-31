@@ -39,12 +39,12 @@ describe( "HotspotSettingsSheet", ( ) => {
   it( "saves the mode picked", ( ) => {
     render( <HotspotSettingsSheet onPressClose={jest.fn( )} /> );
     expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "none" );
-    fireEvent.press( screen.getByTestId( "HotspotSettingsSheet.mode.model" ) );
-    fireEvent.press( screen.getByTestId( "HotspotSettingsSheet.mode.publicLands" ) );
+    expect( screen.getAllByTestId( /^HotspotSettingsSheet.mode.[a-zA-Z]+$/ ) ).toHaveLength( 2 );
+    fireEvent.press( screen.getByText( "Actual and predicted species" ) );
     fireEvent.press( screen.getAllByLabelText( "Close" )[1] );
     act( ( ) => {
       jest.advanceTimersByTime( 1000 );
     } );
-    expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "publicLands" );
+    expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "model" );
   } );
 } );

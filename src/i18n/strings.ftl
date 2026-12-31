@@ -56,12 +56,6 @@ ABOUT-TRADITIONAL-PROJECTS = ABOUT TRADITIONAL PROJECTS
 # Header on a project's details explaining what umbrella projects are, all caps
 # as a header style
 ABOUT-UMBRELLA-PROJECTS = ABOUT UMBRELLA PROJECTS
-# Row on a hotspot card, for how many species beyond those recorded a model expects to be found there
-About-X-more-species-predicted =
-    { $count ->
-        [one] About { $count } more species predicted
-       *[other] About { $count } more species predicted
-    }
 # Label for a taxon when a user prefers to see or hear the common name first
 accessible-comname-sciname = { $commonName } ({ $scientificName })
 # Label for a taxon when a user prefers to see or hear the scientific name first
@@ -568,8 +562,6 @@ Combine-observations-explanation = Their photos and sounds will be moved into on
 Combine-Photos = Combine Photos
 # Title of an alert confirming that selected observations should be combined
 Combine-x-observations = Combine { $count } observations?
-# Follows a count of observations on a card for public land, e.g. "12 observations, nearby"
-comma-nearby = , nearby
 # Species count following an observation count, e.g. ", 12 species"
 comma-X-species =
     { $count ->
@@ -1347,15 +1339,12 @@ Hotspot-cluster-radius-km = Cluster radius (km)
 Hotspot-letter = Hotspot { $letter }
 # Label for the setting for what the hotspot finder suggests stops from
 Hotspot-mode = Suggest stops from
-# Hotspot finder option that ranks hotspots by observations plus species a model expects
-Hotspot-mode-model-prediction = Model prediction
-Hotspot-mode-model-prediction-description = Ranks hotspots by observations plus how many more species a model expects there.
+# Hotspot finder option that also uses species a model predicts
+Hotspot-mode-actual-and-predicted-species = Actual and predicted species
+Hotspot-mode-actual-and-predicted-species-description = Also uses species recorded nearby that suit a place’s habitat, and suggests new places with no recent observations.
 # Hotspot finder option that uses recorded observations alone
-Hotspot-mode-no-prediction = No prediction
-Hotspot-mode-no-prediction-description = Ranks hotspots by recent observations only.
-# Hotspot finder option that also suggests public land with few observations
-Hotspot-mode-undersampled-public-lands = Undersampled public lands
-Hotspot-mode-undersampled-public-lands-description = Also suggests public land near the route with few observations. US only.
+Hotspot-mode-actual-species = Actual species
+Hotspot-mode-actual-species-description = Ranks hotspots by recent observations only.
 # Label for the observations per page setting in the hotspot finder filter
 Hotspot-obs-per-page = Total observations to fetch
 # Label for the parking time estimate setting in the hotspot finder filter
@@ -1740,8 +1729,6 @@ Listen-to-top-faved-sound-observations = Listen to top-faved sound observations
 Listening = Listening…
 # Screen title for the list of species Audio ID listens for
 LISTENING-FOR = LISTENING FOR
-# On a card for public land with few observations
-Little-recorded-Check-local-rules = Little recorded · Check local rules before visiting
 # Explore filter option for an observation's evidence of presence annotation
 Live-organism--evidence = Live organism
 Load-saved-filter = Load saved filter
@@ -2094,7 +2081,6 @@ No-files--storage = No files
 No-flowers-or-fruits--annotation = No flowers or fruits
 # One of the reasons listed in "Not uploaded: no ID, no date"
 no-ID--skipped-upload = no ID
-No-little-recorded-public-land-near-this-route = No little-recorded public land found near this route
 # Option in the observation editor's annotations list, under "Leaves"
 No-live-leaves--annotation = No live leaves
 # Shown in place of a location when an observation has no location
@@ -2117,6 +2103,8 @@ No-photos-with-location-data-yet = No photos with location data yet
 No-prediction-for-these-filters = No prediction for these filters
 # Empty-state text on the Projects screen when a search returns no projects
 No-projects-match-that-search = No projects match that search
+# Heading of a hotspot card for a place suggested for its predicted species
+No-recent-observations-here = No recent observations
 No-results-found = No results found
 # Used for explore screen when search params lead to a search with no data
 No-results-found-for-that-search = No results found for that search.
@@ -2340,8 +2328,6 @@ Open-menu = Open menu.
 Open-route-in-Google-Maps = Open route in Google Maps
 # Text for a button that opens the operating system Settings app
 OPEN-SETTINGS = OPEN SETTINGS
-# On a card for land with few observations, when who manages it isn't known
-Open-to-the-public = Open to the public
 # Accessibility hint for the link to the species Audio ID listens for
 Opens-a-searchable-list-of-the-species-it-listens-for = Opens a searchable list of the species it listens for.
 # Accessibility hint for a button that opens a form for adding a comment
@@ -2519,6 +2505,8 @@ Potential-disagreement-disagree = <0>No, but this is a member of </0><1></1>
 # Radio option on the potential disagreement sheet; <1></1> is replaced with the
 # new, broader taxon name, <0> applies text styling
 Potential-disagreement-unsure = <0>I don't know but I am sure this is </0><1></1>
+# On a hotspot card, after the name of a species that's predicted there rather than recorded
+predicted--species = predicted
 # Label for the shaded area on a species map where a model predicts it may occur;
 # tapping it shows or hides the area
 Predicted-range = Predicted range
@@ -2571,7 +2559,6 @@ PROJECTS-X = PROJECTS ({ $projectCount })
 PROTOZOAN = PROTOZOAN
 # Display name for the iconic taxa category for protozoa
 Protozoans = Protozoans
-Public-land-could-not-be-looked-up = Public land couldn’t be looked up
 # Accessibility label for pull-to-refresh on MyObservations list and grid view
 Pull-to-refresh-and-sync-observations = Pull to refresh and sync observations
 # Accessibility label for pull-to-refresh on Notifications list
@@ -2593,6 +2580,8 @@ Quality-Grade-Casual--label = Quality Grade: Casual
 Quality-Grade-Needs-ID--label = Quality Grade: Needs ID
 # Screen reader label for the Research quality grade label
 Quality-Grade-Research--label = Quality Grade: Research
+# On a hotspot card, followed by the names of up to three species
+Ranked-higher-for-predicted-species = Ranked higher for predicted species:
 # Taxonomic rank "class", all caps, used as a header above the taxon name on
 # taxon details and as a rank option in Explore filters
 Ranks-CLASS = CLASS
@@ -3253,6 +3242,7 @@ Source-List = <0>(Source List: </0><1>{ $source }</1><0>)</0>
 Species = Species
 # Description of the taxonomic order sort option for species
 Species-are-grouped-by-genus-then-family-and-so-on = Species are grouped by genus, then by family, and so on
+Species-could-not-be-predicted = Species couldn’t be predicted
 # Description of the Date Observed: Oldest species sort order
 Species-first-observed-least-recently-appear-first = Species first observed least recently appear first
 # Description of a life list sort order
@@ -3365,6 +3355,8 @@ SUGGEST-GENUS = SUGGEST GENUS
 # Button on observation details that opens the form to suggest an
 # identification; also the header of that sheet
 SUGGEST-ID = SUGGEST ID
+# On the card of a place with no recent observations, above a list of up to three species
+Suggested-for-predicted-species = Suggested for predicted species:
 # Identification category
 supporting--identification = Supporting
 # Accessibility hint for a tab. { $tab } is the tab's name
