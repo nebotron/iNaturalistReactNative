@@ -1,0 +1,16 @@
+name: CoreML check (temporary)
+on:
+  push:
+    branches: ["claude/gallant-feynman-eip22o"]
+    paths: ["ios/tests/coreml-check/**"]
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-14]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+    - run: ios/tests/coreml-check/run.sh
