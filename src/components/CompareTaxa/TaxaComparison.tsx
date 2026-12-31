@@ -19,6 +19,7 @@ import useTaxonNameParams from "sharedHooks/useTaxonNameParams";
 import { growBranch, layOutCladogram } from "./cladogram";
 import CladogramRow from "./CladogramRow";
 import fetchComparison from "./fetchComparison";
+import RangeComparison from "./RangeComparison";
 
 interface Props extends PropsWithChildren {
   navigateToTaxonDetails: ( taxonId: number ) => void;
@@ -104,6 +105,13 @@ const TaxaComparison = ( {
         } )}
         <Body2 className="mt-5">{t( "Tree-comes-from-classification" )}</Body2>
         {children}
+        <RangeComparison
+          taxa={taxa.map( taxon => ( {
+            id: taxon.id,
+            name: nameOf( taxon ),
+            rankLevel: taxon.rank_level,
+          } ) )}
+        />
       </View>
     </ScrollViewWrapper>
   );

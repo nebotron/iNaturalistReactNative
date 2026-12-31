@@ -34,9 +34,9 @@ const PredictedRangeOverlay = ( { range, region, taxonId }: Props ) => {
   const span = tilesInRegion( region );
   const showsHabitat = !!habitat && !!span;
   const { data: tiles } = useQuery(
-    ["fetchHabitatTiles", taxonId, span],
+    ["fetchHabitatTiles", taxonId, span, range.color],
     ( ) => ( habitat && span
-      ? fetchHabitatTiles( taxonId, habitat, range.pixels, span )
+      ? fetchHabitatTiles( taxonId, habitat, range.pixels, span, range.color )
       : null ),
     {
       enabled: showsHabitat,

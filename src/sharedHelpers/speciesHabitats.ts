@@ -284,19 +284,20 @@ const drawTile = (
   z: number,
   x: number,
   y: number,
+  color: number[],
 ): Promise<string | null> => {
   const {
     range, u, v, span,
   } = rangeAroundTile( pixels, z, x, y );
   if ( !range.includes( 1 ) ) return Promise.resolve( null );
-  const key = `${taxonId}/${z}/${x}/${y}`;
+  const key = `${taxonId}/${z}/${x}/${y}/${color.join( "," )}`;
   const known = drawn.get( key );
   // The most recently used go last, and the first are dropped
   drawn.delete( key );
   const seaLevel = cornerTemperatures( grid, z, x, y );
   const { HabitatMap } = NativeModules as { HabitatMap: HabitatMapModule };
   const tile = known ?? HabitatMap
-    .drawTile( weights, z, x, y, seaLevel, range, u, v, span, RANGE_COLOR )
+    .drawTile( weights, z, x, y, seaLevel, range, u, v, span, color )
     .catch( error => {
       drawn.delete( key );
       throw error;
@@ -315,6 +316,7 @@ export const fetchHabitatTiles = async (
   {
     z, left, right, top, bottom,
   }: TileSpan,
+  color: number[] = RANGE_COLOR,
 ): Promise<HabitatTile[]> => {
   const world = 2 ** z;
   const places = [];
@@ -322,7 +324,7 @@ export const fetchHabitatTiles = async (
     for ( let x = left; x <= right; x += 1 ) places.push( { x: ( x + world ) % world, y } );
   }
   const tiles = await Promise.all( places.map( async ( { x, y } ) => {
-    const uri = await drawTile( taxonId, habitat, pixels, z, x, y );
+    const uri = await drawTile( taxonId, habitat, pixels, z, x, y, color );
     const {
       north, east, south, west,
     } = tileEdges( z, x, y );

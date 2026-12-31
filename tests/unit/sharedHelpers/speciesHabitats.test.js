@@ -180,6 +180,13 @@ describe( "species habitats", ( ) => {
       expect( drawTile ).toHaveBeenCalledTimes( 3 );
     } );
 
+    it( "draws a tile again for another color", async ( ) => {
+      await fetchHabitatTiles( 5, HABITAT, PIXELS, span, [1, 2, 3, 4] );
+      await fetchHabitatTiles( 5, HABITAT, PIXELS, span, [5, 6, 7, 8] );
+      expect( drawTile.mock.calls.map( args => args.at( -1 ) ) )
+        .toEqual( [[1, 2, 3, 4], [1, 2, 3, 4], [5, 6, 7, 8], [5, 6, 7, 8]] );
+    } );
+
     it( "leaves out tiles outside the range without drawing them", async ( ) => {
       const elsewhere = { ...span, left: 3000, right: 3001 };
       expect( await fetchHabitatTiles( 2, HABITAT, PIXELS, elsewhere ) ).toEqual( [] );
