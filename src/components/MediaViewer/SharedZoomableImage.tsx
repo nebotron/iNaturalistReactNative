@@ -16,11 +16,14 @@ import type { SharedValue } from "react-native-reanimated";
 import Animated, {
   isSharedValue,
   runOnJS,
+  runOnUI,
   useAnimatedReaction,
   useAnimatedStyle,
 } from "react-native-reanimated";
+import { clampToCropPanLimits } from "sharedHelpers/cropPanTranslateLimits";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
+import transformZoomedAroundCentre from "sharedHelpers/transformZoomedAroundCentre";
 import type { ImageZoomTransformRefs } from "sharedHooks/imageZoom/readImageZoomTransform";
 import readImageZoomTransform from "sharedHooks/imageZoom/readImageZoomTransform";
 import type { ImageZoomProps, ImageZoomRef } from "sharedHooks/imageZoom/types";
@@ -43,6 +46,11 @@ export interface DetailRegion {
 export type SharedZoomableImageRef = ImageZoomRef & {
   readTransform: ( ) => ImageZoomTransform;
   applyTransform: ( transform: ImageZoomTransform ) => void;
+  // Zooms to scale, keeping what's at the given point of the view there, then
+  // as far within cropPanContext's limits as a gesture would leave it. Worked
+  // out on the UI thread: the zoom slider calls this every frame, and reading
+  // the transform into JS first stops JS until the UI thread answers.
+  zoomAround: ( scale: number, centreX: number, centreY: number ) => void;
   // The laid-out size of the zoom viewport, or null before the first layout.
   readViewSize: ( ) => { width: number; height: number } | null;
 };
@@ -233,8 +241,32 @@ const SharedZoomableImage: ForwardRefRenderFunction<
       }
       return readImageZoomTransform( transformRef.current );
     },
+    zoomAround: ( toScale, centreX, centreY ) => {
+      const refs = transformRef.current;
+      if ( !refs ) return;
+      const { scale: scaleValue, translate, focal } = refs;
+      runOnUI( ( ) => {
+        "worklet";
+
+        const zoomed = transformZoomedAroundCentre(
+          {
+            scale: scaleValue.get( ),
+            translateX: translate.x.get( ),
+            translateY: translate.y.get( ),
+            focalX: focal.x.get( ),
+            focalY: focal.y.get( ),
+          },
+          toScale,
+          centreX,
+          centreY,
+        );
+        applyTransform( cropPanContext
+          ? clampToCropPanLimits( cropPanContext, zoomed )
+          : zoomed );
+      } )( );
+    },
     readViewSize: ( ) => viewSizeRef.current,
-  } ), [applyTransform, reset, zoom] );
+  } ), [applyTransform, cropPanContext, reset, zoom] );
 
   const detailSource = detailUri || uri;
   const showDetail = !!detail && !!maxPixelSize
