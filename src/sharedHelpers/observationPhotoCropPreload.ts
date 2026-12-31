@@ -53,10 +53,11 @@ export const loadObservationPhotoForCrop = (
   // rather than the observation's own upload-sized copy. Not for a GIF: the
   // library may have the video it was made from.
   exportSource: originalDevicePhotoUri && !isAnimatedImageUri( cropSourceUri )
-    ? async ( ) => await exportLibraryOriginalForCrop(
+    ? async noteOrigin => await exportLibraryOriginalForCrop(
       originalDevicePhotoUri,
       existingSavedCrop && cropSourceUri,
-    ) ?? ensureLocalImageForCrop( cropSourceUri, "original" )
+      noteOrigin,
+    ) ?? ensureLocalImageForCrop( cropSourceUri, "original", noteOrigin )
     : undefined,
 } );
 

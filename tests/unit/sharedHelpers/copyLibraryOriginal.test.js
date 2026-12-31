@@ -32,4 +32,18 @@ describe( "copyLibraryOriginal", ( ) => {
     expect( await copyLibraryOriginal( { uuid: "a", deviceUri: "ph://ASSET-1" }, "/tmp/a" ) )
       .toBe( path );
   } );
+
+  it( "says whether the original was on the phone, in iCloud or not to be had", async ( ) => {
+    const copyLibraryOriginal = loadCopyLibraryOriginal( );
+    const noteOrigin = jest.fn( );
+    const query = { uuid: "a", deviceUri: "ph://ASSET-1" };
+    exportPHAsset.mockResolvedValueOnce( { uti: "public.jpeg", downloaded: false } );
+    await copyLibraryOriginal( query, "/tmp/a", noteOrigin );
+    exportPHAsset.mockResolvedValueOnce( { uti: "public.jpeg", downloaded: true } );
+    await copyLibraryOriginal( query, "/tmp/a", noteOrigin );
+    exportPHAsset.mockRejectedValueOnce( new Error( "PHAsset not found" ) );
+    await copyLibraryOriginal( query, "/tmp/a", noteOrigin );
+
+    expect( noteOrigin.mock.calls.flat( ) ).toEqual( ["library", "icloud", "libraryFailed"] );
+  } );
 } );

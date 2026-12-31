@@ -1,3 +1,4 @@
+import { downloadFile, exists } from "@dr.pogodin/react-native-fs";
 import { copyLibraryOriginal } from "sharedHelpers/findLibraryOriginal";
 import { preloadCache } from "sharedHelpers/imageCropPreload";
 import {
@@ -90,6 +91,22 @@ describe( "observationPhotoCropPreload", ( ) => {
     discardPreparedObservationPhotos( );
     expect( preloadCache.has( imageUri ) ).toBe( false );
     expect( unlink ).toHaveBeenCalledWith( mockOriginal );
+  } );
+
+  it( "records everywhere the photo was looked for", async ( ) => {
+    discardPreparedObservationPhotos( );
+    copyLibraryOriginal.mockImplementation( async ( _query, _base, noteOrigin ) => {
+      noteOrigin( "libraryFailed" );
+      return null;
+    } );
+    exists.mockResolvedValue( false );
+    downloadFile.mockReturnValue( { promise: Promise.resolve( { statusCode: 200 } ) } );
+    const url = "https://static.inaturalist.org/photos/5/original.jpg";
+    prepareObservationPhotoForCrop( { ...obsPhoto, photo: { url } } );
+    await settle( );
+    exists.mockResolvedValue( true );
+    const [result] = [...preloadCache.values( )];
+    expect( result.timing.origin ).toBe( "libraryFailed>download" );
   } );
 
   it( "leaves the editor's files alone once it has them", ( ) => {
