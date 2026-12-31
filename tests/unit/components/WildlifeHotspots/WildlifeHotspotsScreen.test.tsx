@@ -359,6 +359,23 @@ describe( "WildlifeHotspotsScreen", ( ) => {
       expect( screen.getByDisplayValue( "Hotspot A" ) ).toBeVisible( );
       expect( screen.getByDisplayValue( "Hotspot B" ) ).toBeVisible( );
     } );
+
+    it( "orders cards by letter, then number, and opens on hotspot 1", async ( ) => {
+      mockHotspots = [...mockInitialHotspots, mockHotspot( "third", 37.785, 33 )];
+      useStore.getState( ).layout.setHotspotStops( [
+        start, hotspotStop( "a", 37.785 ), hotspotStop( "b", 37.78 ), end,
+      ] );
+      renderComponent( <WildlifeHotspotsScreen /> );
+      await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+
+      expect( screen.getAllByLabelText( /^Hotspot .* observations$/ )
+        .map( card => card.props.accessibilityLabel ) ).toEqual( [
+        "Hotspot A, 33 observations",
+        "Hotspot B, 11 observations",
+        "Hotspot 1, 22 observations",
+      ] );
+      expect( useStore.getState( ).layout.hotspotSelectedId ).toBe( "second" );
+    } );
   } );
 
   it( "lists at most 10 recent addresses, and finds older ones by typing", async ( ) => {
