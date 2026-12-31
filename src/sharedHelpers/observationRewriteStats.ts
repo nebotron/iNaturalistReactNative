@@ -79,6 +79,9 @@ let reasons: Partial<Record<RewriteReason, number>> = {};
 let compared = 0;
 let fields: Record<string, number> = {};
 let storedCount: number | undefined;
+let listMismatches = 0;
+let listUnrecorded = 0;
+let listMismatchFields: Record<string, number> = {};
 
 const readDigest = ( uuid: string ): Digest | null => {
   try {
@@ -88,25 +91,61 @@ const readDigest = ( uuid: string ): Digest | null => {
   }
 };
 
-const compareFields = ( uuid: string, payload: object, reason: RewriteReason ) => {
-  if ( hashString( uuid ) % SAMPLE_EVERY !== 0 ) return;
-  const before = readDigest( uuid );
-  const after = digest( [payload] );
-  if ( before && reason === "changed" ) {
-    compared += 1;
-    differences( before, after ).forEach( field => {
-      fields[field] = ( fields[field] ?? 0 ) + 1;
-    } );
-  }
+const saveDigest = ( key: string, value: Digest ) => {
   storedCount ??= store.getAllKeys( ).length;
-  if ( !before ) {
+  if ( store.getString( key ) === undefined ) {
     if ( storedCount >= MAX_STORED ) {
       store.clearAll( );
       storedCount = 0;
     }
     storedCount += 1;
   }
-  store.set( uuid, JSON.stringify( after ) );
+  store.set( key, JSON.stringify( value ) );
+};
+
+const tally = ( counts: Record<string, number>, names: string[] ) => names.forEach( name => {
+  counts[name] = ( counts[name] ?? 0 ) + 1;
+} );
+
+const mostFrequent = ( counts: Record<string, number> ) => JSON.stringify( Object.fromEntries(
+  Object.entries( counts )
+    .sort( ( a, b ) => b[1] - a[1] )
+    .slice( 0, TOP_FIELDS ),
+) );
+
+const compareFields = ( uuid: string, payload: object, reason: RewriteReason ) => {
+  if ( hashString( uuid ) % SAMPLE_EVERY !== 0 ) return;
+  const before = readDigest( uuid );
+  const after = digest( [payload] );
+  if ( before && reason === "changed" ) {
+    compared += 1;
+    tally( fields, differences( before, after ) );
+  }
+  saveDigest( uuid, after );
+};
+
+const listDigestKey = ( uuid: string ) => `${uuid}:list`;
+
+// The list fields' values in a detail payload that was written, for naming the ones
+// a list's payload disagrees with. Every one is kept, not a sample: they're only
+// written for observations that were opened.
+export const recordListFields = ( uuid: string, listValues: unknown ) => saveDigest(
+  listDigestKey( uuid ),
+  digest( [listValues] ),
+);
+
+// A list's payload that is written although a detail one was written last, or
+// (listValues null) with no detail payload to compare it with. On Dec 31 builds
+// unchangedInList never appeared for the user's own observations, though public
+// ones all matched.
+export const recordListMismatch = ( uuid: string, listValues: unknown ) => {
+  if ( listValues === null ) {
+    listUnrecorded += 1;
+    return;
+  }
+  listMismatches += 1;
+  const before = readDigest( listDigestKey( uuid ) );
+  if ( before ) tally( listMismatchFields, differences( before, digest( [listValues] ) ) );
 };
 
 // Once per observation in a fetched list; one that was written, after its
@@ -123,19 +162,23 @@ export const recordObservationRewrite = (
 
 // The counts since the last call, as JSON strings since the log's extra takes
 // only primitives. observationFields: how many of the observationsCompared had
-// each field differ.
+// each field differ. listMismatches, listUnrecorded: changed payloads from a list
+// with and without a detail payload to compare with, and listMismatchFields: how
+// many of the former had each list field differ from it.
 export const takeObservationRewriteStats = ( ) => {
   const taken = {
     observations: JSON.stringify( reasons ),
     observationsCompared: compared,
-    observationFields: JSON.stringify( Object.fromEntries(
-      Object.entries( fields )
-        .sort( ( a, b ) => b[1] - a[1] )
-        .slice( 0, TOP_FIELDS ),
-    ) ),
+    observationFields: mostFrequent( fields ),
+    listMismatches,
+    listUnrecorded,
+    listMismatchFields: mostFrequent( listMismatchFields ),
   };
   reasons = {};
   compared = 0;
   fields = {};
+  listMismatches = 0;
+  listUnrecorded = 0;
+  listMismatchFields = {};
   return taken;
 };
