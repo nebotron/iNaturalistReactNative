@@ -5,7 +5,7 @@ import { View } from "components/styledComponents";
 import React, {
   useEffect, useMemo, useRef, useState,
 } from "react";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, StyleSheet } from "react-native";
 import { countUnsentAnimalCrops } from "sharedHelpers/animalCropLog";
 import { visibleCrop } from "sharedHelpers/cropLogReview";
 import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
@@ -23,6 +23,16 @@ const logger = log.extend( "CropLogReview" );
 
 // The photo shown and the ones prepared after it
 const QUEUE_LENGTH = 6;
+
+const styles = StyleSheet.create( {
+  progress: {
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+} );
 
 // What the cropper gives back for a label nobody moved: the square around its
 // middle, clipped to the photo
@@ -124,11 +134,6 @@ const CropLogReview = ( {
 
   return (
     <View className="flex-1 bg-black">
-      {checking && (
-        <Body2 className="p-2 text-center text-white">
-          {t( "Checked-X-of-Y-labels", { checked, total } )}
-        </Body2>
-      )}
       {entry && photo && (
         <ImageCropView
           sourceUri={photo.displayUri}
@@ -140,6 +145,7 @@ const CropLogReview = ( {
           warmUris={warmUris}
           onConfirm={handleConfirm}
           onDelete={handleDelete}
+          hideUploadSize
         />
       )}
       {entry && photo === null && (
@@ -164,6 +170,15 @@ const CropLogReview = ( {
       {!entry && !checking && (
         <View className="flex-1 items-center justify-center p-10">
           <Body2 className="text-white">{t( "All-crop-log-labels-reviewed" )}</Body2>
+        </View>
+      )}
+      {/* Over the cropper rather than above it: this comes and goes as photos are
+          checked, which would otherwise resize the cropper and move the photo */}
+      {checking && (
+        <View pointerEvents="none" style={styles.progress} testID="CropLogReview.progress">
+          <Body2 className="p-2 text-center text-white">
+            {t( "Checked-X-of-Y-labels", { checked, total } )}
+          </Body2>
         </View>
       )}
     </View>

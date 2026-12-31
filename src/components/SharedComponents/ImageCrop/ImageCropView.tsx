@@ -150,6 +150,9 @@ interface Props {
   onCropChange?: ( crop: NormalizedCrop ) => void;
   onDelete?: () => void;
   onBack?: () => void;
+  // Leaves out the button that snaps the crop to the upload size, where the
+  // crop isn't for an upload
+  hideUploadSize?: boolean;
 }
 
 const ImageCropView = ( {
@@ -166,6 +169,7 @@ const ImageCropView = ( {
   onCropChange,
   onDelete,
   onBack,
+  hideUploadSize = false,
 }: Props ) => {
   const { t } = useTranslation( );
   const insets = useSafeAreaInsets( );
@@ -656,16 +660,18 @@ const ImageCropView = ( {
               />
             )
             : <View style={styles.confirmSlot} />}
-          <INatIconButton
-            icon="crop"
-            accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_DIMENSION } )}
-            color={colors.inatGreen}
-            height={CROP_BUTTON_SIZE}
-            width={CROP_BUTTON_SIZE}
-            size={CROP_ICON_SIZE}
-            onPress={handleSetUploadSize}
-            disabled={saving}
-          />
+          {!hideUploadSize && (
+            <INatIconButton
+              icon="crop"
+              accessibilityLabel={t( "Crop-to-size-by-size", { size: UPLOAD_MAX_DIMENSION } )}
+              color={colors.inatGreen}
+              height={CROP_BUTTON_SIZE}
+              width={CROP_BUTTON_SIZE}
+              size={CROP_ICON_SIZE}
+              onPress={handleSetUploadSize}
+              disabled={saving}
+            />
+          )}
           {saving
             ? (
               <View style={styles.confirmSlot}>
