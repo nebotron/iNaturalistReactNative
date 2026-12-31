@@ -1,5 +1,6 @@
 import { mkdir } from "@dr.pogodin/react-native-fs";
 import { cropSourcesPath } from "appConstants/paths";
+import type { NoteCropOrigin } from "sharedHelpers/ensureLocalImageForCrop";
 import fileExists from "sharedHelpers/fileExists";
 import { copyLibraryOriginal } from "sharedHelpers/findLibraryOriginal";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
@@ -33,6 +34,7 @@ const sameFrame = async ( uri: string, otherUri: string ): Promise<boolean> => {
 const exportLibraryOriginalForCrop = async (
   originalDevicePhotoUri?: string | null,
   framedOnUri?: string | null,
+  noteOrigin?: NoteCropOrigin,
 ): Promise<string | null> => {
   const deviceUri = normalizeDevicePhotoUri( originalDevicePhotoUri );
   if ( !deviceUri ) return null;
@@ -43,9 +45,13 @@ const exportLibraryOriginalForCrop = async (
     copyLibraryOriginal(
       { uuid: id, deviceUri: readableUriForDevicePhoto( deviceUri ) },
       `${cropSourcesPath}/${id}`,
+      noteOrigin,
     ),
     new Promise<null>( resolve => {
-      timer = setTimeout( ( ) => resolve( null ), EXPORT_TIMEOUT_MS );
+      timer = setTimeout( ( ) => {
+        noteOrigin?.( "libraryFailed" );
+        resolve( null );
+      }, EXPORT_TIMEOUT_MS );
     } ),
   ] ).finally( ( ) => clearTimeout( timer ) );
   if ( !path ) return null;

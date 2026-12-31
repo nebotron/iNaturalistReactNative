@@ -8,9 +8,8 @@ fp16 ONNX export at https://huggingface.co/tphakala/BirdNET-v3.0-Models.
 Changes: the classifier heads are sliced to the 8,436 outputs, for species that iNaturalist
 has research-grade sound observations of (birds, frogs, insects, mammals), those
 per-species heads (~76M of the 105M weights) are stored as int4 with one scale
-per 16 weights, the encoder's weights are stored as int8, and the weights are split across `audio_id.data0-1` to stay under
-GitHub's file size limit. The result, `ios/iNaturalistReactNative/audio_id.onnx` and its data
-files, is under the same license. The bundled BirdNET geomodel
+per 16 weights, the encoder's weights are stored as int8, and the encoder calculates in fp32.
+The result, `ios/iNaturalistReactNative/audio_id.onnx`, is under the same license. The bundled BirdNET geomodel
 (`audio_geo.onnx`, V3.0.3, https://huggingface.co/sammlapp/BirdNET_GeoModel)
 drops species unlikely at the user's place and week when location is available;
 its weights are stored as int8.
@@ -21,6 +20,7 @@ Rebuild and check (from this directory):
 
     python3 build_model.py <repo>     # model, data files, geomodel, audioIdSpecies.json
     python3 heads_int4.py <repo> <clips>  # heads to int4, encoder to int8; see its header
+    python3 compute_fp32.py <repo>    # encoder calculates in fp32, all in one file; last
     python3 build_splits.py <repo>    # audioIdSplits.json, for species iNaturalist split
     python3 eval_regions.py <repo>    # small accuracy check -> report_regions.json
 
@@ -30,8 +30,7 @@ The int8 and int4 weights are a file-size measure only:
 `scripts/onnx_weights.py` and `heads_int4.py` follow each with a
 DequantizeLinear node that ONNX Runtime folds while
 loading (with `session.disable_quant_qdq`, set in `AudioBirdId.m`), before
-CoreML takes its part of the graph, so the session runs fp16 weights as
-before. Loading int8 heads takes ~0.4 s longer than fp16 ones and peaks ~100 MB
+CoreML takes its part of the graph. Loading int8 heads takes ~0.4 s longer than fp16 ones and peaks ~100 MB
 higher on a desktop CPU; int4 heads add ~0.3 s and ~70 MB more to that.
 
 `build_model.py` stores the heads as int8. Rounding them moved scores by under
@@ -59,6 +58,22 @@ from 237 to 236 and top-1 from 493 to 492; the largest score change was 0.16
 CPU. Most of the change comes from the encoder's first quarter: leaving that as
 fp16 costs 6 MB and keeps field-clip scores within 0.04. To go back to int8
 heads and an fp16 encoder, run `build_model.py` alone.
+
+## CoreML
+
+CoreML took none of the fp16 model's operations, so `compute_fp32.py` has all but
+the per-species heads calculate in fp32, from the same stored weights, in one file
+(ONNX Runtime can't give CoreML weights kept in others). On Intel Macs, with ONNX
+Runtime 1.26, CoreML then took 560 of 585 operations and scores matched the CPU's to
+0.001. Opening it for the first time took 4-9 s, wrote 195 MB and peaked at 0.8 GB;
+after that it opened in about 2 s. It held ~350 MB, against 414 MB for the fp16
+model. Those Macs have no Neural Engine, so a run cost no less there; each
+phone compares the two itself before using CoreML (`AudioModelTrial.h`).
+
+On 523 labeled field clips on the CPU, against the fp16 model, right detections went
+from 192 to 191 and wrong ones from 137 to 142. The fp16 model had no scores at all
+(NaN) for 4 of the clips, which are 3 of those wrong ones; the fp32 one scores every
+clip.
 
 ## Spectrogram front end
 

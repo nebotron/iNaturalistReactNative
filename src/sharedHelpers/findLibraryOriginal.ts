@@ -4,6 +4,7 @@ import { NativeModules, Platform } from "react-native";
 import type Realm from "realm";
 import type { RealmObservation, RealmObservationPhotoPojo } from "realmModels/types";
 import { rawExtensionOfUti } from "sharedHelpers/cameraRaw";
+import type { NoteCropOrigin } from "sharedHelpers/ensureLocalImageForCrop";
 import { log } from "sharedHelpers/logger";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
 import { readCameraInfo } from "sharedHelpers/photoCameraInfo";
@@ -22,7 +23,10 @@ interface Query {
 
 const { ImageCropper } = NativeModules as {
   ImageCropper?: {
-    exportPHAsset?: ( phUri: string, destPath: string ) => Promise<{ uti?: string }>;
+    exportPHAsset?: ( phUri: string, destPath: string ) => Promise<{
+      uti?: string;
+      downloaded?: boolean;
+    }>;
     findLibraryOriginal?: ( options: Omit<Query, "uuid" | "deviceUri"> ) => Promise<{
       uri?: string;
       inSecond?: number;
@@ -154,14 +158,21 @@ const extensionOfUti = ( uti?: string ) => {
 
 // Copies one device photo uri to a new temp file, or resolves null when it is
 // gone or unreadable.
-const copyDevicePhoto = async ( uri: string, tempBase: string ): Promise<string | null> => {
+const copyDevicePhoto = async (
+  uri: string,
+  tempBase: string,
+  noteOrigin?: NoteCropOrigin,
+): Promise<string | null> => {
   try {
     let source = uri;
     if ( uri.startsWith( "ph://" ) && ImageCropper?.exportPHAsset ) {
       // The asset's own original bytes, not the rendition Photos shows: a
       // faved photo is saved with its crop as a Photos edit, so the shown
       // rendition is already cropped, and the share would crop it again.
-      const { uti } = await ImageCropper.exportPHAsset( uri, tempBase );
+      const { uti, downloaded } = await ImageCropper.exportPHAsset( uri, tempBase );
+      noteOrigin?.( downloaded
+        ? "icloud"
+        : "library" );
       const dest = `${tempBase}.${extensionOfUti( uti )}`;
       await moveFile( tempBase, dest );
       return dest;
@@ -175,6 +186,7 @@ const copyDevicePhoto = async ( uri: string, tempBase: string ): Promise<string 
     await copyFile( stripFilePrefix( source ), dest );
     return dest;
   } catch ( error ) {
+    noteOrigin?.( "libraryFailed" );
     logger.info( "library_original_copy_failed", error );
     return null;
   }
@@ -187,8 +199,9 @@ const copyDevicePhoto = async ( uri: string, tempBase: string ): Promise<string 
 export const copyLibraryOriginal = async (
   query: Query,
   tempBase: string,
+  noteOrigin?: NoteCropOrigin,
 ): Promise<string | null> => (
   query.deviceUri
-    ? copyDevicePhoto( query.deviceUri, tempBase )
+    ? copyDevicePhoto( query.deviceUri, tempBase, noteOrigin )
     : null
 );
