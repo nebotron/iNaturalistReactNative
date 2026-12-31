@@ -27,7 +27,9 @@ import removeAllFilesFromDirectory from "sharedHelpers/removeAllFilesFromDirecto
 import removeSyncedFilesFromDirectory from "sharedHelpers/removeSyncedFilesFromDirectory";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { unlink } from "sharedHelpers/util";
+import { clearVideoStabilizerFiles } from "sharedHelpers/videoStabilizerNative";
 import useStore from "stores/useStore";
+import useVideoStabilizer from "stores/videoStabilizer";
 
 const logger = log.extend( "clearCaches" );
 
@@ -311,12 +313,20 @@ const trimRemoteImageCache = ( ) => trimDirectoryToSize(
 const IMAGE_CACHE_TRIM_INTERVAL_MS = 60 * 60 * 1000;
 let lastImageCacheTrim: number | null = null;
 
+// A session the app was closed in leaves its files behind, a copy of the whole
+// video among them: 96 MB on Dec 31, 17 hours after the last one
+const clearUnusedVideoStabilizerFiles = async ( ) => {
+  const { busy, videoPath } = useVideoStabilizer.getState( );
+  if ( !busy && !videoPath ) await clearVideoStabilizerFiles( );
+};
+
 // For when the app goes to the background. iOS may suspend it partway, in which
 // case the rest is done when the app is next opened. Failures are only logged:
 // the next time tries again.
 const evictCaches = async ( ) => {
   try {
     await clearExpiredCropSources( );
+    await clearUnusedVideoStabilizerFiles( );
     const now = Date.now( );
     if ( lastImageCacheTrim !== null
       && now - lastImageCacheTrim < IMAGE_CACHE_TRIM_INTERVAL_MS ) return;

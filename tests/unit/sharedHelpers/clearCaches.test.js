@@ -8,7 +8,9 @@ import {
 } from "sharedHelpers/clearCaches";
 import { holdImportedOriginals, importedOriginalsInUse } from "sharedHelpers/importedOriginals";
 import { unlink } from "sharedHelpers/util";
+import { clearVideoStabilizerFiles } from "sharedHelpers/videoStabilizerNative";
 import useStore from "stores/useStore";
+import useVideoStabilizer from "stores/videoStabilizer";
 
 jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
   DocumentDirectoryPath: "/documents",
@@ -19,6 +21,10 @@ jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
 
 jest.mock( "sharedHelpers/util", ( ) => ( {
   unlink: jest.fn( ( ) => Promise.resolve( ) ),
+} ) );
+
+jest.mock( "sharedHelpers/videoStabilizerNative", ( ) => ( {
+  clearVideoStabilizerFiles: jest.fn( ( ) => Promise.resolve( ) ),
 } ) );
 
 const dirFile = name => ( {
@@ -259,5 +265,20 @@ describe( "evictCaches", ( ) => {
     now.mockReturnValue( start + 61 * 60 * 1000 );
     await evictCaches( );
     expect( imageCacheListings( ) ).toBe( 2 );
+  } );
+
+  it( "deletes the video stabilizer's files unless it has a video open", async ( ) => {
+    clearVideoStabilizerFiles.mockClear( );
+    const { reset, set } = useVideoStabilizer.getState( );
+    set( { videoPath: "/caches/VideoStabilizer/input.mov" } );
+    await evictCaches( );
+    reset( );
+    set( { busy: { phase: "importing", progress: 0 } } );
+    await evictCaches( );
+    expect( clearVideoStabilizerFiles ).not.toHaveBeenCalled( );
+
+    reset( );
+    await evictCaches( );
+    expect( clearVideoStabilizerFiles ).toHaveBeenCalledTimes( 1 );
   } );
 } );
