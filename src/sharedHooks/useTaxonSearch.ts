@@ -152,11 +152,18 @@ const useTaxonSearch = ( taxonQueryArg = "" ) => {
         ( { matched_term: _matchedTerm, ...remoteTaxon }: ApiTaxon ) => Taxon
           .mapApiToRealm( remoteTaxon, realm ),
       );
-      safeRealmWrite( realm, ( ) => {
-        mappedTaxa.forEach( mappedTaxon => {
-          realm.create( "Taxon", Taxon.forUpdate( mappedTaxon ), UpdateMode.Modified );
-        } );
-      }, "updating local species db from search" );
+      // Most are saved already, and each write blocks the JS thread while the
+      // user types
+      const changedTaxa = mappedTaxa.filter(
+        mappedTaxon => Taxon.savedDifferences( mappedTaxon, realm ).length > 0,
+      );
+      if ( changedTaxa.length > 0 ) {
+        safeRealmWrite( realm, ( ) => {
+          changedTaxa.forEach( mappedTaxon => {
+            realm.create( "Taxon", Taxon.forUpdate( mappedTaxon ), UpdateMode.Modified );
+          } );
+        }, "updating local species db from search" );
+      }
       const taxa = mappedTaxa
         .map( mappedTaxon => realm.objectForPrimaryKey<RealmTaxon>( "Taxon", mappedTaxon.id ) )
         .filter( ( taxon ): taxon is RealmTaxon => !!taxon );
