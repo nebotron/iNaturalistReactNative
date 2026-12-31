@@ -13,8 +13,15 @@ import { recordObservationRewrite } from "sharedHelpers/observationRewriteStats"
 // app's heaviest disk writer by far (~400 MB/min while open, per MetricKit).
 // Skipping a payload identical to the last one written for that observation
 // leaves Realm exactly as rewriting it would have: the local-only fields
-// mapApiToRealm carries over are carried over again, and a payload with
-// different fields (a detail fetch after a list fetch) differs anyway.
+// mapApiToRealm carries over are carried over again.
+// A list asks for fewer fields than the detail screen, so its payload is also
+// skipped when it has the same values for those fields as the last one written.
+// Each used to look like a change to the other: in 90 rewrites compared on the
+// newest builds (Dec 30) no other difference was listed, and the list's
+// write dropped the detail it lacks.
+
+// The `fields` of an API request
+export interface RequestedFields { readonly [field: string]: boolean | RequestedFields }
 
 interface RemoteObservation {
   uuid?: string;
@@ -33,6 +40,20 @@ const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation
   return rest;
 };
 
+// The payload's values for these fields alone, in the fields' order. uuids come
+// with every response, asked for or not.
+const pickFields = ( value: unknown, fields: RequestedFields ): unknown => {
+  if ( Array.isArray( value ) ) return value.map( item => pickFields( item, fields ) );
+  if ( typeof value !== "object" || value === null ) return value;
+  const values = value as Record<string, unknown>;
+  return Object.entries( fields ).map( ( [field, nested] ) => [
+    field,
+    typeof nested === "object"
+      ? pickFields( values[field], nested )
+      : values[field],
+  ] );
+};
+
 // Hash of the API payload each observation was last written from, by uuid, so
 // the payloads themselves needn't be kept.
 // Kept on disk: held only in memory, the first list fetch after every launch
@@ -43,7 +64,10 @@ const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation
 // past MAX_HASHES. They used to be dropped with every build, which left nothing
 // to compare with for 93% of the rewrites on the newest build (Dec 30).
 const FINGERPRINT_KEY = "_fingerprint";
-const MAX_HASHES = 20000;
+// Up to two per observation
+const MAX_HASHES = 40000;
+// Hash of a detail payload's values for the list fields
+const listKey = ( uuid: string ) => `${uuid}:list`;
 const lastWrittenHashes = new MMKV( { id: "unchanged-remote-observations" } );
 const resetHashes = ( ) => {
   lastWrittenHashes.clearAll( );
@@ -55,14 +79,29 @@ if ( lastWrittenHashes.getString( FINGERPRINT_KEY ) !== OBSERVATION_SAVING_FINGE
 // Counted once, then kept up to date, so a write needn't list every key
 let hashCount = lastWrittenHashes.getAllKeys( ).length;
 
+const setHash = ( key: string, hash: number ) => {
+  if ( lastWrittenHashes.getNumber( key ) === undefined ) hashCount += 1;
+  lastWrittenHashes.set( key, hash );
+};
+const deleteHash = ( key: string ) => {
+  if ( lastWrittenHashes.getNumber( key ) === undefined ) return;
+  hashCount -= 1;
+  lastWrittenHashes.delete( key );
+};
+
 // Splits off the observations whose payload was the last one written for them
 // (and which are still in Realm), and returns the rest with a function that
 // records them as written. Call it only once their write has committed, so a
-// failed write is retried in full next time.
+// failed write is retried in full next time. fromList: the payloads are from a
+// request for listFields, which every other request must include.
 const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
   remoteObservations: T[],
   realm: Realm,
+  { listFields, fromList }: { listFields: RequestedFields; fromList: boolean },
 ): [T[], ( ) => void] => {
+  const listHash = ( obs: T ) => hashString(
+    JSON.stringify( pickFields( comparable( obs ), listFields ) ),
+  );
   const changed: [T, number, RewriteReason][] = [];
   remoteObservations.forEach( obs => {
     const payloadHash = hashString( JSON.stringify( comparable( obs ) ) );
@@ -75,6 +114,9 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
       changed.push( [obs, payloadHash, "new"] );
     } else if ( lastHash === payloadHash ) {
       recordObservationRewrite( "unchanged", obs );
+    } else if ( fromList
+      && lastWrittenHashes.getNumber( listKey( obs.uuid ) ) === listHash( obs ) ) {
+      recordObservationRewrite( "unchangedInList", obs );
     } else {
       changed.push( [obs, payloadHash, lastHash === undefined
         ? "unrecorded"
@@ -92,8 +134,12 @@ const withoutUnchangedRemoteObservations = <T extends RemoteObservation>(
     changed.forEach( ( [obs, payloadHash, reason] ) => {
       recordObservationRewrite( reason, comparable( obs ) );
       if ( !obs.uuid ) return;
-      if ( lastWrittenHashes.getNumber( obs.uuid ) === undefined ) hashCount += 1;
-      lastWrittenHashes.set( obs.uuid, payloadHash );
+      setHash( obs.uuid, payloadHash );
+      if ( fromList ) {
+        deleteHash( listKey( obs.uuid ) );
+      } else {
+        setHash( listKey( obs.uuid ), listHash( obs ) );
+      }
     } );
   };
   return [changed.map( ( [obs] ) => obs ), markWritten];

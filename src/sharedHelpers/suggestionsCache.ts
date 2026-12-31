@@ -1,8 +1,4 @@
 import { MMKV } from "react-native-mmkv";
-import compactSuggestions from "sharedHelpers/compactSuggestions";
-import { log } from "sharedHelpers/logger";
-
-const logger = log.extend( "suggestionsCache" );
 
 // Persists CV suggestion results (online and offline) to disk so they
 // survive app restarts. Scoring a photo is expensive (network round-trip for
@@ -14,7 +10,6 @@ const KEY_INDEX_KEY = "__keyIndex";
 // Bound how many entries we keep on disk so the cache can't grow forever as
 // a user accumulates photos over the life of the install.
 const MAX_CACHE_ENTRIES = 300;
-const COMPACTED_KEY = "__compacted";
 
 const store = new MMKV( { id: CACHE_MMKV_ID } );
 
@@ -57,39 +52,6 @@ export function setCachedSuggestions<T>( key: string, value: T ): void {
 
 export function clearSuggestionsCache( ): void {
   store.clearAll( );
-}
-
-// Shrinks the online results saved before compactSuggestions, once. Reads every
-// entry, so it's for when the app goes to the background.
-export function compactSuggestionsCache( ): void {
-  if ( store.getBoolean( COMPACTED_KEY ) ) return;
-  try {
-    let entries = 0;
-    let fromLength = 0;
-    let toLength = 0;
-    getKeyIndex( ).filter( key => !key.startsWith( "offline|" ) ).forEach( key => {
-      const raw = store.getString( key );
-      if ( !raw ) return;
-      try {
-        const compacted = JSON.stringify( compactSuggestions( JSON.parse( raw ) ) );
-        store.set( key, compacted );
-        entries += 1;
-        fromLength += raw.length;
-        toLength += compacted.length;
-      } catch {
-        // Left as it is: getCachedSuggestions ignores what it can't parse
-      }
-    } );
-    store.delete( "__sweptAt" );
-    store.set( COMPACTED_KEY, true );
-    // trimMmkvFiles skips a file whose size hasn't changed, and shrinking its
-    // entries doesn't change it
-    store.trim( );
-    logger.info( `cv_cache_compacted online=${entries} `
-      + `fromKB=${Math.round( fromLength / 1024 )} toKB=${Math.round( toLength / 1024 )}` );
-  } catch ( error ) {
-    logger.error( "compactSuggestionsCache failed", error );
-  }
 }
 
 // Cache-key builders shared by the online/offline suggestion hooks and the

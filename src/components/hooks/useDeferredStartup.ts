@@ -13,7 +13,6 @@ import {
   deleteLeftoverClipAudio, expireOldClips, retryLabelUploads,
 } from "components/AudioId/audioIdHistory";
 import { cleanupLogFiles } from "components/Developer/logManagementHelpers";
-import { clearRetiredLifeListCaches } from "components/Explore/lifeListCache";
 import { getJWT, isLoggedIn } from "components/LoginSignUp/AuthenticationService";
 import { navigationRef } from "navigation/navigationUtils";
 import { RealmContext } from "providers/contexts";
@@ -27,8 +26,6 @@ import {
   clearExpiredMediaCaches,
   clearExpiredTempFiles,
   clearGalleryPhotos,
-  clearRetiredOfflineExplore,
-  clearRetiredSoundCopies,
   clearRollbackPhotos,
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,
@@ -43,13 +40,11 @@ import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
 import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
-import { clearRetiredMmkvData } from "sharedHelpers/mmkvRecordStore";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
 import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
-import { compactSuggestionsCache } from "sharedHelpers/suggestionsCache";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -162,28 +157,16 @@ const useDeferredStartup = ( ) => {
     const id15 = deferTask( "clearExpiredTempFiles", clearExpiredTempFiles );
     const id16 = deferTask( "clearVideoLibrary", clearVideoLibrary );
     const id17 = deferTask( "clearExpiredMediaCaches", clearExpiredMediaCaches );
-    const idOffline = deferTask( "clearRetiredOfflineExplore", clearRetiredOfflineExplore );
-    const idSounds = deferTask( "clearRetiredSoundCopies", clearRetiredSoundCopies );
     const idClips = deferTask( "expireOldAudioIdClips", async ( ) => {
       expireOldClips( );
       await deleteLeftoverClipAudio( );
       await retryLabelUploads( );
     } );
     const idTrim = deferTask( "trimMmkv", async ( ) => {
-      // Before the trim, so it gives their space back
-      clearRetiredLifeListCaches( );
-      clearRetiredMmkvData( );
       zustandMMKVBackingStorage.trim( );
       await trimMmkvFiles( );
     } );
     const idRemoved = deferTask( "pruneRemovedGroupPhotoUris", pruneRemovedGroupPhotoUris );
-    // Camera settings of newly downloaded observations' photos, newest first, a
-    // few at a time: originals in iCloud are downloaded to be read, which is
-    // what made the media viewer slow to show them.
-    const idCameraInfo = deferTask(
-      "backfillCameraInfo",
-      ( ) => backfillDownloadedCameraInfo( realm ),
-    );
     const idBirdCodes = deferTask( "loadBirdCodes", async ( ) => loadBirdCodes( realm ), 30000 );
 
     const id9 = deferTask( "cleanupLogFiles", cleanupLogFiles );
@@ -232,12 +215,9 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id12 );
       cancelIdleCallback( id13 );
       cancelIdleCallback( idRemoved );
-      cancelIdleCallback( idCameraInfo );
       cancelIdleCallback( id15 );
       cancelIdleCallback( id16 );
       cancelIdleCallback( id17 );
-      cancelIdleCallback( idOffline );
-      cancelIdleCallback( idSounds );
       cancelIdleCallback( idClips );
       cancelIdleCallback( idImport );
       cancelIdleCallback( idBirdCodes );
@@ -255,7 +235,10 @@ const useDeferredStartup = ( ) => {
       if ( state !== "background" ) return;
       logRealmContents( realm );
       galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
-      compactSuggestionsCache( );
+      // Camera settings of newly downloaded observations' photos, newest first, a
+      // few at a time: originals in iCloud are downloaded to be read, which is
+      // what made the media viewer slow to show them.
+      backfillDownloadedCameraInfo( realm );
       maintainFirebaseLogs( );
       sendImportCrops( );
     } );

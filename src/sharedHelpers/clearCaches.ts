@@ -1,5 +1,5 @@
 import {
-  CachesDirectoryPath, DocumentDirectoryPath, exists, readDir, TemporaryDirectoryPath,
+  CachesDirectoryPath, exists, readDir, TemporaryDirectoryPath,
 } from "@dr.pogodin/react-native-fs";
 import { MEDIA_CACHE_TTL_MS } from "appConstants/limits";
 import {
@@ -327,32 +327,12 @@ const evictCaches = async ( ) => {
   }
 };
 
-// Explore results used to be downloadable for offline use; Explore now relies
-// on its results cache instead. Removes what earlier versions saved.
-const RETIRED_OFFLINE_EXPLORE_PATHS = [
-  "offlineExplore.realm",
-  "offlineExplore.realm.lock",
-  "offlineExplore.realm.note",
-  "offlineExplore.realm.management",
-  "offlineExploreTiles",
-].map( name => `${DocumentDirectoryPath}/${name}` );
-
-// Playback copies of sounds had their own folder, which nothing emptied (215 MB,
-// Dec 26). They're made again in the image cache's folder when needed.
-const clearRetiredSoundCopies = ( ) => unlink( `${CachesDirectoryPath}/normalized-sounds-2` );
-
-const clearRetiredOfflineExplore = async ( ) => {
-  await Promise.all( RETIRED_OFFLINE_EXPLORE_PATHS.map( path => unlink( path ) ) );
-};
-
 export {
   clearComputerVisionPhotos,
   clearExpiredDeviceThumbnails,
   clearExpiredMediaCaches,
   clearExpiredTempFiles,
   clearGalleryPhotos,
-  clearRetiredOfflineExplore,
-  clearRetiredSoundCopies,
   clearRollbackPhotos,
   clearRotatedOriginalPhotosDirectory,
   clearSyncedMediaForUpload,

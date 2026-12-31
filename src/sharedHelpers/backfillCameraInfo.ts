@@ -41,11 +41,14 @@ const getUnfillable = ( ): Record<string, number> => {
 // deleted after upload, and downloaded from iCloud when it isn't on the
 // phone), or the library photo matched to it when the app never recorded
 // which one it was or that one is gone. batchSize photos are read at a time.
-// Resolves whether it got through them all.
+// Resolves whether it got through them all. keepMisses: false for reads that
+// may fail only because iOS suspended the app: those photos are read again when
+// they're next on screen.
 const backfillCameraInfo = async (
   realm: Realm,
   observations: Iterable<RealmObservation>,
   batchSize: number,
+  { keepMisses = true } = {},
 ): Promise<boolean> => {
   const pending: {
     obsPhoto: RealmObservationPhoto;
@@ -96,8 +99,12 @@ const backfillCameraInfo = async (
       } );
     } );
     const misses = batch.filter( ( { obsPhoto }, index ) => !infos[index] && obsPhoto.isValid( ) );
-    misses.forEach( ( { obsPhoto } ) => { skip[obsPhoto.uuid] = Date.now( ); } );
-    unsaved += misses.length;
+    if ( keepMisses ) {
+      misses.forEach( ( { obsPhoto } ) => { skip[obsPhoto.uuid] = Date.now( ); } );
+      unsaved += misses.length;
+    } else {
+      misses.forEach( ( { obsPhoto } ) => attempted.delete( obsPhoto.uuid ) );
+    }
     if ( unsaved >= 100 ) {
       store.set( UNFILLABLE_KEY, JSON.stringify( skip ) );
       unsaved = 0;
@@ -110,23 +117,42 @@ const backfillCameraInfo = async (
   return true;
 };
 
+// Whether backfillDownloadedCameraInfo is still going, perhaps since the app
+// was last in the background. Another one would find nothing left to read and
+// record the scan as finished.
+let isScanning = false;
+
 // The same for the observations downloaded or uploaded since the last time this
 // finished, newest first. Photos imported on this device get their settings as
 // they're imported, so only observations from the server lack them (made on
 // another device, or before a reinstall). Going through every observation on
-// each launch mostly found nothing.
+// each launch mostly found nothing. For when the app goes to the background: at
+// launch it held the JS thread for up to 225 ms (25 launches, Dec 28-31).
+// iOS may suspend the app partway; it goes on when the app is next opened, or
+// starts over if the app was killed.
 export const backfillDownloadedCameraInfo = async ( realm: Realm ): Promise<void> => {
-  const startedAt = Date.now( );
-  const scannedAt = store.getNumber( SCANNED_AT_KEY );
-  const all = realm.objects<RealmObservation>( "Observation" );
-  const observations = scannedAt === undefined
-    ? all
-    : all.filtered(
-      "_synced_at >= $0 AND ANY observationPhotos.cameraInfo == nil",
-      new Date( scannedAt ),
-    );
-  if ( await backfillCameraInfo( realm, observations.sorted( "_created_at", true ), 3 ) ) {
-    store.set( SCANNED_AT_KEY, startedAt );
+  if ( isScanning ) return;
+  isScanning = true;
+  try {
+    const startedAt = Date.now( );
+    const scannedAt = store.getNumber( SCANNED_AT_KEY );
+    const all = realm.objects<RealmObservation>( "Observation" );
+    const observations = scannedAt === undefined
+      ? all
+      : all.filtered(
+        "_synced_at >= $0 AND ANY observationPhotos.cameraInfo == nil",
+        new Date( scannedAt ),
+      );
+    if ( await backfillCameraInfo(
+      realm,
+      observations.sorted( "_created_at", true ),
+      3,
+      { keepMisses: false },
+    ) ) store.set( SCANNED_AT_KEY, startedAt );
+  } catch ( error ) {
+    logger.error( "backfillDownloadedCameraInfo failed", error );
+  } finally {
+    isScanning = false;
   }
 };
 

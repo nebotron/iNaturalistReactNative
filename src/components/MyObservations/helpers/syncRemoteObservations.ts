@@ -28,7 +28,7 @@ async function syncRemoteObservations( realm, currentUserId: number, deletionsCo
   const hasNewObservations = ( results || [] ).some(
     ( obs: { uuid: string } ) => !realm.objectForPrimaryKey( "Observation", obs.uuid ),
   );
-  await Observation.upsertRemoteObservations( results, realm );
+  await Observation.upsertRemoteObservations( results, realm, { fromList: true } );
   return hasNewObservations;
 }
 

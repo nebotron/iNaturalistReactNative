@@ -1,5 +1,5 @@
 import { MMKV } from "react-native-mmkv";
-import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
+import backfillCameraInfo, { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
 import { readLibraryCameraInfo } from "sharedHelpers/findLibraryOriginal";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import setupUniqueRealm from "tests/helpers/uniqueRealm";
@@ -50,6 +50,33 @@ describe( "backfillDownloadedCameraInfo", ( ) => {
     await backfillDownloadedCameraInfo( realm( ) );
     expect( photosRead( ) ).toEqual( ["new-photo"] );
     expect( realm( ).objectForPrimaryKey( "Observation", "new" ).observationPhotos[0].cameraInfo )
+      .toBe( JSON.stringify( { camera: "Canon EOS R7" } ) );
+  } );
+
+  it( "doesn't start again while still going", async ( ) => {
+    readLibraryCameraInfo.mockClear( );
+    let finishRead;
+    readLibraryCameraInfo.mockImplementationOnce( ( ) => new Promise( resolve => {
+      finishRead = resolve;
+    } ) );
+    download( "slow", Date.now( ) + MINUTE_MS );
+    const first = backfillDownloadedCameraInfo( realm( ) );
+    await new Promise( resolve => { setImmediate( resolve ); } );
+    const set = jest.spyOn( MMKV.prototype, "set" );
+    await backfillDownloadedCameraInfo( realm( ) );
+    expect( set ).not.toHaveBeenCalled( );
+    expect( photosRead( ) ).toEqual( ["slow-photo"] );
+    set.mockRestore( );
+    finishRead( null );
+    await first;
+  } );
+
+  it( "reads a photo it got nothing from again once it's on screen", async ( ) => {
+    readLibraryCameraInfo.mockClear( );
+    const observation = realm( ).objectForPrimaryKey( "Observation", "slow" );
+    await backfillCameraInfo( realm( ), [observation], 1 );
+    expect( photosRead( ) ).toEqual( ["slow-photo"] );
+    expect( observation.observationPhotos[0].cameraInfo )
       .toBe( JSON.stringify( { camera: "Canon EOS R7" } ) );
   } );
 

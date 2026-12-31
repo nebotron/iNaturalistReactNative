@@ -78,26 +78,12 @@ const touchIndex = ( key: string ) => {
     index = [];
   }
   index = [key, ...index.filter( k => k !== key )];
-  // Caches from an earlier key version are never read again, and
-  // clearRetiredLifeListCaches removes them at startup
+  // Caches from an earlier key version are never read again
   const current = index.filter( k => k.startsWith( KEY_PREFIX ) );
-  current.slice( MAX_CACHED_QUERIES ).forEach( k => zustandStorage.removeItem( k ) );
+  index.filter( k => !k.startsWith( KEY_PREFIX ) )
+    .concat( current.slice( MAX_CACHED_QUERIES ) )
+    .forEach( k => zustandStorage.removeItem( k ) );
   zustandStorage.setItem( INDEX_KEY, JSON.stringify( current.slice( 0, MAX_CACHED_QUERIES ) ) );
-};
-
-// Caches from an earlier key version, and the liferDisplay-* maps nothing
-// reads any more. Removing only what the cache index named left 10 MB in one
-// install's MMKV on every launch (storage_metrics, Nov 30 - Dec 3), all of it
-// mapped into memory; an earlier version's caches had taken ten newer queries
-// to age out of the index (2.1 MB, Nov 25-27).
-export const clearRetiredLifeListCaches = ( ) => {
-  zustandStorage.getAllKeys( )
-    .filter( key => key.startsWith( "liferDisplay-" ) || (
-      key.startsWith( "exploreLifeList-v" )
-      && key !== INDEX_KEY
-      && !key.startsWith( KEY_PREFIX )
-    ) )
-    .forEach( key => zustandStorage.removeItem( key ) );
 };
 
 const isEarlier = ( date: string | null, than: string | null | undefined ) => (

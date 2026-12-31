@@ -12,7 +12,9 @@ import hashString from "sharedHelpers/hashString";
 // - unrecorded: in Realm, but with no last payload to compare with: written
 //   some other way (an upload), or by an earlier build
 // - unchanged: skipped
-export type RewriteReason = "new" | "changed" | "unrecorded" | "unchanged";
+// - unchangedInList: skipped, a list's payload that agrees with the fuller one
+//   last written
+export type RewriteReason = "new" | "changed" | "unrecorded" | "unchanged" | "unchangedInList";
 
 // The fields of a payload, each as a short hash of its value. A list is its
 // length ("#") and its items' values for each field together ("[]").
@@ -114,7 +116,7 @@ export const recordObservationRewrite = (
   observation: { uuid?: string },
 ) => {
   reasons[reason] = ( reasons[reason] ?? 0 ) + 1;
-  if ( reason !== "unchanged" && observation.uuid ) {
+  if ( !reason.startsWith( "unchanged" ) && observation.uuid ) {
     compareFields( observation.uuid, observation, reason );
   }
 };

@@ -15,6 +15,7 @@
 
 #import "AudioClipWriter.h"
 #import "AudioModelKeeper.h"
+#import "AudioModelProviders.h"
 #import "PowerProfile.h"
 
 // Live bird identification by sound. Taps the microphone, resamples to
@@ -359,6 +360,8 @@ RCT_EXPORT_MODULE( );
     // Every run is one window, and a fixed batch lets the shape arithmetic
     // fold away, leaving CoreML larger static pieces of the graph.
     status = ort->AddFreeDimensionOverrideByName( opts, "batch", 1 );
+    // For ABModelProviders
+    if ( !status ) status = ort->AddSessionConfigEntry( opts, AB_RECORD_PROVIDERS, "1" );
     if ( !status ) {
       const char *keys[] = { "MLComputeUnits", "ModelFormat" };
       const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork" };
@@ -386,7 +389,8 @@ RCT_EXPORT_MODULE( );
   OrtSession *session = [self openSession:path coreML:YES error:&error];
   double loadMs = ( CFAbsoluteTimeGetCurrent( ) - t0 ) * 1000;
   if ( session ) {
-    [self status:[NSString stringWithFormat:@"model provider coreml: load %.0f ms", loadMs]];
+    NSString *providers = ABModelProviders( OrtGetApiBase()->GetApi( ORT_API_VERSION ), session );
+    [self status:[NSString stringWithFormat:@"model provider coreml: load %.0f ms, %@", loadMs, providers]];
     return session;
   }
   [self status:[NSString stringWithFormat:@"model provider cpu: CoreML failed to open: %@",

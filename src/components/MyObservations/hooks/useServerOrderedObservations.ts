@@ -82,7 +82,7 @@ const useServerOrderedObservations = ( {
       const results = response.results || [];
       // upsert results to Realm
       try {
-        Observation.upsertRemoteObservations( results, realm );
+        Observation.upsertRemoteObservations( results, realm, { fromList: true } );
       } catch ( upsertError ) {
         // A local Realm-write failure shouldn't be reported as a failed search
         logger.error( "Failed to upsert server-ordered observations", upsertError );

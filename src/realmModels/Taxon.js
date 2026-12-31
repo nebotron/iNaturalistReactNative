@@ -144,6 +144,21 @@ class Taxon extends Realm.Object {
     return differences.length === 0;
   }
 
+  // Whether these are the saved taxon's photos, in the same order, and were
+  // saved less than a day ago: other saves leave the photos' own sync time alone
+  static areTaxonPhotosSaved( taxonPhotos, saved ) {
+    const syncedAt = saved._taxon_photos_synced_at;
+    return !!syncedAt
+      && Date.now( ) - syncedAt < ONE_DAY_MS
+      && taxonPhotos.length === saved.taxonPhotos.length
+      && taxonPhotos.every( ( { photo }, index ) => {
+        const savedPhoto = saved.taxonPhotos[index].photo;
+        if ( !photo || !savedPhoto ) return !photo && !savedPhoto;
+        return ["id", "url", "attribution", "hidden", "license_code"]
+          .every( key => photo[key] === undefined || photo[key] === savedPhoto[key] );
+      } );
+  }
+
   // What would change if this mapApiToRealm result were written, by name
   static savedDifferences( mappedTaxon, realm ) {
     const saved = realm.objectForPrimaryKey( "Taxon", mappedTaxon.id );
@@ -152,7 +167,10 @@ class Taxon extends Realm.Object {
     const differences = [
       "name", "rank", "rank_level", "iconic_taxon_name", "isIconic", "preferred_common_name",
     ].filter( key => mappedTaxon[key] !== undefined && mappedTaxon[key] !== saved[key] );
-    if ( mappedTaxon.taxonPhotos ) differences.push( "taxonPhotos" );
+    if ( Array.isArray( mappedTaxon.taxonPhotos )
+      && !Taxon.areTaxonPhotosSaved( mappedTaxon.taxonPhotos, saved ) ) {
+      differences.push( "taxonPhotos" );
+    }
     if ( mappedTaxon.ancestor_ids
       && mappedTaxon.ancestor_ids.join( ) !== Array.from( saved.ancestor_ids ).join( ) ) {
       differences.push( "ancestor_ids" );
