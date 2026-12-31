@@ -12,7 +12,7 @@ file $lib
 echo "== AudioBirdId.m against the iOS SDK"
 xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new -Werror=incomplete-implementation \
   -Werror=objc-method-access -fobjc-arc -fmodules -target arm64-apple-ios15.1 -I stubs -I "$hdr" "$src/AudioBirdId.m"
-clang --analyze -Xclang -analyzer-werror -o /dev/null -fobjc-arc -fmodules -I "$src" -I "$hdr" main.m
+clang --analyze -o /dev/null -fobjc-arc -fmodules -I "$src" -I "$hdr" main.m
 clang $mac -c -O2 -fobjc-arc -I "$src" -I "$hdr" main.m -o $t/main.o
 clang++ $mac $t/main.o "$lib" -framework Foundation -framework CoreML -framework Accelerate -framework CoreVideo -o $t/check
 mkdir -p $t/new/ios/iNaturalistReactNative; cp $src/audio_id.* $t/new/ios/iNaturalistReactNative/

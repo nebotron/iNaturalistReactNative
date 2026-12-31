@@ -15,7 +15,7 @@ static double cpu( void ) {
 // main <model> <coreml 0/1> <input.f32> <out.f32>
 int main( int argc, char **argv ) { @autoreleasepool {
   const OrtApi *ort = OrtGetApiBase( )->GetApi( ORT_API_VERSION );
-  OrtEnv *env; OrtSessionOptions *o; OrtSession *s;
+  OrtEnv *env = NULL; OrtSessionOptions *o = NULL; OrtSession *s = NULL;
   CHECK( ort->CreateEnv( ORT_LOGGING_LEVEL_WARNING, "t", &env ) );
   CHECK( ort->CreateSessionOptions( &o ) );
   ort->SetIntraOpNumThreads( o, 2 ); ort->DisableCpuMemArena( o );
@@ -31,12 +31,12 @@ int main( int argc, char **argv ) { @autoreleasepool {
   CHECK( ort->CreateSession( env, argv[1], o, &s ) );
   printf( "load %.0f ms, %s\n", ( CFAbsoluteTimeGetCurrent( ) - t ) * 1000, ABModelProviders( ort, s ).UTF8String );
   NSData *in = [NSData dataWithContentsOfFile:@( argv[3] )]; int windows = (int)( in.length / 4 / 160000 );
-  OrtMemoryInfo *mi; CHECK( ort->CreateCpuMemoryInfo( OrtArenaAllocator, OrtMemTypeDefault, &mi ) );
+  OrtMemoryInfo *mi = NULL; CHECK( ort->CreateCpuMemoryInfo( OrtArenaAllocator, OrtMemTypeDefault, &mi ) );
   FILE *f = fopen( argv[4], "wb" ); int64_t dims[] = { 1, 160000 }; const char *ins[] = { "input" }, *outs[] = { "output", "frames" };
   double wall = 0, c0 = 0;
   for ( int w = 0; w < windows; w++ ) {
     if ( w == 1 ) { wall = CFAbsoluteTimeGetCurrent( ); c0 = cpu( ); }
-    OrtValue *x = NULL, *y[2] = { NULL, NULL }; float *p;
+    OrtValue *x = NULL, *y[2] = { NULL, NULL }; float *p = NULL;
     CHECK( ort->CreateTensorWithDataAsOrtValue( mi, (float *)in.bytes + w * 160000, 640000, dims, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &x ) );
     CHECK( ort->Run( s, NULL, ins, (const OrtValue *const *)&x, 1, outs, 2, y ) );
     CHECK( ort->GetTensorMutableData( y[0], (void **)&p ) );
