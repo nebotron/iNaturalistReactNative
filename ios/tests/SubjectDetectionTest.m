@@ -45,7 +45,7 @@ static BOOL isNear( SubjectBox a, SubjectBox b )
 int main( void )
 {
   @autoreleasepool {
-    SubjectBox found, bird = { 0.7f, 0.1f, 0.9f, 0.3f, 0.9f };
+    SubjectBox found = { 0, 0, 0, 0, 0 }, bird = { 0.7f, 0.1f, 0.9f, 0.3f, 0.9f };
 
     FakeModel sure = { .subjects = { bird }, .subjectCount = 1 };
     CHECK( subjectDetect( 1024, 683, fakeRun, &sure, &found ), @"nothing found" );
