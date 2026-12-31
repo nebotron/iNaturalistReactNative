@@ -1,6 +1,7 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { SharedZoomableImageRef } from "components/MediaViewer/SharedZoomableImage";
 import SharedZoomableImage from "components/MediaViewer/SharedZoomableImage";
+import { ActivityIndicator } from "components/SharedComponents";
 import {
   Pressable, Text, TextInput, View,
 } from "components/styledComponents";
@@ -414,15 +415,110 @@ const PairItem = ( {
   );
 };
 
+const buildPairs = ( observations: Iterable<RealmObservation>, seed: number ): Pair[] => {
+  const byTaxon = new Map<number, Entry[]>( );
+  Array.from( observations ).forEach( observation => {
+    const { taxon } = observation;
+    if ( !taxon?.id || ( taxon.rank_level ?? 0 ) > 10 ) return;
+    // Only the first photo represents the observation
+    const obsPhoto = observation.observationPhotos?.[0];
+    if ( !obsPhoto?.cameraInfo || !obsPhoto.photo?.isValid( ) ) return;
+    let info: PhotoCameraInfo;
+    try {
+      info = JSON.parse( obsPhoto.cameraInfo );
+    } catch {
+      return;
+    }
+    const entries = byTaxon.get( taxon.id ) ?? [];
+    entries.push( {
+      uuid: observation.uuid,
+      photoUuid: obsPhoto.uuid,
+      gear: gearLabel( info ),
+      taxonId: taxon.id,
+      taxonName: taxon.preferred_common_name || taxon.name,
+      uri: Photo.displayLocalOrRemoteOriginalPhoto( obsPhoto.photo ),
+      info,
+      values: Object.fromEntries( SETTINGS.map( s => [s, parse( s, info[s] )] ) ),
+    } );
+    byTaxon.set( taxon.id, entries );
+  } );
+  const pairs: Pair[] = [];
+  byTaxon.forEach( entries => {
+    for ( let i = 0; i < entries.length; i += 1 ) {
+      for ( let j = i + 1; j < entries.length; j += 1 ) {
+        const a = entries[i];
+        const b = entries[j];
+        if ( differs( a.info.camera, b.info.camera ) || differs( a.info.lens, b.info.lens ) ) {
+          const score = compare( a, b );
+          if ( score !== null ) {
+            const flip = Math.sin( seed + a.taxonId + i * 12.9898 + j * 78.233 ) > 0;
+            pairs.push( {
+              key: `${a.taxonId}-${i}-${j}`,
+              a: flip
+                ? b
+                : a,
+              b: flip
+                ? a
+                : b,
+              score,
+            } );
+          }
+        }
+      }
+    }
+  } );
+  return pairs.sort( ( x, y ) => x.score - y.score );
+};
+
+// What buildPairs reads. Any other change to an observation leaves the pairs as
+// they are.
+const PAIR_KEY_PATHS = [
+  "taxon",
+  "observationPhotos.uuid",
+  "observationPhotos.cameraInfo",
+  "observationPhotos.photo.url",
+  "observationPhotos.photo.localFilePath",
+];
+// Backfilled camera settings are saved in batches, each a change
+const REBUILD_DELAY_MS = 500;
+const NO_OBSERVATIONS: RealmObservation[] = [];
+const NO_PAIRS: Pair[] = [];
+
+// The pairs, or null until they're built. Going through every observation took
+// most of a second with 10,000 of them, so the screen is shown first.
+const useCameraPairs = ( ): Pair[] | null => {
+  const observations = useQuery<RealmObservation>( {
+    type: "Observation",
+    keyPaths: PAIR_KEY_PATHS,
+  } );
+  // Per-session seed so left/right is random but stable across re-renders
+  const [seed] = useState( ( ) => Math.random( ) * 1000 );
+  const [pairs, setPairs] = useState<Pair[] | null>( null );
+  const isBuilt = pairs !== null;
+  const isBuiltRef = useRef( false );
+  useEffect( ( ) => {
+    const timer = setTimeout( ( ) => {
+      isBuiltRef.current = true;
+      setPairs( buildPairs( observations, seed ) );
+    }, isBuiltRef.current
+      ? REBUILD_DELAY_MS
+      : 0 );
+    return ( ) => clearTimeout( timer );
+  }, [observations, seed] );
+  // This goes through every observation too
+  useBackfillCameraInfo( isBuilt
+    ? observations
+    : NO_OBSERVATIONS );
+  return pairs;
+};
+
 // Pairs of the user's photos of the same species taken with a different
 // camera or lens at a similar distance, for comparing gear like-for-like.
 const CameraPairs = ( ) => {
   const { t } = useTranslation( );
   const navigation = useNavigation( );
-  const observations = useQuery<RealmObservation>( "Observation" );
-  useBackfillCameraInfo( observations );
-  // Per-session seed so left/right is random but stable across re-renders
-  const [seed] = useState( ( ) => Math.random( ) * 1000 );
+  const builtPairs = useCameraPairs( );
+  const allPairs = builtPairs ?? NO_PAIRS;
   const [toleranceText, setToleranceText] = useState( ( ) => {
     const saved = zustandStorage.getItem( TOLERANCE_KEY );
     return typeof saved === "string"
@@ -437,61 +533,6 @@ const CameraPairs = ( ) => {
   // Gear combination picked by tapping its preference bar
   const [gearFilter, setGearFilter] = useState<string | null>( null );
   const { nameGear } = useGearNicknames( );
-
-  const allPairs = useMemo( ( ) => {
-    const byTaxon = new Map<number, Entry[]>( );
-    observations.forEach( observation => {
-      const { taxon } = observation;
-      if ( !taxon?.id || ( taxon.rank_level ?? 0 ) > 10 ) return;
-      // Only the first photo represents the observation
-      const obsPhoto = observation.observationPhotos?.[0];
-      if ( !obsPhoto?.cameraInfo || !obsPhoto.photo?.isValid( ) ) return;
-      let info: PhotoCameraInfo;
-      try {
-        info = JSON.parse( obsPhoto.cameraInfo );
-      } catch {
-        return;
-      }
-      const entries = byTaxon.get( taxon.id ) ?? [];
-      entries.push( {
-        uuid: observation.uuid,
-        photoUuid: obsPhoto.uuid,
-        gear: gearLabel( info ),
-        taxonId: taxon.id,
-        taxonName: taxon.preferred_common_name || taxon.name,
-        uri: Photo.displayLocalOrRemoteOriginalPhoto( obsPhoto.photo ),
-        info,
-        values: Object.fromEntries( SETTINGS.map( s => [s, parse( s, info[s] )] ) ),
-      } );
-      byTaxon.set( taxon.id, entries );
-    } );
-    const pairs: Pair[] = [];
-    byTaxon.forEach( entries => {
-      for ( let i = 0; i < entries.length; i += 1 ) {
-        for ( let j = i + 1; j < entries.length; j += 1 ) {
-          const a = entries[i];
-          const b = entries[j];
-          if ( differs( a.info.camera, b.info.camera ) || differs( a.info.lens, b.info.lens ) ) {
-            const score = compare( a, b );
-            if ( score !== null ) {
-              const flip = Math.sin( seed + a.taxonId + i * 12.9898 + j * 78.233 ) > 0;
-              pairs.push( {
-                key: `${a.taxonId}-${i}-${j}`,
-                a: flip
-                  ? b
-                  : a,
-                b: flip
-                  ? a
-                  : b,
-                score,
-              } );
-            }
-          }
-        }
-      }
-    } );
-    return pairs.sort( ( x, y ) => x.score - y.score );
-  }, [observations, seed] );
 
   const open = ( uuid: string ) => navigation.navigate( "ObsDetails", { uuid } );
 
@@ -590,6 +631,14 @@ const CameraPairs = ( ) => {
     ? pairs.filter( pair => gearKey( pair ) === activeFilter )
     : pairs ), [pairs, activeFilter] );
 
+  if ( !builtPairs ) {
+    return (
+      <View className="flex-1 items-center justify-center bg-white">
+        <ActivityIndicator size={50} testID="CameraPairs.loading" />
+      </View>
+    );
+  }
+
   return (
     <FlatList
       className="bg-white"
@@ -597,6 +646,8 @@ const CameraPairs = ( ) => {
       data={shownPairs}
       keyExtractor={pair => pair.key}
       extraData={votes}
+      // About a screenful. Each is a pair of zoomable photos.
+      initialNumToRender={4}
       ListHeaderComponent={(
         <View className="mb-4 px-4">
           {breakdown.length > 0 && (
