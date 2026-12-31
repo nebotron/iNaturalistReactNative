@@ -10,7 +10,8 @@ import queueSubjectDetection from "sharedHelpers/subjectDetectionQueue";
 const logger = log.extend( "detectSubjectInImage" );
 
 // Bounds as the native detector returns them, with how long it took: in all,
-// per detector view (preprocessing included).
+// per run of the model (drawing its input included): two on every photo, then
+// up to two more on windows aimed at what those found, while it isn't sure.
 export interface DetectedBounds extends NormalizedBounds {
   // The fused box's confidence: its views' summed scores over the view count
   confidence?: number;
@@ -56,6 +57,8 @@ export const logSubjectDetectionTiming = ( bounds: DetectedBounds | null ) => {
     belowGridConfidence: batch.filter(
       b => ( b.confidence ?? 0 ) < GRID_SUBJECT_MIN_CONFIDENCE,
     ).length,
+    meanRuns: batch.reduce( ( sum, b ) => sum + ( b.viewMs?.length || 0 ), 0 ) / batch.length,
+    // Of the photos that needed that run
     meanViewMs: Array.from( { length: views }, ( _, i ) => mean(
       batch.flatMap( b => ( b.viewMs?.[i] === undefined
         ? []

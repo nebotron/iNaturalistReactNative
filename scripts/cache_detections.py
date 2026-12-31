@@ -36,26 +36,43 @@ CACHE_DIR = Path( "/tmp/inat_eval_cache" )
 YOLO_CONF_THRESH = 0.05
 YOLO_IOU_THRESH = 0.45
 MAX_DETS = 16
-# Test-time augmentation, mirroring ImageCropper.m. A view is named
-# [o|h]<L><sq|t><S>: the photo, as is (o) or mirrored (h), drawn with its longer
-# edge at L px and centred on a canvas that is either a fixed S×S square (sq)
-# or tight (t): each side the drawn photo's side rounded up to a multiple of 32
-# and capped at S, so most of the grey letterbox is never computed. L > S zooms
-# in (the canvas clips the photo), L < S zooms out. The model takes any H×W.
-#   h640sq640  the mirrored photo, its longer edge at 640 on a 640×640 square
+# Where the detector looks, mirroring SubjectDetection.h. It runs on the whole
+# photo twice (VIEWS), then on up to two windows aimed at the best and second
+# best boxes those found, stopping once the best box is sure enough
+# (WINDOW_BELOW). Boxes from every run are fused by weighted box fusion, so a box
+# only one of n runs found keeps 1/n of its confidence.
+#
+# A view is named [o|h]<L><sq|t><S>: the photo, as is (o) or mirrored (h), drawn
+# with its longer edge at L px and centred on a canvas that is either a fixed
+# S×S square (sq) or tight (t): each side the drawn photo's side rounded up to a
+# multiple of 32 and capped at S. L > S zooms in (the canvas clips the photo),
+# L < S zooms out. The app uses fixed squares only, since ONNX Runtime keeps
+# working buffers per input shape.
 #   o914sq576  zoomed in 1/0.7×, the middle 576×576 of that (centre 63%)
 #   o320sq384  zoomed out 2×, with a grey margin on a 384×384 square
-# All squares: the app gives the model fixed input shapes, since ONNX Runtime
-# keeps working buffers per shape (ImageCropper.m). They replaced the tight
-# h640t640 and o914t576, which cost ~12% less compute; scripts/sweep_views.py
-# compares their scores. Boxes from all of them are
-# fused by weighted box fusion, so a box found in only one view keeps a third
-# of its confidence.
-VIEWS = ( "h640sq640", "o914sq576", "o320sq384" )
+VIEWS = ( "o914sq576", "o320sq384" )
+# Each run's scores are multiplied by its weight before fusing: the zoom-in often
+# sees only part of a large subject, and the first window sees it best.
+VIEW_WEIGHTS = ( 0.5, 1.0 )
+WINDOW_WEIGHTS = ( 1.5, 1.0 )
+WINDOW_SIDE = 384
+WINDOW_FILL = 0.6  # the box's longer side, of the window's
+WINDOW_BELOW = ( 0.6, 0.4 )  # run each window only while the best box is less sure
 FUSION_IOU = 0.55
 # The winning box is then averaged again from only the boxes that overlap it this
 # closely, so looser members help it win but don't blur its edges.
 REFINE_IOU = 0.80
+
+MAX_WINDOW_EDGE = 2048  # never enlarge a photo past this to fill a window
+
+
+def window_offset( centre: float, drawn: float, side: int ) -> float:
+    """Where the drawn photo starts on a window's canvas along one axis: `centre`
+    in the middle, but without showing grey the photo could fill."""
+    if drawn <= side:
+        return ( side - drawn ) / 2
+    return min( 0.0, max( side - drawn, side / 2 - centre * drawn ) )
+
 
 _sess = None
 _model_path = None
@@ -180,36 +197,88 @@ def _detect_array( img_arr: np.ndarray, orig_w: int, orig_h: int ) -> np.ndarray
 
 
 def _detect_image( img: PILImage.Image ) -> np.ndarray:
-    """Fused boxes over VIEWS (x, y, w, h, conf), normalised, best first."""
+    """What the app finds (x, y, w, h, conf), normalised, best first."""
     if os.environ.get( "SINGLE_VIEW" ):
         return detect_view( img, "o640sq640" )
-    return fuse_views( [detect_view( img, v ) for v in VIEWS] )
+    return detect_subject( img )[0]
+
+
+def weighted( boxes: np.ndarray, weight: float ) -> np.ndarray:
+    return boxes * np.array( [1, 1, 1, 1, weight], np.float32 )
+
+
+def detect_subject( img: PILImage.Image, sess=None ):
+    """Fused boxes, best first, and how many times the model ran."""
+    runs = [detect_view( img, v, sess ) for v in VIEWS]
+    # Aimed before the weights apply: the zoom-in is the best at finding small
+    # subjects, if not at framing large ones
+    aims = fuse_views( runs )[:len( WINDOW_BELOW )]
+    runs = [weighted( r, k ) for r, k in zip( runs, VIEW_WEIGHTS )]
+    fused = fuse_views( runs )
+    for i, box in enumerate( aims ):
+        if fused[0, 4] >= WINDOW_BELOW[i]:
+            break
+        window = detect_window( img, box, mirrored=i == 0, sess=sess )
+        runs.append( weighted( window, WINDOW_WEIGHTS[i] ) )
+        fused = fuse_views( runs )
+    return fused, len( runs )
+
+
+def detect_window( img: PILImage.Image, box, mirrored: bool, sess=None,
+                   side: int = WINDOW_SIDE, fill: float = WINDOW_FILL ) -> np.ndarray:
+    """detect_view for a side×side window centred on a box, drawn so the box's
+    longer side fills `fill` of it."""
+    w, h = img.size
+    share = max( box[2] * w, box[3] * h ) / max( w, h )
+    edge = min( MAX_WINDOW_EDGE, max( side, fill * side / max( share, 0.001 ) ) )
+    scale = edge / max( w, h )
+    dw, dh = w * scale, h * scale
+    left = window_offset( box[0] + box[2] / 2, dw, side )
+    top = window_offset( box[1] + box[3] / 2, dh, side )
+    # Only the part of the photo on the canvas is resized
+    x0, y0 = max( 0, -left ), max( 0, -top )
+    x1, y1 = min( dw, side - left ), min( dh, side - top )
+    part = img.resize( ( max( 1, round( x1 - x0 ) ), max( 1, round( y1 - y0 ) ) ), PILImage.BILINEAR,
+                       box=( x0 / scale, y0 / scale, min( w, x1 / scale ), min( h, y1 / scale ) ) )
+    canvas = PILImage.new( "RGB", ( side, side ), ( 114, 114, 114 ) )
+    canvas.paste( part, ( round( max( 0, left ) ), round( max( 0, top ) ) ) )
+    if mirrored:
+        canvas = canvas.transpose( PILImage.FLIP_LEFT_RIGHT )
+    out = _run( np.array( canvas ).astype( np.float32 ) / 255.0, sess )
+    if mirrored:
+        out[0] = side - out[0]
+    return _decode( out, left, top, dw, dh )
 
 
 def detect_view( img: PILImage.Image, name: str, sess=None ) -> np.ndarray:
     """One view's post-NMS boxes (x, y, w, h, conf) normalised to the unmirrored
     photo, best first."""
-    sess = sess or _sess
-    flip = parse_view( name )[0]
-    w, h = img.size
     lb, pad_left, pad_top, scale = _letterbox( img, name )
-    out = sess.run( None, { sess.get_inputs()[0].name: lb.transpose( 2, 0, 1 )[None] } )[0][0]
-    cx, cy, bw, bh, conf = out[0], out[1], out[2], out[3], out[4]
-    mask = conf >= YOLO_CONF_THRESH
-    if not mask.any():
+    rows = _decode( _run( lb, sess ), pad_left, pad_top, scale * img.width, scale * img.height )
+    if parse_view( name )[0]:
+        rows[:, 0] = 1.0 - rows[:, 0] - rows[:, 2]
+    return rows
+
+
+def _run( canvas: np.ndarray, sess=None ) -> np.ndarray:
+    sess = sess or _sess
+    return sess.run( None, { sess.get_inputs()[0].name: canvas.transpose( 2, 0, 1 )[None] } )[0][0]
+
+
+def _decode( out: np.ndarray, left: float, top: float, width: float, height: float ) -> np.ndarray:
+    """The model's output as boxes on a photo drawn at (left, top, width, height)."""
+    out = out[:, out[4] >= YOLO_CONF_THRESH]
+    if not out.shape[1]:
         return np.zeros( ( 0, 5 ), np.float32 )
-    cx, cy, bw, bh, conf = cx[mask], cy[mask], bw[mask], bh[mask], conf[mask]
+    cx, cy, bw, bh, conf = out[:5]
     boxes = np.stack( [cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1 )
     rows = []
     for i in _nms( boxes, conf, YOLO_IOU_THRESH )[:MAX_DETS]:
-        # Trim to the image: a zoomed-out view sees past its edges, and a
+        # Trim to the photo: a zoomed-out view sees past its edges, and a
         # zoomed-in view's boxes can run off the canvas.
-        x1, x2 = np.clip( ( boxes[i, [0, 2]] - pad_left ) / scale / w, 0.0, 1.0 )
-        y1, y2 = np.clip( ( boxes[i, [1, 3]] - pad_top ) / scale / h, 0.0, 1.0 )
-        bwn, bhn = max( 0.01, x2 - x1 ), max( 0.01, y2 - y1 )
-        if flip:
-            x1 = 1.0 - x1 - bwn
-        rows.append( ( x1, y1, bwn, bhn, float( conf[i] ) ) )
+        x1, x2 = np.clip( ( boxes[i, [0, 2]] - left ) / width, 0.0, 1.0 )
+        y1, y2 = np.clip( ( boxes[i, [1, 3]] - top ) / height, 0.0, 1.0 )
+        rows.append( ( x1, y1, max( 0.01, x2 - x1 ), max( 0.01, y2 - y1 ), float( conf[i] ) ) )
     rows.sort( key=lambda r: r[4], reverse=True )
     return np.array( rows, np.float32 ).reshape( -1, 5 )
 

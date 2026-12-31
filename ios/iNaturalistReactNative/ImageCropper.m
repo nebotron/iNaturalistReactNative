@@ -26,6 +26,7 @@
 #import "CachedPhotoData.h"
 #import "FileWriteStats.h"
 #import "NetworkStats.h"
+#import "SubjectDetection.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
 #else
@@ -64,43 +65,8 @@ RCT_EXPORT_MODULE( );
 
 // ─── YOLO / ONNX Runtime detection ──────────────────────────────────────────
 
-#define YOLO_CONF_THRESH 0.05f   // raw scores from YOLO-World INT8 are pre-sigmoid; 0.05 separates noise from detections
-#define YOLO_IOU_THRESH  0.45f
-#define YOLO_MAX_DETS    16
-// Test-time augmentation: the detector runs on three views of the photo and
-// their boxes are fused. A box found in every view outranks one found in only
-// one, averaging the views steadies the box's edges, the zoomed-in view sees
-// small subjects at a scale the detector handles better, and the zoomed-out
-// view sees large ones whole. Mirrored in scripts/cache_detections.py (VIEWS,
-// fuse_views).
-//   mirrored, longer edge at 640 on a 640×640 grey square   (h640sq640)
-//   zoomed in: longer edge at 914, middle 576×576 of it     (o914sq576)
-//   zoomed out: longer edge at 320 on a 384×384 grey square (o320sq384)
-//
-// Every view is a fixed square, so the model only ever sees three input
-// shapes. The first two used to be drawn on the smallest canvas holding the
-// photo, a shape per aspect ratio, which saved ~12% of the compute. But ONNX
-// Runtime's ARM convolution appears to keep working buffers per input shape
-// (unconfirmed against its source; this bounds them either way): at a 1.7GB
-// memory high water on the Explore Identify grid (Dec 2), 1.15GB of the 1.31GB
-// of live malloc was allocated by MlasConv under detectSubjectBoundsForImage
-// (native_heap_profile). See also initYOLOSession, which turns KleidiAI off.
-#define YOLO_NUM_VIEWS   3
-#define YOLO_FUSION_IOU  0.55f
-#define YOLO_REFINE_IOU  0.80f
-typedef struct {
-  BOOL  flip;
-  float drawnLongEdge;  // the photo's longer edge on the canvas, in px
-  int   canvasMax;      // canvas sides: the drawn photo's, rounded up to 32, capped here
-  BOOL  square;         // or a fixed canvasMax × canvasMax square
-} YOLOView;
-static const YOLOView kYOLOViews[YOLO_NUM_VIEWS] = {
-  { YES, 640.0f, 640, YES },
-  { NO,  914.0f, 576, YES },
-  { NO,  320.0f, 384, YES },
-};
-
-typedef struct { float x1, y1, x2, y2, conf; } YOLOBox;
+// Where the detector looks, and how the boxes it finds are combined, is in
+// SubjectDetection.h; this draws the photo and runs the model.
 
 static OrtEnv     *s_ortEnv     = NULL;
 static OrtSession *s_ortSession = NULL;
@@ -110,7 +76,7 @@ static void initYOLOSession( void )
 {
   static dispatch_once_t once;
   dispatch_once( &once, ^{
-    NSString *path = [[NSBundle mainBundle] pathForResource:@"yolov8n" ofType:@"onnx"];
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"subject_detector" ofType:@"onnx"];
     if ( !path ) { s_yoloFailed = YES; return; }
 
     const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
@@ -141,41 +107,20 @@ static void initYOLOSession( void )
   } );
 }
 
-// Returns a [3 × H × W] float32 tensor (CHW, normalized 0-1) of the photo,
-// optionally mirrored, drawn with its longer edge at view.drawnLongEdge and
-// centred on the view's canvas, which clips it when it is zoomed in.
-static float *preprocessForYOLO( UIImage *image, YOLOView view, int *outW, int *outH,
-                                  float *outPadLeft, float *outPadTop, float *outScale )
+// Returns a [3 × side × side] float32 tensor (CHW, normalized 0-1) of the photo
+// drawn on a grey canvas.
+static float *preprocessForYOLO( UIImage *image, SubjectCanvas canvas )
 {
-  float iW = (float)image.size.width;
-  float iH = (float)image.size.height;
-  float s  = view.drawnLongEdge / MAX( iW, iH );
-  float nW = iW * s, nH = iH * s;
-  int   W  = view.canvasMax, H = view.canvasMax;
-  if ( !view.square ) {
-    W = MIN( view.canvasMax, 32 * (int)ceilf( nW / 32.0f - 1e-4f ) );
-    H = MIN( view.canvasMax, 32 * (int)ceilf( nH / 32.0f - 1e-4f ) );
-  }
-  float pL = ( W - nW ) / 2.0f;
-  float pT = ( H - nH ) / 2.0f;
-
-  *outW       = W;
-  *outH       = H;
-  *outScale   = s;
-  *outPadLeft = pL;
-  *outPadTop  = pT;
-
-  // Draw the photo onto a grey W×H canvas
+  int W = canvas.side, H = canvas.side;
   UIGraphicsBeginImageContextWithOptions( CGSizeMake( W, H ), YES, 1.0 );
   CGContextRef gc = UIGraphicsGetCurrentContext();
   CGContextSetFillColorWithColor( gc, [UIColor colorWithWhite:127.0 / 255.0 alpha:1.0].CGColor );
   CGContextFillRect( gc, CGRectMake( 0, 0, W, H ) );
-  if ( view.flip ) {
-    // The image is centred, so mirroring the canvas keeps it in place.
+  if ( canvas.mirrored ) {
     CGContextTranslateCTM( gc, W, 0 );
     CGContextScaleCTM( gc, -1, 1 );
   }
-  [image drawInRect:CGRectMake( pL, pT, nW, nH )];
+  [image drawInRect:CGRectMake( canvas.left, canvas.top, canvas.width, canvas.height )];
   UIImage *lb = UIGraphicsGetImageFromCurrentImageContext();
   UIGraphicsEndImageContext();
 
@@ -201,33 +146,13 @@ static float *preprocessForYOLO( UIImage *image, YOLOView view, int *outW, int *
   return tensor;
 }
 
-static float boxIOU( YOLOBox a, YOLOBox b )
-{
-  float ix1 = MAX( a.x1, b.x1 ), iy1 = MAX( a.y1, b.y1 );
-  float ix2 = MIN( a.x2, b.x2 ), iy2 = MIN( a.y2, b.y2 );
-  if ( ix2 <= ix1 || iy2 <= iy1 ) return 0.0f;
-  float inter = ( ix2 - ix1 ) * ( iy2 - iy1 );
-  float ua    = ( a.x2 - a.x1 ) * ( a.y2 - a.y1 )
-              + ( b.x2 - b.x1 ) * ( b.y2 - b.y1 ) - inter;
-  return ua > 0.0f ? inter / ua : 0.0f;
-}
-
-static int compareBoxByConf( const void *a, const void *b )
-{
-  float ca = ( (const YOLOBox *)a )->conf;
-  float cb = ( (const YOLOBox *)b )->conf;
-  return ( cb > ca ) ? 1 : ( cb < ca ) ? -1 : 0;
-}
-
-// Runs one view and writes up to YOLO_MAX_DETS post-NMS boxes, best first, in
-// normalised top-left coordinates of the unmirrored image. Returns the count.
-static int detectYOLOView( UIImage *image, YOLOView view, YOLOBox *outBoxes )
+// Runs the model on one canvas: the photo's boxes, best first (subjectDecode).
+static int runYOLO( UIImage *image, SubjectCanvas canvas, SubjectBox *boxes )
 {
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
 
-  int   W, H;
-  float padLeft, padTop, scale;
-  float *inputData = preprocessForYOLO( image, view, &W, &H, &padLeft, &padTop, &scale );
+  int    W = canvas.side, H = canvas.side;
+  float *inputData = preprocessForYOLO( image, canvas );
 
   OrtMemoryInfo *memInfo;
   ort->CreateCpuMemoryInfo( OrtArenaAllocator, OrtMemTypeDefault, &memInfo );
@@ -260,137 +185,46 @@ static int detectYOLOView( UIImage *image, YOLOView view, YOLOBox *outBoxes )
     return 0;
   }
 
-  OrtValue *outputTensor = outputs[0];
+  float *out  = NULL;
+  int    kept = 0;
+  status = ort->GetTensorMutableData( outputs[0], (void **)&out );
+  if ( status ) ort->ReleaseStatus( status );
+  else          kept = subjectDecode( out, canvas, boxes );
+  ort->ReleaseValue( outputs[0] );
+  return kept;
+}
 
-  // output0: [1, 5, anchors] — rows 0-3 = cx,cy,w,h; row 4 = objectness score
-  // (1 class). One anchor per cell at strides 8, 16 and 32: 8400 at 640×640.
-  const int numPreds = ( W / 8 ) * ( H / 8 ) + ( W / 16 ) * ( H / 16 ) + ( W / 32 ) * ( H / 32 );
+typedef struct {
+  __unsafe_unretained UIImage                    *image;
+  __unsafe_unretained NSMutableArray<NSNumber *> *viewMs;
+} YOLORunContext;
 
-  float *out;
-  ort->GetTensorMutableData( outputTensor, (void **)&out );
-
-  YOLOBox *dets  = (YOLOBox *)malloc( (size_t)numPreds * sizeof( YOLOBox ) );
-  int      nDets = 0;
-
-  for ( int j = 0; j < numPreds; j++ ) {
-    float maxScore = out[4 * numPreds + j];
-    if ( maxScore < YOLO_CONF_THRESH ) continue;
-
-    float cx = out[0 * numPreds + j];
-    float cy = out[1 * numPreds + j];
-    float bw = out[2 * numPreds + j];
-    float bh = out[3 * numPreds + j];
-    dets[nDets++] = (YOLOBox){ cx - bw / 2.0f, cy - bh / 2.0f,
-                                cx + bw / 2.0f, cy + bh / 2.0f, maxScore };
-  }
-  ort->ReleaseValue( outputTensor );
-
-  // Greedy NMS, keeping the best YOLO_MAX_DETS
-  qsort( dets, (size_t)nDets, sizeof( YOLOBox ), compareBoxByConf );
-  BOOL *suppressed = (BOOL *)calloc( (size_t)MAX( nDets, 1 ), sizeof( BOOL ) );
-  float imgW = (float)image.size.width;
-  float imgH = (float)image.size.height;
-  int   kept = 0;
-  for ( int i = 0; i < nDets && kept < YOLO_MAX_DETS; i++ ) {
-    if ( suppressed[i] ) continue;
-    for ( int k = i + 1; k < nDets; k++ ) {
-      if ( !suppressed[k] && boxIOU( dets[i], dets[k] ) > YOLO_IOU_THRESH )
-        suppressed[k] = YES;
-    }
-    // Map back to normalised image coordinates, trimmed to the image: a
-    // zoomed-out view sees past its edges, and a zoomed-in view's boxes can
-    // run off the canvas.
-    float x1 = MAX( 0.0f, MIN( 1.0f, ( dets[i].x1 - padLeft ) / scale / imgW ) );
-    float x2 = MAX( 0.0f, MIN( 1.0f, ( dets[i].x2 - padLeft ) / scale / imgW ) );
-    float y1 = MAX( 0.0f, MIN( 1.0f, ( dets[i].y1 - padTop  ) / scale / imgH ) );
-    float y2 = MAX( 0.0f, MIN( 1.0f, ( dets[i].y2 - padTop  ) / scale / imgH ) );
-    x2 = x1 + MAX( 0.01f, x2 - x1 );
-    y2 = y1 + MAX( 0.01f, y2 - y1 );
-    outBoxes[kept++] = view.flip
-      ? (YOLOBox){ 1.0f - x2, y1, 1.0f - x1, y2, dets[i].conf }
-      : (YOLOBox){ x1, y1, x2, y2, dets[i].conf };
-  }
-  free( dets );
-  free( suppressed );
+static int timedYOLORun( void *context, SubjectCanvas canvas, SubjectBox *boxes )
+{
+  YOLORunContext *run     = (YOLORunContext *)context;
+  NSTimeInterval  started = [NSDate timeIntervalSinceReferenceDate];
+  int             kept    = runYOLO( run->image, canvas, boxes );
+  [run->viewMs addObject:@( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) )];
   return kept;
 }
 
 // Returns {x,y,width,height} in top-left normalised coords, or nil if nothing
-// detected. viewMs gets how long each view took, preprocessing included.
+// detected. viewMs gets how long each run of the model took, drawing included.
 static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSNumber *> *viewMs )
 {
   initYOLOSession();
   if ( s_yoloFailed || !s_ortSession ) return nil;
 
-  YOLOBox boxes[YOLO_NUM_VIEWS * YOLO_MAX_DETS];
-  int     nBoxes = 0;
-  for ( int v = 0; v < YOLO_NUM_VIEWS; v++ ) {
-    NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
-    nBoxes += detectYOLOView( image, kYOLOViews[v], boxes + nBoxes );
-    [viewMs addObject:@( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) )];
-  }
-  if ( nBoxes == 0 ) return nil;
+  YOLORunContext context = { image, viewMs };
+  SubjectBox     subject;
+  if ( !subjectDetect( (float)image.size.width, (float)image.size.height,
+                       timedYOLORun, &context, &subject ) ) return nil;
 
-  // Weighted box fusion: in descending confidence, each box joins the first
-  // cluster whose fused box it overlaps by YOLO_FUSION_IOU. A cluster's box is
-  // the confidence-weighted mean of its members; the cluster with the largest
-  // confidence sum is the subject. No confidence gate: scored by IoU against
-  // the crops people choose, even a weak detection beats having none.
-  qsort( boxes, (size_t)nBoxes, sizeof( YOLOBox ), compareBoxByConf );
-  YOLOBox fused[YOLO_NUM_VIEWS * YOLO_MAX_DETS];  // .conf holds the cluster's conf sum
-  YOLOBox sums[YOLO_NUM_VIEWS * YOLO_MAX_DETS];   // conf-weighted coordinate sums
-  int     nClusters = 0;
-  for ( int i = 0; i < nBoxes; i++ ) {
-    YOLOBox b = boxes[i];
-    int     c = 0;
-    while ( c < nClusters && boxIOU( fused[c], b ) < YOLO_FUSION_IOU ) c++;
-    if ( c == nClusters ) {
-      sums[c] = (YOLOBox){ 0, 0, 0, 0, 0 };
-      nClusters++;
-    }
-    sums[c].x1   += b.x1 * b.conf;
-    sums[c].y1   += b.y1 * b.conf;
-    sums[c].x2   += b.x2 * b.conf;
-    sums[c].y2   += b.y2 * b.conf;
-    sums[c].conf += b.conf;
-    fused[c] = (YOLOBox){ sums[c].x1 / sums[c].conf, sums[c].y1 / sums[c].conf,
-                          sums[c].x2 / sums[c].conf, sums[c].y2 / sums[c].conf,
-                          sums[c].conf };
-  }
-  int best = 0;
-  for ( int c = 1; c < nClusters; c++ ) {
-    if ( fused[c].conf > fused[best].conf ) best = c;
-  }
-
-  // Average the subject again from only the boxes that overlap it closely: the
-  // looser ones helped it win, but they blur its edges.
-  YOLOBox subject = fused[best];
-  YOLOBox tight = { 0, 0, 0, 0, 0 };
-  for ( int i = 0; i < nBoxes; i++ ) {
-    YOLOBox b = boxes[i];
-    if ( boxIOU( fused[best], b ) < YOLO_REFINE_IOU ) continue;
-    tight.x1   += b.x1 * b.conf;
-    tight.y1   += b.y1 * b.conf;
-    tight.x2   += b.x2 * b.conf;
-    tight.y2   += b.y2 * b.conf;
-    tight.conf += b.conf;
-  }
-  if ( tight.conf > 0 ) {
-    subject = (YOLOBox){ tight.x1 / tight.conf, tight.y1 / tight.conf,
-                         tight.x2 / tight.conf, tight.y2 / tight.conf, subject.conf };
-  }
-
-  float x = MAX( 0.0f, MIN( 1.0f, subject.x1 ) );
-  float y = MAX( 0.0f, MIN( 1.0f, subject.y1 ) );
-  float w = MAX( 0.01f, MIN( 1.0f - x, subject.x2 - subject.x1 ) );
-  float h = MAX( 0.01f, MIN( 1.0f - y, subject.y2 - subject.y1 ) );
-
-  // The fused box's confidence, as the tuning scripts score it: the cluster's
-  // confidence sum over the number of views (cache_detections.py fuse_views).
-  float confidence = fused[best].conf / (float)YOLO_NUM_VIEWS;
-
-  return @{ @"x": @(x), @"y": @(y), @"width": @(w), @"height": @(h),
-            @"confidence": @(confidence) };
+  // Scored by IoU against the crops people choose, even a weak detection beats
+  // having none, so there is no confidence gate here.
+  return @{ @"x": @( subject.x1 ), @"y": @( subject.y1 ),
+            @"width": @( subject.x2 - subject.x1 ), @"height": @( subject.y2 - subject.y1 ),
+            @"confidence": @( subject.conf ) };
 }
 
 // ─── Exposure adjustment (GPU, shared by the saved file and the preview) ─────
@@ -526,9 +360,7 @@ static IOSurfaceRef exposureCreateSurface( size_t width, size_t height, CGColorS
 
 // ─── Public detection entry point ────────────────────────────────────────────
 
-// Longest side the detector reads. Its own preprocessing letterboxes into a
-// 640px square, so a larger input only costs a bigger decode; this is the size
-// the detector's bounds were tuned against.
+// Longest side the detector reads: the size it was trained and scored on.
 static const CGFloat kSubjectDetectionMaxPixel = 1024;
 
 // The subject YOLO finds, or nil when it finds none (JS then shows the whole

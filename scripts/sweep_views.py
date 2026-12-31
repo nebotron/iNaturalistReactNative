@@ -2,7 +2,8 @@
 """
 Score subsets of test-time-augmentation views from the per-view cache written by scripts/cache_views.py.
 
-Each subset is fused exactly as ImageCropper.m does it (weighted box fusion,
+Fixed views only: the app then aims windows at what they found, which
+sweep_windows.py scores. Each subset is fused exactly as the app does it (weighted box fusion,
 conf = sum / number of views run, top fused box, saliency fallback when no
 view finds anything), squared by bounds_to_crop and scored by IoU inside the
 image (sweep_crop.score). Cost is counted per photo as canvas pixels relative

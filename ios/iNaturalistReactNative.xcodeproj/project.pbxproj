@@ -59,7 +59,7 @@
 		AB4BF6B2234567890ABCDEF0 /* audio_geo.onnx in Resources */ = {isa = PBXBuildFile; fileRef = AB4BF6A2234567890ABCDEF0 /* audio_geo.onnx */; };
 		SR4BF6B1234567890ABCDEF0 /* species_ranges.bin in Resources */ = {isa = PBXBuildFile; fileRef = SR4BF6A1234567890ABCDEF0 /* species_ranges.bin */; };
 		SC4BF6B1234567890ABCDEF0 /* species_counts.bin in Resources */ = {isa = PBXBuildFile; fileRef = SC4BF6A1234567890ABCDEF0 /* species_counts.bin */; };
-		YO4BF6B1234567890ABCDEF0 /* yolov8n.onnx in Resources */ = {isa = PBXBuildFile; fileRef = YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */; };
+		YO4BF6B1234567890ABCDEF0 /* subject_detector.onnx in Resources */ = {isa = PBXBuildFile; fileRef = YO4BF6A1234567890ABCDEF0 /* subject_detector.onnx */; };
 		59389EA7A1A44E6C9AB1550A /* INatIcon.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */; };
 		A1547199A8CA418A9D1D354F /* INatIcon.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */; };
 /* End PBXBuildFile section */
@@ -170,7 +170,7 @@
 		AB4BF6A2234567890ABCDEF0 /* audio_geo.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = audio_geo.onnx; path = iNaturalistReactNative/audio_geo.onnx; sourceTree = "<group>"; };
 		SR4BF6A1234567890ABCDEF0 /* species_ranges.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = species_ranges.bin; path = iNaturalistReactNative/species_ranges.bin; sourceTree = "<group>"; };
 		SC4BF6A1234567890ABCDEF0 /* species_counts.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = species_counts.bin; path = iNaturalistReactNative/species_counts.bin; sourceTree = "<group>"; };
-		YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = yolov8n.onnx; path = iNaturalistReactNative/yolov8n.onnx; sourceTree = "<group>"; };
+		YO4BF6A1234567890ABCDEF0 /* subject_detector.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; name = subject_detector.onnx; path = iNaturalistReactNative/subject_detector.onnx; sourceTree = "<group>"; };
 		C4FF90DAECBA4D3AB1981AA7 /* INatIcon.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = INatIcon.ttf; path = ../assets/fonts/INatIcon.ttf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -259,7 +259,7 @@
 				CF1B2C3D4E5F60718293A4B6 /* CpuProfiler.mm */,
 				CF1B2C3D4E5F60718293A4C7 /* HeapProfiler.h */,
 				CF1B2C3D4E5F60718293A4C6 /* HeapProfiler.mm */,
-				YO4BF6A1234567890ABCDEF0 /* yolov8n.onnx */,
+				YO4BF6A1234567890ABCDEF0 /* subject_detector.onnx */,
 			);
 			name = iNaturalistReactNative;
 			sourceTree = "<group>";
@@ -482,7 +482,7 @@
 				E5DFC1C6FBFA45739CE91C69 /* Lato-MediumItalic.ttf in Resources */,
 				AE4DC81B3A87484CB3FD6750 /* Lato-Regular.ttf in Resources */,
 				716F7BDCD8B943479083CFAC /* Settings.bundle in Resources */,
-				YO4BF6B1234567890ABCDEF0 /* yolov8n.onnx in Resources */,
+				YO4BF6B1234567890ABCDEF0 /* subject_detector.onnx in Resources */,
 				AB4BF6B1234567890ABCDEF0 /* audio_id.onnx in Resources */,
 				AB4BF6B3234567890ABCDEF0 /* audio_id.data0 in Resources */,
 				AB4BF6B4234567890ABCDEF0 /* audio_id.data1 in Resources */,

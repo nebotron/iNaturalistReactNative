@@ -16,7 +16,7 @@ transient ~100 MB more peak memory while the Audio ID session loads. Cast ->
 Mul -> Cast folds without the setting but peaked ~370 MB higher.
 
 Measured on the bundled models (2026-11):
-  yolov8n.onnx    fp16: crop score identical on the newest 991 crop-log
+  subject_detector.onnx  fp16: crop score identical on the newest 991 crop-log
                   images; int8 lost 0.013, so it is not used.
   audio_geo.onnx  int8: no Audio ID detection changed on 400 recordings.
   audio_id.onnx   int8 on the per-species heads only: no detection changed on

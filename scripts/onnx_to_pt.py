@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from onnx_weights import stored_weights
 
 REPO_ROOT = Path(__file__).parent.parent
-DEFAULT_ONNX = REPO_ROOT / "ios/iNaturalistReactNative/yolov8n.onnx"
+DEFAULT_ONNX = REPO_ROOT / "ios/iNaturalistReactNative/subject_detector.onnx"
 CALIB_IMAGES = 128   # enough for stable per-channel statistics
 VAR_FLOOR = 1e-4     # keeps gamma = sqrt(var) from collapsing a dead channel
 
@@ -78,7 +78,10 @@ def onnx_to_pt(onnx_path: Path, out_pt: Path, calib_images=None) -> Path:
 
     graph = onnx.load(str(onnx_path)).graph
 
-    model = DetectionModel("yolov8n.yaml", nc=1)  # architecture only
+    # Architecture only. YOLO11s since December 2026; YOLOv8n before
+    is_yolo11 = any(t.name.startswith("model.10.attn.") for t in graph.initializer)
+    is_yolo11 = is_yolo11 or any(t.name.startswith("model.10.m.0.attn.") for t in graph.initializer)
+    model = DetectionModel("yolo11s.yaml" if is_yolo11 else "yolov8n.yaml", nc=1)
     model.names = {0: "item"}
     model.args = {"single_cls": True}
     model = model.float().eval()

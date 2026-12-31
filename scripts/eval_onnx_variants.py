@@ -2,7 +2,7 @@
 """
 Evaluate multiple ONNX model variants on crop_training.json.
 
-Tests ios/iNaturalistReactNative/yolov8n.onnx (the deployed, finetuned
+Tests ios/iNaturalistReactNative/subject_detector.onnx (the deployed, finetuned
 single-class model); add other .onnx files to MODELS to compare them.
 
 For each model, tests multiple algorithm variants (union, top1, smallest) and
@@ -38,14 +38,14 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 PADDINGS = [0.00, 0.03, 0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25, 0.30]
 
-# Post-processing constants (matching ImageCropper.m); inference and fusion
+# Post-processing constants (matching the app); inference and fusion
 # live in cache_detections.py
 YOLO_GATE_CONF = 0.0
 YOLO_UNION_THRESH = 0.60
 YOLO_UNION_MAX_K = 1
 
 MODELS = {
-    "yolov8n_current":   REPO_ROOT / "ios/iNaturalistReactNative/yolov8n.onnx",
+    "deployed":   REPO_ROOT / "ios/iNaturalistReactNative/subject_detector.onnx",
 }
 
 
@@ -240,13 +240,13 @@ def main():
               f"{r.best_recall:>8.3f}  {r.best_precision:>10.3f}  {r.best_score:>7.3f}")
 
     winner = all_results[0]
-    current = next((r for r in all_results if r.model == "yolov8n_current" and r.algo == "union"), None)
+    current = next((r for r in all_results if r.model == "deployed" and r.algo == "union"), None)
     print(f"\nWinner: {winner.model} / {winner.algo}  "
           f"(pad={winner.best_padding}, score={winner.best_score:.3f})")
     if current:
         delta = winner.best_score - current.best_score
         sign = "+" if delta >= 0 else ""
-        print(f"vs current (yolov8n_current/union): {current.best_score:.3f}  "
+        print(f"vs current (deployed/union): {current.best_score:.3f}  "
               f"Δ={sign}{delta:.3f}")
     print()
 
