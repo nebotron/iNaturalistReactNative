@@ -10,10 +10,10 @@ import { useAuthenticatedQuery } from "sharedHooks";
 import type { HotspotSettings } from "stores/createLayoutSlice";
 import { DEFAULT_HOTSPOT_SETTINGS } from "stores/createLayoutSlice";
 
+import type { NearbyPlace, NearbyPlaces } from "../nearbyPlaces";
+import fetchNearbyPlaces from "../nearbyPlaces";
 import type { Prediction, Predictor } from "../predictedSpecies";
 import { makePredictor } from "../predictedSpecies";
-import type { VisitedPlace } from "../visitedPlaces";
-import fetchVisitedPlaces from "../visitedPlaces";
 
 export interface RoutePoint {
   latitude: number;
@@ -50,6 +50,8 @@ export interface Hotspot {
   // rank it
   topSpecies: HotspotSpecies[];
   observations: HotspotObservation[];
+  // Nobody has recorded anything here, whatever was searched for
+  isUnrecorded?: boolean;
   // The predicted species that did the most for its rank, if any did much
   predictedSpecies?: HotspotSpecies[];
 }
@@ -102,11 +104,17 @@ export async function fetchOSRMRoute(
   };
 }
 
+interface DurationMatrix {
+  durations: number[][];
+  // The nearest point on a road to each point
+  onRoads: ( RoutePoint | null )[];
+}
+
 // Driving times in seconds between every pair of points, Infinity where unroutable
 async function fetchOSRMDurationMatrix(
   points: RoutePoint[],
   signal: AbortSignal,
-): Promise<number[][]> {
+): Promise<DurationMatrix> {
   const wStr = osrmCoords( points );
   const response = await fetch(
     `${OSRM_TABLE_BASE}/${wStr}?annotations=duration`,
@@ -118,7 +126,15 @@ async function fetchOSRMDurationMatrix(
   const data = await response.json();
   if ( !data.durations ) throw new Error( "No travel times found between these locations" );
   const { durations } = data;
-  return durations.map( row => row.map( d => d ?? Infinity ) );
+  return {
+    durations: durations.map( row => row.map( d => d ?? Infinity ) ),
+    onRoads: points.map( ( _, i ) => {
+      const location: [number, number] | undefined = data.destinations?.[i]?.location;
+      return location
+        ? { latitude: location[1], longitude: location[0] }
+        : null;
+    } ),
+  };
 }
 
 // Extra distance (km) incurred by visiting `candidate` between stops[idx] and stops[idx + 1]
@@ -155,12 +171,12 @@ const MAX_DETOUR_CANDIDATES = 40;
 
 // Seconds of driving each candidate adds to the route through `stops` when inserted
 // where findBestInsertion puts it (the same place adding it to the route does).
-// Infinity where unroutable.
-async function fetchDetoursSec(
+// Infinity where unroutable. With each, the point on a road it's driven to.
+async function fetchDetours(
   stops: RoutePoint[],
   candidates: RoutePoint[],
   signal: AbortSignal,
-): Promise<number[]> {
+): Promise<{ detourSec: number; onRoad: RoutePoint | null }[]> {
   const chunkSize = Math.max( 1, OSRM_TABLE_MAX_COORDS - stops.length );
   const chunks: RoutePoint[][] = [];
   for ( let i = 0; i < candidates.length; i += chunkSize ) {
@@ -173,13 +189,16 @@ async function fetchDetoursSec(
     throw ( results[0] as PromiseRejectedResult ).reason;
   }
   return results.flatMap( ( result, chunkIdx ) => chunks[chunkIdx].map( ( candidate, j ) => {
-    if ( result.status === "rejected" ) return Infinity;
-    const durations = result.value;
+    if ( result.status === "rejected" ) return { detourSec: Infinity, onRoad: null };
+    const { durations, onRoads } = result.value;
     const p = stops.length + j;
     const insertIdx = findBestInsertion( stops, candidate );
     const a = insertIdx - 1;
     const b = insertIdx;
-    return durations[a][p] + durations[p][b] - durations[a][b];
+    return {
+      detourSec: durations[a][p] + durations[p][b] - durations[a][b],
+      onRoad: onRoads[p],
+    };
   } ) );
 }
 
@@ -524,11 +543,19 @@ const PREDICTED_WEIGHT = 0.5;
 const SIGNIFICANT_SHARE = 0.25;
 // Most suggestions with nothing recorded, so they don't crowd out the rest
 const MAX_NEW_HOTSPOTS = 5;
+// Of those, how many are kept for places where nobody has recorded anything, and
+// the longest detour they're kept for. Ranking alone would leave them out, as
+// what's known of them comes from places where people have looked.
+const UNRECORDED_HOTSPOTS = 3;
+const MAX_UNRECORDED_DETOUR_MINUTES = 60;
 // New places to get driving times for, and how far apart they are
 const MAX_NEW_CANDIDATES = 30;
+// More, as many have no road
+const MAX_UNRECORDED_CANDIDATES = 60;
 const NEW_PLACE_SPACING_KM = 5;
 // Places to look up the habitat of, for up to about 250 KB each
 const MAX_HABITATS_CHECKED = 20;
+const MAX_UNRECORDED_HABITATS_CHECKED = 10;
 const COARSE_ROUTE_KM = 3;
 
 // What a hotspot is ranked by, over the time it takes
@@ -545,48 +572,64 @@ interface Candidate {
   count: number;
   species: HotspotSpecies[];
   observations: HotspotObservation[];
+  isUnrecorded?: boolean;
 }
+
+// Somewhere the search found nothing
+const newCandidate = (
+  { latitude, longitude }: RoutePoint,
+  radiusKm: number,
+  isUnrecorded: boolean,
+): Candidate => ( {
+  id: `predicted-${latitude.toFixed( 5 )},${longitude.toFixed( 5 )}`,
+  centerLat: latitude,
+  centerLng: longitude,
+  area: { lat: latitude, lng: longitude, radiusKm },
+  count: 0,
+  species: [],
+  observations: [],
+  isUnrecorded,
+} );
 
 const centerOf = ( { centerLat, centerLng }: Candidate ): RoutePoint => (
   { latitude: centerLat, longitude: centerLng }
 );
 
-// Places people go near the route where the search found nothing, the most
-// visited for the time they take first
+// Later visits to 4,652 little-recorded places on US public land found fewer
+// species new to the area the more had been recorded around them, falling with
+// about this power of the count
+const leftToFind = ( surrounding: number ) => ( surrounding + 30 ) ** -0.4;
+
+// Places near the route where the search found nothing, the most promising for
+// the time they take first
 function pickNewPlaces(
-  visited: VisitedPlace[],
+  places: NearbyPlace[],
+  promise: ( place: NearbyPlace ) => number,
+  max: number,
   recorded: Candidate[],
   route: RoutePoint[],
   parkingMinutes: number,
   radiusKm: number,
 ): Candidate[] {
-  const ranked = visited
+  const ranked = places
     .map( place => {
       const km = distanceToRouteKm( route, place.latitude, place.longitude );
       const minutes = ( 2 * km ) / ESTIMATED_DETOUR_KM_PER_MIN + parkingMinutes;
-      return { place, cost: minutes / Math.log( place.observationCount ) };
+      return { place, cost: minutes / promise( place ) };
     } )
     .sort( ( a, b ) => a.cost - b.cost );
-  const isApart = ( place: VisitedPlace, lat: number, lng: number, km: number ) => (
+  const isApart = ( place: NearbyPlace, lat: number, lng: number, km: number ) => (
     distanceInKm( place.latitude, place.longitude, lat, lng ) >= km
   );
-  const picked: VisitedPlace[] = [];
+  const picked: NearbyPlace[] = [];
   for ( const { place } of ranked ) {
-    if ( picked.length >= MAX_NEW_CANDIDATES ) break;
+    if ( picked.length >= max ) break;
     if (
       picked.every( p => isApart( place, p.latitude, p.longitude, NEW_PLACE_SPACING_KM ) )
       && recorded.every( c => isApart( place, c.centerLat, c.centerLng, 2 * radiusKm ) )
     ) picked.push( place );
   }
-  return picked.map( ( { latitude, longitude } ) => ( {
-    id: `predicted-${latitude.toFixed( 5 )},${longitude.toFixed( 5 )}`,
-    centerLat: latitude,
-    centerLng: longitude,
-    area: { lat: latitude, lng: longitude, radiusKm },
-    count: 0,
-    species: [],
-    observations: [],
-  } ) );
+  return picked.map( place => newCandidate( place, radiusKm, place.observationCount === 0 ) );
 }
 
 interface RouteHotspots {
@@ -696,6 +739,7 @@ async function findRouteHotspots(
   };
   let predictor: Predictor<HotspotSpecies> | null = null;
   let newPlaces: Candidate[] = [];
+  let nearby: NearbyPlaces | null = null;
   if ( setting( "hotspotMode" ) === "model" && HABITATS_AVAILABLE ) {
     try {
       predictor = await makePredictor( candidates.map( candidate => ( {
@@ -704,13 +748,33 @@ async function findRouteHotspots(
       } ) ) );
       if ( predictor ) {
         const coarseRoute = thinRoute( routePoints, COARSE_ROUTE_KM );
-        newPlaces = pickNewPlaces(
-          await fetchVisitedPlaces( coarseRoute, signal ),
+        nearby = await fetchNearbyPlaces( coarseRoute, signal );
+        const pick = (
+          places: NearbyPlace[],
+          promise: ( place: NearbyPlace ) => number,
+          max: number,
+        ) => pickNewPlaces(
+          places,
+          promise,
+          max,
           candidates,
           coarseRoute,
           parkingMinutes,
           clusterRadiusKm,
         );
+        newPlaces = [
+          ...pick(
+            nearby.unrecorded,
+            place => leftToFind( place.surroundingCount ),
+            MAX_UNRECORDED_CANDIDATES,
+          ),
+          // The most visited first
+          ...pick(
+            nearby.visited,
+            place => Math.log( place.observationCount ),
+            MAX_NEW_CANDIDATES,
+          ),
+        ];
       } else {
         notice = "no_prediction";
       }
@@ -751,7 +815,7 @@ async function findRouteHotspots(
   // candidate in a few calls instead of one route request each. Each is routed
   // to its center, which OSRM snaps to the nearest road.
   progress.step = "driving_times";
-  const detoursSec = await fetchDetoursSec( stops, topCandidates.map( centerOf ), signal );
+  const detours = await fetchDetours( stops, topCandidates.map( centerOf ), signal );
   const rank = <T extends {
     candidate: Candidate;
     detourMinutes: number;
@@ -767,21 +831,33 @@ async function findRouteHotspots(
       } ) )
       .sort( ( a, b ) => a.cost - b.cost )
       .map( ( { place } ) => place );
-  const reachable = rank( topCandidates.flatMap( ( candidate, i ) => (
-    Number.isFinite( detoursSec[i] )
-      ? [{
-        candidate,
-        detourMinutes: Math.max( 0, Math.round( detoursSec[i] / 60 ) ),
-        predictions: firstGuess( candidate ),
-      }]
-      : []
-  ) ) );
+  const reachable = rank( topCandidates.flatMap( ( found, i ) => {
+    const { detourSec, onRoad } = detours[i];
+    if ( !Number.isFinite( detourSec ) ) return [];
+    const detourMinutes = Math.max( 0, Math.round( detourSec / 60 ) );
+    let candidate = found;
+    if ( found.isUnrecorded ) {
+      // The middle of an empty square can be water, or far from any road, so
+      // the place is where a road crosses it, if one does
+      const area = onRoad && nearby?.unrecordedAreaAt( onRoad );
+      if ( !area || detourMinutes > MAX_UNRECORDED_DETOUR_MINUTES ) return [];
+      candidate = { ...newCandidate( onRoad, clusterRadiusKm, true ), area };
+    }
+    return [{ candidate, detourMinutes, predictions: firstGuess( candidate ) }];
+  } ) );
 
   // 7. Predict from the habitat too, at the places that predictions could rank
   // highest. The rest are left with what's recorded.
-  const checked = reachable
-    .filter( ( { predictions } ) => predictions.length > 0 )
-    .slice( 0, MAX_HABITATS_CHECKED );
+  const unchecked = reachable.filter( ( { predictions } ) => predictions.length > 0 );
+  const unrecordedToCheck = unchecked
+    .filter( ( { candidate } ) => candidate.isUnrecorded )
+    .slice( 0, MAX_UNRECORDED_HABITATS_CHECKED );
+  const checked = [
+    ...unrecordedToCheck,
+    ...unchecked
+      .filter( ( { candidate } ) => !candidate.isUnrecorded )
+      .slice( 0, MAX_HABITATS_CHECKED - unrecordedToCheck.length ),
+  ];
   const suited = await Promise.allSettled( checked.map( ( { candidate } ) => (
     predictor?.fetchSuited( centerOf( candidate ), clusterRadiusKm )
   ) ) );
@@ -802,12 +878,21 @@ async function findRouteHotspots(
     };
   } ) );
 
-  // 8. The best, with predicted species where they made much of a difference
-  let newCount = 0;
-  const hotspots = ranked.filter( ( { candidate } ) => {
-    if ( candidate.count === 0 ) newCount += 1;
-    return candidate.count > 0 || newCount <= MAX_NEW_HOTSPOTS;
-  } ).slice( 0, MAX_HOTSPOTS ).map( ( {
+  // 8. The best, some of them where nothing has been recorded, with predicted
+  // species where they made much of a difference
+  const chosen = new Set( ranked
+    .filter( ( { candidate } ) => candidate.isUnrecorded )
+    .slice( 0, UNRECORDED_HOTSPOTS ) );
+  let newCount = chosen.size;
+  ranked.forEach( place => {
+    if ( chosen.size >= MAX_HOTSPOTS || chosen.has( place ) ) return;
+    if ( place.candidate.count === 0 ) {
+      if ( newCount >= MAX_NEW_HOTSPOTS ) return;
+      newCount += 1;
+    }
+    chosen.add( place );
+  } );
+  const hotspots = ranked.filter( place => chosen.has( place ) ).map( ( {
     candidate, detourMinutes, predictions,
   } ): Hotspot => {
     const total = worth( candidate.count, predictions );
@@ -826,6 +911,7 @@ async function findRouteHotspots(
       topSpecies: [...candidate.species, ...predictedSpecies].slice( 0, TOP_SPECIES ),
       observations: candidate.observations,
       ...( isSignificant && { predictedSpecies } ),
+      ...( candidate.isUnrecorded && { isUnrecorded: true } ),
     };
   } );
 

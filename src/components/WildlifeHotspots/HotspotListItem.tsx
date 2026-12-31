@@ -105,7 +105,13 @@ const HotspotListItem = ( {
                   {t( "comma-X-species", { count: hotspot.speciesCount } )}
                 </Body2>
               )
-              : <Body2 className="font-bold">{t( "No-recent-observations-here" )}</Body2>}
+              : (
+                <Body2 className="font-bold">
+                  {hotspot.isUnrecorded
+                    ? t( "Nothing-recorded-here-yet" )
+                    : t( "No-recent-observations-here" )}
+                </Body2>
+              )}
           </View>
           {detourText && (
             <View className="flex-row items-center">

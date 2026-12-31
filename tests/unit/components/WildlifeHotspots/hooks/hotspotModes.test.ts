@@ -36,15 +36,39 @@ const observations = [
 
 // How many observations of anything there are at each longitude, or null to fail
 let visited: Record<number, number> | null;
+// Between these longitudes, the only places with no observations of anything
+let empty: [number, number] | null;
+// Moves a point to the nearest road
+let toRoad: ( point: number[] ) => number[];
+
+// Every square of a map tile with something recorded in it
+const recordedSquares = ( url: string ) => {
+  const [z, x, y] = url.split( "/grid/" )[1].split( "." )[0].split( "/" ).map( Number );
+  const size = 2 ** z * 32;
+  return Object.fromEntries( Array.from( { length: 32 * 32 }, ( _, i ) => {
+    const row = y * 32 + Math.floor( i / 32 ) + 0.5;
+    return [`square-${i}`, {
+      longitude: ( ( x * 32 + ( i % 32 ) + 0.5 ) / size ) * 360 - 180,
+      latitude: ( Math.atan( Math.sinh( Math.PI * ( 1 - ( 2 * row ) / size ) ) ) * 180 ) / Math.PI,
+      cellCount: 1,
+    }] as const;
+  } ).filter( ( [, { longitude }] ) => (
+    !empty || longitude < empty[0] || longitude > empty[1]
+  ) ) );
+};
 
 const mockFetch = jest.fn( async ( url: string ) => {
   const json = ( body: object ) => ( { ok: true, status: 200, json: async ( ) => body } );
   if ( url.includes( ".grid.json" ) ) {
     return visited
       ? json( {
-        data: Object.fromEntries( Object.entries( visited ).map( ( [longitude, cellCount] ) => [
-          longitude, { latitude: 40, longitude: Number( longitude ), cellCount },
-        ] ) ),
+        data: {
+          // First, as only the first count of a square is used
+          ...Object.fromEntries( Object.entries( visited ).map( ( [longitude, cellCount] ) => [
+            longitude, { latitude: 40, longitude: Number( longitude ), cellCount },
+          ] ) ),
+          ...recordedSquares( url ),
+        },
       } )
       : { ok: false, status: 500 };
   }
@@ -53,10 +77,12 @@ const mockFetch = jest.fn( async ( url: string ) => {
   if ( url.includes( "/table/" ) ) {
     return json( {
       durations: points.map( a => points.map( b => Math.abs( a[0] - b[0] ) * 3600 ) ),
-      destinations: points.map( location => ( { location } ) ),
+      destinations: points.map( point => ( { location: toRoad( point ) } ) ),
     } );
   }
-  return json( { routes: [{ duration: 3600, geometry: { coordinates: points } }] } );
+  // A point every 0.02°, as a real route has them close together
+  const coordinates = Array.from( { length: 51 }, ( _, i ) => [-117 + i / 50, 40] );
+  return json( { routes: [{ duration: 3600, geometry: { coordinates } }] } );
 } );
 
 const search = async ( filterParams: Record<string, unknown> ) => {
@@ -66,7 +92,7 @@ const search = async ( filterParams: Record<string, unknown> ) => {
       React.createElement( QueryClientProvider, { client }, children )
     ),
   } );
-  await waitFor( ( ) => expect( result.current.routeCoords ).toHaveLength( 2 ) );
+  await waitFor( ( ) => expect( result.current.routeCoords ).toHaveLength( 51 ) );
   return result.current;
 };
 
@@ -77,6 +103,8 @@ describe( "hotspot modes", ( ) => {
     global.fetch = mockFetch as unknown as typeof fetch;
     mockFetch.mockClear( );
     visited = {};
+    empty = null;
+    toRoad = point => point;
     mockWeights.mockReset( );
     mockWeights.mockImplementation( async ( ids: number[] ) => (
       new Map( ids.map( id => [id, [id]] ) )
@@ -103,10 +131,46 @@ describe( "hotspot modes", ( ) => {
     const { hotspots, notice } = await search( { hotspotMode: "model" } );
     expect( notice ).toBeNull( );
     const added = hotspots.filter( h => h.observationCount === 0 );
-    expect( added.map( h => h.centerLongitude ) ).toEqual( [-116.5] );
+    expect( added ).toHaveLength( 1 );
+    expect( added[0].centerLongitude ).toBeCloseTo( -116.5, 1 );
     expect( added[0].predictedSpecies ).toHaveLength( 3 );
     expect( added[0].topSpecies ).toEqual( added[0].predictedSpecies );
     expect( added[0].topSpecies.every( ( { count } ) => count === 0 ) ).toBe( true );
+  } );
+
+  it( "suggests places where nobody has recorded anything, where a road crosses", async ( ) => {
+    empty = [-116.6, -116.4];
+    const roadLatitude = 40.001;
+    toRoad = ( [longitude, latitude] ) => ( Math.abs( latitude - roadLatitude ) < 0.02
+      ? [longitude, roadLatitude]
+      : [longitude, 45] );
+    const { hotspots } = await search( { hotspotMode: "model" } );
+    const added = hotspots.filter( h => h.isUnrecorded );
+    expect( added.length ).toBeGreaterThan( 0 );
+    expect( added.length ).toBeLessThanOrEqual( 5 );
+    added.forEach( h => {
+      expect( h.centerLatitude ).toBe( roadLatitude );
+      expect( h.centerLongitude ).toBeGreaterThan( -116.6 );
+      expect( h.centerLongitude ).toBeLessThan( -116.4 );
+      expect( h.topSpecies ).toHaveLength( 3 );
+      // Within one square, so nothing recorded is in it
+      expect( h.area.radiusKm ).toBeLessThan( 1 );
+    } );
+
+    // No road near any of them
+    toRoad = ( [longitude] ) => [longitude, 45];
+    const roadless = await search( { hotspotMode: "model" } );
+    expect( roadless.hotspots.some( h => h.isUnrecorded ) ).toBe( false );
+  } );
+
+  it( "keeps room for them among visited places", async ( ) => {
+    empty = [-116.65, -116.3];
+    visited = {
+      [-116.99]: 900, [-116.92]: 900, [-116.74]: 900, [-116.1]: 900, [-116.02]: 900,
+    };
+    const { hotspots } = await search( { hotspotMode: "model" } );
+    expect( hotspots.filter( h => h.observationCount === 0 ) ).toHaveLength( 5 );
+    expect( hotspots.filter( h => h.isUnrecorded ).length ).toBeGreaterThanOrEqual( 3 );
   } );
 
   it( "mentions predictions only where they matter, after species recorded", async ( ) => {
