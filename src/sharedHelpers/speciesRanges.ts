@@ -31,8 +31,6 @@ export interface SpeciesRange {
   uri: string;
   // [north, east], [south, west], as react-native-maps' Overlay takes them
   bounds: [[number, number], [number, number]];
-  // Red, green, blue and alpha of the shading
-  color: number[];
   // What the image was drawn from, for the detail drawn once zoomed in
   pixels: RangePixels;
 }
@@ -152,10 +150,7 @@ export const rangesOverlap = ( a: RangePixels, b: RangePixels ): boolean => {
 };
 
 // The predicted range of a species to show on a map, or null if there isn't one
-const fetchSpeciesRange = async (
-  taxonId: number,
-  color: number[] = RANGE_COLOR,
-): Promise<SpeciesRange | null> => {
+const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null> => {
   const pixels = await fetchRangePixels( taxonId );
   if ( !pixels ) return null;
   const {
@@ -169,12 +164,11 @@ const fetchSpeciesRange = async (
     mercatorY( north ) - ( y / worldWidth ) * 2 * Math.PI,
   );
   return {
-    uri: `data:image/png;base64,${toBase64( pngFromScanlines( lines, box, color ) )}`,
+    uri: `data:image/png;base64,${toBase64( pngFromScanlines( lines, box, RANGE_COLOR ) )}`,
     bounds: [
       [latitudeOfRow( top ), longitudeAt( left + width )],
       [latitudeOfRow( top + height ), longitudeAt( left )],
     ],
-    color,
     pixels,
   };
 };

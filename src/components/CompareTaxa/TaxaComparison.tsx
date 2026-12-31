@@ -109,7 +109,6 @@ const TaxaComparison = ( {
           taxa={taxa.map( taxon => ( {
             id: taxon.id,
             name: nameOf( taxon ),
-            rankLevel: taxon.rank_level,
           } ) )}
         />
       </View>

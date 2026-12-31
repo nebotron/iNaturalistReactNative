@@ -10,9 +10,7 @@ import {
 } from "components/SharedComponents";
 import { getMapRegion, TILE_URL } from "components/SharedComponents/Map/helpers/mapHelpers";
 import { View } from "components/styledComponents";
-import PredictedRangeOverlay from "components/TaxonDetails/PredictedRangeOverlay";
 import React, { useEffect, useMemo, useState } from "react";
-import type { Region } from "react-native-maps";
 import { UrlTile } from "react-native-maps";
 import {
   OBSERVATION_TILE_CACHE_PATH,
@@ -27,6 +25,8 @@ import RangeLegend from "./RangeLegend";
 
 const MAP_HEIGHT = 300;
 const MAP_SPACE_STYLE = { height: MAP_HEIGHT };
+// The busiest squares are solid, and would hide the other taxa there
+const TILE_OPACITY = 0.7;
 const MODAL_STYLE = { margin: 0 };
 
 const observationTiles = ( taxonId: number, color: number[] ) => {
@@ -38,25 +38,21 @@ interface Props {
   taxa: RangeTaxon[];
 }
 
-// Where the compared taxa occur, all on one map
+// Where the compared taxa have been observed, all on one map
 const RangeComparison = ( { taxa }: Props ) => {
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const [hiddenIds, setHiddenIds] = useState<number[]>( [] );
   const [showMapModal, setShowMapModal] = useState( false );
-  // Where the expanded map has been moved to
-  const [movedRegion, setMovedRegion] = useState<Region | null>( null );
   const { data, isError } = useAuthenticatedQuery(
     ["fetchComparedRanges", taxa],
     optsWithAuth => fetchComparedRanges( taxa, optsWithAuth ),
   );
   const region = useMemo( ( ) => data && getMapRegion( data.bounds ), [data] );
-  const hasObservations = !!data?.ranges.some( ( { range } ) => !range );
-  const hasPredictions = !!data?.ranges.some( ( { range } ) => range );
 
   useEffect( ( ) => {
-    if ( hasObservations ) pruneObservationTileCache( );
-  }, [hasObservations] );
+    pruneObservationTileCache( );
+  }, [] );
 
   if ( isError ) return null;
 
@@ -64,35 +60,23 @@ const RangeComparison = ( { taxa }: Props ) => {
     ? ids.filter( id => id !== taxonId )
     : [...ids, taxonId] ) );
 
-  const closeMap = ( ) => {
-    setShowMapModal( false );
-    // It opens where it first did
-    setMovedRegion( null );
-  };
+  const closeMap = ( ) => setShowMapModal( false );
 
-  const renderRanges = ( shownRegion: Region ) => data?.ranges
+  const tiles = data?.ranges
     .filter( ( { taxon } ) => !hiddenIds.includes( taxon.id ) )
-    .map( ( { taxon, color, range } ) => ( range
-      ? (
-        <PredictedRangeOverlay
-          key={taxon.id}
-          range={range}
-          region={shownRegion}
-          taxonId={taxon.id}
-        />
-      )
-      : (
-        <UrlTile
-          key={taxon.id}
-          offlineMode={isConnected === false}
-          testID={`RangeComparison.observations.${taxon.id}`}
-          tileCacheMaxAge={OBSERVATION_TILE_MAX_AGE_S}
-          tileCachePath={OBSERVATION_TILE_CACHE_PATH}
-          tileSize={512}
-          urlTemplate={observationTiles( taxon.id, color )}
-          zIndex={1}
-        />
-      ) ) );
+    .map( ( { taxon, color } ) => (
+      <UrlTile
+        key={taxon.id}
+        offlineMode={isConnected === false}
+        opacity={TILE_OPACITY}
+        testID={`RangeComparison.observations.${taxon.id}`}
+        tileCacheMaxAge={OBSERVATION_TILE_MAX_AGE_S}
+        tileCachePath={OBSERVATION_TILE_CACHE_PATH}
+        tileSize={512}
+        urlTemplate={observationTiles( taxon.id, color )}
+        zIndex={1}
+      />
+    ) );
 
   return (
     <View className="mt-8" testID="RangeComparison">
@@ -103,7 +87,7 @@ const RangeComparison = ( { taxa }: Props ) => {
             <View className="-mx-4" style={MAP_SPACE_STYLE}>
               <Map
                 initialRegion={region}
-                mapChildren={renderRanges( region )}
+                mapChildren={tiles}
                 mapHeight={MAP_HEIGHT}
                 openMapScreen={( ) => setShowMapModal( true )}
                 scrollEnabled={false}
@@ -117,12 +101,7 @@ const RangeComparison = ( { taxa }: Props ) => {
               onToggle={toggle}
               ranges={data.ranges}
             />
-            {hasPredictions && (
-              <Body2 className="mt-4">{t( "Shading-shows-predicted-ranges" )}</Body2>
-            )}
-            {hasObservations && (
-              <Body2 className="mt-4">{t( "Squares-show-observations-of-taxa" )}</Body2>
-            )}
+            <Body2 className="mt-4">{t( "Squares-show-where-taxa-were-observed" )}</Body2>
             <Button
               className="mt-4"
               onPress={( ) => setShowMapModal( true )}
@@ -138,8 +117,7 @@ const RangeComparison = ( { taxa }: Props ) => {
                   closeModal={closeMap}
                   headerTitle={<Heading2 className="m-0">{t( "Ranges" )}</Heading2>}
                   initialRegion={region}
-                  mapChildren={renderRanges( movedRegion ?? region )}
-                  onViewportChange={setMovedRegion}
+                  mapChildren={tiles}
                   tileMapParams={null}
                 >
                   <RangeLegend

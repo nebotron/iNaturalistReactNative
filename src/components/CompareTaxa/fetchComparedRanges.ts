@@ -1,12 +1,8 @@
 import { searchObservations } from "api/observations";
 import type { ApiOpts } from "api/types";
 import type { MapBoundaries } from "components/SharedComponents/Map/helpers/mapHelpers";
-import type { SpeciesRange } from "sharedHelpers/speciesRanges";
-import fetchSpeciesRange from "sharedHelpers/speciesRanges";
 
-const SPECIES_RANK_LEVEL = 10;
-
-// Easy to tell apart on land, on any map type. More taxa than this start over.
+// Easy to tell apart, on any map type. More taxa than this start over.
 const COLORS = [
   [200, 0, 140],
   [0, 90, 220],
@@ -17,22 +13,16 @@ const COLORS = [
   [245, 205, 0],
   [60, 60, 60],
 ];
-// See-through enough to show where ranges overlap
-const ALPHA = 115;
 
 export interface RangeTaxon {
   id: number;
   name: string;
-  rankLevel?: number;
 }
 
 export interface ComparedRange {
   taxon: RangeTaxon;
   // Red, green and blue
   color: number[];
-  // Missing for those without a prediction, e.g. genera and sea life, whose
-  // observations are shown instead
-  range: SpeciesRange | null;
 }
 
 export interface ComparedRanges {
@@ -82,34 +72,17 @@ export const boundsAround = ( all: MapBoundaries[] ): MapBoundaries => {
   };
 };
 
-// Where each taxon occurs, in a color of its own
+// Each taxon with a color of its own, and where they've all been observed
 const fetchComparedRanges = async (
   taxa: RangeTaxon[],
   opts: ApiOpts,
 ): Promise<ComparedRanges> => {
-  const found = await Promise.all( taxa.map( async ( taxon, index ) => {
-    const color = COLORS[index % COLORS.length];
-    const range = taxon.rankLevel === SPECIES_RANK_LEVEL
-      ? await fetchSpeciesRange( taxon.id, [...color, ALPHA] )
-      : null;
-    if ( !range ) {
-      return {
-        taxon, color, range, bounds: await fetchObservationBounds( taxon.id, opts ),
-      };
-    }
-    const [[nelat, nelng], [swlat, swlng]] = range.bounds;
-    return {
-      taxon,
-      color,
-      range,
-      bounds: {
-        swlat, swlng, nelat, nelng,
-      },
-    };
-  } ) );
+  const bounds = await Promise.all(
+    taxa.map( ( { id } ) => fetchObservationBounds( id, opts ) ),
+  );
   return {
-    ranges: found.map( ( { taxon, color, range } ) => ( { taxon, color, range } ) ),
-    bounds: boundsAround( found.flatMap( ( { bounds } ) => bounds ?? [] ) ),
+    ranges: taxa.map( ( taxon, index ) => ( { taxon, color: COLORS[index % COLORS.length] } ) ),
+    bounds: boundsAround( bounds.filter( found => found !== null ) ),
   };
 };
 

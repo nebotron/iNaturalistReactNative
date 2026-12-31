@@ -3097,8 +3097,6 @@ September = September
 SETTINGS = SETTINGS
 # Heading above the annotation options Female and Male
 Sex--annotation = Sex
-# Note under a map comparing where several species occur, each shaded in its own color
-Shading-shows-predicted-ranges = Shading shows where a model predicts each species may occur.
 # Verb. Label for actions that open the system share sheet, e.g. sharing an
 # observation link from observation details
 Share = Share
@@ -3296,8 +3294,8 @@ Spots-stripes-and-bars-are-often-what-tells-similar-species-apart = Spots, strip
 # Common name of the beetle species Diabrotica undecimpunctata, shown in the
 # sample activity feed on the onboarding community identification screen
 Spotted-Cucumber-Beetle = Spotted Cucumber Beetle
-# Note under a map comparing where several taxa occur, each in its own color
-Squares-show-observations-of-taxa = Squares show where people have observed taxa that have no predicted range. Darker ones have more observations.
+# Note under a map comparing where several taxa have been observed, each in its own color
+Squares-show-where-taxa-were-observed = Squares show where people have observed each taxon. Darker ones have more observations.
 # Label above the stabilized video, playing beside the original
 Stabilized--video-stabilizer = Stabilized
 # Label for the standard map type

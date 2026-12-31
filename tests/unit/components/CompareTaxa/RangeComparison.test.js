@@ -1,65 +1,50 @@
-import { fireEvent, screen, within } from "@testing-library/react-native";
+import { fireEvent, screen } from "@testing-library/react-native";
 import { boundsAround } from "components/CompareTaxa/fetchComparedRanges";
 import RangeComparison from "components/CompareTaxa/RangeComparison";
 import initI18next from "i18n/initI18next";
 import inatjs from "inaturalistjs";
 import React from "react";
-import fetchSpeciesRange from "sharedHelpers/speciesRanges";
 import { queryClient, renderComponent } from "tests/helpers/render";
 
-jest.mock( "sharedHelpers/speciesRanges", ( ) => ( {
-  __esModule: true,
-  default: jest.fn( ),
-} ) );
+const HAWK = { id: 1, name: "Hawk" };
+const GENUS = { id: 3, name: "Buteo" };
 
-const HAWK = { id: 1, name: "Hawk", rankLevel: 10 };
-const OWL = { id: 2, name: "Owl", rankLevel: 10 };
-const GENUS = { id: 3, name: "Buteo", rankLevel: 20 };
+const boundsById = {
+  1: {
+    swlat: 30, swlng: -125, nelat: 50, nelng: -110,
+  },
+  3: {
+    swlat: -10, swlng: -100, nelat: 20, nelng: -80,
+  },
+};
 
-const overlays = ( ) => screen.root
-  .findAll( node => typeof node.type === "string" && node.props.image?.uri )
-  .map( node => node.props.image.uri );
+const tileUrl = id => screen
+  .queryByTestId( `RangeComparison.observations.${id}` )?.props.urlTemplate;
 
 describe( "RangeComparison", ( ) => {
   beforeAll( async ( ) => { await initI18next( ); } );
 
   beforeEach( ( ) => {
     queryClient.clear( );
-    fetchSpeciesRange.mockReset( ).mockImplementation( async ( id, color ) => ( {
-      uri: `range${id}`, color, bounds: [[50, -110], [30, -125]], pixels: {},
+    inatjs.observations.search.mockImplementation( async params => ( {
+      results: [], total_results: 3, total_bounds: boundsById[params.taxon_id],
     } ) );
-    inatjs.observations.search.mockResolvedValue( {
-      results: [],
-      total_results: 3,
-      total_bounds: {
-        swlat: -10, swlng: -100, nelat: 20, nelng: -80,
-      },
-    } );
   } );
 
-  it( "shades each species' range in its own color, and hides one when tapped", async ( ) => {
-    renderComponent( <RangeComparison taxa={[HAWK, OWL]} /> );
+  it( "shows each taxon's observations in its own color, and hides one when tapped", async ( ) => {
+    renderComponent( <RangeComparison taxa={[HAWK, GENUS]} /> );
     const hawk = await screen.findByRole( "switch", { name: "Hawk" } );
-    expect( overlays( ) ).toEqual( ["range1", "range2"] );
-    const [[, hawkColor], [, owlColor]] = fetchSpeciesRange.mock.calls;
-    expect( hawkColor ).not.toEqual( owlColor );
+    const color = /color=%23[0-9a-f]{6}$/;
+    expect( tileUrl( 1 ) ).toContain( "taxon_id=1&verifiable=true" );
+    expect( tileUrl( 3 ) ).toContain( "taxon_id=3&verifiable=true" );
+    expect( tileUrl( 1 ).match( color )[0] ).not.toBe( tileUrl( 3 ).match( color )[0] );
 
     fireEvent.press( hawk );
     expect( screen.getByRole( "switch", { name: "Hawk" } ) ).not.toBeChecked( );
-    expect( overlays( ) ).toEqual( ["range2"] );
+    expect( tileUrl( 1 ) ).toBeUndefined( );
+    expect( tileUrl( 3 ) ).toBeDefined( );
     fireEvent.press( screen.getByRole( "switch", { name: "Hawk" } ) );
-    expect( overlays( ) ).toEqual( ["range1", "range2"] );
-  } );
-
-  it( "shows observations of taxa without a predicted range", async ( ) => {
-    fetchSpeciesRange.mockImplementation( async ( ) => null );
-    renderComponent( <RangeComparison taxa={[HAWK, GENUS]} /> );
-    const map = within( await screen.findByTestId( "RangeComparison" ) );
-    const tiles = await map.findByTestId( "RangeComparison.observations.3" );
-    expect( tiles.props.urlTemplate ).toMatch( /taxon_id=3&verifiable=true&color=%23[0-9a-f]{6}$/ );
-    expect( map.getByTestId( "RangeComparison.observations.1" ) ).toBeVisible( );
-    expect( fetchSpeciesRange ).toHaveBeenCalledTimes( 1 );
-    expect( screen.queryByText( /model predicts/ ) ).toBeNull( );
+    expect( tileUrl( 1 ) ).toBeDefined( );
   } );
 
   it( "opens on an area that has all of them in it", async ( ) => {
