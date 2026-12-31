@@ -62,6 +62,13 @@ describe( "HotspotListItem", ( ) => {
     expect( screen.getByText( /Pacific Wren · predicted/ ) ).toBeVisible( );
   } );
 
+  it( "says when nobody has recorded anything there", ( ) => {
+    renderCard( {
+      observationCount: 0, speciesCount: 0, isUnrecorded: true, predictedSpecies: [wren],
+    } );
+    expect( screen.getByText( "Nothing recorded here yet" ) ).toBeVisible( );
+  } );
+
   it( "says when a place has nothing recorded", ( ) => {
     renderCard( {
       observationCount: 0,

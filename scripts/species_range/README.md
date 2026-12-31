@@ -75,14 +75,17 @@ Wildlife Hotspots' "actual and predicted species" mode (`src/components/Wildlife
 species a visit could turn up at a place. It takes the species in the search's own results, weighs each by how much of
 it was recorded nearby, and by how much of the land cover and terrain within a hotspot's radius suits it, from
 `species_habitats.bin`. A place is taken to have as many species as others where people have looked, so well-recorded
-hotspots get none. It also tries places near the route where people have recorded anything but the search found
-nothing (`visitedPlaces.ts`). Species without a habitat in the file are never predicted.
+hotspots get none. It also tries places near the route where the search found nothing (`nearbyPlaces.ts`): those
+where people have recorded other things, and, to counter the bias toward where people go, those on a road where
+nobody has recorded anything, which 3 of the 10 suggestions are kept for. Those with the least recorded around them
+are tried first. Species without a habitat in the file are never predicted.
 
 How a species' odds fall with distance was fitted to what people found from 2023 on at 4,652 pieces of open US public
 land with under 50 observations before then. There, models of this kind were a poor guide to which of several nearby
 places is best: picking the place with the most species expected found no more new species than picking the nearest
-one. So a predicted species counts for half a recorded one, and at most half the suggestions are new places. How often
-the species named are found has not been measured.
+one. Picking the place with the least recorded within 25 km found about 35% more species new to the area. So a
+predicted species counts for half a recorded one, and at most half the suggestions are new places. How often the
+species named are found has not been measured, and nor has how much is found where nobody has recorded anything.
 
 ## Attributes
 

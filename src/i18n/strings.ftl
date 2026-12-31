@@ -1341,7 +1341,7 @@ Hotspot-letter = Hotspot { $letter }
 Hotspot-mode = Suggest stops from
 # Hotspot finder option that also uses species a model predicts
 Hotspot-mode-actual-and-predicted-species = Actual and predicted species
-Hotspot-mode-actual-and-predicted-species-description = Also uses species recorded nearby that suit a place’s habitat, and suggests new places with no recent observations.
+Hotspot-mode-actual-and-predicted-species-description = Also uses species recorded nearby that suit a place’s habitat, and suggests new places, including some where nobody has recorded anything.
 # Hotspot finder option that uses recorded observations alone
 Hotspot-mode-actual-species = Actual species
 Hotspot-mode-actual-species-description = Ranks hotspots by recent observations only.
@@ -2162,6 +2162,8 @@ NOTES = NOTES
 Notes = Notes
 # Shown on Audio ID before any species has been heard
 Nothing-heard-yet = Nothing yet.
+# Heading of a hotspot card for a place with no observations of anything, ever
+Nothing-recorded-here-yet = Nothing recorded here yet
 # Tab on the Notifications screen showing activity on observations. Should be 16
 # characters or fewer or it will be ellipsized.
 NOTIFICATIONS = NOTIFICATIONS
