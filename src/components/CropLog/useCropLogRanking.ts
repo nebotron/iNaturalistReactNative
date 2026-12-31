@@ -19,8 +19,8 @@ export interface CropLogEntry extends NormalizedCrop {
 
 // Mostly downloads; the detection queue limits how many are scored at once
 const WORKERS = 6;
-const PROGRESS_MS = 1000;
-// Ranking reads every entry, so it follows the progress less closely
+const TICK_MS = 1000;
+// Ranking reads every entry, so after the first tick it's only done this often
 const RANK_EVERY = 5;
 
 const rank = ( entries: CropLogEntry[] ): string[] => entries
@@ -37,7 +37,7 @@ const rank = ( entries: CropLogEntry[] ): string[] => entries
 // yet for as long as it's enabled.
 const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
   const [order, setOrder] = useState<string[]>( [] );
-  const [checked, setChecked] = useState( 0 );
+  const [checking, setChecking] = useState( true );
   const latestEntries = useRef( entries );
   useEffect( ( ) => { latestEntries.current = entries; }, [entries] );
 
@@ -48,7 +48,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
     let stopped = false;
     const pending = entries.filter( ( { url } ) => !isCropLogChecked( url ) );
     let done = entries.length - pending.length;
-    setChecked( done );
+    setChecking( pending.length > 0 );
 
     const work = async ( ) => {
       while ( !stopped ) {
@@ -58,7 +58,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
         await detectForCropLog( entry.url, { inAdvance: true } ).catch( ( ) => null );
         done += 1;
         if ( !stopped && done === entries.length ) {
-          setChecked( done );
+          setChecking( false );
           refresh( );
         }
       }
@@ -67,7 +67,6 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
     let ticks = 0;
     let rankedAt = done;
     const timer = setInterval( ( ) => {
-      setChecked( done );
       if ( done === entries.length ) {
         clearInterval( timer );
       } else if ( ticks % RANK_EVERY === 0 && done > rankedAt ) {
@@ -75,7 +74,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
         refresh( );
       }
       ticks += 1;
-    }, PROGRESS_MS );
+    }, TICK_MS );
     return ( ) => {
       stopped = true;
       clearInterval( timer );
@@ -94,7 +93,7 @@ const useCropLogRanking = ( entries: CropLogEntry[], enabled: boolean ) => {
   }, [entries, order] );
 
   return {
-    checked, confirm, ranked, refresh,
+    checking, confirm, ranked, refresh,
   };
 };
 

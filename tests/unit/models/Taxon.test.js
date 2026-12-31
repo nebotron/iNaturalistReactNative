@@ -77,6 +77,42 @@ describe( "Taxon", ( ) => {
       expect( isSavedUnchanged( { ...apiTaxon, ...change } ) ).toBe( false );
     } );
 
+    describe( "with taxon photos", ( ) => {
+      const photos = [1, 2].map( id => ( {
+        photo: {
+          id, url: `https://example.com/${id}.jpg`, attribution: "(c) someone", license_code: "cc-by",
+        },
+      } ) );
+      const withPhotos = { ...apiTaxon, taxonPhotos: photos };
+      const save = taxon => safeRealmWrite( global.realm, ( ) => {
+        global.realm.create( "Taxon", Taxon.forUpdate( Taxon.mapApiToRealm( taxon ) ), "modified" );
+      }, "saving taxon photos in isSavedUnchanged test" );
+
+      beforeEach( ( ) => save( withPhotos ) );
+
+      it( "is true for the same photos again", ( ) => {
+        expect( isSavedUnchanged( withPhotos ) ).toBe( true );
+      } );
+
+      it.each( [
+        ["reordered", [photos[1], photos[0]]],
+        ["fewer", [photos[0]]],
+        ["different", [photos[0], { photo: { ...photos[1].photo, id: 3 } }]],
+        ["relicensed", [photos[0], { photo: { ...photos[1].photo, license_code: "cc0" } }]],
+      ] )( "is false for %s photos", ( _change, taxonPhotos ) => {
+        expect( isSavedUnchanged( { ...apiTaxon, taxonPhotos } ) ).toBe( false );
+      } );
+
+      it( "is false when the photos were saved over a day ago, though the taxon wasn't", ( ) => {
+        safeRealmWrite( global.realm, ( ) => {
+          global.realm.objectForPrimaryKey( "Taxon", apiTaxon.id )._taxon_photos_synced_at
+            = new Date( Date.now( ) - 25 * 60 * 60 * 1000 );
+        }, "aging taxon photos in isSavedUnchanged test" );
+        expect( isSavedUnchanged( withPhotos ) ).toBe( false );
+        expect( isSavedUnchanged( apiTaxon ) ).toBe( true );
+      } );
+    } );
+
     it( "counts what differed", ( ) => {
       takeTaxonRewriteStats( );
       isSavedUnchanged( apiTaxon );

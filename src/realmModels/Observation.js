@@ -211,6 +211,7 @@ class Observation extends Realm.Object {
     return observation;
   }
 
+  // fromList: they were fetched with ADVANCED_MODE_LIST_FIELDS
   static upsertRemoteObservations( remoteObservations, realm, options = {} ) {
     if ( !remoteObservations ) return;
     if ( remoteObservations.length === 0 ) return;
@@ -219,6 +220,10 @@ class Observation extends Realm.Object {
         ? remoteObservations
         : remoteObservations.filter( obs => !Observation.isUnsyncedObservation( realm, obs ) ),
       realm,
+      {
+        listFields: Observation.ADVANCED_MODE_LIST_FIELDS,
+        fromList: !!options.fromList,
+      },
     );
     if ( obsToUpsert.length === 0 ) return;
     // const msg = obsToUpsert.map( remoteObservation => {

@@ -17,6 +17,7 @@ import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
 
 import type { SharedZoomableImageRef } from "./SharedZoomableImage";
 import SharedZoomableImage from "./SharedZoomableImage";
+import type { PhotoBox } from "./ZoomedBox";
 
 const IMAGE_ZOOM_MIN_SCALE = 0.5;
 const IMAGE_ZOOM_MAX_SCALE = 100;
@@ -55,6 +56,8 @@ interface Props {
   maxScale?: number;
   brightness?: BrightnessGain;
   fullResolution?: boolean;
+  // Outlined on the photo. Needs cropPanContext, for the photo's shape.
+  boxes?: PhotoBox[];
   onLongPress?: () => void;
   onInteractionEnd?: () => void;
   onImageDimensionsChange?: ( dims: { width: number; height: number } ) => void;
@@ -85,6 +88,7 @@ const CustomImageZoom = ( {
   maxScale = IMAGE_ZOOM_MAX_SCALE,
   brightness = 1,
   fullResolution,
+  boxes,
   onLongPress,
   onInteractionEnd,
   onImageDimensionsChange,
@@ -192,6 +196,7 @@ const CustomImageZoom = ( {
       gestureLock={gestureLock}
       brightness={brightness}
       fullResolution={fullResolution}
+      boxes={boxes}
       onLongPress={onLongPress}
       onImageDimensionsChange={onImageDimensionsChange}
       onLoad={onLoad}

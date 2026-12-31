@@ -194,7 +194,7 @@ const useIconicTaxaSectionObservations = ( {
         // Deliberately not caught: tiles hydrate from Realm by uuid, so a page whose
         // observations didn't make it into Realm can't render. Failing the query puts the
         // section into its error state, with a retry, instead of a run of blank tiles.
-        Observation.upsertRemoteObservations( observations, realm );
+        Observation.upsertRemoteObservations( observations, realm, { fromList: true } );
         return observations.map( ( { uuid }: { uuid: string } ) => uuid );
       },
       enabled: enabled && !!currentUser,

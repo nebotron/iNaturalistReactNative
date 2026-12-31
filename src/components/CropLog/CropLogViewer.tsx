@@ -42,12 +42,11 @@ import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
 import { computeCropStyles, squareAroundCrops } from "sharedHelpers/normalizedCropTypes";
 import { useTranslation } from "sharedHooks";
 
+import { DETECTOR_COLOR, LABEL_COLOR } from "./boxColors";
 import CropLogReview from "./CropLogReview";
 import type { CropLogEntry } from "./useCropLogRanking";
 import useCropLogRanking from "./useCropLogRanking";
 
-const LABEL_COLOR = "#22c55e";
-const DETECTOR_COLOR = "#eab308";
 const WHOLE_PHOTO: NormalizedCrop = {
   x: 0, y: 0, w: 1, h: 1,
 };
@@ -216,7 +215,7 @@ const CropLogViewer = ( ) => {
   const [sortMode, setSortMode] = useState<SortMode>( "recent" );
   const ranking = sortMode === "leastLikely";
   const {
-    checked, confirm, ranked, refresh,
+    checking, confirm, ranked, refresh,
   } = useCropLogRanking( entries, ranking && isFocused );
 
   // Dragging a photo in the cropper from the screen's edge would leave
@@ -287,11 +286,10 @@ const CropLogViewer = ( ) => {
       {ranking && entries.length > 0
         ? (
           <CropLogReview
-            checked={checked}
+            checking={checking}
             entries={ranked}
             onConfirm={handleReviewed}
             onDelete={handleDelete}
-            total={entries.length}
           />
         )
         : (

@@ -489,8 +489,6 @@ Change-view-options = Change view options
 Change-zoom = Change zoom
 # Notification that appears after pressing the reset password button
 CHECK-YOUR-EMAIL = CHECK YOUR EMAIL!
-# Progress of checking crop log labels against what the AI detects
-Checked-X-of-Y-labels = Checked { $checked } of { $total } labels
 # Placeholder for a date-type project field on the Add to Projects screen
 Choose-a-date = Choose a date
 # Placeholder for a date-and-time project field on the Add to Projects screen
@@ -1647,6 +1645,8 @@ Juvenile--life-stage = Juvenile
 # All-caps secondary button in the Missing Info sheet on the Add to Projects
 # screen; closes the sheet so the user can keep editing
 KEEP-EDITING = KEEP EDITING
+# Accessibility label for a button that keeps the crop box a person drew (see Ground-truth) as it is
+Keep-ground-truth-crop = Keep ground truth crop
 # Description under the option to remove all your observations from a project in
 # the sheet shown when leaving a project
 Keep-in-mind-that-project-curators = Keep in mind that project curators will still be able to add your observations to their project unless you change your account settings.

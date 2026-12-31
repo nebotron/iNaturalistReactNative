@@ -40,6 +40,103 @@ describe( "upsertRemoteObservations of an unchanged payload", ( ) => {
   } );
 } );
 
+describe( "list and detail payloads of the same observation", ( ) => {
+  const user = { id: 1, login: "someone" };
+  const taxon = {
+    id: 3,
+    name: "Corvus corax",
+    rank: "species",
+    rank_level: 10,
+    iconic_taxon_name: "Aves",
+    ancestor_ids: [1, 2, 3],
+    is_active: true,
+  };
+  const listPayload = {
+    uuid: "11111111-1111-4111-8111-111111111111",
+    id: 1,
+    quality_grade: "needs_id",
+    user: { id: 1 },
+    taxon,
+    observation_photos: [{ id: 5, uuid: "photo-1", photo: { id: 6, url: "a.jpg" } }],
+    identifications: [{
+      uuid: "ident-1", current: true, taxon: { id: 3, is_active: true }, user: { id: 1 },
+    }],
+  };
+  const detailPayload = {
+    description: "By the river",
+    ...listPayload,
+    user,
+    observation_photos: [{
+      ...listPayload.observation_photos[0],
+      photo: { license_code: "cc-by", id: 6, url: "a.jpg" },
+    }],
+    identifications: [{ ...listPayload.identifications[0], taxon, user }],
+  };
+  const upsertList = payload => Observation.upsertRemoteObservations(
+    [payload],
+    global.realm,
+    { fromList: true },
+  );
+  const upsertDetail = payload => Observation.upsertRemoteObservations( [payload], global.realm );
+  const saved = ( ) => global.realm.objectForPrimaryKey( "Observation", listPayload.uuid );
+  let create;
+
+  beforeEach( ( ) => {
+    upsertDetail( { ...detailPayload, description: "reset" } );
+    upsertDetail( detailPayload );
+    create = jest.spyOn( global.realm, "create" );
+  } );
+  afterEach( ( ) => create.mockRestore( ) );
+
+  it( "aren't written over each other", ( ) => {
+    upsertList( listPayload );
+    upsertDetail( detailPayload );
+    upsertList( listPayload );
+    expect( create ).not.toHaveBeenCalled( );
+    expect( saved( ).identifications[0].user.login ).toBe( "someone" );
+  } );
+
+  it( "are written when a list field changed, and when it changed back", ( ) => {
+    upsertList( { ...listPayload, quality_grade: "research" } );
+    expect( saved( ).quality_grade ).toBe( "research" );
+    upsertList( listPayload );
+    expect( saved( ).quality_grade ).toBe( "needs_id" );
+    // The list's write left out what only the detail payload has
+    create.mockClear( );
+    upsertDetail( detailPayload );
+    expect( create ).toHaveBeenCalled( );
+    create.mockClear( );
+    upsertList( listPayload );
+    expect( create ).not.toHaveBeenCalled( );
+  } );
+
+  it( "are written when a nested list field changed", ( ) => {
+    upsertList( {
+      ...listPayload,
+      identifications: [{ ...listPayload.identifications[0], current: false }],
+    } );
+    expect( saved( ).identifications[0].current ).toBe( false );
+  } );
+
+  it( "are written when only a detail field changed", ( ) => {
+    upsertDetail( { ...detailPayload, description: "By the lake" } );
+    expect( saved( ).description ).toBe( "By the lake" );
+  } );
+
+  it( "relies on the detail request asking for every list field", ( ) => {
+    const missing = ( list, detail, path = "" ) => Object.entries( list )
+      .flatMap( ( [field, nested] ) => {
+        if ( !detail[field] ) return [`${path}${field}`];
+        return typeof nested === "object"
+          ? missing( nested, detail[field], `${path}${field}.` )
+          : [];
+      } );
+    // Every response has the observation's uuid
+    expect( missing( Observation.ADVANCED_MODE_LIST_FIELDS, Observation.FIELDS ) )
+      .toEqual( ["uuid"] );
+  } );
+} );
+
 describe( "rewrite stats", ( ) => {
   it( "says whether an observation was new, unchanged or changed", ( ) => {
     takeObservationRewriteStats( );
@@ -78,7 +175,7 @@ describe( "unchanged payloads across launches", ( ) => {
   // Loads the module afresh, as a new launch does: whatever it held only in
   // memory is gone, what it stored is still there.
   const launch = ( { commit = "abc123", fingerprint = "models1" } = {} ) => {
-    let withoutUnchanged;
+    let unchanged;
     jest.isolateModules( ( ) => {
       jest.doMock( "react-native-mmkv", ( ) => ( { MMKV: SharedMMKV } ) );
       jest.doMock( "sharedHelpers/appCommit", ( ) => ( {
@@ -87,9 +184,13 @@ describe( "unchanged payloads across launches", ( ) => {
         OBSERVATION_SAVING_FINGERPRINT: fingerprint,
       } ) );
       // eslint-disable-next-line global-require
-      withoutUnchanged = require( "sharedHelpers/unchangedRemoteObservations" ).default;
+      unchanged = require( "sharedHelpers/unchangedRemoteObservations" ).default;
     } );
-    return withoutUnchanged;
+    return ( observations, realm ) => unchanged(
+      observations,
+      realm,
+      { listFields: { quality_grade: true }, fromList: false },
+    );
   };
   const realm = {
     isInTransaction: false,

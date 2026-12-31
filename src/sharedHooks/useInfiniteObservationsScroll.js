@@ -82,6 +82,7 @@ const useInfiniteObservationsScroll = ( {
       Observation.upsertRemoteObservations(
         newlyFetchedObservations,
         realm,
+        { fromList: true },
       );
     }
   }, [realm, newlyFetchedObservations] );

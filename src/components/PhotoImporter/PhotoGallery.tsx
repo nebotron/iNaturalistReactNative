@@ -64,6 +64,7 @@ import {
   markPhotoImportStarted,
   updatePhotoImportProgress,
 } from "sharedHelpers/photoImportMarker";
+import watchForImportStall from "sharedHelpers/photoImportStall";
 import { preloadPickerPhoto } from "sharedHelpers/pickerCropPreload";
 import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
 import {
@@ -558,13 +559,13 @@ const PhotoGallery = ( {
     // Three imports in the app log logged the tap above and no "settled" line
     // at all before the app was relaunched — the import wedged on one asset and
     // the log could only say that, not where or how far in. Report the progress
-    // counts once the import is far past the ~300ms a local batch takes, so a
-    // wedge is distinguishable from a slow iCloud download that is still
-    // advancing. One line per stuck import, none on the happy path.
+    // counts once no photo has landed for a while, so a wedge is
+    // distinguishable from a slow iCloud download that is still advancing.
+    // One line per stuck import, none on the happy path.
     let settledCount = 0;
     let failedSoFar = 0;
     let continuesInBackground = false;
-    const stallTimer = setTimeout( ( ) => {
+    const stall = watchForImportStall( ( ) => {
       logger.errorWithExtra( "photo_import_stalled", {
         selected: selected.length,
         settled: settledCount,
@@ -573,10 +574,11 @@ const PhotoGallery = ( {
         fileTypes,
         megabytes,
       } );
-    }, 30000 );
+    } );
     try {
       const result = await onDone( selected, ( completed, failed ) => {
         settledCount = completed;
+        stall.progressed( );
         failedSoFar = failed;
         updatePhotoImportProgress( completed, failed );
         setImportedCount( completed );
@@ -603,7 +605,7 @@ const PhotoGallery = ( {
       if ( !continuesInBackground ) {
         clearPhotoImportMarker( );
       }
-      clearTimeout( stallTimer );
+      stall.stop( );
       importingRef.current = false;
       setImportingCount( 0 );
     }

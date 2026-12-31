@@ -22,6 +22,8 @@ const logger = log.extend( "diskWriteStats" );
 // through mapped memory, so its bytes can't be counted: they're in what's left of
 // diskMB, with the Realm file's size and growth to go by.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
+// Less than this isn't worth a line: it's counted in the next one instead
+const MIN_LOGGED_MB = 1;
 const TOP_SCREENS = 12;
 const BACKGROUND = "Background";
 
@@ -80,6 +82,7 @@ let realmPath: string | undefined;
 let lastRealmBytes: number | null = null;
 let tallies = new Map<string, ScreenTally>( );
 let windowStart = Date.now( );
+let flushedAt = windowStart;
 let windowCounts = writerCounts( );
 // Reads in flight run one after another, so each delta lands on the screen
 // that was shown while it accrued
@@ -135,16 +138,19 @@ const readRealmSize = async ( ) => {
 };
 
 const flush = async ( ) => {
-  const realmSize = await readRealmSize( );
-  const now = Date.now( );
-  const counts = writerCounts( );
-  if ( tallies.size > 0 ) {
-    let logicalMB = 0;
-    let diskMB = 0;
-    tallies.forEach( tally => {
-      logicalMB += tally.logicalMB;
-      diskMB += tally.diskMB;
-    } );
+  flushedAt = Date.now( );
+  // On the same schedule, what the app downloaded
+  logNetworkStats( );
+  let logicalMB = 0;
+  let diskMB = 0;
+  tallies.forEach( tally => {
+    logicalMB += tally.logicalMB;
+    diskMB += tally.diskMB;
+  } );
+  if ( Math.max( logicalMB, diskMB ) >= MIN_LOGGED_MB ) {
+    const realmSize = await readRealmSize( );
+    const now = Date.now( );
+    const counts = writerCounts( );
     const byScreen = [...tallies.entries( )]
       .sort( ( a, b ) => b[1].logicalMB - a[1].logicalMB )
       .slice( 0, TOP_SCREENS )
@@ -167,12 +173,10 @@ const flush = async ( ) => {
       resizeImages: counts.resizeImages - windowCounts.resizeImages,
       cropPrepares: counts.cropPrepares - windowCounts.cropPrepares,
     } );
+    tallies = new Map( );
+    windowStart = now;
+    windowCounts = counts;
   }
-  tallies = new Map( );
-  windowStart = now;
-  windowCounts = counts;
-  // On the same schedule, what the app downloaded
-  logNetworkStats( );
 };
 
 const read = ( then?: ( ) => void | Promise<void> ) => {
@@ -185,7 +189,7 @@ export const noteScreenDisk = ( screenName?: string ) => {
   if ( !started || !screenName || screenName === screen ) return;
   read( async ( ) => {
     screen = screenName;
-    if ( Date.now( ) - windowStart >= SUMMARY_INTERVAL_MS ) await flush( );
+    if ( Date.now( ) - flushedAt >= SUMMARY_INTERVAL_MS ) await flush( );
   } );
 };
 

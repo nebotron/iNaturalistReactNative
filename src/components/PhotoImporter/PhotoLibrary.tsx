@@ -60,6 +60,7 @@ import {
   markPhotoImportStarted,
   updatePhotoImportProgress,
 } from "sharedHelpers/photoImportMarker";
+import watchForImportStall from "sharedHelpers/photoImportStall";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { useLayoutPrefs, useTranslation } from "sharedHooks";
 import useExitObservationFlow from "sharedHooks/useExitObservationFlow";
@@ -75,6 +76,8 @@ interface CopyTiming {
   // Tries the export took (iOS, where a retry means an iCloud download that
   // failed at first); 1 elsewhere
   attempts: number;
+  // Whether it was downloaded from iCloud (iOS)
+  downloaded: boolean;
   // Whether a crop prepare was decoding when it started
   whilePreparing: boolean;
 }
@@ -236,7 +239,9 @@ const PhotoLibrary = ( ) => {
     // like a local JPEG — and the count alone cannot say which.
     const failedExtensions: string[] = [];
 
-    const copyNode = async ( node: PhotoNode ): Promise<CopiedPhoto & { attempts: number }> => {
+    const copyNode = async ( node: PhotoNode ): Promise<
+      CopiedPhoto & { attempts: number; downloaded: boolean }
+    > => {
       const sourceAsset = nodeToSourceAsset( node );
       // A photo off a USB drive is already a file of the app's own, so the
       // import uses it where it is
@@ -248,9 +253,11 @@ const PhotoLibrary = ( ) => {
           image: { ...sourceAsset, uri: node.image.uri },
           sourceAsset,
           attempts: 1,
+          downloaded: false,
         };
       }
       let attempts = 1;
+      let downloaded = false;
       // Copies run one at a time, so an earlier one of the same name is seen
       const destPath = await newGalleryPhotoPath( node.image.filename ?? `${uuid.v4()}.jpg` );
       if ( Platform.OS === "ios" && !node.image.uri.startsWith( "file://" ) ) {
@@ -262,7 +269,7 @@ const PhotoLibrary = ( ) => {
             exportPHAsset: (
               phUri: string,
               destPath: string
-            ) => Promise<{ uri: string; attempts: number }>;
+            ) => Promise<{ uri: string; attempts: number; downloaded?: boolean }>;
           };
         };
         // No fallback: copyAssetsFileIOS re-encodes, which silently drops EXIF,
@@ -271,7 +278,10 @@ const PhotoLibrary = ( ) => {
         if ( !ImageCropper?.exportPHAsset ) {
           throw new Error( "ImageCropper.exportPHAsset is unavailable" );
         }
-        ( { attempts } = await ImageCropper.exportPHAsset( node.image.uri, destPath ) );
+        ( { attempts, downloaded = false } = await ImageCropper.exportPHAsset(
+          node.image.uri,
+          destPath,
+        ) );
         // A retry succeeding is itself worth knowing: it confirms failed
         // imports are a slow/flaky iCloud download, not a hard failure.
         // The ph:// URI identifies the user's photo and belongs in a shared
@@ -299,6 +309,7 @@ const PhotoLibrary = ( ) => {
         // device and recorded as uploaded.
         sourceAsset,
         attempts,
+        downloaded,
       };
     };
 
@@ -309,9 +320,9 @@ const PhotoLibrary = ( ) => {
       const startedAt = Date.now( );
       const whilePreparing = isPreloadRunning( );
       try {
-        const { attempts, ...copied } = await copyNode( node );
+        const { attempts, downloaded, ...copied } = await copyNode( node );
         onPhotoCopied?.( node, copied, {
-          ms: Date.now( ) - startedAt, attempts, whilePreparing,
+          ms: Date.now( ) - startedAt, attempts, downloaded, whilePreparing,
         } );
         return copied;
       } catch ( error ) {
@@ -322,7 +333,7 @@ const PhotoLibrary = ( ) => {
         // much of the wait is left — a failed copy is over just as a good one
         // is.
         onPhotoCopied?.( node, null, {
-          ms: Date.now( ) - startedAt, attempts: 1, whilePreparing,
+          ms: Date.now( ) - startedAt, attempts: 1, downloaded: false, whilePreparing,
         } );
         return null;
       }
@@ -375,7 +386,7 @@ const PhotoLibrary = ( ) => {
     let settled = 0;
     let failed = 0;
     let abandoned = false;
-    const stallTimer = setTimeout( ( ) => {
+    const stall = watchForImportStall( ( ) => {
       logger.errorWithExtra( "photo_import_stalled", {
         selected: total,
         settled,
@@ -384,7 +395,7 @@ const PhotoLibrary = ( ) => {
         fileTypes,
         megabytes,
       } );
-    }, 30000 );
+    } );
 
     // Read once for the whole import: the set walks every saved observation,
     // and marking each photo as it lands would otherwise walk them per photo.
@@ -400,6 +411,7 @@ const PhotoLibrary = ( ) => {
       settled += 1;
       if ( !resolution ) { failed += 1; }
       updatePhotoImportProgress( settled, failed );
+      stall.progressed( );
       // A placeholder that has gone means the user discarded the import, or
       // removed that cell, while its media was still being written.
       if ( !resolveGroupedPhotoPlaceholder( node.image.uri, resolution ) ) {
@@ -486,7 +498,7 @@ const PhotoLibrary = ( ) => {
       unsettled.forEach( node => settle( node, null ) );
     } finally {
       releaseOriginals( );
-      clearTimeout( stallTimer );
+      stall.stop( );
       // The import reached an end, however badly, so it is not one of the ones
       // that vanish with the process.
       clearPhotoImportMarker( );
@@ -495,8 +507,8 @@ const PhotoLibrary = ( ) => {
     const ms = Date.now( ) - startedAt;
     if ( ms > 3000 ) {
       // What limits the copy: slow per photo with local files would gain from
-      // copying two at once; retried exports are iCloud downloads, which
-      // wouldn't; time shared with a crop prepare is the device being split.
+      // copying two at once; iCloud downloads wouldn't; time shared with
+      // a crop prepare is the device being split.
       const copyMs = copyTimings.map( timing => timing.ms ).sort( ( a, b ) => a - b );
       logger.infoWithExtra( "photo_import_slow", {
         selected: total,
@@ -509,6 +521,7 @@ const PhotoLibrary = ( ) => {
         copyMaxMs: copyMs.length
           ? copyMs[copyMs.length - 1]
           : null,
+        copiesDownloaded: copyTimings.filter( timing => timing.downloaded ).length,
         copiesRetried: copyTimings.filter( timing => timing.attempts > 1 ).length,
         copyMsWhilePreparing: copyTimings
           .filter( timing => timing.whilePreparing )

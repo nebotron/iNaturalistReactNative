@@ -3,12 +3,12 @@ import { MMKV } from "react-native-mmkv";
 // A breadcrumb that outlives the process, so a gallery import the app never
 // came back from can be reported on the next launch.
 //
-// `photo_import_stalled` fires once, 30s in, and says how far the import had
-// got by then — but it cannot say whether the import then wedged or the app
-// died holding it. Every log line is a network POST, so a run that dies takes its last lines
-// with it. These are MMKV writes, not log lines: they survive the death that
-// is the thing being measured. Same pattern as the USB offload's marker
-// (usbStorage.ts), which settled the same question there.
+// `photo_import_stalled` fires once, after 30s with no photo landing, and says
+// how far the import had got by then — but it cannot say whether the import then
+// wedged or the app died holding it. Every log line is a network POST, so a run
+// that dies takes its last lines with it. These are MMKV writes, not log lines:
+// they survive the death that is the thing being measured. Same pattern as the
+// USB offload's marker (usbStorage.ts), which settled the same question there.
 const store = new MMKV( { id: "photo-import" } );
 
 const IMPORT_IN_PROGRESS_KEY = "importInProgress";
