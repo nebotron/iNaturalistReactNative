@@ -127,6 +127,20 @@ describe( "fetchSpeciesRange", ( ) => {
     expect( await fetchSpeciesRange( id ) ).toBeNull( );
   } );
 
+  it( "tells whether two ranges have a place in common", async ( ) => {
+    // eslint-disable-next-line global-require
+    const { fetchRangePixels, rangesOverlap } = require( "sharedHelpers/speciesRanges" );
+    const [a, b] = await Promise.all( [fetchRangePixels( 10 ), fetchRangePixels( 20 )] );
+    expect( rangesOverlap( a, b ) ).toBe( true );
+    const moved = left => ( { ...b, box: { ...b.box, left } } );
+    expect( rangesOverlap( a, moved( BOX.left + BOX.width ) ) ).toBe( false );
+    // The boxes overlap here, but only where a has nothing
+    expect( rangesOverlap( a, moved( BOX.left + 46 ) ) ).toBe( false );
+    expect( rangesOverlap( moved( BOX.left + 46 ), a ) ).toBe( false );
+    // One range starts partway through the other's bytes
+    expect( rangesOverlap( a, moved( BOX.left + 3 ) ) ).toBe( true );
+  } );
+
   it( "has no range on Android, where the file isn't in the app", async ( ) => {
     Platform.OS = "android";
     expect( await fetchSpeciesRange( 10 ) ).toBeNull( );
