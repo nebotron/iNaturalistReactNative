@@ -246,7 +246,9 @@ static void onLocationThread( dispatch_block_t block )
 - (void)setPrecise:(BOOL)precise
 {
   onLocationThread( ^{
-    self.precise = precise;
+    // Not self.precise, which is this method: it queued itself again without
+    // end, and kept a core busy until the app was closed
+    self->_precise = precise;
     if ( self.manager ) [self updateAccuracy];
   } );
 }

@@ -26,9 +26,12 @@ const setParamsWithLastSyncTime = ( ) => {
 const deleteRemotelyDeletedObservations = ( deletedObservations, realm ) => {
   if ( !deletedObservations ) { return; }
   if ( deletedObservations?.length > 0 ) {
+    const localObservationsToDelete = realm.objects( "Observation" )
+      .filtered( `id IN { ${deletedObservations} }` );
+    // Each sync returns every deletion since the day of the last one, so mostly
+    // observations already gone from here
+    if ( localObservationsToDelete.length === 0 ) { return; }
     safeRealmWrite( realm, ( ) => {
-      const localObservationsToDelete = realm.objects( "Observation" )
-        .filtered( `id IN { ${deletedObservations} }` );
       localObservationsToDelete.forEach( observation => {
         realm.delete( observation );
       } );

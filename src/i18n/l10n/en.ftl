@@ -2389,6 +2389,11 @@ Others-can-help-identify-this-from-here = Others can help identify this from her
 # Onboarding community identification screen: explains the sample activity feed below it
 Our-global-community-works-together-to-help-identify-the-species-youre-looking-at = Our global community works together to help identify the species you're looking at.
 Overwrite-saved-filter = Overwrite saved filter
+# Under a camera pairs preference bar: the chance of votes this one-sided if the
+# two camera/lens combinations were equally good, e.g. "p = 0.03"
+p-value = p = { $value }
+# Under a camera pairs preference bar, when that chance is less than 0.001
+p-value-below-0-001 = p < 0.001
 # Label and accessibility label for the password field on the login and sign-up
 # screens
 PASSWORD = PASSWORD

@@ -167,4 +167,19 @@ describe( "syncJoinedProjects", ( ) => {
       global.realm.objectForPrimaryKey( "Project", staleProject.id ),
     ).not.toBeNull();
   } );
+
+  it( "writes nothing when the joined projects haven't changed", async () => {
+    const remoteProjects = [
+      factory( "RemoteProject", { id: 1 } ),
+      factory( "RemoteProject", { id: 2 } ),
+    ];
+    fetchUserProjects.mockResolvedValue( makeUserProjectsResponse( remoteProjects ) );
+    await syncJoinedProjects( global.realm, currentUserId );
+    const beginTransaction = jest.spyOn( global.realm, "beginTransaction" );
+
+    await syncJoinedProjects( global.realm, currentUserId );
+
+    expect( beginTransaction ).not.toHaveBeenCalled( );
+    beginTransaction.mockRestore( );
+  } );
 } );

@@ -14,7 +14,10 @@ import Photo from "realmModels/Photo";
 import type { RealmObservation } from "realmModels/types";
 import type { GearKind } from "sharedHelpers/gearNicknames";
 import type { ImageZoomTransform } from "sharedHelpers/imageZoomTransformToCrop";
+import orderCameraPairs from "sharedHelpers/orderCameraPairs";
 import type { PhotoCameraInfo } from "sharedHelpers/photoCameraInfo";
+import type { GearComparison } from "sharedHelpers/qualityShufflePValue";
+import qualityShufflePValue from "sharedHelpers/qualityShufflePValue";
 import { useBackfillCameraInfo, useGearNicknames, useTranslation } from "sharedHooks";
 import { zustandStorage } from "stores/useStore";
 
@@ -135,6 +138,15 @@ const nicknamedGear = (
 
 const voteKey = ( pair: Pair ) => [pair.a.photoUuid, pair.b.photoUuid].sort( ).join( "|" );
 
+const voteResult = ( pair: Pair, votes: Votes ) => {
+  const winner = votes[voteKey( pair )]?.winner;
+  if ( winner === "same" ) return "same";
+  if ( winner === pair.a.gear ) return "a";
+  return winner === pair.b.gear
+    ? "b"
+    : undefined;
+};
+
 // Same key the preference breakdown uses for a gear combination
 const gearKey = ( pair: Pair ) => [pair.a.gear, pair.b.gear].sort( ).join( "|" );
 
@@ -252,12 +264,16 @@ const SAME_COLOR = "#9CA3AF";
 const UNDECIDED_COLOR = "#E5E7EB";
 const SECOND_COLOR = "#DC2626";
 
-// One stretch of a preference bar, sized by and labeled with its vote count
+// One stretch of a preference bar, labeled with its vote count. It starts at the
+// width of its number and grows by its count, so a small share never cuts it off.
 const BarSegment = ( { count, color, darkText = false }: {
   count: number; color: string; darkText?: boolean;
 } ) => ( count > 0
   ? (
-    <View className="justify-center" style={{ flex: count, backgroundColor: color }}>
+    <View
+      className="justify-center px-1 shrink-0 basis-auto"
+      style={{ flexGrow: count, backgroundColor: color }}
+    >
       <Text
         numberOfLines={1}
         className={`text-xs font-bold text-center ${darkText
@@ -280,7 +296,32 @@ interface BreakdownRow {
   secondWins: number;
   same: number;
   undecided: number;
+  // The votes that picked a winner
+  comparisons: GearComparison[];
 }
+
+// Last p value per gear combination, so a vote recalculates only its own bar
+const pValues = new Map<string, { votes: string; p: number }>( );
+const pValueFor = ( { key, comparisons }: BreakdownRow ) => {
+  // Sorted, because the list's order changes as pairs are decided, and the
+  // p value would shift slightly with it
+  const sorted = [...comparisons].sort( ( x, y ) => (
+    `${x.firstPhoto}|${x.secondPhoto}` < `${y.firstPhoto}|${y.secondPhoto}`
+      ? -1
+      : 1
+  ) );
+  const votes = JSON.stringify( sorted );
+  const known = pValues.get( key );
+  if ( known?.votes === votes ) return known.p;
+  const p = qualityShufflePValue( sorted );
+  pValues.set( key, { votes, p } );
+  return p;
+};
+
+// Enough digits that a value just over 0.05 doesn't read as 0.05
+const formatPValue = ( p: number ) => p.toFixed( p < 0.1
+  ? 3
+  : 2 );
 
 const PairItem = ( {
   pair, vote, onOpen, onVote, nameGear,
@@ -455,20 +496,20 @@ const CameraPairs = ( ) => {
   const open = ( uuid: string ) => navigation.navigate( "ObsDetails", { uuid } );
 
   const [votes, setVotes] = useState<Votes>( loadVotes );
-  // Pairs decided as of the last time the screen gained focus. Snapshotting
-  // keeps the list from reshuffling under the user while they vote; on
-  // return, undecided pairs move to the top.
-  const [decided, setDecided] = useState( ( ) => new Set( Object.keys( votes ) ) );
+  // Votes as of the last time the screen gained focus. Snapshotting keeps the
+  // list from reshuffling under the user while they vote; on return, the pairs
+  // most worth voting on move to the top.
+  const [orderingVotes, setOrderingVotes] = useState( votes );
   useFocusEffect( useCallback( ( ) => {
-    setDecided( new Set( Object.keys( loadVotes( ) ) ) );
+    setOrderingVotes( loadVotes( ) );
   }, [] ) );
 
-  const pairs = useMemo( ( ) => {
-    const within = allPairs.filter( pair => pair.score <= tolerance );
-    // Stable sort, so each group keeps its closest-distance-first order
-    return within.sort( ( x, y ) => Number( decided.has( voteKey( x ) ) )
-      - Number( decided.has( voteKey( y ) ) ) );
-  }, [allPairs, tolerance, decided] );
+  // Closest distance first within what orderCameraPairs leaves tied
+  const pairs = useMemo( ( ) => orderCameraPairs(
+    allPairs,
+    allPairs.filter( pair => pair.score <= tolerance ),
+    pair => voteResult( pair, orderingVotes ),
+  ), [allPairs, tolerance, orderingVotes] );
 
   const castVote = useCallback( ( pair: Pair, winner: string | "same" ) => {
     setVotes( current => {
@@ -496,12 +537,24 @@ const CameraPairs = ( ) => {
       const [first, second] = [pair.a.gear, pair.b.gear].sort( );
       const key = gearKey( pair );
       const row = rows.get( key ) ?? {
-        key, first, second, firstWins: 0, secondWins: 0, same: 0, undecided: 0,
+        key, first, second, firstWins: 0, secondWins: 0, same: 0, undecided: 0, comparisons: [],
       };
       if ( winner === "same" ) row.same += 1;
       else if ( winner === first ) row.firstWins += 1;
       else if ( winner === second ) row.secondWins += 1;
       else row.undecided += 1;
+      if ( winner === first || winner === second ) {
+        const [firstEntry, secondEntry] = pair.a.gear === first
+          ? [pair.a, pair.b]
+          : [pair.b, pair.a];
+        row.comparisons.push( {
+          firstPhoto: firstEntry.photoUuid,
+          secondPhoto: secondEntry.photoUuid,
+          winner: winner === first
+            ? "first"
+            : "second",
+        } );
+      }
       rows.set( key, row );
     } );
     const total = ( row: BreakdownRow ) => (
@@ -509,6 +562,12 @@ const CameraPairs = ( ) => {
     );
     // The winning gear always goes on the right
     return [...rows.values( )]
+      .map( row => ( {
+        ...row,
+        pValue: row.comparisons.length > 0
+          ? pValueFor( row )
+          : null,
+      } ) )
       .map( row => ( row.firstWins > row.secondWins
         ? {
           ...row,
@@ -548,6 +607,12 @@ const CameraPairs = ( ) => {
                 const selected = activeFilter === key;
                 const first = nicknamedGear( row.first, nameGear );
                 const second = nicknamedGear( row.second, nameGear );
+                let pValueText: string | null = null;
+                if ( row.pValue !== null ) {
+                  pValueText = row.pValue < 0.001
+                    ? t( "p-value-below-0-001" )
+                    : t( "p-value", { value: formatPValue( row.pValue ) } );
+                }
                 // Each gear is labeled once, under its own half of the bar, in the
                 // color of its segment.
                 // Tapping a bar shows only that combination's pairs; tapping
@@ -557,7 +622,8 @@ const CameraPairs = ( ) => {
                     key={key}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={t( "X-vs-Y", { first, second } )}
+                    accessibilityLabel={[t( "X-vs-Y", { first, second } ), pValueText]
+                      .filter( Boolean ).join( ", " )}
                     accessibilityHint={selected
                       ? t( "Shows-all-pairs" )
                       : t( "Shows-only-pairs-with-this-gear" )}
@@ -568,7 +634,7 @@ const CameraPairs = ( ) => {
                       ? "opacity-40"
                       : ""}`}
                   >
-                    <View className="flex-row h-6 rounded overflow-hidden bg-lightGray">
+                    <View className="flex-row min-h-6 rounded overflow-hidden bg-lightGray">
                       <BarSegment count={row.firstWins} color={FIRST_COLOR} />
                       <BarSegment count={row.same} color={SAME_COLOR} darkText />
                       <BarSegment count={row.undecided} color={UNDECIDED_COLOR} darkText />
@@ -581,6 +647,9 @@ const CameraPairs = ( ) => {
                       >
                         {first}
                       </Text>
+                      {pValueText && (
+                        <Text className="text-xs">{pValueText}</Text>
+                      )}
                       <Text
                         className="flex-1 pl-2 text-xs font-bold text-right"
                         style={{ color: SECOND_COLOR }}

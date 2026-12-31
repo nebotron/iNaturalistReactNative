@@ -121,5 +121,63 @@ describe( "Project", ( ) => {
       const upsertedProject = global.realm.objectForPrimaryKey( "Project", mockRemoteProject.id );
       expect( upsertedProject.project_observation_rules.map( r => r.id ) ).toEqual( [newRule.id] );
     } );
+
+    describe( "when saved before", ( ) => {
+      const makeSaved = ( ) => {
+        const project = factory( "RemoteProject", {
+          project_observation_rules: [
+            factory( "RemoteProjectObservationRule" ),
+            {
+              id: 7,
+              operand_id: 8,
+              operator: "observed_in_place?",
+              place: { id: 8, display_name: "Oakland" },
+            },
+          ],
+        } );
+        Project.upsertRemoteProjects( [project], global.realm );
+        return project;
+      };
+      let beginTransaction;
+      beforeEach( ( ) => {
+        beginTransaction = jest.spyOn( global.realm, "beginTransaction" );
+      } );
+      afterEach( ( ) => beginTransaction.mockRestore( ) );
+
+      it( "writes nothing if it's the same", ( ) => {
+        const project = makeSaved( );
+        beginTransaction.mockClear( );
+        Project.upsertRemoteProjects( [JSON.parse( JSON.stringify( project ) )], global.realm );
+        expect( beginTransaction ).not.toHaveBeenCalled( );
+      } );
+
+      it.each( [
+        ["title", project => { project.title += " changed"; }],
+        ["icon", project => { project.icon = "https://example.com/new.png"; }],
+        ["field order", project => { project.project_observation_fields[0].position += 1; }],
+        ["required field", project => {
+          const [pof] = project.project_observation_fields;
+          pof.required = !pof.required;
+        }],
+        ["field's values", project => {
+          project.project_observation_fields[0].observation_field.allowed_values = "x|y|z";
+        }],
+        ["rule's place", project => {
+          project.project_observation_rules[1].place.display_name = "Berkeley";
+        }],
+        ["rule's taxon", project => {
+          project.project_observation_rules[0].taxon.name = "Newname newname";
+        }],
+        ["removed rules", project => { project.project_observation_rules = []; }],
+      ] )( "writes a changed %s", ( _name, change ) => {
+        const project = JSON.parse( JSON.stringify( makeSaved( ) ) );
+        change( project );
+        beginTransaction.mockClear( );
+        Project.upsertRemoteProjects( [project], global.realm );
+        expect( beginTransaction ).toHaveBeenCalledTimes( 1 );
+        // and has saved it, so there's nothing to write next time
+        expect( Project.isSavedUnchanged( project, global.realm ) ).toBe( true );
+      } );
+    } );
   } );
 } );

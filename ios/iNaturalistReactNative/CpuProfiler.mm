@@ -1,5 +1,6 @@
 #import "CpuProfiler.h"
 #import "PowerProfile.h"
+#import "ThreadCpu.h"
 
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
@@ -22,6 +23,8 @@ static const double kBurstSec = 8;
 static const double kBurstHz = 50;
 static const double kCooldownSec = 10 * 60;
 static const int kMaxBursts = 4;
+// How often a burst looks at which queue each worker thread is on
+static const double kThreadSampleSec = 0.1;
 // Always on while the app is in front, at a rate whose cost is a few thread
 // wakeups a second. Off in the background, where those wakeups would be most
 // of what the app does; a burst still covers high CPU there.
@@ -549,7 +552,7 @@ static void reportPeriod( void )
   startPeriod();
 }
 
-static void finishBurst( NSDictionary *before, double cpuBefore, double startedAt,
+static void finishBurst( INatThreadCpu *threads, double cpuBefore, double startedAt,
                          double windowCpuPct )
 {
   INatJsSamples *burst = [INatJsSamples new];
@@ -563,7 +566,8 @@ static void finishBurst( NSDictionary *before, double cpuBefore, double startedA
   fields[@"profileCpuPct"] = @( round( 100 * ( processCpuSeconds() - cpuBefore ) / elapsed ) );
   fields[@"profileSec"] = @( round( elapsed * 10 ) / 10 );
   fields[@"sampleHz"] = @( kBurstHz );
-  fields[@"threads"] = describeThreads( before, threadTimes(), elapsed );
+  [threads sample];
+  fields[@"threads"] = [threads describeOver:elapsed];
   fields[@"screen"] = INatPowerCurrentScreen() ?: @"";
   cpReport( @"cpu_profile", fields );
   setSampling( cpActive ? kContinuousHz : 0 );
@@ -578,13 +582,23 @@ static void startBurst( double windowCpuPct )
   cpBursting = YES;
   // Keep what the continuous profile has so far, then sample faster
   if ( cpPeriod ) collectSamples( cpPeriod );
-  NSDictionary *before = threadTimes();
+  INatThreadCpu *threads = [[INatThreadCpu alloc] initWithMainThread:cpMainThread];
+  [threads sample];
+  dispatch_source_t sampler = dispatch_source_create( DISPATCH_SOURCE_TYPE_TIMER, 0, 0, cpQueue );
+  dispatch_source_set_timer( sampler,
+    dispatch_time( DISPATCH_TIME_NOW, (int64_t) ( kThreadSampleSec * NSEC_PER_SEC ) ),
+    (uint64_t) ( kThreadSampleSec * NSEC_PER_SEC ), (uint64_t) ( NSEC_PER_SEC / 100 ) );
+  dispatch_source_set_event_handler( sampler, ^{
+    @autoreleasepool { [threads sample]; }
+  } );
+  dispatch_resume( sampler );
   double cpuBefore = processCpuSeconds();
   double startedAt = CACurrentMediaTime();
   setSampling( kBurstHz );
   dispatch_after( dispatch_time( DISPATCH_TIME_NOW, (int64_t) ( kBurstSec * NSEC_PER_SEC ) ),
                   cpQueue, ^{
-    finishBurst( before, cpuBefore, startedAt, windowCpuPct );
+    dispatch_source_cancel( sampler );
+    finishBurst( threads, cpuBefore, startedAt, windowCpuPct );
   } );
 }
 
