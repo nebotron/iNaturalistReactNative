@@ -10,9 +10,11 @@ import {
 import {
   deleteAnimalCrop, getAnimalCrop, getAnimalCropLogAsArray, saveAnimalCrop,
 } from "sharedHelpers/animalCropLog";
+import { isCropLogChecked } from "sharedHelpers/cropLogReview";
 import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
 import { deleteImportCrop, getImportCrops, saveImportCrop } from "sharedHelpers/importCropSamples";
 import type { NormalizedCrop } from "sharedHelpers/normalizedCropTypes";
+import useStore from "stores/useStore";
 import { renderComponent } from "tests/helpers/render";
 
 jest.mock( "react-native-config", ( ) => ( { CROP_LOG_FIREBASE_URL: "https://log.example" } ) );
@@ -80,6 +82,7 @@ beforeEach( ( ) => {
     prepareCropSource: jest.fn( async uri => ( { displayUri: uri, width: 1000, height: 500 } ) ),
   };
   mockCropper = null;
+  useStore.getState( ).layout.setCropLogSort( "recent" );
   getAnimalCropLogAsArray( ).forEach( entry => deleteAnimalCrop( entry.url ) );
   photoId += 2;
   wrongUrl = url( photoId );
@@ -193,6 +196,17 @@ describe( "CropLogViewer", ( ) => {
       await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( rightUrl ) );
       expect( getAnimalCrop( wrongUrl ) ).toEqual( WRONG );
     } );
+  } );
+
+  it( "reopens on the tab it was left on, with its labels ranked", async ( ) => {
+    await showLeastLikely( );
+    // Both checked, so nothing is left to set off a ranking
+    await waitFor( ( ) => expect( isCropLogChecked( rightUrl ) ).toBe( true ) );
+    screen.unmount( );
+    mockCropper = null;
+
+    renderComponent( <CropLogViewer /> );
+    await waitFor( ( ) => expect( mockCropper?.sourceUri ).toBe( wrongUrl ) );
   } );
 
   it( "keeps a label in use for the grid after it's redrawn in the editor", async ( ) => {

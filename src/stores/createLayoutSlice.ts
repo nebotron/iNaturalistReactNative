@@ -68,6 +68,9 @@ export type ObserversSort = "observation_count" | "species_count";
 // observations on all of iNaturalist.
 export type LifeListSort = "date_added_newest" | "date_added_oldest" | "rarest" | "most_common";
 
+// The crop log's tabs
+export type CropLogSort = "recent" | "leastLikely";
+
 // View and sort for Explore opened from a link on the Hotspots view, kept so
 // every hotspot link opens the same way. Sorts are null until changed there,
 // falling back to the Explore search's.
@@ -139,6 +142,8 @@ export interface LayoutSlice {
     setGroupPhotosByTaxon: ( groupPhotosByTaxon: boolean ) => void;
     exploreLifeListSortBy: LifeListSort;
     setExploreLifeListSortBy: ( sortBy: LifeListSort ) => void;
+    cropLogSort: CropLogSort;
+    setCropLogSort: ( sort: CropLogSort ) => void;
     usbDeleteAfterImport: boolean;
     setUsbDeleteAfterImport: ( usbDeleteAfterImport: boolean ) => void;
     gearNicknames: GearNicknames;
@@ -297,6 +302,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         debugModeEnabled: !state.layout.debugModeEnabled,
+      },
+    } ) ),
+    // Tab the crop log was last on
+    cropLogSort: "recent",
+    setCropLogSort: cropLogSort => set( state => ( {
+      layout: {
+        ...state.layout,
+        cropLogSort,
       },
     } ) ),
     // Whether USB import deletes imported photos from the drive
