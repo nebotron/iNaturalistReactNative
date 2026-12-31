@@ -5,7 +5,7 @@ import { View } from "components/styledComponents";
 import React, {
   useEffect, useMemo, useRef, useState,
 } from "react";
-import { ActivityIndicator, StyleSheet } from "react-native";
+import { ActivityIndicator } from "react-native";
 import { countUnsentAnimalCrops } from "sharedHelpers/animalCropLog";
 import { visibleCrop } from "sharedHelpers/cropLogReview";
 import { flushFirebaseWrites } from "sharedHelpers/firebaseBatch";
@@ -24,16 +24,6 @@ const logger = log.extend( "CropLogReview" );
 // The photo shown and the ones prepared after it
 const QUEUE_LENGTH = 6;
 
-const styles = StyleSheet.create( {
-  progress: {
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
-} );
-
 // What the cropper gives back for a label nobody moved: the square around its
 // middle, clipped to the photo
 const cropAsOpened = ( label: NormalizedCrop, width: number, height: number ) => {
@@ -49,9 +39,8 @@ const cropAsOpened = ( label: NormalizedCrop, width: number, height: number ) =>
 };
 
 interface Props {
-  // Labels checked against the detector so far, out of total
-  checked: number;
-  total: number;
+  // Whether labels are still being checked against the detector
+  checking: boolean;
   // Least likely first. One confirmed or deleted leaves these.
   entries: CropLogEntry[];
   onConfirm: ( url: string, crop: NormalizedCrop ) => void;
@@ -60,7 +49,7 @@ interface Props {
 
 // Steps through crop log labels in the cropper, as a bulk crop does
 const CropLogReview = ( {
-  checked, total, entries, onConfirm, onDelete,
+  checking, entries, onConfirm, onDelete,
 }: Props ) => {
   const { t } = useTranslation( );
   const [skipped, setSkipped] = useState<string[]>( [] );
@@ -130,8 +119,6 @@ const CropLogReview = ( {
     onDelete( entry.url );
   };
 
-  const checking = checked < total;
-
   return (
     <View className="flex-1 bg-black">
       {entry && photo && (
@@ -170,15 +157,6 @@ const CropLogReview = ( {
       {!entry && !checking && (
         <View className="flex-1 items-center justify-center p-10">
           <Body2 className="text-white">{t( "All-crop-log-labels-reviewed" )}</Body2>
-        </View>
-      )}
-      {/* Over the cropper rather than above it: this comes and goes as photos are
-          checked, which would otherwise resize the cropper and move the photo */}
-      {checking && (
-        <View pointerEvents="none" style={styles.progress} testID="CropLogReview.progress">
-          <Body2 className="p-2 text-center text-white">
-            {t( "Checked-X-of-Y-labels", { checked, total } )}
-          </Body2>
         </View>
       )}
     </View>
