@@ -315,6 +315,13 @@ const ImageCropView = ( {
       : MIN_ZOOM;
   }, [cropPanContext] );
 
+  // The scale at which the crop is exactly the upload size, marked on the zoom
+  // slider. A photo no larger than that has nothing to mark: no crop of it is
+  // downsized.
+  const uploadSizeScale = Math.max( imageWidth, imageHeight ) > UPLOAD_MAX_DIMENSION
+    ? cropSidePxFromScale( 1 ) / UPLOAD_MAX_DIMENSION
+    : undefined;
+
   // Rescale the image while keeping whatever sits at the crop-box centre (the
   // viewport centre) fixed there, rather than snapping back to the image
   // centre. Mirrors the identify screen's slider zoom. Then keep the crop
@@ -637,7 +644,7 @@ const ImageCropView = ( {
           zoomAccessibilityLabel={t( "Adjust-zoom" )}
           brightnessAccessibilityLabel={t( "Adjust-brightness" )}
           iconColor={colors.white}
-          zoomSnapScale={cropSidePxFromScale( 1 ) / UPLOAD_MAX_DIMENSION}
+          zoomSnapScale={uploadSizeScale}
           minZoom={minZoom}
           gestureLock={gestureLock}
         />
