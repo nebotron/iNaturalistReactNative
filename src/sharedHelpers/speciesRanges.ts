@@ -100,10 +100,10 @@ const readTables = ( { landBytes, width }: Header ) => {
   return tables;
 };
 
-// The predicted range of a species, or null if there isn't one, e.g. for sea
-// life and species with few records when the model was trained. The file is in
-// the iOS app only, like the other models this fork adds.
-const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null> => {
+// The pixels of a species' predicted range, or null if there isn't one, e.g. for
+// sea life and species with few records when the model was trained. The file is
+// in the iOS app only, like the other models this fork adds.
+export const fetchRangePixels = async ( taxonId: number ): Promise<RangePixels | null> => {
   if ( Platform.OS !== "ios" ) return null;
   const fileHeader = await readHeader( );
   const {
@@ -123,6 +123,42 @@ const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null
     readTables( fileHeader ),
   ] );
   const lines = unpackRange( toUint8Array( packed ), box, rangeTables );
+  return {
+    lines, box, worldWidth, north,
+  };
+};
+
+// Whether any place is in both ranges
+export const rangesOverlap = ( a: RangePixels, b: RangePixels ): boolean => {
+  const left = Math.max( a.box.left, b.box.left );
+  const right = Math.min( a.box.left + a.box.width, b.box.left + b.box.width );
+  const top = Math.max( a.box.top, b.box.top );
+  const bottom = Math.min( a.box.top + a.box.height, b.box.top + b.box.height );
+  const isIn = ( { lines, box }: RangePixels, worldX: number, worldY: number ) => {
+    const x = worldX - box.left;
+    const stride = 1 + Math.ceil( box.width / 8 );
+    const byte = lines[( worldY - box.top ) * stride + 1 + Math.floor( x / 8 )];
+    // eslint-disable-next-line no-bitwise
+    return ( ( byte >> ( 7 - ( x % 8 ) ) ) & 1 ) === 1;
+  };
+  for ( let y = top; y < bottom; y += 1 ) {
+    for ( let x = left; x < right; x += 1 ) {
+      if ( isIn( a, x, y ) && isIn( b, x, y ) ) return true;
+    }
+  }
+  return false;
+};
+
+// The predicted range of a species to show on a map, or null if there isn't one
+const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null> => {
+  const pixels = await fetchRangePixels( taxonId );
+  if ( !pixels ) return null;
+  const {
+    lines, box, worldWidth, north,
+  } = pixels;
+  const {
+    left, top, width, height,
+  } = box;
   const longitudeAt = ( x: number ) => ( x / worldWidth ) * 360 - 180;
   const latitudeOfRow = ( y: number ) => latitudeAt(
     mercatorY( north ) - ( y / worldWidth ) * 2 * Math.PI,
@@ -133,9 +169,7 @@ const fetchSpeciesRange = async ( taxonId: number ): Promise<SpeciesRange | null
       [latitudeOfRow( top ), longitudeAt( left + width )],
       [latitudeOfRow( top + height ), longitudeAt( left )],
     ],
-    pixels: {
-      lines, box, worldWidth, north,
-    },
+    pixels,
   };
 };
 
