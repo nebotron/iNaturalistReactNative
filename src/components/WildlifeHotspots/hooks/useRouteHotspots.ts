@@ -1,4 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
+import type { ErrorWithResponse } from "api/error";
 import { searchObservations } from "api/observations";
 import i18n from "i18next";
 import fetchExpectedSpecies from "sharedHelpers/expectedSpecies";
@@ -879,6 +880,8 @@ export function useRouteHotspots(
           // Whether an earlier request in this search came from the cache
           servedFromCache: wasServedFromCache( signal ),
           stops: stops?.length ?? 0,
+          // An HTTP error's message is empty
+          status: ( searchError as ErrorWithResponse )?.response?.status,
           error: searchError instanceof Error
             ? searchError.message
             : String( searchError ),

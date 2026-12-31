@@ -103,7 +103,10 @@ function reactQueryRetry( failureCount, error, options = {} ) {
     options.beforeRetry( failureCount, error );
   }
   logger.warn(
-    `reactQueryRetry, error: ${error.message}, failureCount: ${failureCount}, options:`,
+    // An HTTP error's message is empty, so its status says what it was
+    `reactQueryRetry, error: ${error.message}, `
+      + `status: ${error.status ?? error.response?.status ?? "none"}, `
+      + `failureCount: ${failureCount}, options:`,
     inspect( options?.queryKey ),
   );
   // We don't want to retry server-side errors — retrying a downed server amplifies

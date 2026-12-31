@@ -155,6 +155,27 @@ describe( "diskWriteStats", ( ) => {
     } );
   } );
 
+  it( "counts a window that wrote next to nothing in the next line", async ( ) => {
+    startDiskWriteStats( "Explore" );
+    await settle( );
+
+    now = MINUTE;
+    written = { logicalMB: 100.4, diskMB: 50 };
+    appStateListener( "background" );
+    await settle( );
+    expect( lastSummary( ) ).toBeUndefined( );
+
+    now = 2 * MINUTE;
+    written = { logicalMB: 101.2, diskMB: 50 };
+    appStateListener( "active" );
+    await settle( );
+    appStateListener( "background" );
+    await settle( );
+    const summary = lastSummary( );
+    expect( summary.logicalMB ).toBe( 1.2 );
+    expect( summary.windowSec ).toBe( 120 );
+  } );
+
   it( "names what wrote while each screen was shown", async ( ) => {
     written = { logicalMB: 100, diskMB: 50, writers: { crop: 5 * MB } };
     mockWriters = { resize: 10 * MB };
