@@ -56,7 +56,7 @@ export const TUNABLE_PARAMS = {
   usbStagingRetentionDays: def( "usb", 3, 0, 365, false ),
 
   placeSearchMaxSuggestions: def( "explore", 5, 1, 20 ),
-  identifyPhotoPrefetchAhead: def( "explore", 10, 0, 30 ),
+  identifyPhotoPrefetchAhead: def( "explore", 5, 0, 30 ),
 } satisfies Record<string, TunableDefinition>;
 
 export type TunableKey = keyof typeof TUNABLE_PARAMS;

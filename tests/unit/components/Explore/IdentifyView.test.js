@@ -6,6 +6,7 @@ import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
+import { NativeModules } from "react-native";
 import { OBSERVATIONS_SORT } from "sharedHelpers/observationsSort";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 import { renderComponent } from "tests/helpers/render";
@@ -101,6 +102,28 @@ describe( "IdentifyView", ( ) => {
 
     expect( screen.getByText( "1/2" ) ).toBeVisible( );
     expect( screen.queryByTestId( "IdentifyView.noEvidence" ) ).toBeNull( );
+  } );
+
+  it( "downloads the photos of the next five observations ahead", ( ) => {
+    const original = NativeModules.FasterImageViewManager;
+    const prefetchData = jest.fn( ( ) => Promise.resolve( true ) );
+    NativeModules.FasterImageViewManager = { ...original, prefetchData };
+    for ( let i = 0; i < 9; i += 1 ) {
+      mockObservations.push( {
+        uuid: `ahead-${i}`,
+        observation_photos: [
+          { photo: { url: `https://inaturalist.org/photos/${i}/square.jpg` } },
+        ],
+      } );
+    }
+    renderIdentifyView( );
+
+    expect( prefetchData ).toHaveBeenCalledTimes( 1 );
+    expect( prefetchData ).toHaveBeenCalledWith(
+      [0, 1, 2, 3, 4, 5].map( i => `https://inaturalist.org/photos/${i}/original.jpg` ),
+      "identify",
+    );
+    NativeModules.FasterImageViewManager = original;
   } );
 
   it( "plays the sound of an observation with no photos", ( ) => {

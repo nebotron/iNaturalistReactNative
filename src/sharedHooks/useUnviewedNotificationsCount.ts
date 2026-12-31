@@ -181,7 +181,7 @@ const prefetchNotificationMedia = ( notifications: Notification[] ) => {
   } );
   const downloads = Promise.allSettled( [
     thumbnails.length > 0
-      ? prefetchImageData( thumbnails )
+      ? prefetchImageData( thumbnails, "notifications" )
       : null,
     ...[...new Set( largePhotos )].map( url => Image.prefetch( url ) ),
   ] );

@@ -168,14 +168,14 @@ index e1cb690..99dc5af 100644
      }
  }
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
-index a8401df..2bea4b8 100644
+index a8401df..5946bde 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.m
 @@ -12,4 +12,20 @@ RCT_EXTERN_METHOD(clearCache:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
  
  RCT_EXTERN_METHOD(prefetch:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
  
-+RCT_EXTERN_METHOD(prefetchData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
++RCT_EXTERN_METHOD(prefetchData:(NSArray *)sources from:(NSString *)caller withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
 +RCT_EXTERN_METHOD(stopPrefetchingData:(NSArray *)sources withResolver:(RCTPromiseResolveBlock)resolve withRejecter:(RCTPromiseRejectBlock)reject)
 +
@@ -193,7 +193,7 @@ index a8401df..2bea4b8 100644
 +
  @end
 diff --git a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
-index d653e1c..4b30d6b 100644
+index d653e1c..61cfb12 100644
 --- a/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 +++ b/node_modules/@candlefinance/faster-image/ios/FasterImageViewManager.swift
 @@ -15,6 +15,9 @@ final class FasterImageViewManager: RCTViewManager {
@@ -206,7 +206,7 @@ index d653e1c..4b30d6b 100644
        DataLoader.sharedUrlCache.removeAllCachedResponses()
        URLSession.shared.invalidateAndCancel()
        DispatchQueue.main.async {
-@@ -23,14 +26,162 @@ final class FasterImageViewManager: RCTViewManager {
+@@ -23,14 +26,163 @@ final class FasterImageViewManager: RCTViewManager {
      }
    }
    
@@ -236,13 +236,14 @@ index d653e1c..4b30d6b 100644
 +    destination: .diskCache
 +  )
 +
-+  @objc(prefetchData:withResolver:withRejecter:)
++  @objc(prefetchData:from:withResolver:withRejecter:)
 +  func prefetchData(sources: [String],
++                    from caller: String,
 +                    resolve: @escaping RCTPromiseResolveBlock,
 +                    reject: @escaping RCTPromiseRejectBlock) {
 +    FasterImageMemoryStats.add("dataPrefetchCalls")
 +    FasterImageMemoryStats.add("dataPrefetchUrls", sources.count)
-+    FasterImagePrefetchUse.requested(sources)
++    FasterImagePrefetchUse.requested(sources, by: caller)
 +    Self.dataPrefetcher.startPrefetching(with: sources.compactMap(URL.init(string:)))
      resolve(true)
    }
@@ -371,7 +372,7 @@ index d653e1c..4b30d6b 100644
  }
  
  struct ImageOptions: Decodable {
-@@ -55,6 +206,46 @@ struct ImageOptions: Decodable {
+@@ -55,6 +207,46 @@ struct ImageOptions: Decodable {
    let colorMatrix: [[Double]]?
    let ignoreQueryParamsForCacheKey: Bool?
    let priority: String?
@@ -418,7 +419,7 @@ index d653e1c..4b30d6b 100644
  }
  
  struct BorderRadii {
-@@ -88,6 +279,162 @@ extension ImageRequest.Priority {
+@@ -88,6 +280,179 @@ extension ImageRequest.Priority {
    }
  }
  
@@ -499,49 +500,66 @@ index d653e1c..4b30d6b 100644
 +final class FasterImagePrefetchUse: NSObject {
 +  private static let lock = NSLock()
 +  private static let maxWaiting = 5000
-+  // Asked for, and neither downloaded nor shown yet
-+  nonisolated(unsafe) private static var pending = Set<String>()
-+  // Downloaded and not shown yet, with its size in bytes
-+  nonisolated(unsafe) private static var unshown = [String: Int]()
-+  nonisolated(unsafe) private static var downloads = 0
-+  nonisolated(unsafe) private static var downloadedBytes = 0
-+  nonisolated(unsafe) private static var shownCount = 0
-+  nonisolated(unsafe) private static var shownBytes = 0
++  private struct Use {
++    var downloads = 0
++    var downloadedBytes = 0
++    var shown = 0
++    var shownBytes = 0
 +
-+  static func requested(_ sources: [String]) {
++    var summary: [String: Any] {
++      [
++        "downloaded": downloads,
++        "downloadedMB": Double(downloadedBytes / 104857) / 10,
++        "shown": shown,
++        "shownMB": Double(shownBytes / 104857) / 10,
++      ]
++    }
++  }
++  // Asked for, and neither downloaded nor shown yet, with who asked first
++  nonisolated(unsafe) private static var pending = [String: String]()
++  // Downloaded and not shown yet, with who asked and its size in bytes
++  nonisolated(unsafe) private static var unshown = [String: (caller: String, bytes: Int)]()
++  // By who asked
++  nonisolated(unsafe) private static var uses = [String: Use]()
++
++  static func requested(_ sources: [String], by caller: String) {
 +    lock.lock()
 +    defer { lock.unlock() }
 +    if pending.count > maxWaiting { pending.removeAll() }
-+    pending.formUnion(sources)
++    for source in sources where pending[source] == nil { pending[source] = caller }
 +  }
 +
 +  static func downloaded(_ source: String, bytes: Int) {
 +    lock.lock()
 +    defer { lock.unlock() }
-+    guard pending.remove(source) != nil else { return }
-+    downloads += 1
-+    downloadedBytes += bytes
-+    if unshown.count < maxWaiting { unshown[source] = bytes }
++    guard let caller = pending.removeValue(forKey: source) else { return }
++    uses[caller, default: Use()].downloads += 1
++    uses[caller, default: Use()].downloadedBytes += bytes
++    if unshown.count < maxWaiting { unshown[source] = (caller, bytes) }
 +  }
 +
 +  static func shown(_ source: String) {
 +    lock.lock()
 +    defer { lock.unlock() }
-+    pending.remove(source)
-+    guard let bytes = unshown.removeValue(forKey: source) else { return }
-+    shownCount += 1
-+    shownBytes += bytes
++    pending.removeValue(forKey: source)
++    guard let (caller, bytes) = unshown.removeValue(forKey: source) else { return }
++    uses[caller, default: Use()].shown += 1
++    uses[caller, default: Use()].shownBytes += bytes
 +  }
 +
 +  @objc static func stats() -> NSDictionary {
 +    lock.lock()
 +    defer { lock.unlock() }
-+    return [
-+      "downloaded": downloads,
-+      "downloadedMB": Double(downloadedBytes / 104857) / 10,
-+      "shown": shownCount,
-+      "shownMB": Double(shownBytes / 104857) / 10,
-+    ] as NSDictionary
++    var all = Use()
++    for use in uses.values {
++      all.downloads += use.downloads
++      all.downloadedBytes += use.downloadedBytes
++      all.shown += use.shown
++      all.shownBytes += use.shownBytes
++    }
++    var stats = all.summary
++    stats["byCaller"] = uses.mapValues { $0.summary }
++    return stats as NSDictionary
 +  }
 +}
 +
@@ -581,7 +599,7 @@ index d653e1c..4b30d6b 100644
  /// A wrapper around `LazyImageView` to make it compatible with React Native.
  final class FasterImageView: UIView {
    
-@@ -97,6 +444,7 @@ final class FasterImageView: UIView {
+@@ -97,6 +462,7 @@ final class FasterImageView: UIView {
      self.priority = .normal
      
      super.init(frame: .zero)
@@ -589,7 +607,7 @@ index d653e1c..4b30d6b 100644
      addSubview(lazyImageView)
      lazyImageView.translatesAutoresizingMaskIntoConstraints = false
      NSLayoutConstraint.activate([
-@@ -106,6 +454,12 @@ final class FasterImageView: UIView {
+@@ -106,6 +472,12 @@ final class FasterImageView: UIView {
        lazyImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
      ])
      lazyImageView.pipeline = .shared
@@ -602,7 +620,7 @@ index d653e1c..4b30d6b 100644
      lazyImageView.onCompletion = { [weak self] result in
        DispatchQueue.main.async {
          self?.completionHandler(with: result)
-@@ -117,6 +471,17 @@ final class FasterImageView: UIView {
+@@ -117,6 +489,17 @@ final class FasterImageView: UIView {
      fatalError("init(coder:) has not been implemented")
    }
    
@@ -620,7 +638,7 @@ index d653e1c..4b30d6b 100644
    // MARK: - Views
    
    private lazy var lazyImageView = LazyImageView()
-@@ -176,6 +541,8 @@ final class FasterImageView: UIView {
+@@ -176,6 +559,8 @@ final class FasterImageView: UIView {
          grayscale = options.grayscale ?? 0.0
          colorMatrix = options.colorMatrix ?? [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]]
          ignoreQueryParamsForCacheKey = options.ignoreQueryParamsForCacheKey ?? false
@@ -629,7 +647,7 @@ index d653e1c..4b30d6b 100644
          
          if let url = URL(string: options.url) {
            var urlRequestFromOptions = URLRequest(url: url)
-@@ -284,6 +651,11 @@ final class FasterImageView: UIView {
+@@ -284,6 +669,11 @@ final class FasterImageView: UIView {
      
    var colorMatrix = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]] {
        didSet {
@@ -641,7 +659,7 @@ index d653e1c..4b30d6b 100644
            if !colorMatrix.isEmpty && colorMatrix.count == 4 && colorMatrix.allSatisfy(({ $0.count == 5 })) {
                lazyImageView.processors = [
                    ImageProcessors.CoreImageFilter(
-@@ -424,9 +796,37 @@ final class FasterImageView: UIView {
+@@ -424,9 +814,37 @@ final class FasterImageView: UIView {
      }
    }
    
@@ -680,7 +698,7 @@ index d653e1c..4b30d6b 100644
      }
    }
    
-@@ -436,15 +836,34 @@ final class FasterImageView: UIView {
+@@ -436,15 +854,34 @@ final class FasterImageView: UIView {
  
  fileprivate extension FasterImageView {
    

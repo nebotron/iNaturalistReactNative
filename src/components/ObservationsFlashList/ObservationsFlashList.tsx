@@ -474,7 +474,7 @@ const ObservationsFlashList = ( {
         .filter( url => !prefetchedUrlsRef.current.has( url ) );
       if ( newUrls.length > 0 ) {
         newUrls.forEach( url => prefetchedUrlsRef.current.add( url ) );
-        prefetchImageData( newUrls );
+        prefetchImageData( newUrls, "grid" );
       }
     },
     [gridItemStyle, layout, prefetchItemsAhead, tilePhotoUri],

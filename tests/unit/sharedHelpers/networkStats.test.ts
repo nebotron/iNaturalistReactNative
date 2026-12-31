@@ -47,7 +47,7 @@ describe( "networkStats", ( ) => {
         },
         "images photos large": photos( 14, 15360, 3 ),
       },
-      prefetch: { downloaded: 12, shown: 3 },
+      prefetch: { downloaded: 12, shown: 3, byCaller: { identify: { downloaded: 12, shown: 3 } } },
     } );
     mockFiles = { downloads: 1, bytes: 2 * 1024 * 1024 };
     await logNetworkStats( );
@@ -66,7 +66,9 @@ describe( "networkStats", ( ) => {
         requests: 2, cached: 0, receivedMB: 1, sentMB: 0.5,
       }],
     ] );
-    expect( JSON.parse( extra.prefetchSinceLaunch ) ).toEqual( { downloaded: 12, shown: 3 } );
+    expect( JSON.parse( extra.prefetchSinceLaunch ) ).toEqual( {
+      downloaded: 12, shown: 3, byCaller: { identify: { downloaded: 12, shown: 3 } },
+    } );
   } );
 
   it( "logs nothing when nothing was requested", async ( ) => {

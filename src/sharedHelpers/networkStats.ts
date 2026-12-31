@@ -19,8 +19,8 @@ interface Totals { requests: number; cached: number; receivedKB: number; sentKB:
 interface NetworkTotals {
   kinds: Record<string, Totals>;
   // Photos downloaded ahead of being shown since launch, and how many of
-  // those have been shown
-  prefetch?: Record<string, number>;
+  // those have been shown, in all and by who asked (prefetchImageData)
+  prefetch?: Record<string, number | Record<string, Record<string, number>>>;
 }
 
 const { ImageCropper } = NativeModules as {

@@ -107,10 +107,14 @@ const remoteUriFor = ( source: Props["source"] ): string | null => {
 // cells draw at their own size (maxPixelSize): prefetch( ) decodes each one at
 // full size into a memory cache the cells' smaller decodes never read. Where
 // the native side has no data-only prefetch, falls back to prefetch( ).
-export const prefetchImageData = ( urls: string[] ) => {
+// caller is who perf_net counts the downloads, and how many were ever shown, by.
+export const prefetchImageData = (
+  urls: string[],
+  caller: "identify" | "grid" | "notifications",
+) => {
   const prefetchData = NativeModules.FasterImageViewManager?.prefetchData;
   const promise: Promise<unknown> = prefetchData
-    ? prefetchData( urls )
+    ? prefetchData( urls, caller )
     : prefetch( urls );
   return promise.catch( ( ) => null );
 };
