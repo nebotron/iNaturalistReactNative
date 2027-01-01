@@ -1,5 +1,5 @@
 import {
-  Body2, Heading4, INatIconButton, RadioButtonRow,
+  Body2, Heading4, INatIconButton, RadioButtonRow, SwitchRow,
 } from "components/SharedComponents";
 import {
   KeyboardAvoidingView, Modal, ScrollView, TextInput, View,
@@ -125,6 +125,8 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
     : bottom;
   const saved = useStore( state => state.layout.hotspotSettings );
   const setHotspotSetting = useStore( state => state.layout.setHotspotSetting );
+  const isHeatmapShown = useStore( state => state.layout.isHotspotHeatmapShown );
+  const setIsHeatmapShown = useStore( state => state.layout.setIsHotspotHeatmapShown );
   // Edits stay here until the sheet closes, so the hotspot search, which
   // reruns whenever the saved settings change, runs once with all of them.
   const [drafts, setDrafts] = useState<Record<NumericSettingKey, string>>(
@@ -227,6 +229,13 @@ const HotspotSettingsSheet = ( { onPressClose }: Props ) => {
               keyboardShouldPersistTaps="handled"
             >
               <View className="px-7 pt-2 pb-2">
+                <SwitchRow
+                  classNames="mb-5"
+                  label={t( "Observations-heatmap" )}
+                  onValueChange={setIsHeatmapShown}
+                  testID="HotspotSettingsSheet.heatmap"
+                  value={isHeatmapShown}
+                />
                 <View className="mb-5">
                   <Body2 className="mb-2">{t( "Hotspot-mode" )}</Body2>
                   {MODES.map( option => (

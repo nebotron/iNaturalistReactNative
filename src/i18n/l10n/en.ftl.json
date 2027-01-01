@@ -951,6 +951,7 @@
   "Observations-added-least-recently-appear-first": "Observations added least recently appear first",
   "Observations-added-recently-appear-first": "Observations added recently appear first",
   "Observations-by-month--chart": "Observations by month, with the most in { $month }.",
+  "Observations-heatmap": "Observations heatmap",
   "Observations-need-location-date--warning": "iNaturalist observations need a location and date to be useful to scientists. Please check observations with this icon before uploading.",
   "Observations-View": "Observations View",
   "Observations-with-the-most-faves-appear-first": "Observations with the most faves appear first",
