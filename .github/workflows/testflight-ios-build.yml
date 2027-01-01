@@ -229,7 +229,8 @@ jobs:
           ios/Pods
           ios/build/generated
           ios/vendor/InatLosslessJpeg/libjpeg-turbo
-        key: deps-pods-${{ env.CACHE_OS }}-${{ env.XCODE_ID }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**', 'react-native.config.js', 'Gemfile.lock', 'ios/Podfile', 'ios/Podfile.lock', 'ios/vendor/InatLosslessJpeg/*', 'ios/vendor/InatLosslessJpeg/libjpeg-turbo/config/**', 'ios/iNaturalistReactNative.xcodeproj/project.pbxproj' ) }}
+          ios/vendor/onnxruntime/built
+        key: deps-pods-${{ env.CACHE_OS }}-${{ env.XCODE_ID }}-${{ hashFiles( '.nvmrc', 'package.json', 'package-lock.json', 'patches/**', 'react-native.config.js', 'Gemfile.lock', 'ios/Podfile', 'ios/Podfile.lock', 'ios/vendor/InatLosslessJpeg/*', 'ios/vendor/InatLosslessJpeg/libjpeg-turbo/config/**', 'ios/vendor/onnxruntime/*', 'ios/iNaturalistReactNative.xcodeproj/project.pbxproj' ) }}
 
     # When only the Pods' inputs changed (often just project.pbxproj), this
     # spares npm ci, about 7 minutes on Intel. Saved before pod install, which
@@ -305,7 +306,7 @@ jobs:
         echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
 
-    # Downloaded pod tarballs — Firebase, GoogleSignIn, onnxruntime — are the
+    # Downloaded pod tarballs — Firebase, GoogleSignIn — are the
     # slow part of a cold pod install and are safe to reuse whatever the
     # lockfile says, since each is stored under its own version.
     - name: Restore the CocoaPods download cache
@@ -358,6 +359,7 @@ jobs:
           ios/Pods
           ios/build/generated
           ios/vendor/InatLosslessJpeg/libjpeg-turbo
+          ios/vendor/onnxruntime/built
         key: ${{ steps.deps.outputs.cache-primary-key }}
 
     - name: Send the compiler through ccache
