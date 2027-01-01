@@ -46,6 +46,18 @@ int main( void )
     CHECK( [INatQueueName( @"com.example.queue" ) isEqualToString:@"com.example.queue"],
       "changed a plain label" );
 
+    // 1 worked 2 s before the gap and 5 s in it, 2 started before the gap, 3 in it,
+    // and 4 ended in it
+    NSDictionary *skipped = INatThreadTimesSkippingGap(
+      @{ @1: @[@"js", @10], @4: @[@"gone", @1] },
+      @{ @1: @[@"js", @12], @2: @[@"worker", @3], @4: @[@"gone", @2] },
+      @{ @1: @[@"js", @17], @2: @[@"worker", @3.5], @3: @[@"late", @4] } );
+    NSDictionary *expected = @{
+      @1: @[@"js", @15], @2: @[@"worker", @0.5], @3: @[@"late", @4],
+    };
+    CHECK( [skipped isEqual:expected], "the gap wasn't skipped: %s",
+      skipped.description.UTF8String );
+
     // No queue, and addresses that can't be read
     CHECK( INatQueueLabel( 0 ) == nil, "a label from nothing" );
     CHECK( INatQueueLabel( 0x10 ) == nil, "a label from unreadable memory" );

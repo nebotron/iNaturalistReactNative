@@ -166,6 +166,12 @@ static double cpPeriodCpu;
 static double cpPeriodStartedAt;
 static int cpPeriodTicks;
 static NSMutableDictionary<NSString *, NSNumber *> *cpPeriodScreens;
+// How many visits to the app the period covers, and where its clocks stood when
+// the last one ended
+static int cpPeriodVisits;
+static NSDictionary *cpPausedThreads;
+static double cpPausedCpu;
+static double cpPausedAt;
 
 // Slow screen transitions and slow UI work, timed in JS (uiDelayTracker.ts),
 // with the JS samples taken during each. The continuous profile folds its
@@ -524,10 +530,28 @@ static void startPeriod( void )
   cpPeriodStartedAt = CACurrentMediaTime();
   cpPeriodTicks = 0;
   cpPeriodScreens = [NSMutableDictionary new];
+  cpPeriodVisits = cpActive ? 1 : 0;
 }
 
-// What the JS thread spent the last stretch in front on, if it was busy
-// enough to say
+static void pausePeriod( void )
+{
+  cpPausedThreads = threadTimes();
+  cpPausedCpu = processCpuSeconds();
+  cpPausedAt = CACurrentMediaTime();
+}
+
+// Carries on as if no time had passed, and nothing had run, while the app was away
+static void resumePeriod( void )
+{
+  cpPeriodThreads = INatThreadTimesSkippingGap( cpPeriodThreads, cpPausedThreads, threadTimes() );
+  cpPeriodCpu += processCpuSeconds() - cpPausedCpu;
+  cpPeriodStartedAt += CACurrentMediaTime() - cpPausedAt;
+  cpPeriodVisits++;
+}
+
+// What the JS thread spent the last stretch in front on, if it was busy enough to
+// say. If not, the stretch goes on, over as many visits to the app as it takes:
+// most are too short on their own, so this went unreported from Dec 30.
 static void reportPeriod( void )
 {
   if ( !cpPeriod ) return;
@@ -546,10 +570,13 @@ static void reportPeriod( void )
         (long) ( cpPeriodScreens[screen].integerValue * kTickSec )];
     }
     fields[@"screens"] = screens;
+    fields[@"visits"] = @( cpPeriodVisits );
     cpReport( @"js_cpu_summary", fields );
+    startPeriod();
+  } else {
+    cpPeriodTicks = 0;
   }
   reportSpans();
-  startPeriod();
 }
 
 static void finishBurst( INatThreadCpu *threads, double cpuBefore, double startedAt,
@@ -628,7 +655,8 @@ static void appBecameActive( void )
 {
   if ( cpActive ) return;
   cpActive = YES;
-  startPeriod();
+  if ( cpPeriod ) resumePeriod();
+  else startPeriod();
   if ( !cpBursting ) setSampling( kContinuousHz );
 }
 
@@ -636,11 +664,13 @@ static void appLeftForeground( void )
 {
   if ( !cpActive ) return;
   cpActive = NO;
-  if ( cpBursting ) return; // the burst turns sampling off when it ends
-  collectSamples( cpPeriod );
-  setSampling( 0 );
-  reportPeriod();
-  cpPeriod = nil;
+  // A burst turns sampling off when it ends
+  if ( !cpBursting ) {
+    collectSamples( cpPeriod );
+    setSampling( 0 );
+    reportPeriod();
+  }
+  pausePeriod();
 }
 
 void INatStartCpuWatchdog( INatCpuReport report )

@@ -3,9 +3,9 @@ import { useNavigation } from "@react-navigation/native";
 import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
 import type { ApiObservation, ApiObservationsSearchParams, ApiTaxon } from "api/types";
-import classnames from "classnames";
 import useIdentifyOrder from "components/Explore/hooks/useIdentifyOrder";
 import useInfiniteExploreScroll from "components/Explore/hooks/useInfiniteExploreScroll";
+import IdentifyTaxon from "components/Explore/IdentifyTaxon";
 import type { IdentifyPhotoHandle } from "components/MediaViewer/IdentifyPhoto";
 import {
   IdentifyPhoto,
@@ -27,7 +27,6 @@ import {
   prefetchImageData,
   stopPrefetchingImageData,
 } from "components/SharedComponents/CachedImage";
-import DisplayTaxonName from "components/SharedComponents/DisplayTaxonName";
 import { Pressable, View } from "components/styledComponents";
 import React, {
   useCallback,
@@ -70,10 +69,6 @@ const SUBJECT_DISTANCE_SORT_LIMIT = 1000;
 // the user reaches them to hide the latency.
 const PHOTO_PREFETCH_LOOKAHEAD = getTunable( "identifyPhotoPrefetchAhead" );
 
-// How long after the photo renders before the taxon name appears, so the name
-// never beats the image it describes onto the screen.
-const TAXON_DELAY_MS = 100;
-
 const styles = StyleSheet.create( {
   buttonRow: { height: 60 },
 } );
@@ -100,6 +95,14 @@ const soundsForObs = ( obs?: ApiObservation ): PlayableSound[] => (
 const isSpeciesOrFiner = ( taxon?: ApiTaxon ) => {
   const rankLevel = rankLevelForTaxon( taxon );
   return rankLevel != null && rankLevel <= Taxon.SPECIES_LEVEL;
+};
+
+// Scores an observation's first photo ahead of time, if it needs a CV suggestion, so the
+// suggestion is ready when the user gets there. Draws nothing: it's a component so that
+// the suggestion arriving doesn't draw the screen again.
+const ScoreAhead = ( { observation }: { observation?: ApiObservation } ) => {
+  useTopSpeciesSuggestion( observation, photosForObs( observation )[0] );
+  return null;
 };
 
 interface Props {
@@ -231,17 +234,24 @@ const IdentifyView = ( {
   }, [observationUuid] );
 
   // Warm the image cache and subject detection for the current observation's
-  // other photos and the first photo of upcoming observations, so advancing or
+  // next photo and the first photo of upcoming observations, so advancing or
   // paging shows them with no download/detection delay. Both queues work in
   // the order asked, so what was warmed last time and is now out of the window
-  // is dropped first.
+  // is dropped first. Not all of this observation's photos: most are never
+  // looked at (42 of the 53 downloaded ahead, Jan 1).
   const warmedUrls = useRef<string[]>( [] );
   useEffect( ( ) => {
     const upcoming = observations
       .slice( currentIndex + 1, currentIndex + 1 + PHOTO_PREFETCH_LOOKAHEAD )
       .map( obs => photosForObs( obs )[0] )
       .filter( ( url ): url is string => !!url );
-    const urls = [...photoUrls, ...upcoming];
+    const nextPhotos = photoUrls.slice( selectedMediaIndex + 1, selectedMediaIndex + 2 );
+    // The photo on screen downloads itself, but is still wanted
+    const urls = [
+      ...photoUrls.slice( selectedMediaIndex, selectedMediaIndex + 1 ),
+      ...nextPhotos,
+      ...upcoming,
+    ];
     const wanted = new Set( urls );
     const stale = warmedUrls.current.filter( url => !wanted.has( url ) );
     warmedUrls.current = urls;
@@ -256,13 +266,13 @@ const IdentifyView = ( {
     // Image.prefetch either, which fills an image cache that view never reads.)
     // Counted apart (perf_net), because half of what was downloaded here was
     // never shown, without saying which half (Dec 31 - Jan 1).
-    prefetchImageData( photoUrls, "identifyCurrent" );
+    prefetchImageData( nextPhotos, "identifyCurrent" );
     prefetchImageData( upcoming, "identifyNext" );
     urls.forEach( preloadSubjectDetectionForUri );
     // observations' array identity changes every render; key off stable signals
     // so we don't re-prefetch on every re-render (e.g. during a pinch).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observationUuid, currentIndex, observations.length] );
+  }, [observationUuid, currentIndex, observations.length, selectedMediaIndex] );
 
   // Nothing warmed here is wanted once the view is gone
   useEffect( ( ) => ( ) => {
@@ -272,6 +282,9 @@ const IdentifyView = ( {
 
   const goToNext = useCallback( ( ) => {
     setCurrentIndex( prev => prev + 1 );
+    // Together with the observation, so that this media index is never tried on
+    // the next one's photos
+    setSelectedMediaIndex( 0 );
   }, [] );
 
   // Load the next page as the end of what's loaded gets close, or once it's
@@ -311,27 +324,8 @@ const IdentifyView = ( {
   const topSpeciesSuggestion = useTopSpeciesSuggestion( observation, currentPhotoUrl );
   const taxon: ApiTaxon | undefined = topSpeciesSuggestion || observation?.taxon;
 
-  // Score the next observation's first photo ahead of time, if it needs a CV
-  // suggestion, so the suggestion is ready when the user gets there
-  const nextObservation = observations[currentIndex + 1];
-  useTopSpeciesSuggestion( nextObservation, photosForObs( nextObservation )[0] );
-
-  // Hide the taxon while a new photo is loading, and for a beat after it
-  // renders. Nothing to wait for when there's no photo (sound-only or no
-  // evidence), so it shows right away.
-  const [taxonShown, setTaxonShown] = useState( !currentPhotoUrl );
-  const taxonTimer = useRef<ReturnType<typeof setTimeout> | null>( null );
-  useEffect( ( ) => {
-    if ( taxonTimer.current ) clearTimeout( taxonTimer.current );
-    setTaxonShown( !currentPhotoUrl );
-  }, [currentPhotoUrl] );
-  const handlePhotoLoad = useCallback( ( ) => {
-    if ( taxonTimer.current ) clearTimeout( taxonTimer.current );
-    taxonTimer.current = setTimeout( ( ) => setTaxonShown( true ), TAXON_DELAY_MS );
-  }, [] );
-  useEffect( ( ) => ( ) => {
-    if ( taxonTimer.current ) clearTimeout( taxonTimer.current );
-  }, [] );
+  const photoLoadedRef = useRef<( ( ) => void ) | null>( null );
+  const handlePhotoLoad = useCallback( ( ) => photoLoadedRef.current?.( ), [] );
 
   const openTaxonDetails = useCallback( ( ) => {
     const id = taxon?.id;
@@ -460,6 +454,8 @@ const IdentifyView = ( {
 
   return (
     <View className="flex-1">
+      <ScoreAhead observation={observations[currentIndex + 1]} />
+
       {/* Square, zoomable/pannable image with subject detection. Nothing is
           drawn over the image; tapping it opens the full observation. */}
       <View
@@ -549,35 +545,15 @@ const IdentifyView = ( {
         </View>
       </View>
 
-      {/* The taxon, from an ID or the CV, whatever its rank: tap for its details. Hidden with
-          opacity rather than unmounted until the photo has been on screen for a
-          moment, so the layout doesn't shift as it appears. */}
-      <View
-        className={classnames(
-          "px-4 py-2 items-center justify-center",
-          { "opacity-0": !taxonShown },
-        )}
-        pointerEvents={taxonShown
-          ? "auto"
-          : "none"}
-        accessibilityElementsHidden={!taxonShown}
-      >
-        {!!taxon?.id && (
-          <Pressable
-            className="flex-row items-center gap-x-2"
-            accessibilityRole="button"
-            accessibilityLabel={t( "View-taxon" )}
-            onPress={openTaxonDetails}
-          >
-            {/* Flag taxa sourced from the CV detector rather than the
-                community, using the same sparkly icon used elsewhere. */}
-            {topSpeciesSuggestion && (
-              <INatIcon name="sparkly-label" size={18} />
-            )}
-            <DisplayTaxonName taxon={taxon} showOneNameOnly />
-          </Pressable>
-        )}
-      </View>
+      <IdentifyTaxon
+        // Hidden again for each new photo
+        key={currentPhotoUrl}
+        taxon={taxon}
+        fromCV={!!topSpeciesSuggestion}
+        hasPhoto={!!currentPhotoUrl}
+        photoLoadedRef={photoLoadedRef}
+        onPress={openTaxonDetails}
+      />
     </View>
   );
 };

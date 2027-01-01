@@ -314,7 +314,8 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   their JavaScript is all Hermes interpreter frames. For that, Hermes's
   sampling profiler runs continuously at 5 Hz while the app is in front
   (`ios/iNaturalistReactNative/CpuProfiler.mm`): `js_cpu_summary` every 15
-  minutes in front and on backgrounding, and a faster `cpu_profile` burst
+  minutes in front and on backgrounding once there are 150 JS samples, carried
+  over between visits to the app (`visits`) until then, and a faster `cpu_profile` burst
   when the app uses over ~60% of a core for half a minute. Both name the hot
   JS functions and stacks, with per-thread CPU and `main.jsbundle`
   line:column positions (`python3 scripts/app_log.py --grep 'js_cpu|cpu_prof'`).

@@ -185,8 +185,11 @@ class Taxon extends Realm.Object {
         differences.push( "taxonPhotosAged" );
       }
     }
+    // The API ends this list with the taxon's own id in searches and suggestions, but
+    // not when asked for one taxon, so each would otherwise be saved over the other
+    const ancestors = ids => Array.from( ids ).filter( id => id !== saved.id ).join( );
     if ( mappedTaxon.ancestor_ids
-      && mappedTaxon.ancestor_ids.join( ) !== Array.from( saved.ancestor_ids ).join( ) ) {
+      && ancestors( mappedTaxon.ancestor_ids ) !== ancestors( saved.ancestor_ids ) ) {
       differences.push( "ancestor_ids" );
     }
     const photo = mappedTaxon.default_photo;

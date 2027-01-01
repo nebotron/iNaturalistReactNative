@@ -7,6 +7,22 @@
 #import <mach/mach.h>
 #import <pthread.h>
 
+// A stretch of time with a gap in it, for js_cpu_summary: what each thread's CPU
+// seconds would have been at the start, had it used none while the app was away.
+// Each is thread id -> @[name, CPU seconds], `before` at the start, `left` when the
+// app went away and `back` on its return. Without threads that ended since.
+static inline NSDictionary<NSNumber *, NSArray *> *INatThreadTimesSkippingGap(
+  NSDictionary<NSNumber *, NSArray *> *before, NSDictionary<NSNumber *, NSArray *> *left,
+  NSDictionary<NSNumber *, NSArray *> *back )
+{
+  NSMutableDictionary<NSNumber *, NSArray *> *out = [NSMutableDictionary new];
+  [back enumerateKeysAndObjectsUsingBlock:^( NSNumber *tid, NSArray *now, BOOL *stop ) {
+    double away = [now[1] doubleValue] - [left[tid][1] doubleValue];
+    out[tid] = @[now[0], @( [before[tid][1] doubleValue] + away )];
+  }];
+  return out;
+}
+
 // Copies memory of this process that may have been freed, which only fails
 // where reading it directly would crash.
 static inline BOOL INatCopyMemory( vm_address_t from, void *to, vm_size_t size )

@@ -1,5 +1,5 @@
 import {
-  act, screen, userEvent, waitFor,
+  act, fireEvent, screen, userEvent, waitFor,
 } from "@testing-library/react-native";
 import scoreImage from "api/computerVision";
 import { createIdentification } from "api/identifications";
@@ -120,10 +120,93 @@ describe( "IdentifyView", ( ) => {
 
     const originals = ids => ids.map( i => `https://inaturalist.org/photos/${i}/original.jpg` );
     expect( prefetchData.mock.calls ).toEqual( [
-      [originals( [0] ), "identifyCurrent"],
+      // The one on screen downloads itself
+      [[], "identifyCurrent"],
       [originals( [1, 2, 3, 4, 5] ), "identifyNext"],
     ] );
     NativeModules.FasterImageViewManager = original;
+  } );
+
+  it( "downloads only the next of an observation's photos ahead", async ( ) => {
+    const original = NativeModules.FasterImageViewManager;
+    const prefetchData = jest.fn( ( ) => Promise.resolve( true ) );
+    NativeModules.FasterImageViewManager = { ...original, prefetchData };
+    const withPhotos = ( uuid, ids ) => ( {
+      uuid,
+      observation_photos: ids.map( id => (
+        { photo: { url: `https://inaturalist.org/photos/${id}/square.jpg` } }
+      ) ),
+    } );
+    mockObservations.push( withPhotos( "first", [1, 2, 3, 4] ), withPhotos( "second", [5, 6, 7] ) );
+    const ahead = ( ) => {
+      const ids = prefetchData.mock.calls
+        .filter( ( [, caller] ) => caller === "identifyCurrent" )
+        .map( ( [urls] ) => urls.map( url => Number( url.match( /photos\/(\d+)/ )[1] ) ) );
+      prefetchData.mockClear( );
+      return ids;
+    };
+    const user = userEvent.setup( );
+    renderIdentifyView( );
+    expect( ahead( ) ).toEqual( [[2]] );
+    await user.press( screen.getByTestId( "IdentifyView.nextPhoto" ) );
+    expect( ahead( ) ).toEqual( [[3]] );
+
+    // From the second photo here to the first of the next observation, without
+    // trying the next one's third photo on the way
+    await user.press( screen.getByTestId( "IdentifyView.next" ) );
+    expect( screen.getByText( "1/3" ) ).toBeVisible( );
+    expect( ahead( ) ).toEqual( [[6]] );
+    NativeModules.FasterImageViewManager = original;
+  } );
+
+  describe( "the species under a photo", ( ) => {
+    const photos = id => [{ photo: { url: `https://inaturalist.org/photos/${id}/square.jpg` } }];
+    const taxon = ( id, name ) => ( {
+      id, name, preferred_common_name: name, rank: "species", rank_level: 10, ancestor_ids: [id],
+    } );
+    const hidden = { includeHiddenElements: true };
+    const loadPhoto = ( ) => {
+      // The native view drawing the photo
+      const native = screen.root.findAll( node => (
+        typeof node.type === "string" && typeof node.props.onSuccess === "function"
+      ) )[0];
+      fireEvent( native, "success", { nativeEvent: { width: 100, height: 100 } } );
+      act( ( ) => jest.advanceTimersByTime( 100 ) );
+    };
+
+    beforeEach( ( ) => jest.useFakeTimers( ) );
+    afterEach( ( ) => jest.useRealTimers( ) );
+
+    it( "waits for each photo, without drawing the rest of the screen again", ( ) => {
+      // Read each time IdentifyView is drawn
+      const drawn = jest.fn( );
+      const withUser = obs => ( {
+        ...obs,
+        get user( ) {
+          drawn( );
+          return { id: 2 };
+        },
+      } );
+      mockObservations.push(
+        withUser( { uuid: "a", observation_photos: photos( 1 ), taxon: taxon( 11, "Robin" ) } ),
+        { uuid: "b", observation_photos: photos( 2 ), taxon: taxon( 12, "Wren" ) },
+      );
+      renderIdentifyView( );
+      expect( screen.getByText( "Robin", hidden ) ).toBeOnTheScreen( );
+      expect( screen.queryByText( "Robin" ) ).toBeNull( );
+      expect( drawn ).toHaveBeenCalled( );
+      drawn.mockClear( );
+
+      loadPhoto( );
+      expect( screen.getByText( "Robin" ) ).toBeVisible( );
+      expect( drawn ).not.toHaveBeenCalled( );
+
+      fireEvent.press( screen.getByTestId( "IdentifyView.next" ) );
+      expect( screen.getByText( "Wren", hidden ) ).toBeOnTheScreen( );
+      expect( screen.queryByText( "Wren" ) ).toBeNull( );
+      loadPhoto( );
+      expect( screen.getByText( "Wren" ) ).toBeVisible( );
+    } );
   } );
 
   it( "plays the sound of an observation with no photos", ( ) => {

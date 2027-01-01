@@ -9,7 +9,8 @@
 // front, and on going to the background, "js_cpu_summary" reports what the JS
 // thread spent that time on: the functions with the most samples, of their own
 // and under them, the heaviest stacks, and each thread's share of the CPU.
-// Only when the JS was busy enough for the counts to mean something.
+// Only once the JS was busy enough for the counts to mean something: until then
+// they're carried over to the next visit to the app, and lost if it's closed.
 //
 // Separately, a watchdog reads the process's CPU time every few seconds. When
 // the app has kept more than about 60% of a core busy for half a minute, in

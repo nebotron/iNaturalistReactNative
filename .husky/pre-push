@@ -21,7 +21,7 @@ done
 
 # Only check files touched by commits that aren't on a remote main yet
 changed=$(git log --format= --name-only --diff-filter=ACMR $shas --not --remotes='*/main' \
-  | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+  | sort -u | while read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done)
 [ -z "$changed" ] && exit 0
 js=$(echo "$changed" | grep -E '\.(js|jsx|ts|tsx)$' || true)
 rb=$(echo "$changed" | grep -E '\.rb$' || true)

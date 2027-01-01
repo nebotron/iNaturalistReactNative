@@ -63,6 +63,19 @@ describe( "Taxon", ( ) => {
       expect( isSavedUnchanged( { id: apiTaxon.id, name: apiTaxon.name } ) ).toBe( true );
     } );
 
+    it( "is true whether or not the ancestors end with the taxon itself", ( ) => {
+      const withItself = { ...apiTaxon, id: 9748, ancestor_ids: [1, 2, 3, 9748] };
+      const without = { ...withItself, ancestor_ids: [1, 2, 3] };
+      [[withItself, without], [without, withItself]].forEach( ( [first, second] ) => {
+        safeRealmWrite( global.realm, ( ) => {
+          global.realm.create( "Taxon", Taxon.forUpdate( first ), "modified" );
+        }, "saving ancestors in savedDifferences test" );
+        expect( isSavedUnchanged( second ) ).toBe( true );
+      } );
+      expect( savedDifferences( { ...withItself, ancestor_ids: [1, 4, 3, 9748] } ) )
+        .toEqual( ["ancestor_ids"] );
+    } );
+
     it( "is false for a taxon never saved", ( ) => {
       expect( isSavedUnchanged( { ...apiTaxon, id: 9746 } ) ).toBe( false );
     } );
