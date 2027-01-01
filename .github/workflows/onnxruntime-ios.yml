@@ -33,7 +33,7 @@ jobs:
         if [ "${{ github.event_name }}" = workflow_dispatch ]; then build=true; fi
         if [ ! -f ios/vendor/onnxruntime/onnxruntime.xcframework.tar.xz ]; then build=true; fi
         if [ "$GITHUB_REF_NAME" != main ] \
-          && ! git diff --quiet HEAD^ HEAD -- ios/vendor/onnxruntime/build; then build=true; fi
+          && ! git diff --quiet HEAD^ HEAD -- ios/vendor/onnxruntime/scripts; then build=true; fi
         echo "build=$build" | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -58,9 +58,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: slices
-        key: ort-${{ matrix.sysroot }}-${{ matrix.arch }}-${{ hashFiles( 'ios/vendor/onnxruntime/build/build.sh', 'ios/vendor/onnxruntime/build/ops.config' ) }}
+        key: ort-${{ matrix.sysroot }}-${{ matrix.arch }}-${{ hashFiles( 'ios/vendor/onnxruntime/scripts/build.sh', 'ios/vendor/onnxruntime/scripts/ops.config' ) }}
     - if: steps.slice.outputs.cache-hit != 'true'
-      run: ios/vendor/onnxruntime/build/build.sh ${{ matrix.sysroot }} ${{ matrix.arch }} slices
+      run: ios/vendor/onnxruntime/scripts/build.sh ${{ matrix.sysroot }} ${{ matrix.arch }} slices
     - run: tar czf slice.tgz -C slices .
     - uses: actions/upload-artifact@v4
       with:
@@ -81,7 +81,7 @@ jobs:
     - run: |
         mkdir slices
         for slice in downloads/*/slice.tgz; do tar xzf "$slice" -C slices; done
-        ios/vendor/onnxruntime/build/package.sh slices onnxruntime.xcframework.tar.xz
+        ios/vendor/onnxruntime/scripts/package.sh slices onnxruntime.xcframework.tar.xz
     - uses: actions/upload-artifact@v4
       with:
         name: onnxruntime-xcframework
