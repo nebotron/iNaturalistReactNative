@@ -5,19 +5,23 @@
 #
 # ONNX Runtime merges all of it into one object with `ld -r`, which keeps its
 # symbols from clashing with other libraries'. The merged object is only
-# divisible (SUBSECTIONS_VIA_SYMBOLS) if everything in it is, and MLAS's
-# assembly isn't, nor is KleidiAI's, so the app kept all 20 MB. Here the indivisible objects stay
-# separate and the rest is merged as before.
+# divisible (SUBSECTIONS_VIA_SYMBOLS) if everything in it is, and the assembly in
+# MLAS and KleidiAI isn't, so the app kept all 20 MB. Here the indivisible
+# objects stay separate and the rest is merged as before.
+#
+# The Intel simulator's is merged whole, as its assembly uses constants that
+# merging hides. No phone gets it, so its size doesn't matter.
 set -euo pipefail
 slices=$( cd "$1" && pwd ) output=$2
 work=$( mktemp -d )
+# Whether the linker can leave out parts of an object
 divisible() { otool -hv "$1" | grep -q SUBSECTIONS_VIA_SYMBOLS; }
 
-# make_library SYSROOT ARCH: leaves $work/SYSROOT_ARCH.a
+# make_library SYSROOT ARCH [whole]: leaves $work/SYSROOT_ARCH.a
 make_library() {
   local libs="$slices/$1_$2/libs" merge=() separate=() object copy library headers
   for object in "$libs"/temp/*/*.o; do
-    if divisible "$object"; then
+    if [[ "${3:-}" == whole ]] || divisible "$object"; then
       merge+=( "$object" )
     else
       # libtool wants a different name for each
@@ -29,7 +33,8 @@ make_library() {
   # KleidiAI's assembly isn't divisible either
   for library in "$libs"/*.a; do
     headers=$( otool -hv "$library" )
-    if [[ "$( grep -c " OBJECT " <<< "$headers" )" == "$( grep -c SUBSECTIONS_VIA_SYMBOLS <<< "$headers" )" ]]; then
+    if [[ "${3:-}" == whole \
+      || "$( grep -c " OBJECT " <<< "$headers" )" == "$( grep -c SUBSECTIONS_VIA_SYMBOLS <<< "$headers" )" ]]; then
       merge+=( "$library" )
     else
       separate+=( "$library" )
@@ -37,7 +42,7 @@ make_library() {
   done
   echo "$1 $2: ${#merge[@]} files to merge, ${#separate[@]} to keep separate"
   xcrun ld -r -arch "$2" -o "$work/$1_$2.o" "${merge[@]}"
-  divisible "$work/$1_$2.o" || {
+  [[ "${3:-}" == whole ]] || divisible "$work/$1_$2.o" || {
     echo "The merged object isn't divisible" >&2
     exit 1
   }
@@ -45,7 +50,7 @@ make_library() {
 }
 make_library iphoneos arm64
 make_library iphonesimulator arm64
-make_library iphonesimulator x86_64
+make_library iphonesimulator x86_64 whole
 
 mkdir -p "$work/iphoneos" "$work/iphonesimulator" "$work/pod"
 cp -R "$slices/iphoneos_arm64/onnxruntime.framework" "$work/iphoneos/"
