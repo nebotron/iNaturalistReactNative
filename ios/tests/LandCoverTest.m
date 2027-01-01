@@ -409,7 +409,8 @@ int main( void )
       [cover trimTo:each * 2];
       CHECK( waitForFiles( directory, 2 ), "not trimmed to two" );
       NSSet *left = [NSSet setWithArray:savedIn( directory )];
-      CHECK( [left isEqualToSet:[NSSet setWithArray:@[names[0], names[3]]]], "kept %s",
+      NSSet *newest = [NSSet setWithObjects:names[0], names[3], nil];
+      CHECK( [left isEqualToSet:newest], "kept %s",
              left.description.UTF8String );
     }
     habitatPlanFree( &plan );
