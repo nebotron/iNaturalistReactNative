@@ -151,3 +151,6 @@ brightness_training.json
 
 # Generated at install/build time by scripts/writeAppCommit.js
 src/sharedHelpers/appCommit.ts
+
+# ONNX Runtime, unpacked by ios/vendor/onnxruntime/unpack.sh
+/ios/vendor/onnxruntime/built/
