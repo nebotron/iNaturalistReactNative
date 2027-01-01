@@ -153,6 +153,8 @@ const ObsDetailsDefaultMode = ( {
       {showFloatingButtons && (
         <FloatingButtons
           navToSuggestions={navToSuggestions}
+          observation={observation}
+          refetchRemoteObservation={refetchRemoteObservation}
           openAddCommentSheet={openAddCommentSheet}
           showAddCommentSheet={showAddCommentSheet}
         />

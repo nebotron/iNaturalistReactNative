@@ -1,9 +1,11 @@
 import {
   act, screen, userEvent, waitFor,
 } from "@testing-library/react-native";
+import { createComment } from "api/comments";
 import scoreImage from "api/computerVision";
 import { createIdentification } from "api/identifications";
 import { markAsReviewed } from "api/observations";
+import { setQualityMetric } from "api/qualityMetrics";
 import IdentifyView from "components/Explore/IdentifyView";
 import React from "react";
 import { NativeModules } from "react-native";
@@ -14,6 +16,12 @@ import { renderComponent } from "tests/helpers/render";
 jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
   __esModule: true,
   default: jest.fn( ( ) => null ),
+} ) );
+jest.mock( "api/comments", ( ) => ( {
+  createComment: jest.fn( ( ) => Promise.resolve( [] ) ),
+} ) );
+jest.mock( "api/qualityMetrics", ( ) => ( {
+  setQualityMetric: jest.fn( ( ) => Promise.resolve( [] ) ),
 } ) );
 jest.mock( "api/identifications", ( ) => ( {
   createIdentification: jest.fn( ( ) => Promise.resolve( [] ) ),
@@ -269,6 +277,18 @@ describe( "IdentifyView", ( ) => {
       await user.press( screen.getByTestId( "IdentifyView.next" ) );
 
       expect( markAsReviewed ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "marks captive with a comment and moves on", async ( ) => {
+      renderIdentifyView( );
+      await userEvent.setup( ).press( screen.getByTestId( "MarkCaptiveButton" ) );
+
+      await waitFor( ( ) => expect( createComment ).toHaveBeenCalledTimes( 1 ) );
+      expect( setQualityMetric ).toHaveBeenCalledWith(
+        { id: "cardinal", metric: "wild", agree: false },
+        expect.anything( ),
+      );
+      expect( screen.queryByText( "Northern Cardinal" ) ).toBeNull( );
     } );
 
     it( "can't agree when signed out", ( ) => {

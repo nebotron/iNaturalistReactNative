@@ -1816,6 +1816,9 @@ MAP = MAP
 Map-Area = Map Area
 # Month of March
 March = March
+# Accessibility label for a button that votes that someone else's observation is
+# captive/cultivated and posts a comment asking them to mark such observations
+Mark-as-captive-and-comment = Mark as captive and comment
 # Button that marks the selected photos as already saved, so they get hidden by
 # the hide saved photos button in the photo picker
 Mark-photos-as-already-saved = Mark as Saved
@@ -3916,6 +3919,8 @@ View-X-observations-of-taxon-in-Explore =
 # shows the species as a tree
 View-your-species-as-a-tree = View your species as a tree
 Viewing-offline-suggestions = Viewing offline suggestions
+# Accessibility hint for the button labeled Mark as captive and comment
+Votes-captive-and-posts-a-comment = Votes that this is captive/cultivated and posts a comment.
 # Title of the USB import banner while the phone is out of storage
 Waiting-for-space = Waiting for space…
 # Title of an onboarding card about notifications

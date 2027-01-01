@@ -161,6 +161,8 @@ const ObsDetails = ( {
         {showActivityTab && (
           <FloatingButtons
             navToSuggestions={navToSuggestions}
+            observation={observation}
+            refetchRemoteObservation={refetchRemoteObservation}
             openAddCommentSheet={openAddCommentSheet}
             showAddCommentSheet={showAddCommentSheet}
           />
@@ -218,6 +220,8 @@ const ObsDetails = ( {
       {showActivityTab && currentUser && (
         <FloatingButtons
           navToSuggestions={navToSuggestions}
+          observation={observation}
+          refetchRemoteObservation={refetchRemoteObservation}
           openAddCommentSheet={openAddCommentSheet}
           showAddCommentSheet={showAddCommentSheet}
         />

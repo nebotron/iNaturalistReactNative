@@ -3,6 +3,8 @@ import { QueryClient } from "@tanstack/react-query";
 // Shared by the render helpers, and cleared after each test
 const queryClient = new QueryClient( {
   defaultOptions: {
+    // A finished mutation's cleanup timer would keep Jest from exiting
+    mutations: { gcTime: Infinity },
     queries: {
       // No need to do default retries in tests
       retry: false,
