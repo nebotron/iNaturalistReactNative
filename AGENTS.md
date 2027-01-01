@@ -335,6 +335,11 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   host and photo size or API resource, about every 10 minutes and on
   backgrounding, with how many photos downloaded ahead were ever shown
   (`python3 scripts/app_log.py --grep perf_net`).
+- **What the app writes to disk**: `perf_disk` lines
+  (`sharedHelpers/diskWriteStats.ts`) total MB by screen and known writer, and
+  `changedFolders` names the folders holding files written since the last line,
+  whoever wrote them: `new` is the MB of files created, `changed` the size of
+  older files of which any part may have been written.
 - **UI responsiveness markers**, written by `sharedHelpers/uiDelayTracker.ts`
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and
