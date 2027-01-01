@@ -118,11 +118,11 @@ describe( "IdentifyView", ( ) => {
     }
     renderIdentifyView( );
 
-    expect( prefetchData ).toHaveBeenCalledTimes( 1 );
-    expect( prefetchData ).toHaveBeenCalledWith(
-      [0, 1, 2, 3, 4, 5].map( i => `https://inaturalist.org/photos/${i}/original.jpg` ),
-      "identify",
-    );
+    const originals = ids => ids.map( i => `https://inaturalist.org/photos/${i}/original.jpg` );
+    expect( prefetchData.mock.calls ).toEqual( [
+      [originals( [0] ), "identifyCurrent"],
+      [originals( [1, 2, 3, 4, 5] ), "identifyNext"],
+    ] );
     NativeModules.FasterImageViewManager = original;
   } );
 

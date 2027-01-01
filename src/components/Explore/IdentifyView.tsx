@@ -254,7 +254,10 @@ const IdentifyView = ( {
     // decoding every upcoming original into memory kept the image cache at its
     // ~500 MB limit and was part of the Nov 26 out-of-memory kill. (Not
     // Image.prefetch either, which fills an image cache that view never reads.)
-    prefetchImageData( urls, "identify" );
+    // Counted apart (perf_net), because half of what was downloaded here was
+    // never shown, without saying which half (Dec 31 - Jan 1).
+    prefetchImageData( photoUrls, "identifyCurrent" );
+    prefetchImageData( upcoming, "identifyNext" );
     urls.forEach( preloadSubjectDetectionForUri );
     // observations' array identity changes every render; key off stable signals
     // so we don't re-prefetch on every re-render (e.g. during a pinch).

@@ -110,7 +110,7 @@ const remoteUriFor = ( source: Props["source"] ): string | null => {
 // caller is who perf_net counts the downloads, and how many were ever shown, by.
 export const prefetchImageData = (
   urls: string[],
-  caller: "identify" | "grid" | "notifications",
+  caller: "identifyCurrent" | "identifyNext" | "grid" | "notifications",
 ) => {
   const prefetchData = NativeModules.FasterImageViewManager?.prefetchData;
   const promise: Promise<unknown> = prefetchData
