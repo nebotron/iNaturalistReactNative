@@ -182,6 +182,8 @@ The AI Camera uses on-device computer vision models:
 - Model file paths configured in `.env` via `ANDROID_MODEL_FILE_NAME`, `IOS_MODEL_FILE_NAME`, etc.
 - Models not in repo - downloaded via `npm run add-example-model` or from releases in `inaturalist/model-files` repo
 
+**ONNX Runtime** (Audio ID, its geomodel and the subject detector) is the app's own build, in `ios/vendor/onnxruntime/`, holding only the operations those three models use. A model that needs another operation won't open. When you change a `.onnx` file, check that the `ONNX Runtime (iOS)` workflow passes; `ios/vendor/onnxruntime/README.md` says how to rebuild the library if it doesn't.
+
 ### Internationalization (i18n)
 
 Translation system using Fluent and i18next:

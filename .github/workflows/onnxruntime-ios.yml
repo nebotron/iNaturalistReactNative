@@ -1,0 +1,147 @@
+##
+# The app's own build of ONNX Runtime (ios/vendor/onnxruntime/README.md).
+#
+# "Verify" checks the committed library: it must give the same answers for the
+# app's three models as the complete ONNX Runtime. It runs when the library or a
+# model changes. "Build" makes a new library, as the "onnxruntime-xcframework"
+# artifact, to check and then commit. It runs by hand, or when its scripts change
+# on a branch.
+##
+name: ONNX Runtime (iOS)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/vendor/onnxruntime/**"
+      - "ios/iNaturalistReactNative/*.onnx"
+      - ".github/workflows/onnxruntime-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+    - uses: actions/checkout@v6
+      with: { fetch-depth: 2 }
+    - id: plan
+      run: |
+        build=false
+        if [ "${{ github.event_name }}" = workflow_dispatch ]; then build=true; fi
+        if [ ! -f ios/vendor/onnxruntime/onnxruntime.xcframework.tar.xz ]; then build=true; fi
+        if [ "$GITHUB_REF_NAME" != main ] \
+          && ! git diff --quiet HEAD^ HEAD -- ios/vendor/onnxruntime/scripts; then build=true; fi
+        echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: macos-26-intel
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sysroot: iphoneos, arch: arm64 }
+          - { sysroot: iphonesimulator, arch: arm64 }
+          - { sysroot: iphonesimulator, arch: x86_64 }
+    name: build ${{ matrix.sysroot }} ${{ matrix.arch }}
+    steps:
+    - uses: actions/checkout@v6
+    - name: Select Xcode 26
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+    - if: matrix.arch == 'x86_64'
+      run: cat ops-intel.config >> ops.config
+      working-directory: ios/vendor/onnxruntime/scripts
+    # So a change to the packaging alone doesn't build it all again
+    - id: slice
+      uses: actions/cache@v4
+      with:
+        path: slices
+        key: ort-${{ matrix.sysroot }}-${{ matrix.arch }}-${{ hashFiles( 'ios/vendor/onnxruntime/scripts/build.sh', 'ios/vendor/onnxruntime/scripts/ops.config' ) }}
+    - if: steps.slice.outputs.cache-hit != 'true'
+      run: ios/vendor/onnxruntime/scripts/build.sh ${{ matrix.sysroot }} ${{ matrix.arch }} slices
+    - run: tar czf slice.tgz -C slices .
+    - uses: actions/upload-artifact@v4
+      with:
+        name: slice-${{ matrix.sysroot }}-${{ matrix.arch }}
+        path: slice.tgz
+        retention-days: 3
+
+  package:
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v6
+    - name: Select Xcode 26
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+    - uses: actions/download-artifact@v4
+      with: { pattern: slice-*, path: downloads }
+    - run: |
+        mkdir slices
+        for slice in downloads/*/slice.tgz; do tar xzf "$slice" -C slices; done
+        ios/vendor/onnxruntime/scripts/package.sh slices onnxruntime.xcframework.tar.xz
+    - uses: actions/upload-artifact@v4
+      with:
+        name: onnxruntime-xcframework
+        path: onnxruntime.xcframework.tar.xz
+        retention-days: 14
+
+  # The complete ONNX Runtime's answers on Intel. It has no Intel Mac build, and
+  # Linux's gives the same ones.
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+    - uses: actions/setup-python@v6
+      with: { python-version: "3.13" }
+    - run: |
+        pip install -q onnxruntime==1.26.0 numpy
+        python ios/vendor/onnxruntime/verify/reference.py ios/iNaturalistReactNative cases
+    - uses: actions/upload-artifact@v4
+      with:
+        name: reference-x86_64
+        path: cases
+        retention-days: 7
+
+  verify:
+    needs: [plan, package, reference]
+    if: ${{ !cancelled() && needs.reference.result == 'success' && ( needs.package.result == 'success' || needs.plan.outputs.build == 'false' ) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Phones run the arm64 code, so it's the one that matters
+          - { arch: arm64, runner: macos-26 }
+          - { arch: x86_64, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    name: verify ${{ matrix.arch }}
+    steps:
+    - uses: actions/checkout@v6
+    - name: Select Xcode 26
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+    - uses: actions/download-artifact@v4
+      if: needs.plan.outputs.build == 'true'
+      with: { name: onnxruntime-xcframework, path: ios/vendor/onnxruntime }
+    - uses: actions/download-artifact@v4
+      if: matrix.arch == 'x86_64'
+      with: { name: reference-x86_64, path: cases }
+    # On this Mac, not on Arm Linux: that build does half-precision arithmetic in
+    # its own way, and audio_geo's probabilities differ from a Mac's by up to 0.02
+    - uses: actions/setup-python@v6
+      if: matrix.arch == 'arm64'
+      with: { python-version: "3.13" }
+    - name: Get the complete ONNX Runtime's answers
+      if: matrix.arch == 'arm64'
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install -q onnxruntime==1.26.0 numpy
+        "$RUNNER_TEMP/venv/bin/python" ios/vendor/onnxruntime/verify/reference.py \
+          ios/iNaturalistReactNative cases
+    - run: ios/vendor/onnxruntime/verify/verify.sh ${{ matrix.arch }} cases

@@ -3078,7 +3078,7 @@ DEPENDENCIES:
   - NitroImage (from `../node_modules/react-native-nitro-image`)
   - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - NitroSound (from `../node_modules/react-native-nitro-sound`)
-  - onnxruntime-c
+  - onnxruntime-c (from `vendor/onnxruntime`)
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
   - RCTRequired (from `../node_modules/react-native/Libraries/Required`)
   - RCTSwiftUI (from `../node_modules/react-native/ReactApple/RCTSwiftUI`)
@@ -3223,7 +3223,6 @@ SPEC REPOS:
     - LicensePlist
     - Mute
     - nanopb
-    - onnxruntime-c
     - PromisesObjC
     - PromisesSwift
 
@@ -3245,6 +3244,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-nitro-modules"
   NitroSound:
     :path: "../node_modules/react-native-nitro-sound"
+  onnxruntime-c:
+    :path: vendor/onnxruntime
   RCTDeprecation:
     :path: "../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
   RCTRequired:
@@ -3513,7 +3514,7 @@ SPEC CHECKSUMS:
   NitroImage: 03c650b246b841609b53236df5c03549d156e9ad
   NitroModules: 28735dedefca670e019a5a491b1ee67418cd628a
   NitroSound: 216aae9ee06f5540bbf8b8e06edabd68bb3b5529
-  onnxruntime-c: e6e9272f5996fed3ea3ca3c9bc843478b2ecbc73
+  onnxruntime-c: 9f111aac9a166c57bfb37e73c3ec380a731772ce
   PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
   PromisesSwift: 217dea0fd5d2ad65222a109c48698add13cc1c5b
   RCTDeprecation: a4c521821fab57cbb125b36effe84d897d0dfa12
