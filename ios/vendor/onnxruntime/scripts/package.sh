@@ -6,7 +6,7 @@
 # ONNX Runtime merges all of it into one object with `ld -r`, which keeps its
 # symbols from clashing with other libraries'. The merged object is only
 # divisible (SUBSECTIONS_VIA_SYMBOLS) if everything in it is, and MLAS's
-# assembly isn't, so the app kept all 20 MB. Here the indivisible objects stay
+# assembly isn't, nor is KleidiAI's, so the app kept all 20 MB. Here the indivisible objects stay
 # separate and the rest is merged as before.
 set -euo pipefail
 slices=$( cd "$1" && pwd ) output=$2
@@ -15,7 +15,7 @@ divisible() { otool -hv "$1" | grep -q SUBSECTIONS_VIA_SYMBOLS; }
 
 # make_library SYSROOT ARCH: leaves $work/SYSROOT_ARCH.a
 make_library() {
-  local libs="$slices/$1_$2/libs" merge=() separate=() object copy
+  local libs="$slices/$1_$2/libs" merge=() separate=() object copy library headers
   for object in "$libs"/temp/*/*.o; do
     if divisible "$object"; then
       merge+=( "$object" )
@@ -26,10 +26,19 @@ make_library() {
       separate+=( "$copy" )
     fi
   done
-  echo "$1 $2: ${#merge[@]} objects to merge, ${#separate[@]} to keep separate"
-  xcrun ld -r -arch "$2" -o "$work/$1_$2.o" "${merge[@]}" "$libs"/*.a
+  # KleidiAI's assembly isn't divisible either
+  for library in "$libs"/*.a; do
+    headers=$( otool -hv "$library" )
+    if [[ "$( grep -c " OBJECT " <<< "$headers" )" == "$( grep -c SUBSECTIONS_VIA_SYMBOLS <<< "$headers" )" ]]; then
+      merge+=( "$library" )
+    else
+      separate+=( "$library" )
+    fi
+  done
+  echo "$1 $2: ${#merge[@]} files to merge, ${#separate[@]} to keep separate"
+  xcrun ld -r -arch "$2" -o "$work/$1_$2.o" "${merge[@]}"
   divisible "$work/$1_$2.o" || {
-    echo "The merged object isn't divisible: something in $libs/*.a isn't" >&2
+    echo "The merged object isn't divisible" >&2
     exit 1
   }
   libtool -static -o "$work/$1_$2.a" "$work/$1_$2.o" ${separate[@]+"${separate[@]}"}
