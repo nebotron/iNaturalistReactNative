@@ -36,6 +36,24 @@ static float *readFloats( const char *dir, const char *name, size_t *count )
   return values;
 }
 
+// How many of the model's operations CoreML took, and how many the CPU did. None
+// would make the comparison below one of the CPU with itself.
+static void printProviders( const OrtSession *session, const char *model )
+{
+  const OrtEpAssignedSubgraph *const *parts;
+  size_t partCount, coreML = 0, cpu = 0;
+  check( ort->Session_GetEpGraphAssignmentInfo( session, &parts, &partCount ), "providers" );
+  for ( size_t p = 0; p < partCount; p++ ) {
+    const char *provider;
+    const OrtEpAssignedNode *const *nodes;
+    size_t count;
+    check( ort->EpAssignedSubgraph_GetEpName( parts[p], &provider ), "provider" );
+    check( ort->EpAssignedSubgraph_GetNodes( parts[p], &nodes, &count ), "nodes" );
+    *( strstr( provider, "CoreML" ) ? &coreML : &cpu ) += count;
+  }
+  printf( "%s: %zu operations on CoreML in %zu parts with the CPU's %zu\n", model, coreML, partCount, cpu );
+}
+
 int main( int argc, char **argv )
 {
   if ( argc < 3 ) { printf( "run_models MODELS CASES [coreml CACHE]\n" ); return 2; }
@@ -88,6 +106,8 @@ int main( int argc, char **argv )
       snprintf( cache, sizeof cache, "%s/%s-%s", argv[4], model, dims );
       mkdir( cache, 0700 );
       const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork", cache };
+      check( ort->AddSessionConfigEntry( options, "session.record_ep_graph_assignment_info", "1" ),
+             "recording" );
       check( ort->AddFreeDimensionOverrideByName( options, "batch", 1 ), "batch" );
       if ( !isAudio ) {
         check( ort->AddFreeDimensionOverrideByName( options, "height", shape[2] ), "height" );
@@ -100,6 +120,7 @@ int main( int argc, char **argv )
     OrtSession *session;
     check( ort->CreateSession( env, path, options, &session ), model );
     ort->ReleaseSessionOptions( options );
+    if ( coreML ) printProviders( session, model );
 
     size_t count;
     float *input = readFloats( argv[2], inputFile, &count );
