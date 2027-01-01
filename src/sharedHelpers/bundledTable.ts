@@ -4,11 +4,14 @@ import { Bytes } from "sharedHelpers/cr3Metadata";
 // Rows read at once when the search has narrowed this far
 const BLOCK_ROWS = 64;
 
+// Decoded by Hermes's own atob: react-native-fs decodes in JavaScript, which
+// held up the app for most of a 976 ms screen change while a hotspot search read
+// its 1.3 MB table (perf_transition_js, Jan 1)
 export const readFileBytes = async (
   path: string,
   length: number,
   position: number,
-) => new Bytes( await read( path, length, position, "ascii" ) );
+) => new Bytes( global.atob( await read( path, length, position, "base64" ) ) );
 
 interface Table {
   path: string;

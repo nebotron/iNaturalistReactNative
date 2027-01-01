@@ -206,7 +206,10 @@ on its own:
   does, and what could go wrong or be lost. Say when it removes a feature,
   needs an iOS build to test, or rests on one data point.
 
-An item not named is a no for this round: don't make it.
+An item not named is rejected: don't make it. The first time, suggest it once
+more in the next list, with more detail and justification. The second time, drop
+it for good: add it to "Rejected twice" below, and don't suggest it again, in this
+run or a later one, reworded or in a smaller version, unless the user brings it up.
 
 ## 7. Make the picked changes, then offer the next list
 
@@ -223,15 +226,28 @@ said, leave it out and put it in the next list with the new facts.
 
 Then, every round, present a new lettered list in the same form, holding:
 
-- **Every item not picked so far**, explained in more detail than last time:
-  how it works today, what would change step by step, what the user would
-  notice, the risk, and any smaller or safer version of it. Re-check its
-  numbers first, and drop it, saying why, if this round's changes made it moot.
+- **Every item rejected once**, with more detail and justification than last
+  time: why it's still worth doing, how it works today, what would change step
+  by step, what the user would notice, the risk, and any smaller or safer
+  version of it. Re-check its numbers first, and drop it, saying why, if this
+  round's changes made it moot.
 - **New opportunities**: what turned up while making the changes, what the
   changes made possible, and the next-largest costs in the data from step 1.
   Every one rests on data, as above; say so if there are none.
 
 Repeat until the user picks nothing.
+
+---
+
+## Rejected twice
+
+Don't suggest these again. Add each with the date it was rejected the second time.
+
+- Deleting downloaded photos not viewed for a few days, below the image cache's
+  size limit (2026-12-31)
+- Deleting uploaded USB photos sooner than 3 days (2026-12-31)
+- Pausing or slowing crop log checking while the app is in the background
+  (2026-12-31)
 
 ---
 

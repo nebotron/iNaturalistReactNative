@@ -648,6 +648,9 @@ const CameraPairs = ( ) => {
       extraData={votes}
       // About a screenful. Each is a pair of zoomable photos.
       initialNumToRender={4}
+      // A screenful past either edge. The default of ten had about 30 photos,
+      // 2.5 MB each, downloading ahead: 483 MB in a 10-minute visit (Jan 1).
+      windowSize={3}
       ListHeaderComponent={(
         <View className="mb-4 px-4">
           {breakdown.length > 0 && (

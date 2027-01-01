@@ -89,9 +89,7 @@ describe( "fetchSpeciesRange", ( ) => {
     Platform.OS = "ios";
     read.mockImplementation( async ( _path, length, position, encoding ) => file
       .subarray( position, position + length )
-      .toString( encoding === "base64"
-        ? "base64"
-        : "latin1" ) );
+      .toString( encoding ) );
     // eslint-disable-next-line global-require
     fetchSpeciesRange = require( "sharedHelpers/speciesRanges" ).default;
   } );

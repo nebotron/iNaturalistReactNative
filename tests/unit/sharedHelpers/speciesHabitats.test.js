@@ -71,8 +71,8 @@ describe( "species habitats", ( ) => {
   describe( "fetchSpeciesHabitat", ( ) => {
     beforeEach( ( ) => {
       const file = makeFile( 300 );
-      read.mockImplementation( async ( _path, length, position ) => file
-        .subarray( position, position + length ).toString( "latin1" ) );
+      read.mockImplementation( async ( _path, length, position, encoding ) => file
+        .subarray( position, position + length ).toString( encoding ) );
     } );
 
     it( "reads many species at once as it does each, without those not there", async ( ) => {
