@@ -1,3 +1,5 @@
+import { savedTag } from "sharedHelpers/storedCameraInfo";
+
 interface TimedObservation {
   observed_on_string?: string | null;
   observed_on?: string | null;
@@ -6,13 +8,6 @@ interface TimedObservation {
 
 const MINUTE_MS = 60 * 1000;
 const DATE_ONLY_LENGTH = "2026-12-20".length;
-
-// One tag out of a photo's saved cameraInfo JSON (see PhotoCameraInfo). Read
-// with a regex because every tag of the photo is in there, and lists look this
-// up for thousands of photos.
-const savedTag = ( cameraInfo: string, tag: string ): string | undefined => (
-  cameraInfo.match( new RegExp( `\\["${tag}","([^"]*)"\\]` ) )?.[1]
-);
 
 const offsetToMs = ( offset?: string ): number | null => {
   const match = offset?.match( /^([+-])(\d{2}):?(\d{2})$/ );
