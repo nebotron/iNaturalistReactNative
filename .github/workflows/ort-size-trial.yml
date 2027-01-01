@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  size:
+  build:
     runs-on: macos-26-intel
     timeout-minutes: 150
     strategy:
@@ -60,35 +60,41 @@ jobs:
         fw=$( find "$RUNNER_TEMP/out/framework_out" -type d -name onnxruntime.framework | head -1 )
         echo "LIB=$fw/onnxruntime" >> "$GITHUB_ENV"
         echo "HEADERS=$fw/Headers" >> "$GITHUB_ENV"
-    # The framework is one object made with `ld -r`. If any of its inputs (MLAS's
-    # assembly) lacks SUBSECTIONS_VIA_SYMBOLS, so does it, and -dead_strip keeps all of
-    # it. So the same library is also linked from its separate archives.
-    - name: Measure what the linker keeps
+    # Before measuring anything, so a mistake there doesn't cost another build
+    - name: Save what the framework is made from
       run: |
-        sdk=$( xcrun --sdk iphoneos --show-sdk-path )
-        flags="-arch arm64 -isysroot $sdk -miphoneos-version-min=16.2"
-        xcrun clang $flags -Os -I "$HEADERS" -c scripts/ort_trial/main.c -o main.o
-        mkdir one && ( cd one && ar -x "$LIB" && otool -hv ./*.o | tail -2 )
-        find "$RUNNER_TEMP/out/intermediates" -name "*.a" -not -path "*framework*" \
-          | grep -vE "gmock|gtest|protoc" | sort > libs.txt
-        wc -l libs.txt; xargs ls -l < libs.txt
-        mkdir archives; n=0
-        while read -r f; do n=$(( n + 1 )); cp "$f" "archives/$n-$( basename "$f" )"; done < libs.txt
-        measure() {
-          name=$1; shift
-          xcrun clang++ $flags main.o "$@" -framework Foundation -framework CoreML \
-            -Wl,-dead_strip -Wl,-map,"$name.map" -o "$name" || return 0
-          strip -x "$name"
-          echo "ORT_SIZE ${{ matrix.name }} $name stripped=$( stat -f %z "$name" ) gzip=$( gzip -c "$name" | wc -c )"
-        }
-        measure merged "$LIB"
-        measure separate archives/*.a
-    - name: Keep the archives, to link again without building
-      if: always()
-      uses: actions/upload-artifact@v4
+        libs=$( find "$RUNNER_TEMP/out/intermediates" -type d -name static_libraries | head -1 )
+        mkdir saved
+        cp -RL "$libs" saved/libs
+        cp -RL "$HEADERS" saved/Headers
+        tar czf saved.tgz saved
+        ls -l saved.tgz saved/libs
+    - uses: actions/upload-artifact@v4
       with:
         name: ort-${{ matrix.name }}
-        path: |
-          archives
-          separate.map
+        path: saved.tgz
+        retention-days: 7
+
+  measure:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+    - name: Select Xcode 26
+      run: sudo xcode-select -s "$( ls -d /Applications/Xcode_26.*.app | sort -V | tail -1 )"
+    - uses: actions/download-artifact@v4
+      with: { path: builds }
+    - run: |
+        for name in full-release reduced-release; do
+          [ -f "builds/ort-$name/saved.tgz" ] || continue
+          tar xzf "builds/ort-$name/saved.tgz" -C "builds/ort-$name"
+          bash scripts/ort_trial/measure.sh "$name" "builds/ort-$name/saved"
+        done
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: maps
+        path: builds/**/*.map
         retention-days: 7
