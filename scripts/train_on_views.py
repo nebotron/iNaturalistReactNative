@@ -18,6 +18,11 @@ Photos with an id of --heldout-from-id or more are never trained on. Each
 epoch's EMA weights are saved as OUT/epochN.pt, for score_checkpoint.py, and
 rerunning the same command resumes from OUT/last.pt.
 
+--boxes mixes in photos from another data set, a JSON list of {path, box} whose
+boxes (x, y, w, h, as fractions of the photo) should already be framed the way
+the crop log's are, so many an epoch (--boxes-per-epoch, one number for each
+epoch, the last repeating).
+
 Usage:
     python3 scripts/train_on_views.py OUT_DIR --heldout-from-id 774055748
         [--weights deployed|yolo11s.pt|x.pt] [--epochs 8] [--lr 1e-4]
@@ -73,6 +78,13 @@ def load_samples( json_path: Path, heldout_from_id: int, imports_path: Path | No
         if max( box[2] * w, box[3] * h ) / max( w, h ) < SMALL_FRACTION:
             samples.append( ( str( path ), box ) )
     return samples
+
+
+def epoch_samples( samples: list, extra: list, counts: list, epoch: int ) -> list:
+    """What to train on in an epoch: every sample, and the next share of `extra`."""
+    share = [counts[min( e, len( counts ) - 1 )] for e in range( epoch + 1 )]
+    start = sum( share[:-1] )
+    return samples + [extra[( start + i ) % len( extra )] for i in range( share[-1] if extra else 0 )]
 
 
 def jitter_colour( img: np.ndarray, rng: random.Random ) -> np.ndarray:
@@ -214,6 +226,8 @@ def main() -> None:
     ap.add_argument( "--json", default=str( REPO_ROOT / "crop_training.json" ) )
     ap.add_argument( "--imports", default=None,
                      help="also train on import_crops_train.json, from pull_logs.py" )
+    ap.add_argument( "--boxes", default=None, help="JSON of {path, box} to mix in" )
+    ap.add_argument( "--boxes-per-epoch", default="12000", help="e.g. 14000,14000,7000,0" )
     ap.add_argument( "--weights", default="deployed" )
     ap.add_argument( "--keep-class", type=int, default=None,
                      help="of a model with several classes, the one to start from" )
@@ -232,8 +246,12 @@ def main() -> None:
     out.mkdir( parents=True, exist_ok=True )
     samples = load_samples( Path( args.json ), args.heldout_from_id,
                             Path( args.imports ) if args.imports else None )
-    steps = len( samples ) // args.batch
-    print( f"{len( samples )} training images, {steps} batches an epoch", flush=True )
+    extra = json.loads( Path( args.boxes ).read_text() ) if args.boxes else []
+    extra = [( e["path"], tuple( e["box"] ) ) for e in extra]
+    random.Random( 0 ).shuffle( extra )
+    counts = [int( n ) for n in args.boxes_per_epoch.split( "," )]
+    steps = [len( epoch_samples( samples, extra, counts, e ) ) // args.batch for e in range( args.epochs )]
+    print( f"{len( samples )} training images and {len( extra )} others, {steps} batches an epoch", flush=True )
 
     model = build_model( args.weights, args.keep_class ).to( memory_format=torch.channels_last )
     model.names = { 0: "item" }
@@ -245,7 +263,7 @@ def main() -> None:
     opt = torch.optim.AdamW( [{ "params": decay, "weight_decay": 5e-4 },
                               { "params": plain, "weight_decay": 0.0 }],
                              lr=args.lr, betas=( 0.937, 0.999 ) )
-    total, warmup = steps * args.epochs, steps // 2
+    total, warmup = sum( steps ), steps[0] // 2
 
     def rate( step ):
         ramp = min( 1.0, ( step + 1 ) / warmup )
@@ -263,12 +281,12 @@ def main() -> None:
 
     for epoch in range( first, args.epochs ):
         model.train()
-        loader = torch.utils.data.DataLoader( Batches( samples, args.batch, epoch ), batch_size=None,
+        loader = torch.utils.data.DataLoader( Batches( epoch_samples( samples, extra, counts, epoch ), args.batch, epoch ), batch_size=None,
                                               num_workers=args.workers, prefetch_factor=6 )
         started, totals = time.time(), np.zeros( 3 )
         for i, batch in enumerate( loader ):
             for group in opt.param_groups:
-                group["lr"] = args.lr * rate( epoch * steps + i )
+                group["lr"] = args.lr * rate( sum( steps[:epoch] ) + i )
             img = batch["img"].float().div_( 255 ).to( memory_format=torch.channels_last )
             with torch.autocast( "cpu", dtype=torch.bfloat16 ):
                 preds = model( img )
@@ -280,7 +298,7 @@ def main() -> None:
             ema.update( model )
             totals += [float( v ) for v in parts.values()]
             if ( i + 1 ) % 100 == 0 or i + 1 == args.max_batches:
-                print( f"epoch {epoch} {i + 1}/{steps}  box/cls/dfl "
+                print( f"epoch {epoch} {i + 1}/{steps[epoch]}  box/cls/dfl "
                        f"{np.round( totals / ( i + 1 ), 3 )}  "
                        f"{( time.time() - started ) / ( i + 1 ):.2f} s/batch", flush=True )
             if i + 1 == args.max_batches:
