@@ -23,9 +23,7 @@ import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
 const sectionTitles = ( t: TFunction ): Record<TunableSection, string> => ( {
-  ai: t( "Tunable-section-ai" ),
   audio: t( "Tunable-section-audio" ),
-  location: t( "Tunable-section-location" ),
   uploads: t( "Tunable-section-uploads" ),
   storage: t( "Tunable-section-storage" ),
   usb: t( "Tunable-section-usb" ),
@@ -33,10 +31,6 @@ const sectionTitles = ( t: TFunction ): Record<TunableSection, string> => ( {
 } );
 
 const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
-  subjectCropFrameFraction: [
-    t( "Tunable-subjectCropFrameFraction" ),
-    t( "Tunable-subjectCropFrameFraction-description" ),
-  ],
   audioIdDimAfterSeconds: [
     t( "Tunable-audioIdDimAfterSeconds" ),
     t( "Tunable-audioIdDimAfterSeconds-description" ),
@@ -68,14 +62,6 @@ const paramText = ( t: TFunction ): Record<TunableKey, [string, string]> => ( {
   audioIdCallPaddingBins: [
     t( "Tunable-audioIdCallPaddingBins" ),
     t( "Tunable-audioIdCallPaddingBins-description" ),
-  ],
-  targetLocationAccuracyM: [
-    t( "Tunable-targetLocationAccuracyM" ),
-    t( "Tunable-targetLocationAccuracyM-description" ),
-  ],
-  uploadMaxRetries: [
-    t( "Tunable-uploadMaxRetries" ),
-    t( "Tunable-uploadMaxRetries-description" ),
   ],
   importSectionGapMinutes: [
     t( "Tunable-importSectionGapMinutes" ),

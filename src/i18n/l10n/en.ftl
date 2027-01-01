@@ -3666,31 +3666,15 @@ Tunable-remoteImageCacheMb = Photo and sound cache size (MB)
 # Description of a tunable parameter in settings
 Tunable-remoteImageCacheMb-description = Most space, in megabytes, used to keep photos and sounds downloaded from iNaturalist so they open instantly the next time. When the limit is reached, the ones not used for the longest time are removed.
 # Section header on the tunable parameters settings screen
-Tunable-section-ai = AI AND SUGGESTIONS
-# Section header on the tunable parameters settings screen
 Tunable-section-audio = AUDIO ID
 # Section header on the tunable parameters settings screen
 Tunable-section-explore = EXPLORE AND HOTSPOTS
-# Section header on the tunable parameters settings screen
-Tunable-section-location = LOCATION
 # Section header on the tunable parameters settings screen
 Tunable-section-storage = STORAGE AND OFFLINE
 # Section header on the tunable parameters settings screen
 Tunable-section-uploads = UPLOADS AND IMPORT
 # Section header on the tunable parameters settings screen
 Tunable-section-usb = USB IMPORT
-# Label for a tunable parameter in settings
-Tunable-subjectCropFrameFraction = Subject framing size
-# Description of a tunable parameter in settings
-Tunable-subjectCropFrameFraction-description = How much of the screen a detected subject fills when a photo is zoomed in on it, as a fraction of the screen's shorter side. 1 fills the screen edge to edge; lower values leave more of the surroundings visible.
-# Label for a tunable parameter in settings
-Tunable-targetLocationAccuracyM = Target location accuracy (m)
-# Description of a tunable parameter in settings
-Tunable-targetLocationAccuracyM-description = When getting your location, the app stops refining it once the reported accuracy is this many meters or better. Smaller values give a more precise location but can take longer and use more battery.
-# Label for a tunable parameter in settings
-Tunable-uploadMaxRetries = Upload retries
-# Description of a tunable parameter in settings
-Tunable-uploadMaxRetries-description = How many more times a failed upload request is tried, a few seconds apart, before the error is reported. 0 means no retries.
 # Label for a tunable parameter in settings
 Tunable-usbStagingRetentionDays = Days to keep USB originals
 # Description of a tunable parameter in settings

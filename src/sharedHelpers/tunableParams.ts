@@ -6,9 +6,7 @@ import { MMKV } from "react-native-mmkv";
 // instance so signing out (which clears the main store) doesn't reset them.
 
 export type TunableSection =
-  | "ai"
   | "audio"
-  | "location"
   | "uploads"
   | "storage"
   | "usb"
@@ -33,8 +31,6 @@ const def = (
 } );
 
 export const TUNABLE_PARAMS = {
-  subjectCropFrameFraction: def( "ai", 0.8, 0.1, 1, false ),
-
   audioIdDimAfterSeconds: def( "audio", 10, 1, 600 ),
   audioIdNewCallGapSeconds: def( "audio", 3, 0.5, 60, false ),
   audioIdRecentObsDays: def( "audio", 30, 0, 365 ),
@@ -44,9 +40,6 @@ export const TUNABLE_PARAMS = {
   audioIdCallGapSeconds: def( "audio", 2, 0, 15, false ),
   audioIdCallPaddingBins: def( "audio", 1, 0, 45 ),
 
-  targetLocationAccuracyM: def( "location", 10, 1, 1000 ),
-
-  uploadMaxRetries: def( "uploads", 3, 0, 10 ),
   importSectionGapMinutes: def( "uploads", 5, 0.1, 1440, false ),
   importMaxSectionSize: def( "uploads", 100, 2, 1000 ),
 

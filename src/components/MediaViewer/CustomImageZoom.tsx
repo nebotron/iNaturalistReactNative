@@ -10,7 +10,6 @@ import type { CropPanContext } from "sharedHelpers/cropPanTranslateLimits";
 import type { GestureLock } from "sharedHelpers/gestureLock";
 import { normalizedCropToImageZoomTransform }
   from "sharedHelpers/normalizedCropToImageZoomTransform";
-import { getTunable } from "sharedHelpers/tunableParams";
 import useSubjectDetectionForUri from "sharedHelpers/useSubjectDetectionForUri";
 import useDeviceOrientation from "sharedHooks/useDeviceOrientation";
 import type { BrightnessGain } from "sharedHooks/useIdentifyPhotoBrightness";
@@ -25,7 +24,7 @@ const IMAGE_ZOOM_MAX_SCALE = 100;
 // Fraction of the smaller viewport dimension the detected subject is framed to
 // fill. Shared with MediaViewer's crop read-back so a freshly framed subject
 // round-trips back to (almost) the same normalized crop when logged.
-const SUBJECT_CROP_FRAME_FRACTION = getTunable( "subjectCropFrameFraction" );
+const SUBJECT_CROP_FRAME_FRACTION = 0.8;
 
 interface Props {
   uri: string;
