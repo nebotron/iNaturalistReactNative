@@ -22,6 +22,7 @@ const ObsDetailsScreen = () => {
   const {
     uuid,
     preloadedObservation,
+    targetActivityItemID,
   } = params;
   const currentUser = useCurrentUser( );
   const isConnected = !!useNetInfo( ).isConnected;
@@ -46,7 +47,11 @@ const ObsDetailsScreen = () => {
     refetchRemoteObservation,
     isRefetching,
     fetchRemoteObservationError,
-  } = useRemoteObservation( uuid, fetchRemoteObservationEnabled );
+  } = useRemoteObservation( uuid, fetchRemoteObservationEnabled, {
+    // From a notification, a copy cached before the notification was loaded can
+    // be missing the comment or identification it's about
+    latestOnly: !!( targetActivityItemID && preloadedObservation ),
+  } );
 
   const observation = localObservation
     || Observation.mapApiToRealm( remoteObservation )

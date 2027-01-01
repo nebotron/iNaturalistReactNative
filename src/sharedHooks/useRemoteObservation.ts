@@ -17,7 +17,16 @@ interface UseRemoteObservationReturn {
   fetchRemoteObservationError: Error | null;
 }
 
-const useRemoteObservation = ( uuid: string, enabled: boolean ): UseRemoteObservationReturn => {
+interface UseRemoteObservationOptions {
+  // Leave out results cached before this was mounted
+  latestOnly?: boolean;
+}
+
+const useRemoteObservation = (
+  uuid: string,
+  enabled: boolean,
+  { latestOnly = false }: UseRemoteObservationOptions = {},
+): UseRemoteObservationReturn => {
   const fetchRemoteObservationQueryKey = useMemo(
     ( ) => ( [fetchRemoteObservationKey, uuid] ),
     [uuid],
@@ -29,7 +38,8 @@ const useRemoteObservation = ( uuid: string, enabled: boolean ): UseRemoteObserv
   const locale = i18n?.language ?? "en";
 
   const {
-    data: remoteObservation,
+    data,
+    isFetchedAfterMount,
     refetch: refetchRemoteObservation,
     isRefetching,
     error: fetchRemoteObservationError,
@@ -46,8 +56,13 @@ const useRemoteObservation = ( uuid: string, enabled: boolean ): UseRemoteObserv
     ),
     {
       enabled: !!( enabled && !!uuid && uuid.length > 0 ),
+      cacheFirst: !latestOnly,
     },
   );
+
+  const remoteObservation = latestOnly && !isFetchedAfterMount
+    ? undefined
+    : data;
 
   const needsLocalUpdate = remoteObservation
     && currentUser

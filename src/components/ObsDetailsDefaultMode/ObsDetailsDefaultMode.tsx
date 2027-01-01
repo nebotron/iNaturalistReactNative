@@ -75,6 +75,7 @@ const ObsDetailsDefaultMode = ( {
   const {
     setHeightOfContentAboveSection: setHeightOfContentAboveCommunitySection,
     setOffsetToActivityItem,
+    stopScrollingToItem,
   } = useScrollToOffset( scrollViewRef );
 
   const isSavedObservationByCurrentUser = belongsToCurrentUser && !wasSynced;
@@ -84,7 +85,11 @@ const ObsDetailsDefaultMode = ( {
   const showFloatingButtons = currentUser && !isSavedObservationByCurrentUser;
 
   return (
-    <View className="flex-1 bg-white" testID="ObsDetails.container">
+    <View
+      className="flex-1 bg-white"
+      onTouchStart={stopScrollingToItem}
+      testID="ObsDetails.container"
+    >
       <ObsDetailsDefaultModeHeaderRight
         belongsToCurrentUser={belongsToCurrentUser}
         observationId={observation?.id}
