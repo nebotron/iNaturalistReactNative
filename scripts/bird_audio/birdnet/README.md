@@ -26,12 +26,18 @@ Rebuild and check (from this directory):
 
 ## Weight storage
 
-The int8 and int4 weights are a file-size measure only:
-`scripts/onnx_weights.py` and `heads_int4.py` follow each with a
-DequantizeLinear node that ONNX Runtime folds while
-loading (with `session.disable_quant_qdq`, set in `AudioBirdId.m`), before
-CoreML takes its part of the graph. Loading int8 heads takes ~0.4 s longer than fp16 ones and peaks ~100 MB
-higher on a desktop CPU; int4 heads add ~0.3 s and ~70 MB more to that.
+The encoder's int8 weights are a file-size measure only:
+`scripts/onnx_weights.py` follows each with a DequantizeLinear node that ONNX
+Runtime folds while loading (with `session.disable_quant_qdq`, set in
+`AudioBirdId.m`), before CoreML takes its part of the graph.
+
+The heads' int4 weights stay int4 in memory: `heads_int4.py` stores them with
+DequantizeLinear too, and `compute_fp32.py` then has ONNX Runtime's
+MatMulNBits multiply by them directly. On a desktop CPU, against folding them,
+loading peaks at 0.32 GB instead of 1.1, the session holds 0.33 GB instead of
+0.58 after a run and opens in 0.3 s instead of 1, and a run takes as long (~100
+ms). On 522 field clips no species' score crossed 0.5: 191 right and 142 wrong
+detections before and after.
 
 `build_model.py` stores the heads as int8. Rounding them moved scores by under
 0.008 and changed no recording's or
@@ -62,7 +68,7 @@ heads and an fp16 encoder, run `build_model.py` alone.
 ## CoreML
 
 CoreML took none of the fp16 model's operations, so `compute_fp32.py` has all but
-the per-species heads calculate in fp32, from the same stored weights, in one file
+the per-species heads' products calculate in fp32 on CoreML, from the same stored weights, in one file
 (ONNX Runtime can't give CoreML weights kept in others). On Intel Macs, with ONNX
 Runtime 1.26, CoreML then took 560 of 585 operations and scores matched the CPU's to
 0.001. Opening it for the first time took 4-9 s, wrote 195 MB and peaked at 0.8 GB;

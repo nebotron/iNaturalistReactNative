@@ -6,10 +6,11 @@
 # that are in separate files. The weights are stored as before: int4 and int8 with
 # their scales, so the size stays the same, under GitHub's 100 MB limit.
 #
-# The per-species heads stay fp16, which keeps them on the CPU. They are five
-# matrix products, but nearly three quarters of the weights: with them, CoreML
-# wrote 805 MB to disk to open the model and peaked at 1.3 GB of memory, against
-# 195 MB and 0.8 GB without.
+# The per-species heads become MatMulNBits, which multiplies by the int4 weights
+# as they are, so they're never expanded in memory. CoreML doesn't take it, which
+# keeps them on the CPU. They are five matrix products, but nearly three quarters of
+# the weights: with them, CoreML wrote 805 MB to disk to open the model and peaked
+# at 1.3 GB of memory, against 195 MB and 0.8 GB without.
 #
 #   python3 compute_fp32.py <repo>
 import glob, os, sys
@@ -53,37 +54,73 @@ def compute_fp32(m):
     return changed
 
 
-def heads_to_fp16(m):
-    """Has the nodes that use the int4 weights calculate in fp16. Returns how many."""
+def heads_to_nbits(m):
+    """
+    Has each int4 head multiply by its weights as they're stored, with ONNX
+    Runtime's MatMulNBits, instead of by a copy expanded to fp16 or fp32 while
+    loading. Returns how many.
+    """
     g = m.graph
+    inits = {t.name: t for t in g.initializer}
+    made_by = {o: n for n in g.node for o in n.output}
     users = {}
     for n in g.node:
         for i in n.input: users.setdefault(i, []).append(n)
-    heads, todo = [], [t.name for t in g.initializer if t.name.endswith("_int4")]
-    while todo:
-        for n in users.get(todo.pop(), []):
-            if n.op_type in ("DequantizeLinear", "Reshape", "Cast", "Transpose"): todo += n.output
-            elif n not in heads: heads.append(n)
+    packed = [t for t in g.initializer if t.data_type == TensorProto.INT4]
+    swaps, unused = {}, set()
+    for t in packed:
+        dequantize, = users[t.name]
+        name = dequantize.output[0]; chain = [dequantize]
+        while True:
+            n, = users[name]
+            if n.op_type not in ("Cast", "Reshape"): break
+            chain.append(n); name = n.output[0]
+        assert n.op_type in ("Conv", "Gemm") and n.input[1] == name, n.op_type
+        reshape = next(c for c in chain if c.op_type == "Reshape")
+        species, size = (int(d) for d in numpy_helper.to_array(inits[reshape.input[1]])[:2])
+        block = t.dims[1]
+        cast = made_by[dequantize.input[1]]
+        scales = numpy_helper.to_array(inits[cast.input[0]]).reshape(species, size // block)
+        bias = numpy_helper.to_array(inits[n.input[2]]).reshape(-1).astype(np.float32)
+        base = t.name[:-len("_int4")]
+        # MatMulNBits takes the codes unsigned, with 8 as zero, in the same order
+        codes = (np.frombuffer(t.raw_data, np.uint8) ^ 0x88).reshape(species, size // block, block // 2)
+        g.initializer.extend([numpy_helper.from_array(scales, f"{base}_nbits_scale_fp16"),
+                              numpy_helper.from_array(bias, f"{base}_nbits_bias"),
+                              numpy_helper.from_array(codes, f"{base}_nbits")])
+        conv = n.op_type == "Conv"
+        x, out = n.input[0], n.output[0]
+        nodes = [helper.make_node("Cast", [f"{base}_nbits_scale_fp16"], [f"{base}_nbits_scale"], to=FP32)]
+        if conv: nodes.append(helper.make_node("Transpose", [x], [f"{base}_nbits_in"], perm=[0, 2, 1]))
+        # accuracy_level 1 calculates in fp32; higher ones round the inputs too
+        nodes.append(helper.make_node(
+            "MatMulNBits", [f"{base}_nbits_in" if conv else x, f"{base}_nbits", f"{base}_nbits_scale",
+                            "", "", f"{base}_nbits_bias"],
+            [f"{base}_nbits_out" if conv else out], name=n.name, domain="com.microsoft",
+            K=size, N=species, bits=4, block_size=block, accuracy_level=1))
+        if conv: nodes.append(helper.make_node("Transpose", [f"{base}_nbits_out"], [out], perm=[0, 2, 1]))
+        swaps[out] = nodes
+        unused.update(c.output[0] for c in [cast, *chain])
     nodes = []
     for n in g.node:
-        if n not in heads: nodes.append(n); continue
-        for i, name in enumerate(n.input):
-            n.input[i] = f"{n.name}_input{i}_fp16"
-            nodes.append(helper.make_node("Cast", [name], [n.input[i]], to=FP16))
-        out = n.output[0]; n.output[0] = out + "_fp16"
-        nodes += [n, helper.make_node("Cast", [n.output[0]], [out], to=FP32)]
+        if n.output[0] in swaps: nodes += swaps[n.output[0]]
+        elif n.output[0] not in unused: nodes.append(n)
     del g.node[:]; g.node.extend(nodes); del g.value_info[:]
-    return len(heads)
+    used = {i for n in g.node for i in n.input}
+    kept = [t for t in g.initializer if t.name in used]
+    del g.initializer[:]; g.initializer.extend(kept)
+    return len(packed)
 
 
 if __name__ == "__main__":
     ios = f"{sys.argv[1]}/ios/iNaturalistReactNative"
     m = onnx.load(f"{ios}/audio_id.onnx")
-    if any(p.key == "COREML_CACHE_KEY" for p in m.metadata_props): sys.exit("already converted")
+    if any(n.op_type == "MatMulNBits" for n in m.graph.node): sys.exit("already converted")
     compute_fp32(m)
-    print(heads_to_fp16(m), "nodes left in fp16")
+    print(heads_to_nbits(m), "heads use their weights as int4")
     # Names what CoreML keeps on disk. The default is a hash of the model's path,
     # which changes with every app update.
-    m.metadata_props.add(key="COREML_CACHE_KEY", value="audioid")
+    if not any(p.key == "COREML_CACHE_KEY" for p in m.metadata_props):
+        m.metadata_props.add(key="COREML_CACHE_KEY", value="audioid")
     for f in glob.glob(f"{ios}/audio_id.data*"): os.remove(f)
     onnx.save(m, f"{ios}/audio_id.onnx")

@@ -1,5 +1,5 @@
 import {
-  copyAssetsFileIOS, copyFile, exists, mkdir, moveFile, stat, unlink,
+  copyAssetsFileIOS, exists, mkdir, moveFile, stat, unlink,
 } from "@dr.pogodin/react-native-fs";
 import { cropSourcesPath } from "appConstants/paths";
 import { NativeModules, Platform } from "react-native";
@@ -221,22 +221,6 @@ const ensureLocalImageForCrop = async (
       await mkdir( cropSourcesPath );
       return exportPhotoLibraryAsset( uri, noteOrigin );
     }
-  }
-
-  // Android content:// URIs cannot be read as file paths by the native crop module.
-  if ( Platform.OS === "android" && uri.startsWith( "content://" ) ) {
-    await mkdir( cropSourcesPath );
-    const destPath = `${cropSourcesPath}/${urlToFilename( uri )}`;
-    const cached = await getCachedOrNull( destPath );
-    if ( cached ) return cached;
-    // The photo's own bytes, copied through the content resolver. Running it
-    // through the resizer at full size re-encoded it -- one more lossy JPEG
-    // generation before the crop -- and wrote it under a name of the
-    // resizer's choosing, so this cache never hit.
-    await writeAtomically( destPath, async tmpPath => {
-      await copyFile( uri, tmpPath );
-    } );
-    return `file://${destPath}`;
   }
 
   if ( uri.startsWith( "/" ) ) {

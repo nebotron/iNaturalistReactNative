@@ -8,7 +8,7 @@ import {
   useCallback, useEffect, useRef,
 } from "react";
 import type { AppStateStatus } from "react-native";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 import { EventRegister } from "react-native-event-listeners";
 import Observation from "realmModels/Observation";
 import type { RealmObservation } from "realmModels/types";
@@ -151,15 +151,6 @@ const useUploadObservationWorker = ( ) => {
   useEffect( ( ) => {
     const ensureBackgroundTask = async ( nextAppState: AppStateStatus ) => {
       const uploadsActive = uploadStatus === UPLOAD_IN_PROGRESS;
-
-      if ( Platform.OS === "android" ) {
-        if ( uploadsActive ) {
-          await startBackgroundTaskIfNeeded( );
-        } else {
-          await endActiveBackgroundTask( );
-        }
-        return;
-      }
 
       if (
         uploadsActive

@@ -11,7 +11,6 @@ import {
   IdentifyPhoto,
   ZoomBrightnessSliders,
 } from "components/MediaViewer/IdentifyPhoto";
-import MarkCaptiveButton from "components/ObsDetailsSharedComponents/MarkCaptiveButton";
 import SoundContainer from "components/ObsDetailsSharedComponents/Media/SoundContainer";
 import useTopSpeciesSuggestion, {
   rankLevelForTaxon,
@@ -496,12 +495,6 @@ const IdentifyView = ( {
           accessibilityLabel={t( "Next-slide" )}
           onPress={( ) => goToMedia( 1 )}
           testID="IdentifyView.nextPhoto"
-        />
-        {/* Out of the flow so the chevrons stay centered when it's hidden */}
-        <MarkCaptiveButton
-          className="absolute right-4 bottom-0"
-          observation={observation}
-          onPress={goToNext}
         />
       </View>
 

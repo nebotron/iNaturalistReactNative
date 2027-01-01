@@ -2,16 +2,17 @@ import { searchObservations } from "api/observations";
 import type { ApiOpts } from "api/types";
 import type { MapBoundaries } from "components/SharedComponents/Map/helpers/mapHelpers";
 
-// Easy to tell apart, on any map type. More taxa than this start over.
+// As far apart as possible from each other and the map, the first few most of all, since
+// few taxa are usually compared. More taxa than this start over.
 const COLORS = [
-  [200, 0, 140],
-  [0, 90, 220],
-  [235, 110, 0],
-  [0, 165, 175],
-  [215, 25, 30],
-  [115, 70, 20],
-  [245, 205, 0],
-  [60, 60, 60],
+  [255, 0, 0],
+  [0, 0, 255],
+  [255, 230, 0],
+  [0, 0, 0],
+  [255, 0, 255],
+  [0, 255, 255],
+  [255, 128, 0],
+  [120, 60, 0],
 ];
 
 export interface RangeTaxon {
