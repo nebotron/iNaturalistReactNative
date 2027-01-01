@@ -65,6 +65,12 @@ CPU. Most of the change comes from the encoder's first quarter: leaving that as
 fp16 costs 6 MB and keeps field-clip scores within 0.04. To go back to int8
 heads and an fp16 encoder, run `build_model.py` alone.
 
+`compute_fp32.py` stores each int4 block's scale as a byte, a fraction of its
+species' largest, from 76.7 MB to 71.8 MB. On 522 field clips (ONNX Runtime 1.29)
+no species' score moved by over 0.0013 and none crossed 0.5: 191 right and 142
+wrong detections before and after. Loading and running take the same time and
+memory, since ONNX Runtime expands the scales while loading either way.
+
 ## CoreML
 
 CoreML took none of the fp16 model's operations, so `compute_fp32.py` has all but
