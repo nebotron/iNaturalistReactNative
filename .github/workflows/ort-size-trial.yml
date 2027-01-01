@@ -20,6 +20,7 @@ jobs:
       matrix:
         include:
           - { name: full-release, config: Release }
+          - { name: reduced-release, config: Release }
     name: ${{ matrix.name }}
     steps:
     - uses: actions/checkout@v6
@@ -59,15 +60,35 @@ jobs:
         fw=$( find "$RUNNER_TEMP/out/framework_out" -type d -name onnxruntime.framework | head -1 )
         echo "LIB=$fw/onnxruntime" >> "$GITHUB_ENV"
         echo "HEADERS=$fw/Headers" >> "$GITHUB_ENV"
+    # The framework is one object made with `ld -r`. If any of its inputs (MLAS's
+    # assembly) lacks SUBSECTIONS_VIA_SYMBOLS, so does it, and -dead_strip keeps all of
+    # it. So the same library is also linked from its separate archives.
     - name: Measure what the linker keeps
       run: |
         sdk=$( xcrun --sdk iphoneos --show-sdk-path )
-        xcrun clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.2 -Os -I "$HEADERS" \
-          -c scripts/ort_trial/main.c -o main.o
-        xcrun clang++ -arch arm64 -isysroot "$sdk" -miphoneos-version-min=16.2 main.o "$LIB" \
-          -framework Foundation -framework CoreML -Wl,-dead_strip -o linked
-        ls -l "$LIB" linked
-        strip -x linked
-        echo "ORT_SIZE ${{ matrix.name }} stripped=$( stat -f %z linked ) gzip=$( gzip -c linked | wc -c )" \
-          | tee -a "$GITHUB_STEP_SUMMARY"
-        size -m linked | grep -E "^Segment|total"
+        flags="-arch arm64 -isysroot $sdk -miphoneos-version-min=16.2"
+        xcrun clang $flags -Os -I "$HEADERS" -c scripts/ort_trial/main.c -o main.o
+        mkdir one && ( cd one && ar -x "$LIB" && otool -hv ./*.o | tail -2 )
+        find "$RUNNER_TEMP/out/intermediates" -name "*.a" -not -path "*framework*" \
+          | grep -vE "gmock|gtest|protoc" | sort > libs.txt
+        wc -l libs.txt; xargs ls -l < libs.txt
+        mkdir archives; n=0
+        while read -r f; do n=$(( n + 1 )); cp "$f" "archives/$n-$( basename "$f" )"; done < libs.txt
+        measure() {
+          name=$1; shift
+          xcrun clang++ $flags main.o "$@" -framework Foundation -framework CoreML \
+            -Wl,-dead_strip -Wl,-map,"$name.map" -o "$name" || return 0
+          strip -x "$name"
+          echo "ORT_SIZE ${{ matrix.name }} $name stripped=$( stat -f %z "$name" ) gzip=$( gzip -c "$name" | wc -c )"
+        }
+        measure merged "$LIB"
+        measure separate archives/*.a
+    - name: Keep the archives, to link again without building
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ort-${{ matrix.name }}
+        path: |
+          archives
+          separate.map
+        retention-days: 7
