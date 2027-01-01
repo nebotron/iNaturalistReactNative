@@ -25,7 +25,6 @@ const CATEGORY_COLORS: Record<StorageCategory, string> = {
   usbImports: "#8C564B",
   audioId: "#17BECF",
   temporaryPhotos: "#E377C2",
-  aiModels: "#D62728",
   cache: "#7F7F7F",
   app: "#3A5600",
   other: "#BFBFBF",

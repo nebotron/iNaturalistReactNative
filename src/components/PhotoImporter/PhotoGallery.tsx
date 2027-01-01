@@ -109,9 +109,7 @@ const MAX_FILL_PAGE_SIZE = 960;
 
 type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["include"]>;
 
-const GALLERY_INCLUDE: GalleryInclude = Platform.OS === "android"
-  ? ["filename", "fileSize", "filepath", "imageSize", "location"]
-  : ["filename", "fileSize", "imageSize", "location"];
+const GALLERY_INCLUDE: GalleryInclude = ["filename", "fileSize", "imageSize", "location"];
 
 // How long newly saved photos wait to be folded into the imported set
 const IMPORTED_URIS_BATCH_MS = 300;
@@ -348,9 +346,7 @@ const PhotoGallery = ( {
         // hand in the Photos app lives — the photo file itself is never
         // rewritten, so that location is not in the EXIF we import.
         // Each included field is resolved per asset, so asking for one that is
-        // never read costs a page of the grid for nothing: "filepath" is only
-        // ever consulted on Android, where it is what bypasses MediaStore's
-        // GPS-stripping (see PhotoLibrary and videoImportHelpers).
+        // never read costs a page of the grid for nothing.
         include: GALLERY_INCLUDE,
       } );
       if ( generation !== generationRef.current ) return;

@@ -168,9 +168,6 @@ Agree-with-ID-description = Would you like to agree with the ID and suggest the 
 AI-Camera = AI Camera
 # Legend for the crop box the AI detected
 AI-detection = AI detection
-# Storage category: on-device computer vision model files
-AI-models--storage = AI models
-AI-models--storage-description = Files the AI Camera uses to identify species offline
 # Option in the observation editor's annotations list, under "Alive
 # or dead"
 Alive--annotation = Alive

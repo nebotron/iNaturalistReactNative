@@ -21,7 +21,6 @@ import {
   deviceVideoUriFromNode,
   extractVideoMedia,
   isVideoNode,
-  videoUriFromNode,
 } from "components/PhotoImporter/helpers/videoImportHelpers";
 import PhotoGallery from "components/PhotoImporter/PhotoGallery";
 import { ViewWrapper } from "components/SharedComponents";
@@ -139,7 +138,7 @@ const gifPhotoItem = ( node: PhotoNode, gifUri: string ): GroupedMediaPhotoItem 
   // The video in the library the GIF was made from. Removing the GIF in Group
   // Photos leaves that video alone (see isVideoDerivedPhoto).
   originalDevicePhotoUri: deviceVideoUriFromNode( node ),
-  videoUri: videoUriFromNode( node ),
+  videoUri: node.image.uri,
   image: {
     uri: gifUri,
     type: "image/gif",
@@ -291,9 +290,6 @@ const PhotoLibrary = ( ) => {
           logger.info( `Exported a photo after ${attempts} attempt(s)` );
         }
       } else {
-        // On Android 10+, content:// URIs served by MediaStore strip GPS EXIF
-        // from the byte stream. Using the actual file path (filepath) bypasses
-        // the MediaStore provider and preserves all EXIF metadata.
         const sourceUri = node.image.filepath ?? node.image.uri;
         await copyFile( sourceUri, destPath );
       }

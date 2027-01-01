@@ -7,7 +7,6 @@ import {
   TemporaryDirectoryPath,
 } from "@dr.pogodin/react-native-fs";
 import { Platform } from "react-native";
-import Config from "react-native-config";
 import { directoryBytes } from "sharedHelpers/storageMetrics";
 
 export type StorageCategory =
@@ -17,7 +16,6 @@ export type StorageCategory =
   | "usbImports"
   | "audioId"
   | "temporaryPhotos"
-  | "aiModels"
   | "cache"
   | "app"
   | "other";
@@ -41,14 +39,6 @@ const DOCUMENT_PREFIXES: [string, StorageCategory][] = [
   ["rollbackPhotos", "temporaryPhotos"],
   ["computerVisionSuggestions", "temporaryPhotos"],
   ["importCrops", "temporaryPhotos"],
-  // Android copies its models out of the APK into Documents; iOS reads them
-  // from the app bundle
-  ...[
-    Config.ANDROID_MODEL_FILE_NAME,
-    Config.ANDROID_TAXONOMY_FILE_NAME,
-    Config.ANDROID_GEOMODEL_FILE_NAME,
-  ].filter( ( name ): name is string => !!name )
-    .map( name => [name, "aiModels"] as [string, StorageCategory] ),
 ];
 
 export const categoryForDocument = ( name: string ): StorageCategory => DOCUMENT_PREFIXES

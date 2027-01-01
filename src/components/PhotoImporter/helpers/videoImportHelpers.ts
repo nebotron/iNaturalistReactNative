@@ -1,7 +1,7 @@
 import { CachesDirectoryPath, mkdir } from "@dr.pogodin/react-native-fs";
 import type { PhotoIdentifier } from "@react-native-camera-roll/camera-roll";
 import { videoLibraryPath } from "appConstants/paths";
-import { NativeModules, Platform } from "react-native";
+import { NativeModules } from "react-native";
 import { log } from "sharedHelpers/logger";
 import withTimeout from "sharedHelpers/withTimeout";
 import * as uuid from "uuid";
@@ -29,7 +29,7 @@ export const defaultVideoClip = ( videoSeconds: number ): VideoClip => ( {
 
 const logger = log.extend( "videoImportHelpers" );
 
-// iOS CameraRoll returns "video" (not "video/mp4"); Android returns MIME types.
+// CameraRoll returns "video" (not "video/mp4") on iOS
 export const isVideoNode = ( node: PhotoNode ): boolean => Boolean(
   node.type?.startsWith( "video" ),
 );
@@ -48,26 +48,14 @@ interface NativeModulesWithVideo {
 
 const imageCropper = ( ) => ( NativeModules as NativeModulesWithVideo ).ImageCropper;
 
-// Returns the URI to use for the video on each platform.
-// On iOS, CameraRoll gives a ph:// URI; on Android a content:// or file:// URI.
-export function videoUriFromNode( node: PhotoNode ): string {
-  if ( Platform.OS === "android" ) {
-    return node.image.filepath ?? node.image.uri;
-  }
-  return node.image.uri; // ph:// on iOS
-}
-
 // The device library asset a video came from, in the same ph:// form the photo
 // picker and the imported album use. A GIF is a file the app wrote, so without this
 // the video it came from has no device URI attached to it, and removing the GIF
 // from Group Photos staged nothing for deletion (see removedGroupPhotoUris.ts).
 export function deviceVideoUriFromNode( node: PhotoNode ): string | null {
-  if ( Platform.OS === "ios" ) {
-    return node.id
-      ? `ph://${node.id}`
-      : null;
-  }
-  return node.image.uri ?? null;
+  return node.id
+    ? `ph://${node.id}`
+    : null;
 }
 
 // Whether a Group Photos photo is a GIF the app made from a library video.
@@ -113,7 +101,7 @@ export async function extractVideoMedia(
   }
 
   const id = uuid.v4();
-  const videoUri = videoUriFromNode( node );
+  const videoUri = node.image.uri;
 
   await mkdir( videoLibraryPath ).catch( () => undefined );
   const audioCache = `${CachesDirectoryPath}/video_audio_${id}.m4a`;

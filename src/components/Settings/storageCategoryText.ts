@@ -12,7 +12,6 @@ const storageCategoryText = ( t: TFunction ): Record<StorageCategory, [string, s
     t( "Temporary-photos--storage" ),
     t( "Temporary-photos--storage-description" ),
   ],
-  aiModels: [t( "AI-models--storage" ), t( "AI-models--storage-description" )],
   cache: [t( "Cache--storage" ), t( "Cache--storage-description" )],
   app: [t( "App--storage" ), t( "App--storage-description" )],
   other: [t( "Other--storage" ), t( "Other--storage-description" )],

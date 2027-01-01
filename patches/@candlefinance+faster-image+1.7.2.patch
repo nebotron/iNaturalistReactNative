@@ -32,7 +32,7 @@ index db9d4f0..b6b35c0 100644
 -  end
  end
 diff --git a/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt b/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
-index 5cf4dba..c15b1a5 100644
+index 5cf4dba..f75e080 100644
 --- a/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
 +++ b/node_modules/@candlefinance/faster-image/android/src/main/java/com/candlefinance/fasterimage/FasterImageViewManager.kt
 @@ -21,6 +21,7 @@ import coil.annotation.ExperimentalCoilApi
@@ -68,26 +68,9 @@ index 5cf4dba..c15b1a5 100644
    override fun createViewInstance(reactContext: ThemedReactContext): AppCompatImageView {
      return AppCompatImageView(reactContext)
    }
-@@ -114,6 +126,9 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
-     val headers = options.getMap("headers")
-     val ignoreQueryParamsForCacheKey =
-       if (options.hasKey("ignoreQueryParamsForCacheKey")) options.getBoolean("ignoreQueryParamsForCacheKey") else false
-+    // Decode at most this many pixels on the long side instead of the full image
-+    val maxPixelSize =
-+      if (options.hasKey("maxPixelSize")) options.getDouble("maxPixelSize").toInt() else 0
- 
-     val borderRadii = BorderRadii(
-       uniform = if (options.hasKey("borderRadius")) options.getDouble("borderRadius") else 0.0,
-@@ -170,13 +185,23 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
-       }
+@@ -171,12 +183,16 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
      }
  
-+    if (maxPixelSize > 0) {
-+      requestBuilder = requestBuilder
-+        .size(coil.size.Size(maxPixelSize, maxPixelSize))
-+        .scale(Scale.FIT)
-+    }
-+
      val imageLoader = view.context.imageLoader;
 +    requests.remove(view)?.dispose()
 +    var disposable: Disposable? = null
@@ -104,7 +87,7 @@ index 5cf4dba..c15b1a5 100644
            val event = Arguments.createMap()
            event.putString("source", url)
            event.putString("height", result.intrinsicHeight.toString())
-@@ -215,7 +240,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+@@ -215,7 +231,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
              view.setImageDrawable(result)
            }
          },
@@ -114,7 +97,7 @@ index 5cf4dba..c15b1a5 100644
            val event = Arguments.createMap()
            event.putString("error", "failed to load image")
            val reactContext = view.context as ReactContext
-@@ -244,7 +270,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
+@@ -244,7 +261,8 @@ class FasterImageViewManager : SimpleViewManager<AppCompatImageView>() {
        .allowHardware(allowHardware)
        .build()
  
