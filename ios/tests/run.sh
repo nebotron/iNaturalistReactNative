@@ -64,6 +64,14 @@ STUB
       status=1
     fi
   done
+  echo "== ImageCropper.m against the iOS SDK"
+  ../vendor/onnxruntime/unpack.sh
+  if ! xcrun --sdk iphoneos clang -fsyntax-only -Werror=unguarded-availability-new \
+    -Werror=incomplete-implementation -Werror=objc-method-access -fobjc-arc -fmodules \
+    -target arm64-apple-ios15.1 -I "$out/stubs" -I ../vendor/onnxruntime/built/Headers \
+    -I ../vendor/InatLosslessJpeg "$src/ImageCropper.m"; then
+    status=1
+  fi
   echo "== Progress widget extension"
   if ! xcodebuild build -quiet -project ../iNaturalistReactNative.xcodeproj \
     -target iNaturalistReactNative-ProgressWidget -configuration Release -sdk iphoneos \

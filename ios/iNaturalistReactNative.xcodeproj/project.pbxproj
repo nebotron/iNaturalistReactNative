@@ -162,6 +162,7 @@
 		TF1B2C3D4E5F60718293A4B7 /* TextFileWrite.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TextFileWrite.h; path = iNaturalistReactNative/TextFileWrite.h; sourceTree = "<group>"; };
 		TC1B2C3D4E5F60718293A4B7 /* ThreadCpu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ThreadCpu.h; path = iNaturalistReactNative/ThreadCpu.h; sourceTree = "<group>"; };
 		LC1B2C3D4E5F60718293A4B7 /* LandCover.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LandCover.h; path = iNaturalistReactNative/LandCover.h; sourceTree = "<group>"; };
+		5C1B2C3D4E5F60718293A4B8 /* SubjectModelTrial.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = SubjectModelTrial.h; path = iNaturalistReactNative/SubjectModelTrial.h; sourceTree = "<group>"; };
 		HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HabitatTile.h; path = iNaturalistReactNative/HabitatTile.h; sourceTree = "<group>"; };
 		CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CachedPhotoData.h; path = iNaturalistReactNative/CachedPhotoData.h; sourceTree = "<group>"; };
 		FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = FileWriteStats.h; path = iNaturalistReactNative/FileWriteStats.h; sourceTree = "<group>"; };
@@ -247,6 +248,7 @@
 				TF1B2C3D4E5F60718293A4B7 /* TextFileWrite.h */,
 				TC1B2C3D4E5F60718293A4B7 /* ThreadCpu.h */,
 				LC1B2C3D4E5F60718293A4B7 /* LandCover.h */,
+				5C1B2C3D4E5F60718293A4B8 /* SubjectModelTrial.h */,
 				HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */,
 				CD1B2C3D4E5F60718293A4B7 /* CachedPhotoData.h */,
 				FW1B2C3D4E5F60718293A4B7 /* FileWriteStats.h */,

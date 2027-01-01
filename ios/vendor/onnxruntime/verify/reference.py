@@ -52,6 +52,9 @@ cases += [( "audio_geo", "input", np.array( [place], np.float32 ) )
 cases += [
     ( "subject_detector", "images", photo( 640, 640, [( 0.5, 0.5, 0.2, 0.15 )] ) ),
     ( "subject_detector", "images", photo( 384, 512, [( 0.3, 0.4, 0.1, 0.2 ), ( 0.7, 0.6, 0.15, 0.1 )] ) ),
+    # The sizes the app runs (SubjectDetection.h)
+    ( "subject_detector", "images", photo( 576, 576, [( 0.4, 0.6, 0.2, 0.25 )] ) ),
+    ( "subject_detector", "images", photo( 384, 384, [( 0.6, 0.5, 0.3, 0.2 )] ) ),
 ]
 
 lines = []

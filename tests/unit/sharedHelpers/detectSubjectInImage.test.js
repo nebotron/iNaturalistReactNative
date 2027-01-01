@@ -91,6 +91,22 @@ describe( "detectSubjectInImage", ( ) => {
     expect( confidence ).toBe( 0 );
   } );
 
+  it( "logs how the detector did on CoreML when native code has a report", async ( ) => {
+    const info = jest.spyOn( console, "info" ).mockImplementation( ( ) => undefined );
+    const bounds = {
+      x: 0.4, y: 0.3, width: 0.2, height: 0.2,
+    };
+    const coreMLTrial = { photos: 36, cpuMs: 390, coreMLMs: 90 };
+    mockDetectSubjectBounds.mockResolvedValueOnce( { ...bounds, coreMLTrial } );
+    mockDetectSubjectBounds.mockResolvedValueOnce( bounds );
+
+    await detectSubjectInImage( "file:///tmp/photo.jpg", 2000, 1000 );
+    await detectSubjectInImage( "file:///tmp/photo.jpg", 2000, 1000 );
+
+    expect( info.mock.calls ).toEqual( [["subject_coreml_trial", coreMLTrial]] );
+    info.mockRestore( );
+  } );
+
   describe( "subjectCropForFraming", ( ) => {
     const subject = {
       x: 0.4, y: 0.3, w: 0.2, h: 0.4,

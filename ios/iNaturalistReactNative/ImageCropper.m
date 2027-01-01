@@ -27,7 +27,9 @@
 #import "CachedPhotoData.h"
 #import "FileWriteStats.h"
 #import "NetworkStats.h"
+#import "AudioModelProviders.h"
 #import "SubjectDetection.h"
+#import "SubjectModelTrial.h"
 #if __has_include( <InatLosslessJpeg/InatLosslessJpegCrop.h> )
 #import <InatLosslessJpeg/InatLosslessJpegCrop.h>
 #else
@@ -73,38 +75,57 @@ static OrtEnv     *s_ortEnv     = NULL;
 static OrtSession *s_ortSession = NULL;
 static BOOL        s_yoloFailed = NO;
 
+// Opens the detector on the CPU for canvases of any size, or, given a coreMLCache
+// (a directory for what CoreML makes of the model), for canvases of one size with
+// CoreML running what it can of it (see AudioBirdId.m's openSession).
+static OrtStatus *openDetector( int coreMLSide, NSString *coreMLCache, OrtSession **session )
+{
+  NSString          *path = [[NSBundle mainBundle] pathForResource:@"subject_detector" ofType:@"onnx"];
+  const OrtApi      *ort  = OrtGetApiBase()->GetApi( ORT_API_VERSION );
+  OrtSessionOptions *opts = NULL;
+  if ( !path ) return ort->CreateStatus( ORT_NO_MODEL, "no subject_detector.onnx" );
+  OrtStatus *status = ort->CreateSessionOptions( &opts );
+  if ( status ) return status;
+  ort->SetIntraOpNumThreads( opts, 2 );
+  ort->SetInterOpNumThreads( opts, 1 );
+  // ONNX Runtime 1.26's KleidiAI convolution (ArmKleidiAI::MlasConv, used
+  // where the CPU has SME) held 1.15GB of working buffers at a 1.7GB memory
+  // high water, all under this detector (native_heap_profile, Dec 2). MLAS's
+  // own convolution runs the same model without them.
+  status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
+  if ( status ) ort->ReleaseStatus( status );
+  // The arena keeps its peak working memory for good: about 65 MB in 5 of 8
+  // native_heap_profile reports (Dec 27). Without it the same model gave
+  // identical output about 1% slower in a server test.
+  status = ort->DisableCpuMemArena( opts );
+  if ( status ) ort->ReleaseStatus( status );
+  status = NULL;
+  if ( coreMLCache ) {
+    // Fixed sizes, which the Neural Engine needs
+    status = ort->AddFreeDimensionOverrideByName( opts, "batch", 1 );
+    if ( !status ) status = ort->AddFreeDimensionOverrideByName( opts, "height", coreMLSide );
+    if ( !status ) status = ort->AddFreeDimensionOverrideByName( opts, "width", coreMLSide );
+    if ( !status ) status = ort->AddSessionConfigEntry( opts, AB_RECORD_PROVIDERS, "1" );
+    if ( !status ) {
+      const char *keys[]   = { "MLComputeUnits", "ModelFormat", "ModelCacheDirectory" };
+      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork",
+                               coreMLCache.fileSystemRepresentation };
+      status = ort->SessionOptionsAppendExecutionProvider( opts, "CoreML", keys, values, 3 );
+    }
+  }
+  if ( !status ) status = ort->CreateSession( s_ortEnv, [path UTF8String], opts, session );
+  ort->ReleaseSessionOptions( opts );
+  return status;
+}
+
 static void initYOLOSession( void )
 {
   static dispatch_once_t once;
   dispatch_once( &once, ^{
-    NSString *path = [[NSBundle mainBundle] pathForResource:@"subject_detector" ofType:@"onnx"];
-    if ( !path ) { s_yoloFailed = YES; return; }
-
-    const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
-
-    if ( ort->CreateEnv( ORT_LOGGING_LEVEL_WARNING, "iNat", &s_ortEnv ) ) {
-      s_yoloFailed = YES; return;
-    }
-
-    OrtSessionOptions *opts;
-    if ( ort->CreateSessionOptions( &opts ) ) { s_yoloFailed = YES; return; }
-    ort->SetIntraOpNumThreads( opts, 2 );
-    ort->SetInterOpNumThreads( opts, 1 );
-    // ONNX Runtime 1.26's KleidiAI convolution (ArmKleidiAI::MlasConv, used
-    // where the CPU has SME) held 1.15GB of working buffers at a 1.7GB memory
-    // high water, all under this detector (native_heap_profile, Dec 2). MLAS's
-    // own convolution runs the same model without them.
-    OrtStatus *status = ort->AddSessionConfigEntry( opts, "mlas.disable_kleidiai", "1" );
-    if ( status ) ort->ReleaseStatus( status );
-    // The arena keeps its peak working memory for good: about 65 MB in 5 of 8
-    // native_heap_profile reports (Dec 27). Without it the same model gave
-    // identical output about 1% slower in a server test.
-    status = ort->DisableCpuMemArena( opts );
-    if ( status ) ort->ReleaseStatus( status );
-
-    status = ort->CreateSession( s_ortEnv, [path UTF8String], opts, &s_ortSession );
-    ort->ReleaseSessionOptions( opts );
-    if ( status ) { ort->ReleaseStatus( status ); s_yoloFailed = YES; return; }
+    const OrtApi *ort    = OrtGetApiBase()->GetApi( ORT_API_VERSION );
+    OrtStatus    *status = ort->CreateEnv( ORT_LOGGING_LEVEL_WARNING, "iNat", &s_ortEnv );
+    if ( !status ) status = openDetector( 0, nil, &s_ortSession );
+    if ( status ) { ort->ReleaseStatus( status ); s_yoloFailed = YES; }
   } );
 }
 
@@ -147,51 +168,55 @@ static float *preprocessForYOLO( UIImage *image, SubjectCanvas canvas )
   return tensor;
 }
 
-// Runs the model on one canvas: the photo's boxes, best first (subjectDecode).
-static int runYOLO( UIImage *image, SubjectCanvas canvas, SubjectBox *boxes )
+// The model's output for a [3 × side × side] tensor, which this frees, or NULL.
+// The caller releases it.
+static OrtValue *detectorOutput( OrtSession *session, float *inputData, int side )
 {
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
-
-  int    W = canvas.side, H = canvas.side;
-  float *inputData = preprocessForYOLO( image, canvas );
 
   OrtMemoryInfo *memInfo;
   ort->CreateCpuMemoryInfo( OrtArenaAllocator, OrtMemTypeDefault, &memInfo );
 
-  int64_t   inputShape[] = { 1, 3, H, W };
+  int64_t   inputShape[] = { 1, 3, side, side };
   OrtValue *inputTensor  = NULL;
   OrtStatus *status = ort->CreateTensorWithDataAsOrtValue(
-    memInfo, inputData, (size_t)3 * W * H * sizeof( float ),
+    memInfo, inputData, (size_t)3 * side * side * sizeof( float ),
     inputShape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &inputTensor );
   ort->ReleaseMemoryInfo( memInfo );
 
   if ( status || !inputTensor ) {
     if ( status ) ort->ReleaseStatus( status );
     free( inputData );
-    return 0;
+    return NULL;
   }
 
   const char *inputNames[]  = { "images" };
   const char *outputNames[] = { "output0" };
   OrtValue   *outputs[1]    = { NULL };
 
-  status = ort->Run( s_ortSession, NULL,
+  status = ort->Run( session, NULL,
                      inputNames,  (const OrtValue *const *)&inputTensor,  1,
                      outputNames, 1, outputs );
   ort->ReleaseValue( inputTensor );
   free( inputData );
+  if ( status ) { ort->ReleaseStatus( status ); return NULL; }
+  return outputs[0];
+}
 
-  if ( status || !outputs[0] ) {
-    if ( status ) ort->ReleaseStatus( status );
-    return 0;
-  }
+// Runs the model on one canvas: the photo's boxes, best first (subjectDecode),
+// or -1 when it failed.
+static int runYOLO( OrtSession *session, UIImage *image, SubjectCanvas canvas, SubjectBox *boxes )
+{
+  const OrtApi *ort    = OrtGetApiBase()->GetApi( ORT_API_VERSION );
+  OrtValue     *output = detectorOutput( session, preprocessForYOLO( image, canvas ), canvas.side );
+  if ( !output ) return -1;
 
-  float *out  = NULL;
-  int    kept = 0;
-  status = ort->GetTensorMutableData( outputs[0], (void **)&out );
+  float     *out    = NULL;
+  int        kept   = -1;
+  OrtStatus *status = ort->GetTensorMutableData( output, (void **)&out );
   if ( status ) ort->ReleaseStatus( status );
   else          kept = subjectDecode( out, canvas, boxes );
-  ort->ReleaseValue( outputs[0] );
+  ort->ReleaseValue( output );
   return kept;
 }
 
@@ -204,22 +229,39 @@ static int timedYOLORun( void *context, SubjectCanvas canvas, SubjectBox *boxes 
 {
   YOLORunContext *run     = (YOLORunContext *)context;
   NSTimeInterval  started = [NSDate timeIntervalSinceReferenceDate];
-  int             kept    = runYOLO( run->image, canvas, boxes );
+  int             kept    = MAX( runYOLO( s_ortSession, run->image, canvas, boxes ), 0 );
   [run->viewMs addObject:@( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) )];
   return kept;
 }
 
+static double processCPUMs( void )
+{
+  return clock_gettime_nsec_np( CLOCK_PROCESS_CPUTIME_ID ) / 1e6;
+}
+
 // Returns {x,y,width,height} in top-left normalised coords, or nil if nothing
-// detected. viewMs gets how long each run of the model took, drawing included.
-static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSNumber *> *viewMs )
+// detected. viewMs gets how long each run of the model took, drawing included;
+// trialRun, if wanted, the answer and its cost for compareOnCoreML.
+static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSNumber *> *viewMs,
+                                              SubjectTrialRun *trialRun )
 {
   initYOLOSession();
   if ( s_yoloFailed || !s_ortSession ) return nil;
 
   YOLORunContext context = { image, viewMs };
   SubjectBox     subject;
-  if ( !subjectDetect( (float)image.size.width, (float)image.size.height,
-                       timedYOLORun, &context, &subject ) ) return nil;
+  NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
+  double         usedMs  = processCPUMs( );
+  bool found = subjectDetect( (float)image.size.width, (float)image.size.height,
+                              timedYOLORun, &context, &subject );
+  if ( trialRun ) {
+    trialRun->ran    = true;
+    trialRun->found  = found;
+    if ( found ) trialRun->box = subject;
+    trialRun->ms     = ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000;
+    trialRun->usedMs = processCPUMs( ) - usedMs;
+  }
+  if ( !found ) return nil;
 
   // Scored by IoU against the crops people choose, even a weak detection beats
   // having none, so there is no confidence gate here.
@@ -366,14 +408,14 @@ static const CGFloat kSubjectDetectionMaxPixel = 1024;
 
 // The subject YOLO finds, or nil when it finds none (JS then shows the whole
 // photo). The bounds carry how long detection took (detectMs, viewMs) for JS
-// to log; nothing found means no timing.
-static NSDictionary *detectSubjectBoundsForImage( UIImage *image )
+// to log; nothing found means no timing. trialRun is as above.
+static NSDictionary *detectSubjectBoundsForImage( UIImage *image, SubjectTrialRun *trialRun )
 {
   if ( image.CGImage == NULL ) return nil;
 
   NSTimeInterval            started = [NSDate timeIntervalSinceReferenceDate];
   NSMutableArray<NSNumber *> *viewMs = [NSMutableArray array];
-  NSDictionary *bounds = detectSubjectBoundsYOLO( image, viewMs );
+  NSDictionary *bounds = detectSubjectBoundsYOLO( image, viewMs, trialRun );
   if ( !bounds ) return nil;
 
   NSMutableDictionary *timed = [bounds mutableCopy];
@@ -749,6 +791,174 @@ static dispatch_queue_t subjectDetectionQueue( void )
     queue = heavyImageQueue( "org.inaturalist.imagecropper.detect" );
   } );
   return queue;
+}
+
+// ---- The detector on CoreML, compared ----
+//
+// Once per phone, a few dozen of the photos detected here are run on CoreML too,
+// after the CPU's answer has gone out, and the app log gets how long each
+// took and how far apart the boxes were (SubjectModelTrial.h). All of it runs on
+// the detection queue, except opening CoreML, which takes seconds.
+
+static NSString *const kSubjectTrialDefault = @"subjectCoreMLTrial";
+
+typedef NS_ENUM( NSInteger, SubjectTrialState ) {
+  SubjectTrialUnread, SubjectTrialClosed, SubjectTrialOpening, SubjectTrialOpen, SubjectTrialOver,
+};
+static SubjectTrialState s_trialState = SubjectTrialUnread;
+static SubjectModelTrial s_trial;
+static int               s_trialStarts;
+// For the canvas size of each of kSubjectViews; the windows' is one of them
+static OrtSession       *s_trialSessions[SUBJECT_FIXED_VIEWS];
+static NSDictionary     *s_trialOpened;  // how opening it went, for the report
+static NSDictionary     *s_trialReport;  // until the log has it
+
+static NSString *subjectTrialCache( void )
+{
+  return [NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask, YES ).firstObject
+    stringByAppendingPathComponent:@"subjectDetectorCoreML"];
+}
+
+// bounds, with the finished trial's report for JS to log, if it's still to go
+static NSDictionary *withTrialReport( NSDictionary *bounds )
+{
+  if ( !bounds || !s_trialReport ) return bounds;
+  NSMutableDictionary *reporting = [bounds mutableCopy];
+  reporting[@"coreMLTrial"] = s_trialReport;
+  s_trialReport = nil;
+  [[NSUserDefaults standardUserDefaults]
+    setObject:@{ @"version": @SUBJECT_TRIAL_VERSION, @"over": @YES } forKey:kSubjectTrialDefault];
+  return reporting;
+}
+
+static void endSubjectTrial( NSString *error )
+{
+  for ( int v = 0; v < SUBJECT_FIXED_VIEWS; v++ ) {
+    if ( s_trialSessions[v] ) OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( s_trialSessions[v] );
+    s_trialSessions[v] = NULL;
+  }
+  [[NSFileManager defaultManager] removeItemAtPath:subjectTrialCache( ) error:nil];
+  NSMutableDictionary *report = [subjectTrialReport( &s_trial ) mutableCopy];
+  [report addEntriesFromDictionary:s_trialOpened ?: @{}];
+  if ( error ) report[@"error"] = error;
+  s_trialReport = report;
+  s_trialState  = SubjectTrialOver;
+  [[NSUserDefaults standardUserDefaults]
+    setObject:@{ @"version": @SUBJECT_TRIAL_VERSION, @"over": @YES, @"report": report }
+       forKey:kSubjectTrialDefault];
+}
+
+static void saveSubjectTrial( void )
+{
+  [[NSUserDefaults standardUserDefaults] setObject:subjectTrialSaved( &s_trial, s_trialStarts )
+                                            forKey:kSubjectTrialDefault];
+}
+
+// Opens one size and runs it once on an empty canvas, since the first run of a
+// model on CoreML is slower. Returns what went wrong, or nil.
+static NSString *openSubjectTrialSession( int side, OrtSession **session, NSString **providers )
+{
+  const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
+  // ONNX Runtime doesn't check that what's there was made for this size
+  NSString *cache = [subjectTrialCache( ) stringByAppendingPathComponent:[@( side ) stringValue]];
+  [[NSFileManager defaultManager] createDirectoryAtPath:cache withIntermediateDirectories:YES
+                                             attributes:nil error:nil];
+  OrtStatus *status = openDetector( side, cache, session );
+  if ( status ) {
+    NSString *message = @( ort->GetErrorMessage( status ) );
+    ort->ReleaseStatus( status );
+    return message;
+  }
+  *providers = ABModelProviders( ort, *session );
+  float    *empty  = (float *)calloc( (size_t)3 * side * side, sizeof( float ) );
+  OrtValue *output = empty ? detectorOutput( *session, empty, side ) : NULL;
+  if ( !output ) return @"didn't run";
+  ort->ReleaseValue( output );
+  return nil;
+}
+
+static void openSubjectTrial( void )
+{
+  if ( s_trialStarts >= SUBJECT_TRIAL_MAX_STARTS ) {
+    endSubjectTrial( @"the app ended while opening it, every time" );
+    return;
+  }
+  if ( os_proc_available_memory( ) < (size_t)SUBJECT_TRIAL_MIN_FREE_MB << 20 ) return;
+  s_trialStarts++;
+  saveSubjectTrial( );
+  s_trialState = SubjectTrialOpening;
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    NSTimeInterval       started = [NSDate timeIntervalSinceReferenceDate];
+    NSMutableDictionary *opened  = [NSMutableDictionary dictionary];
+    NSString            *error   = nil;
+    OrtSession          *first = NULL, *second = NULL;
+    NSString            *firstProviders = nil, *secondProviders = nil;
+    _Static_assert( SUBJECT_FIXED_VIEWS == 2, "opens a session for each view" );
+    error = openSubjectTrialSession( kSubjectViews[0].side, &first, &firstProviders );
+    if ( !error ) error = openSubjectTrialSession( kSubjectViews[1].side, &second, &secondProviders );
+    opened[@"openMs"] = @( round( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) );
+    if ( firstProviders ) opened[[NSString stringWithFormat:@"runs%d", kSubjectViews[0].side]] = firstProviders;
+    if ( secondProviders ) opened[[NSString stringWithFormat:@"runs%d", kSubjectViews[1].side]] = secondProviders;
+    dispatch_async( subjectDetectionQueue( ), ^{
+      s_trialSessions[0] = first;
+      s_trialSessions[1] = second;
+      s_trialOpened = opened;
+      s_trialState  = SubjectTrialOpen;
+      if ( error ) endSubjectTrial( error );
+    } );
+  } );
+}
+
+typedef struct {
+  __unsafe_unretained UIImage *image;
+  bool failed;
+} SubjectTrialContext;
+
+static int subjectTrialRunCanvas( void *context, SubjectCanvas canvas, SubjectBox *boxes )
+{
+  SubjectTrialContext *run  = (SubjectTrialContext *)context;
+  int                  kept = -1;
+  for ( int v = 0; v < SUBJECT_FIXED_VIEWS && !run->failed; v++ ) {
+    if ( kSubjectViews[v].side != canvas.side ) continue;
+    kept = runYOLO( s_trialSessions[v], run->image, canvas, boxes );
+    break;
+  }
+  if ( kept < 0 ) run->failed = true;
+  return MAX( kept, 0 );
+}
+
+// Detection queue only, after the CPU's answer for this photo has gone out.
+static void compareOnCoreML( UIImage *image, SubjectTrialRun cpu )
+{
+  static NSTimeInterval lastCompared;
+  if ( s_trialState == SubjectTrialUnread ) {
+    NSDictionary *saved = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSubjectTrialDefault];
+    BOOL over = [saved[@"version"] isEqual:@SUBJECT_TRIAL_VERSION] && [saved[@"over"] boolValue];
+    s_trialReport = over ? saved[@"report"] : nil;
+    s_trialStarts = subjectTrialRestore( saved, &s_trial );
+    s_trialState  = over ? SubjectTrialOver : SubjectTrialClosed;
+  }
+  if ( s_trialState == SubjectTrialOver || s_trialState == SubjectTrialOpening || !cpu.ran ) return;
+  if ( s_trialState == SubjectTrialClosed ) {
+    openSubjectTrial( );
+    return;
+  }
+  NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
+  if ( started - lastCompared < SUBJECT_TRIAL_SPACING_S ) return;
+
+  SubjectTrialContext context = { image, false };
+  SubjectTrialRun     coreML  = { 0 };
+  double              usedMs  = processCPUMs( );
+  coreML.found  = subjectDetect( (float)image.size.width, (float)image.size.height,
+                                 subjectTrialRunCanvas, &context, &coreML.box );
+  coreML.ran    = !context.failed;
+  lastCompared  = [NSDate timeIntervalSinceReferenceDate];
+  coreML.ms     = ( lastCompared - started ) * 1000;
+  coreML.usedMs = processCPUMs( ) - usedMs;
+  subjectTrialAdd( &s_trial, cpu, coreML );
+  s_trialStarts = 0;
+  if ( s_trial.photos >= SUBJECT_TRIAL_PHOTOS ) endSubjectTrial( nil );
+  else saveSubjectTrial( );
 }
 
 // The crop editor's prepare gets a queue of its own rather than the detection
@@ -1710,8 +1920,10 @@ RCT_EXPORT_METHOD( detectSubjectBounds
       ?: [UIImage imageWithContentsOfFile:input];
     if ( !image ) { resolve( [NSNull null] ); return; }
 
-    NSDictionary *bounds = detectSubjectBoundsForImage( image );
+    SubjectTrialRun cpu = { 0 };
+    NSDictionary *bounds = withTrialReport( detectSubjectBoundsForImage( image, &cpu ) );
     resolve( bounds ?: [NSNull null] );
+    compareOnCoreML( image, cpu );
   } );
 }
 
@@ -1737,11 +1949,14 @@ RCT_EXPORT_METHOD( detectSubjectInPhoto
         : nil;
       if ( src ) CFRelease( src );
       if ( !image ) { reject( @"DECODE_FAILED", @"Could not decode the photo", nil ); return; }
+      SubjectTrialRun cpu = { 0 };
+      NSDictionary *bounds = withTrialReport( detectSubjectBoundsForImage( image, &cpu ) );
       resolve( @{
         @"imageWidth":  @( CGImageGetWidth( image.CGImage ) ),
         @"imageHeight": @( CGImageGetHeight( image.CGImage ) ),
-        @"bounds":      detectSubjectBoundsForImage( image ) ?: [NSNull null],
+        @"bounds":      bounds ?: [NSNull null],
       } );
+      compareOnCoreML( image, cpu );
     } );
   } );
 }
@@ -2262,7 +2477,7 @@ RCT_EXPORT_METHOD( prepareCropSource
       : nil;
     display = nil;
     NSDictionary *bounds = detectionImage
-      ? detectSubjectBoundsForImage( detectionImage )
+      ? detectSubjectBoundsForImage( detectionImage, NULL )
       : nil;
 
     resolve( @{

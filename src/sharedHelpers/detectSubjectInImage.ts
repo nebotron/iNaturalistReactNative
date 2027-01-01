@@ -17,6 +17,9 @@ export interface DetectedBounds extends NormalizedBounds {
   confidence?: number;
   detectMs?: number;
   viewMs?: number[];
+  // Once per phone: how the detector did on CoreML beside the CPU, over the
+  // last few dozen photos (SubjectModelTrial.h)
+  coreMLTrial?: Record<string, unknown>;
 }
 
 interface ImageCropperModule {
@@ -39,6 +42,9 @@ const mean = ( values: number[] ) => Math.round(
 );
 
 export const logSubjectDetectionTiming = ( bounds: DetectedBounds | null ) => {
+  if ( bounds?.coreMLTrial ) {
+    logger.infoWithExtra( "subject_coreml_trial", bounds.coreMLTrial );
+  }
   if ( bounds?.detectMs === undefined ) {
     return;
   }

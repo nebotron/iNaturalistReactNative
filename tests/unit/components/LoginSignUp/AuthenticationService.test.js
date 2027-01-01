@@ -1,4 +1,5 @@
 import { setAnalyticsCollectionEnabled } from "@react-native-firebase/analytics";
+import { lastKnownLoggedIn } from "components/LoginSignUp/authCache";
 import {
   API_HOST,
   authenticateUser,
@@ -88,14 +89,18 @@ test( "authenticates user", async ( ) => {
 
   // Authenticate the user
   await expect( isLoggedIn() ).resolves.toEqual( false );
+  expect( lastKnownLoggedIn( ) ).toEqual( false );
   await expect( authenticateUser( USERNAME, PASSWORD, global.realm ) ).resolves.toEqual( {
     success: true,
     observationsCount: 5,
   } );
+  // The answer from before signing in is forgotten
+  expect( lastKnownLoggedIn( ) ).toBeNull( );
 
   // Make sure user is logged in
   await expect( isCurrentUser( USERNAME ) ).resolves.toEqual( true );
   await expect( isLoggedIn() ).resolves.toEqual( true );
+  expect( lastKnownLoggedIn( ) ).toEqual( true );
 
   // Feature flags are refetched once, after the signed-in user is saved
   expect( syncFeatureFlags ).toHaveBeenCalledWith( JWT );
@@ -104,6 +109,7 @@ test( "authenticates user", async ( ) => {
 
   // Sign out
   await signOut();
+  expect( lastKnownLoggedIn( ) ).toBeNull( );
   await expect( isLoggedIn() ).resolves.toEqual( false );
   expect( cancelFeatureFlagSync ).toHaveBeenCalledTimes( 1 );
 

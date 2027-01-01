@@ -322,6 +322,10 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   The `symbols-<build>` artifact also holds that build's Metro source map
   (`<build>.jsbundle.map.gz`), and `python3 scripts/symbolicate.py --js`
   rewrites those positions as source files and lines.
+- **The subject detector on the Neural Engine**: each phone once runs 36 of the
+  photos it detects on CoreML too, without using the answers, and logs one
+  `subject_coreml_trial` line: time and CPU time per photo each way, how far apart
+  the boxes were, and what CoreML ran (`ios/iNaturalistReactNative/SubjectModelTrial.h`).
 - **What holds memory**: release builds log heap profiles as flame-graph
   stacks. `js_heap_profile` is Hermes's sampling heap profiler, run in windows
   (`sharedHelpers/heapProfile.ts`): JS objects still alive by the JS stack

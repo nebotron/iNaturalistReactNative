@@ -4,6 +4,7 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 import { onlineManager, useQuery } from "@tanstack/react-query";
+import { lastKnownLoggedIn } from "components/LoginSignUp/authCache";
 import { getJWT, isLoggedIn } from "components/LoginSignUp/AuthenticationService";
 import { useEffect, useState } from "react";
 import {
@@ -68,9 +69,11 @@ const authenticatedRetry = (
   };
 };
 
-// Whether the user is signed in, or null until the check finishes
+// Whether the user is signed in, or null until the first check finishes. Starts
+// from the last check's answer, so a component that mounts after it draws once,
+// and again only if the answer has changed.
 export const useUserLoggedIn = ( ): boolean | null => {
-  const [userLoggedIn, setUserLoggedIn] = useState<boolean | null>( LOGGED_IN_UNKNOWN );
+  const [userLoggedIn, setUserLoggedIn] = useState<boolean | null>( lastKnownLoggedIn );
 
   useEffect( ( ) => {
     const checkAuth = async ( ) => {

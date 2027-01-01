@@ -1,12 +1,14 @@
 // Opens each model with the options the app gives it (AudioBirdId.m,
 // ImageCropper.m) and compares its outputs with reference.py's:
 //   run_models MODELS CASES [coreml CACHE]
-// "coreml" opens audio_id on CoreML, as a phone's trial of it does. Exits 1 if a
-// model doesn't open or run, or an output differs by more than it may.
+// "coreml" opens audio_id and subject_detector on CoreML, as a phone's trials of
+// them do. Exits 1 if a model doesn't open or run, or an output differs by more
+// than it may.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "onnxruntime_c_api.h"
 
@@ -56,7 +58,7 @@ int main( int argc, char **argv )
     char *inputName = strtok( NULL, " \n" ), *dims = strtok( NULL, " \n" );
     char *inputFile = strtok( NULL, " \n" );
     int isAudio = !strncmp( model, "audio", 5 );
-    if ( coreML && strcmp( model, "audio_id" ) ) continue;
+    if ( coreML && !strcmp( model, "audio_geo" ) ) continue;
     const char *names[4];
     char *files[4];
     size_t outputs = 0;
@@ -81,8 +83,16 @@ int main( int argc, char **argv )
     }
     if ( coreML ) {
       const char *keys[] = { "MLComputeUnits", "ModelFormat", "ModelCacheDirectory" };
-      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork", argv[4] };
+      // What's cached is for one model at one size
+      char cache[2048];
+      snprintf( cache, sizeof cache, "%s/%s-%s", argv[4], model, dims );
+      mkdir( cache, 0700 );
+      const char *values[] = { "CPUAndNeuralEngine", "NeuralNetwork", cache };
       check( ort->AddFreeDimensionOverrideByName( options, "batch", 1 ), "batch" );
+      if ( !isAudio ) {
+        check( ort->AddFreeDimensionOverrideByName( options, "height", shape[2] ), "height" );
+        check( ort->AddFreeDimensionOverrideByName( options, "width", shape[3] ), "width" );
+      }
       check( ort->SessionOptionsAppendExecutionProvider( options, "CoreML", keys, values, 3 ),
              "CoreML" );
     }
@@ -115,11 +125,13 @@ int main( int argc, char **argv )
         double difference = fabs( (double)actual[i] - expected[i] );
         if ( isnan( actual[i] ) != isnan( expected[i] ) ) bad = 1;
         else if ( isnan( actual[i] ) ) continue;
+        // On CoreML, only the boxes the app would use
+        else if ( i < boxes && coreML && expected[boxes + i % ( boxes / 4 )] < 0.05 ) continue;
         else if ( i < boxes ) box = fmax( box, difference );
         else score = fmax( score, difference );
       }
       // CoreML's own arithmetic differs more; the app compares it on each phone
-      bad = bad || score > ( coreML ? 0.05 : 0.005 ) || box > 0.5;
+      bad = bad || score > ( coreML ? 0.05 : 0.005 ) || box > ( coreML ? 4 : 0.5 );
       printf( "%s %s %s %s: scores within %.6f, boxes within %.4f px\n", bad ? "FAILED" : "ok",
               model, dims, names[o], score, box );
       failed += bad;

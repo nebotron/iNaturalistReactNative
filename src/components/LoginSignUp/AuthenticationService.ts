@@ -42,6 +42,7 @@ import { setFirebaseDataCollectionEnabled } from "sharedHelpers/tracking";
 import useStore from "stores/useStore";
 import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
+import authCache from "./authCache";
 import isNewAccount from "./isNewAccount";
 
 // Keys for login data in sensitive storage
@@ -85,21 +86,6 @@ const REGISTER_USER_TIMEOUT_MS = 40_000;
 // really last, so the fallback covers an ordinary network outage; past it, a
 // refresh has been failing long enough that a null token is the honest answer.
 const JWT_ACTUAL_EXPIRATION_MINS = 60;
-
-interface AuthCache {
-  isLoggedIn: boolean | null;
-  lastChecked: number | null;
-  cacheTimeout: number;
-}
-
-/**
- * Cache for isLoggedIn, to avoid making too many calls to getItem
- */
-const authCache: AuthCache = {
-  isLoggedIn: null,
-  lastChecked: null,
-  cacheTimeout: 5000,
-};
 
 // module-level tracking of jwt failures. This works around a
 // fault where different parties were competing for retries

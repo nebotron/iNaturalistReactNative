@@ -1,16 +1,20 @@
-// Before the sensitive-info mock, which requires this module as it loads
-import "components/LoginSignUp/AuthenticationService";
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act, render, renderHook, screen, waitFor,
+} from "@testing-library/react-native";
+// Before the sensitive-info mock, which requires this module as it loads
+import { clearAuthCache, isLoggedIn } from "components/LoginSignUp/AuthenticationService";
 import React from "react";
 import { Text } from "react-native";
-import { setItem } from "react-native-sensitive-info";
+import { deleteItem, setItem } from "react-native-sensitive-info";
 import type {
   AuthenticatedQueryOptions,
   QueryFunction,
 } from "sharedHooks/useAuthenticatedQuery";
-import useAuthenticatedQuery, { authenticatedQueryKey } from "sharedHooks/useAuthenticatedQuery";
+import useAuthenticatedQuery, {
+  authenticatedQueryKey,
+  useUserLoggedIn,
+} from "sharedHooks/useAuthenticatedQuery";
 
 const mockReactQueryRetry = jest.fn( );
 jest.mock( "sharedHelpers/logging", ( ) => ( {
@@ -64,6 +68,39 @@ describe( "useAuthenticatedQuery", ( ) => {
   afterEach( ( ) => {
     queryClient.clear( );
     jest.restoreAllMocks( );
+  } );
+
+  describe( "login state", ( ) => {
+    afterEach( clearAuthCache );
+
+    // What the hook returned on each render of a newly mounted component
+    const answersOnMount = async ( ) => {
+      const answers: ( boolean | null )[] = [];
+      renderHook( ( ) => {
+        answers.push( useUserLoggedIn( ) );
+      } );
+      await act( async ( ) => { await isLoggedIn( ); } );
+      return answers;
+    };
+
+    it( "is unknown on the first render until something has checked it", async ( ) => {
+      clearAuthCache( );
+      expect( await answersOnMount( ) ).toEqual( [null, true] );
+    } );
+
+    it( "renders once when it was already known", async ( ) => {
+      await isLoggedIn( );
+      expect( await answersOnMount( ) ).toEqual( [true] );
+    } );
+
+    it( "renders again when it has changed since it was last checked", async ( ) => {
+      clearAuthCache( );
+      await isLoggedIn( );
+      await deleteItem( "accessToken", { service: "app" } );
+      const now = Date.now( );
+      jest.spyOn( Date, "now" ).mockReturnValue( now + 60_000 );
+      expect( await answersOnMount( ) ).toEqual( [true, false] );
+    } );
   } );
 
   describe( "retry", ( ) => {
