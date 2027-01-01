@@ -14,6 +14,7 @@ import type { NearbyPlace, NearbyPlaces } from "../nearbyPlaces";
 import fetchNearbyPlaces from "../nearbyPlaces";
 import type { Prediction, Predictor } from "../predictedSpecies";
 import { makePredictor } from "../predictedSpecies";
+import rollUpToSpecies from "../rollUpToSpecies";
 
 export interface RoutePoint {
   latitude: number;
@@ -701,6 +702,10 @@ async function findRouteHotspots(
         name: true,
         preferred_common_name: true,
         iconic_taxon_name: true,
+        // For finding the species of a subspecies
+        rank: true,
+        rank_level: true,
+        ancestor_ids: true,
       },
     },
     ...observationParams,
@@ -711,7 +716,10 @@ async function findRouteHotspots(
     Array.from( { length: numPages }, ( _, i ) => fetchPage( i + 1 ) ),
   );
 
-  const observations = pages.flatMap( p => p?.results ?? [] ).slice( 0, totalObs );
+  const observations = await rollUpToSpecies(
+    pages.flatMap( p => p?.results ?? [] ).slice( 0, totalObs ),
+    signal,
+  );
 
   // 3. Cluster observations with k-means (diameter ≤ 2× clusterRadiusKm per cluster)
   const cells = clusterByKMeans( observations, clusterRadiusKm );
