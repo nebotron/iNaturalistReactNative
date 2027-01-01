@@ -65,15 +65,21 @@ jest.mock( "sharedHelpers/fetchAccurateUserLocation", ( ) => ( {
 } ) );
 
 let mockMoveMap: ( region: Region ) => void;
+let mockMapTiles: { tileMapParams?: object | null; withObsTiles?: boolean };
 jest.mock( "components/SharedComponents/Map/Map", ( ) => {
   const { View } = jest.requireActual( "react-native" );
   return {
     __esModule: true,
-    default: ( { mapChildren, onViewportChange }: {
+    default: ( {
+      mapChildren, onViewportChange, tileMapParams, withObsTiles,
+    }: {
       mapChildren: React.ReactNode;
       onViewportChange: ( region: Region ) => void;
+      tileMapParams?: object | null;
+      withObsTiles?: boolean;
     } ) => {
       mockMoveMap = onViewportChange;
+      mockMapTiles = { tileMapParams, withObsTiles };
       return <View>{mapChildren}</View>;
     },
   };
@@ -204,6 +210,24 @@ describe( "WildlifeHotspotsScreen", ( ) => {
     );
     await act( async ( ) => undefined );
     expect( onViewportChangeForNewSearch ).toHaveBeenCalledWith( region );
+  } );
+
+  it( "maps the observations hotspots are made from while the heatmap is on", async ( ) => {
+    mockFetchRoute.mockRejectedValue( new Error( "Network request failed" ) );
+    renderComponent( <WildlifeHotspotsScreen
+      filterParams={{
+        taxon_id: 3, place_id: 14, lat: 37, lng: -122, radius: 50, hotspotMode: "none",
+      }}
+    /> );
+    await waitFor( ( ) => expect( mockFetchRoute ).toHaveBeenCalled( ) );
+    expect( mockMapTiles.withObsTiles ).toBe( false );
+
+    act( ( ) => useStore.getState( ).layout.setIsHotspotHeatmapShown( true ) );
+    expect( mockMapTiles ).toEqual( {
+      tileMapParams: { taxon_id: 3, verifiable: true },
+      withObsTiles: true,
+    } );
+    act( ( ) => useStore.getState( ).layout.setIsHotspotHeatmapShown( false ) );
   } );
 
   it( "searches again from the first hotspot when the Explore tab is pressed", async ( ) => {

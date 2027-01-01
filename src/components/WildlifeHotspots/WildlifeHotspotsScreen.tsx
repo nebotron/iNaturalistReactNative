@@ -54,6 +54,7 @@ import type {
 import {
   fetchOSRMRoute,
   findBestInsertion,
+  hotspotObservationParams,
   useRouteHotspots,
 } from "./hooks/useRouteHotspots";
 import HotspotListItem, { hotspotCardRows, hotspotPinColor } from "./HotspotListItem";
@@ -404,6 +405,11 @@ const WildlifeHotspotsScreen = ( {
     () => rawFilterParams ?? {},
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filterParamsKey],
+  );
+  const isHeatmapShown = useStore( state => state.layout.isHotspotHeatmapShown );
+  const heatmapParams = useMemo(
+    () => hotspotObservationParams( filterParams ),
+    [filterParams],
   );
 
   // The route's stops are kept across visits, so the screen reopens on the
@@ -1284,6 +1290,8 @@ const WildlifeHotspotsScreen = ( {
           showCurrentLocationButton
           showSwitchMapTypeButton
           showsUserLocation
+          tileMapParams={heatmapParams}
+          withObsTiles={isHeatmapShown}
           mapChildren={(
             <>
               {stops.map( ( stop, index ) => {

@@ -153,6 +153,8 @@ export interface LayoutSlice {
       key: K,
       value: HotspotSettings[K],
     ) => void;
+    isHotspotHeatmapShown: boolean;
+    setIsHotspotHeatmapShown: ( isShown: boolean ) => void;
     exploreGridOverlays: ExploreGridOverlays;
     setExploreGridOverlay: ( key: keyof ExploreGridOverlays, value: boolean ) => void;
     hotspotGridOverlays: ExploreGridOverlays | null;
@@ -396,6 +398,14 @@ const createLayoutSlice: StateCreator<LayoutSlice> = set => ( {
       layout: {
         ...state.layout,
         hotspotSettings: { ...state.layout.hotspotSettings, [key]: value },
+      },
+    } ) ),
+    // Apart from hotspotSettings, as a change to those reruns the hotspot search
+    isHotspotHeatmapShown: false,
+    setIsHotspotHeatmapShown: isShown => set( state => ( {
+      layout: {
+        ...state.layout,
+        isHotspotHeatmapShown: isShown,
       },
     } ) ),
     // AI camera configuration, kept across closing and reopening the camera

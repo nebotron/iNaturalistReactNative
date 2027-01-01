@@ -30,6 +30,7 @@ const layoutSettings = (
   isPhotoLibraryAddObsMode: layout.isPhotoLibraryAddObsMode,
   mapType: layout.mapType,
   isPredictedRangeShown: layout.isPredictedRangeShown,
+  isHotspotHeatmapShown: layout.isHotspotHeatmapShown,
   exploreObserversSortBy: layout.exploreObserversSortBy,
   exploreLifeListSortBy: layout.exploreLifeListSortBy,
   groupPhotosByTaxon: layout.groupPhotosByTaxon,
