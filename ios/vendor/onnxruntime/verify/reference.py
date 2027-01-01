@@ -56,9 +56,10 @@ cases += [
 
 lines = []
 for number, ( model, name, value ) in enumerate( cases ):
+    # As the app opens them (AudioBirdId.m, ImageCropper.m)
     options = ort.SessionOptions( )
+    options.add_session_config_entry( "mlas.disable_kleidiai", "1" )
     if model.startswith( "audio" ):
-        # As the app opens them (AudioBirdId.m)
         options.add_session_config_entry( "session.disable_quant_qdq", "1" )
     session = ort.InferenceSession(
         os.path.join( models, f"{model}.onnx" ), options, providers=["CPUExecutionProvider"] )
