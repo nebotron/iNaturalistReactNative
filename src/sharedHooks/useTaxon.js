@@ -6,7 +6,6 @@ import i18n from "i18next";
 import { RealmContext } from "providers/contexts";
 import { useEffect } from "react";
 import Taxon from "realmModels/Taxon";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
   useAuthenticatedQuery,
   useCurrentUser,
@@ -93,13 +92,7 @@ const useTaxon = ( taxon: Object, fetchRemote = true, retryQuery = true ): Objec
     if ( !localTaxonNeedsSync || !mappedRemoteTaxon ) return;
     if ( hasLocalTaxon && savedResponses.get( taxonId ) === dataUpdatedAt ) return;
     savedResponses.set( taxonId, dataUpdatedAt );
-    safeRealmWrite( realm, ( ) => {
-      realm.create(
-        "Taxon",
-        Taxon.forUpdate( mappedRemoteTaxon ),
-        "modified",
-      );
-    }, "saving remote taxon in useTaxon" );
+    Taxon.saveChanged( [mappedRemoteTaxon], realm, "saving remote taxon in useTaxon" );
   }, [localTaxonNeedsSync, hasLocalTaxon, mappedRemoteTaxon, dataUpdatedAt, taxonId, realm] );
 
   // Local is best, local-ish version of remote will be available sooner, use

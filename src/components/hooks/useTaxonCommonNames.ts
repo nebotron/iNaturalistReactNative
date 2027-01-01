@@ -4,7 +4,6 @@ import type { ApiSpeciesCountVerboseSummary } from "api/types";
 import { RealmContext } from "providers/contexts";
 import { useEffect, useState } from "react";
 import Taxon from "realmModels/Taxon";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { useAuthenticatedQuery, useLocationPermission } from "sharedHooks";
 
 import type { UserLocation } from "../../sharedHelpers/fetchCoarseUserLocation";
@@ -12,17 +11,7 @@ import fetchCoarseUserLocation from "../../sharedHelpers/fetchCoarseUserLocation
 
 const { useRealm } = RealmContext;
 
-// Some of the following code might be repetitive with useTaxon
-// since we're storing taxon data to realm in each case
-const ONE_WEEK_MS = (
-  1000 // ms / s
-  * 60 // s / min
-  * 60 // min / hr
-  * 24 // hr / day
-  * 7 // day / wk
-);
-
-const ONE_DAY_MS = ONE_WEEK_MS / 7;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 // The species near a coarse location, rounded to about 10 km: the fix's
 // accuracy and altitude differ every launch, and keying on them meant a new
@@ -76,38 +65,18 @@ const useTaxonCommonNames = ( ) => {
 
   useEffect( ( ) => {
     if ( !data?.results ) return;
-    // Mapped and saved in one transaction: one per taxon was 837 commits in
-    // 30 hours, the most of any Realm write (realm_write_summary, Nov 28-30)
-    const taxaToSync = data.results.filter( ( { taxon } ) => {
-      const taxonId = taxon?.id;
-      // Can't be saved without its primary key, and would fail the batch
-      if ( !taxonId ) return false;
-      const localTaxon = realm.objectForPrimaryKey( "Taxon", taxonId );
-      const missingName = localTaxon
-        ? ( !localTaxon.preferred_common_name || !localTaxon.name )
-        : false;
-      const outOfDate = localTaxon
-        ? ( localTaxon._synced_at && ( Date.now( ) - localTaxon._synced_at > ONE_WEEK_MS ) )
-        : false;
-      return (
-        // Definitely sync if there's no local copy
-        !localTaxon
-          // Sync if the local copy hasn't been synced in a week
-          || outOfDate
-          // Sync if missing a common name or name
-          || missingName
-      );
-    } );
-    if ( taxaToSync.length === 0 ) return;
-    safeRealmWrite( realm, ( ) => {
-      taxaToSync.forEach( ( { taxon } ) => {
-        realm.create(
-          "Taxon",
-          Taxon.forUpdate( Taxon.mapApiToRealm( taxon, realm ) ),
-          "modified",
-        );
-      } );
-    }, "saving taxon in useTaxonCommonNames" );
+    // One transaction for all: one per taxon was 837 commits in 30 hours, the
+    // most of any Realm write (realm_write_summary, Nov 28-30)
+    Taxon.saveChanged(
+      data.results.flatMap( ( { taxon } ) => (
+        // Can't be saved without its primary key, and would fail the batch
+        taxon?.id
+          ? [taxon]
+          : []
+      ) ),
+      realm,
+      "saving taxon in useTaxonCommonNames",
+    );
   }, [data, realm] );
 
   return null;

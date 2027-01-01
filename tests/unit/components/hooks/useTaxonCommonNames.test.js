@@ -1,25 +1,15 @@
 import { renderHook, waitFor } from "@testing-library/react-native";
 import useTaxonCommonNames from "components/hooks/useTaxonCommonNames";
 
-const mockLocalTaxa = {};
-const mockRealm = {
-  isInTransaction: false,
-  beginTransaction: jest.fn( ),
-  commitTransaction: jest.fn( ),
-  cancelTransaction: jest.fn( ),
-  objectForPrimaryKey: ( type, id ) => mockLocalTaxa[id],
-  create: jest.fn( ),
-};
+const mockRealm = {};
 jest.mock( "providers/contexts", ( ) => ( {
   RealmContext: { useRealm: ( ) => mockRealm },
 } ) );
 
+const mockSaveChanged = jest.fn( );
 jest.mock( "realmModels/Taxon", ( ) => ( {
   __esModule: true,
-  default: {
-    mapApiToRealm: taxon => taxon,
-    forUpdate: taxon => taxon,
-  },
+  default: { saveChanged: ( ...args ) => mockSaveChanged( ...args ) },
 } ) );
 
 let mockHasPermissions;
@@ -52,10 +42,8 @@ describe( "useTaxonCommonNames", ( ) => {
   beforeEach( ( ) => {
     mockUseAuthenticatedQuery.mockClear( );
     mockFetchCoarseUserLocation.mockReset( );
-    mockRealm.beginTransaction.mockClear( );
-    mockRealm.create.mockClear( );
+    mockSaveChanged.mockClear( );
     mockData = undefined;
-    Object.keys( mockLocalTaxa ).forEach( id => { delete mockLocalTaxa[id]; } );
   } );
 
   it( "waits for the location instead of fetching species everywhere first", async ( ) => {
@@ -99,32 +87,11 @@ describe( "useTaxonCommonNames", ( ) => {
     } );
   } );
 
-  it( "saves only the taxa that need it, in one transaction", ( ) => {
+  it( "saves the taxa together, without any that have no id", ( ) => {
     mockHasPermissions = false;
-    const now = Date.now( );
-    mockLocalTaxa[1] = { name: "Fresh", preferred_common_name: "fresh", _synced_at: now };
-    const eightDaysAgo = now - 8 * 24 * 60 * 60 * 1000;
-    mockLocalTaxa[2] = { name: "Stale", preferred_common_name: "stale", _synced_at: eightDaysAgo };
-    mockLocalTaxa[3] = { name: "Unnamed", preferred_common_name: null, _synced_at: now };
-    mockData = {
-      results: [
-        { taxon: { id: 1 } },
-        { taxon: { id: 2 } },
-        { taxon: { id: 3 } },
-        { taxon: { id: 4 } },
-        { taxon: null },
-      ],
-    };
+    mockData = { results: [{ taxon: { id: 1 } }, { taxon: null }, { taxon: { id: 2 } }] };
     renderHook( ( ) => useTaxonCommonNames( ) );
-    expect( mockRealm.beginTransaction ).toHaveBeenCalledTimes( 1 );
-    expect( mockRealm.create.mock.calls.map( ( [, taxon] ) => taxon.id ) ).toEqual( [2, 3, 4] );
-  } );
-
-  it( "writes nothing when every taxon is up to date", ( ) => {
-    mockHasPermissions = false;
-    mockLocalTaxa[1] = { name: "Fresh", preferred_common_name: "fresh", _synced_at: Date.now( ) };
-    mockData = { results: [{ taxon: { id: 1 } }] };
-    renderHook( ( ) => useTaxonCommonNames( ) );
-    expect( mockRealm.beginTransaction ).not.toHaveBeenCalled( );
+    expect( mockSaveChanged ).toHaveBeenCalledTimes( 1 );
+    expect( mockSaveChanged.mock.calls[0][0] ).toEqual( [{ id: 1 }, { id: 2 }] );
   } );
 } );

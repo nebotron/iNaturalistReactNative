@@ -22,32 +22,22 @@ jest.mock( "components/LoginSignUp/AuthenticationService", ( ) => ( {
   getJWT: jest.fn( ( ) => Promise.resolve( "jwt-token" ) ),
 } ) );
 
-const mockSafeRealmWrite = jest.fn( );
-jest.mock( "sharedHelpers/safeRealmWrite", ( ) => ( {
-  __esModule: true,
-  default: ( ...args ) => mockSafeRealmWrite( ...args ),
-} ) );
-
-const mockSavedDifferences = jest.fn( ( ) => ["new"] );
+const mockSaveChanged = jest.fn( );
 jest.mock( "realmModels/Taxon", ( ) => ( {
   __esModule: true,
   default: {
-    mapApiToRealm: jest.fn( taxon => taxon ),
-    forUpdate: jest.fn( taxon => taxon ),
-    savedDifferences: ( ...args ) => mockSavedDifferences( ...args ),
+    saveChanged: ( ...args ) => mockSaveChanged( ...args ),
     compileSearchableName: jest.fn( ( ) => "" ),
   },
 } ) );
 
 const mockRealmObjects = jest.fn( ( ) => [] );
-const mockRealmCreate = jest.fn( );
 const mockObjectForPrimaryKey = jest.fn( ( ) => null );
 jest.mock( "providers/contexts", ( ) => {
   // A single, stable realm reference so the hook's memoized callbacks and
   // effects don't re-run on every render (which would loop indefinitely).
   const realm = {
     objects: ( ...args ) => mockRealmObjects( ...args ),
-    create: ( ...args ) => mockRealmCreate( ...args ),
     objectForPrimaryKey: ( ...args ) => mockObjectForPrimaryKey( ...args ),
   };
   return {
@@ -61,7 +51,6 @@ jest.mock( "providers/contexts", ( ) => {
 describe( "useTaxonSearch", ( ) => {
   afterEach( ( ) => {
     jest.clearAllMocks( );
-    mockSavedDifferences.mockReset( ).mockReturnValue( ["new"] );
     mockObjectForPrimaryKey.mockReset( ).mockReturnValue( null );
   } );
 
@@ -87,7 +76,7 @@ describe( "useTaxonSearch", ( ) => {
     mockSearchTaxa.mockResolvedValueOnce( [factory( "LocalTaxon" )] );
     renderHook( ( ) => useTaxonSearch( "foo" ) );
     await waitFor( ( ) => {
-      expect( mockSafeRealmWrite ).toHaveBeenCalled( );
+      expect( mockSaveChanged ).toHaveBeenCalled( );
     } );
     expect( mockSearchTaxa ).toHaveBeenCalledWith(
       { q: "foo" },
@@ -95,23 +84,8 @@ describe( "useTaxonSearch", ( ) => {
     );
   } );
 
-  it( "writes only the remote taxa that changed", async ( ) => {
-    const [same, changed] = [factory( "LocalTaxon" ), factory( "LocalTaxon" )];
-    mockSavedDifferences.mockImplementation( ( { id } ) => ( id === changed.id
-      ? ["name"]
-      : [] ) );
-    mockSearchTaxa.mockResolvedValueOnce( [same, changed] );
-    renderHook( ( ) => useTaxonSearch( "foo" ) );
-    await waitFor( ( ) => {
-      expect( mockSafeRealmWrite ).toHaveBeenCalledTimes( 1 );
-    } );
-    mockSafeRealmWrite.mock.calls[0][1]( );
-    expect( mockRealmCreate.mock.calls.map( ( [, { id }] ) => id ) ).toEqual( [changed.id] );
-  } );
-
-  it( "writes nothing when no remote taxon changed, and still shows them", async ( ) => {
+  it( "shows the remote taxa from Realm", async ( ) => {
     const taxon = factory( "LocalTaxon" );
-    mockSavedDifferences.mockReturnValue( [] );
     mockObjectForPrimaryKey.mockImplementation( ( _type, id ) => ( id === taxon.id
       ? taxon
       : null ) );
@@ -120,7 +94,6 @@ describe( "useTaxonSearch", ( ) => {
     await waitFor( ( ) => {
       expect( result.current.taxa.map( ( { id } ) => id ) ).toEqual( [taxon.id] );
     } );
-    expect( mockSafeRealmWrite ).not.toHaveBeenCalled( );
   } );
 
   it( "should not fetch remote taxa for an empty query", async ( ) => {

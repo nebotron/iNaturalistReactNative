@@ -4,10 +4,8 @@ import { RealmContext } from "providers/contexts";
 import {
   useEffect, useMemo, useRef,
 } from "react";
-import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
 import compactSuggestions from "sharedHelpers/compactSuggestions";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import {
   getCachedSuggestions,
   onlineSuggestionsCacheKey,
@@ -147,26 +145,11 @@ const useOnlineSuggestions = (
       // we're already getting all this taxon information anytime we make this API
       // call, so we might as well store it in realm immediately instead of waiting
       // for useTaxon to fetch individual taxon results
-      const mappedTaxa = onlineSuggestions.results.map(
-        suggestion => Taxon.mapApiToRealm( suggestion.taxon, realm ),
-      );
+      const taxa = onlineSuggestions.results.map( suggestion => suggestion.taxon );
       if ( onlineSuggestions?.common_ancestor ) {
-        const mappedCommonAncestor = Taxon
-          .mapApiToRealm( onlineSuggestions?.common_ancestor.taxon, realm );
-        mappedTaxa.push( mappedCommonAncestor );
+        taxa.push( onlineSuggestions.common_ancestor.taxon );
       }
-      const changedTaxa = mappedTaxa.filter( taxon => !Taxon.isSavedUnchanged( taxon, realm ) );
-      if ( changedTaxa.length > 0 ) {
-        safeRealmWrite( realm, ( ) => {
-          changedTaxa.forEach( remoteTaxon => {
-            realm.create(
-              "Taxon",
-              Taxon.forUpdate( remoteTaxon ),
-              UpdateMode.Modified,
-            );
-          } );
-        }, "saving remote taxon from onlineSuggestions" );
-      }
+      Taxon.saveChanged( taxa, realm, "saving remote taxon from onlineSuggestions" );
       onFetched( { isOnline: true } );
     } else if ( error ) {
       onFetchError( { isOnline: true } );

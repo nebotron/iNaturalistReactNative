@@ -16,12 +16,10 @@ import type { ViewProps } from "react-native";
 import {
   AppState, Linking, Modal, requireNativeComponent, StatusBar,
 } from "react-native";
-import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
 import type { RealmTaxon } from "realmModels/types";
 import { formatISOTimestamp } from "sharedHelpers/dateAndTime";
 import { holdKeepAwake, releaseKeepAwake } from "sharedHelpers/keepAwake";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { getTunable } from "sharedHelpers/tunableParams";
 import { useCurrentUser, useTranslation } from "sharedHooks";
 import useAuthenticatedQuery from "sharedHooks/useAuthenticatedQuery";
@@ -131,9 +129,7 @@ const useTaxonExtras = ( taxonIds: number[] ): Map<number, TaxonExtras> => {
             : {},
         );
         missing.slice( i, i + PHOTO_BATCH_SIZE ).forEach( id => refreshedIds.add( id ) );
-        safeRealmWrite( realm, ( ) => ( results || [] ).forEach( ( t: Record<string, unknown> ) => {
-          realm.create( "Taxon", Taxon.forUpdate( Taxon.mapApiToRealm( t ) ), UpdateMode.Modified );
-        } ), "saving Audio ID taxa" );
+        Taxon.saveChanged( results || [], realm, "saving Audio ID taxa" );
       }
       return true;
     },

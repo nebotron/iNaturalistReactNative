@@ -1,9 +1,10 @@
 import { Realm } from "@realm/react";
+import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import { recordTaxonCheck } from "sharedHelpers/taxonRewriteStats";
 
 import Photo from "./Photo";
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 class Taxon extends Realm.Object {
   static STATEOFMATTER_LEVEL = 100;
@@ -135,22 +136,29 @@ class Taxon extends Realm.Object {
     return mappedTaxon;
   }
 
-  // Whether writing this mapApiToRealm result would only move _synced_at, by
-  // less than a day. Suggestions return the same nearby species over and over,
-  // and each rewrite is a commit.
-  static isSavedUnchanged( mappedTaxon, realm ) {
-    const differences = Taxon.savedDifferences( mappedTaxon, realm );
-    recordTaxonCheck( differences );
-    return differences.length === 0;
+  // Saves taxa from the API, all in one transaction, but only those whose saved
+  // copy differs, and nothing if none does: each write blocks the JS thread for
+  // about 20 ms, and the same species come back from the API over and over. Every
+  // taxon fetched should be saved through this.
+  static saveChanged( apiTaxa, realm, description ) {
+    const changedTaxa = apiTaxa
+      .map( apiTaxon => Taxon.mapApiToRealm( apiTaxon, realm ) )
+      .filter( mappedTaxon => {
+        const differences = Taxon.savedDifferences( mappedTaxon, realm );
+        recordTaxonCheck( differences );
+        return differences.length > 0;
+      } );
+    if ( changedTaxa.length === 0 ) return;
+    safeRealmWrite( realm, ( ) => {
+      changedTaxa.forEach( mappedTaxon => {
+        realm.create( "Taxon", Taxon.forUpdate( mappedTaxon ), "modified" );
+      } );
+    }, description );
   }
 
-  // Whether these are the saved taxon's photos, in the same order, and were
-  // saved less than a day ago: other saves leave the photos' own sync time alone
+  // Whether these are the saved taxon's photos, in the same order
   static areTaxonPhotosSaved( taxonPhotos, saved ) {
-    const syncedAt = saved._taxon_photos_synced_at;
-    return !!syncedAt
-      && Date.now( ) - syncedAt < ONE_DAY_MS
-      && taxonPhotos.length === saved.taxonPhotos.length
+    return taxonPhotos.length === saved.taxonPhotos.length
       && taxonPhotos.every( ( { photo }, index ) => {
         const savedPhoto = saved.taxonPhotos[index].photo;
         if ( !photo || !savedPhoto ) return !photo && !savedPhoto;
@@ -163,13 +171,19 @@ class Taxon extends Realm.Object {
   static savedDifferences( mappedTaxon, realm ) {
     const saved = realm.objectForPrimaryKey( "Taxon", mappedTaxon.id );
     if ( !saved ) return ["new"];
-    if ( !saved._synced_at || Date.now( ) - saved._synced_at >= ONE_DAY_MS ) return ["aged"];
     const differences = [
       "name", "rank", "rank_level", "iconic_taxon_name", "isIconic", "preferred_common_name",
     ].filter( key => mappedTaxon[key] !== undefined && mappedTaxon[key] !== saved[key] );
-    if ( Array.isArray( mappedTaxon.taxonPhotos )
-      && !Taxon.areTaxonPhotosSaved( mappedTaxon.taxonPhotos, saved ) ) {
-      differences.push( "taxonPhotos" );
+    // Saved as part of an observation, which leaves it out of searches
+    if ( typeof saved._searchableName !== "string" ) differences.push( "_searchableName" );
+    if ( Array.isArray( mappedTaxon.taxonPhotos ) ) {
+      const syncedAt = saved._taxon_photos_synced_at;
+      if ( !Taxon.areTaxonPhotosSaved( mappedTaxon.taxonPhotos, saved ) ) {
+        differences.push( "taxonPhotos" );
+      } else if ( !syncedAt || Date.now( ) - syncedAt >= ONE_WEEK_MS ) {
+        // useTaxon fetches a taxon again on every visit once this is a week old
+        differences.push( "taxonPhotosAged" );
+      }
     }
     if ( mappedTaxon.ancestor_ids
       && mappedTaxon.ancestor_ids.join( ) !== Array.from( saved.ancestor_ids ).join( ) ) {

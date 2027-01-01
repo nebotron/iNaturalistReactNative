@@ -7,7 +7,6 @@ import {
   useCallback, useEffect, useMemo, useState,
 } from "react";
 import type Realm from "realm";
-import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
 import type { RealmTaxon } from "realmModels/types";
 import {
@@ -16,7 +15,6 @@ import {
   shouldFetchLatest,
 } from "sharedHelpers/httpCache";
 import { createRequestTimeoutSignal } from "sharedHelpers/logging";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import validateRealmSearch from "sharedHelpers/validateRealmSearch";
 import { useIconicTaxa } from "sharedHooks";
 import useStore from "stores/useStore";
@@ -148,24 +146,9 @@ const useTaxonSearch = ( taxonQueryArg = "" ) => {
         .filter( ( remoteTaxon: ApiTaxon ) => normalize( remoteTaxon.matched_term )
           === normalize( taxonQuery ) )
         .map( ( remoteTaxon: ApiTaxon ) => remoteTaxon.id ) );
-      const mappedTaxa = remoteTaxa.map(
-        ( { matched_term: _matchedTerm, ...remoteTaxon }: ApiTaxon ) => Taxon
-          .mapApiToRealm( remoteTaxon, realm ),
-      );
-      // Most are saved already, and each write blocks the JS thread while the
-      // user types
-      const changedTaxa = mappedTaxa.filter(
-        mappedTaxon => Taxon.savedDifferences( mappedTaxon, realm ).length > 0,
-      );
-      if ( changedTaxa.length > 0 ) {
-        safeRealmWrite( realm, ( ) => {
-          changedTaxa.forEach( mappedTaxon => {
-            realm.create( "Taxon", Taxon.forUpdate( mappedTaxon ), UpdateMode.Modified );
-          } );
-        }, "updating local species db from search" );
-      }
-      const taxa = mappedTaxa
-        .map( mappedTaxon => realm.objectForPrimaryKey<RealmTaxon>( "Taxon", mappedTaxon.id ) )
+      Taxon.saveChanged( remoteTaxa, realm, "updating local species db from search" );
+      const taxa = remoteTaxa
+        .map( ( { id } ) => realm.objectForPrimaryKey<RealmTaxon>( "Taxon", Number( id ) ) )
         .filter( ( taxon ): taxon is RealmTaxon => !!taxon );
       setRemoteResult( { query: taxonQuery, taxa, exactIds } );
     };

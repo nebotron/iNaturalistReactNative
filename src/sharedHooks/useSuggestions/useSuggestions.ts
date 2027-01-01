@@ -10,10 +10,8 @@ import {
   useCallback, useEffect, useMemo, useReducer,
 } from "react";
 import type Realm from "realm";
-import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
 import { log } from "sharedHelpers/logger";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 import useAuthenticatedQuery from "sharedHooks/useAuthenticatedQuery";
 import useCurrentUser from "sharedHooks/useCurrentUser";
 
@@ -122,12 +120,7 @@ const saveTaxaToRealm = ( realm: Realm, response: OnlineSuggestionsQueryResponse
     apiTaxa.push( response.common_ancestor.taxon );
   }
   try {
-    safeRealmWrite( realm, ( ) => {
-      apiTaxa.forEach( apiTaxon => {
-        const remoteTaxon = Taxon.mapApiToRealm( apiTaxon, realm );
-        realm.create( "Taxon", Taxon.forUpdate( remoteTaxon ), UpdateMode.Modified );
-      } );
-    }, "saving remote taxon from useSuggestions" );
+    Taxon.saveChanged( apiTaxa, realm, "saving remote taxon from useSuggestions" );
   } catch ( saveError ) {
     logger.error( "Failed to save suggested taxa", saveError );
   }

@@ -23,7 +23,7 @@ describe( "Taxon", ( ) => {
     } );
   } );
 
-  describe( "isSavedUnchanged", ( ) => {
+  describe( "savedDifferences", ( ) => {
     const apiTaxon = {
       id: 9745,
       name: "Silphium perfoliatum",
@@ -39,10 +39,11 @@ describe( "Taxon", ( ) => {
         license_code: "cc-by",
       },
     };
-    const isSavedUnchanged = taxon => Taxon.isSavedUnchanged(
+    const savedDifferences = taxon => Taxon.savedDifferences(
       Taxon.mapApiToRealm( taxon ),
       global.realm,
     );
+    const isSavedUnchanged = taxon => savedDifferences( taxon ).length === 0;
 
     beforeEach( ( ) => {
       safeRealmWrite( global.realm, ( ) => {
@@ -51,7 +52,7 @@ describe( "Taxon", ( ) => {
           Taxon.forUpdate( Taxon.mapApiToRealm( apiTaxon ) ),
           "modified",
         );
-      }, "saving taxon in isSavedUnchanged test" );
+      }, "saving taxon in savedDifferences test" );
     } );
 
     it( "is true for the same taxon again", ( ) => {
@@ -86,7 +87,7 @@ describe( "Taxon", ( ) => {
       const withPhotos = { ...apiTaxon, taxonPhotos: photos };
       const save = taxon => safeRealmWrite( global.realm, ( ) => {
         global.realm.create( "Taxon", Taxon.forUpdate( Taxon.mapApiToRealm( taxon ) ), "modified" );
-      }, "saving taxon photos in isSavedUnchanged test" );
+      }, "saving taxon photos in savedDifferences test" );
 
       beforeEach( ( ) => save( withPhotos ) );
 
@@ -103,39 +104,81 @@ describe( "Taxon", ( ) => {
         expect( isSavedUnchanged( { ...apiTaxon, taxonPhotos } ) ).toBe( false );
       } );
 
-      it( "is false when the photos were saved over a day ago, though the taxon wasn't", ( ) => {
-        safeRealmWrite( global.realm, ( ) => {
+      it( "asks for the photos' date to be renewed once a week", ( ) => {
+        const savedDaysAgo = days => safeRealmWrite( global.realm, ( ) => {
           global.realm.objectForPrimaryKey( "Taxon", apiTaxon.id )._taxon_photos_synced_at
-            = new Date( Date.now( ) - 25 * 60 * 60 * 1000 );
-        }, "aging taxon photos in isSavedUnchanged test" );
-        expect( isSavedUnchanged( withPhotos ) ).toBe( false );
-        expect( isSavedUnchanged( apiTaxon ) ).toBe( true );
+            = new Date( Date.now( ) - days * 24 * 60 * 60 * 1000 );
+        }, "aging taxon photos in savedDifferences test" );
+        savedDaysAgo( 6 );
+        expect( savedDifferences( withPhotos ) ).toEqual( [] );
+        savedDaysAgo( 8 );
+        expect( savedDifferences( withPhotos ) ).toEqual( ["taxonPhotosAged"] );
+        expect( savedDifferences( apiTaxon ) ).toEqual( [] );
       } );
     } );
 
-    it( "counts what differed", ( ) => {
-      takeTaxonRewriteStats( );
-      isSavedUnchanged( apiTaxon );
-      isSavedUnchanged( { ...apiTaxon, id: 9746 } );
-      isSavedUnchanged( {
-        ...apiTaxon,
-        name: "Silphium",
-        default_photo: { ...apiTaxon.default_photo, url: "https://example.com/other.jpg" },
-      } );
-      const { taxaChecked, taxonFields } = takeTaxonRewriteStats( );
-      expect( taxaChecked ).toBe( 3 );
-      expect( JSON.parse( taxonFields ) )
-        .toEqual( { new: 1, name: 1, "default_photo.url": 1 } );
-      expect( takeTaxonRewriteStats( ).taxaChecked ).toBe( 0 );
-    } );
-
-    it( "is false a day after the last save", ( ) => {
+    it( "is unchanged however long ago it was saved", ( ) => {
       safeRealmWrite( global.realm, ( ) => {
-        global.realm.objectForPrimaryKey( "Taxon", apiTaxon.id )._synced_at = new Date(
-          Date.now( ) - 25 * 60 * 60 * 1000,
-        );
-      }, "aging taxon in isSavedUnchanged test" );
-      expect( isSavedUnchanged( apiTaxon ) ).toBe( false );
+        global.realm.objectForPrimaryKey( "Taxon", apiTaxon.id )._synced_at = new Date( 0 );
+      }, "aging taxon in savedDifferences test" );
+      expect( isSavedUnchanged( apiTaxon ) ).toBe( true );
+    } );
+
+    it( "includes a missing searchable name, as an observation's taxon has", ( ) => {
+      safeRealmWrite( global.realm, ( ) => {
+        global.realm.create( "Taxon", Taxon.mapApiToRealm( { ...apiTaxon, id: 9747 } ) );
+      }, "saving taxon without forUpdate in savedDifferences test" );
+      expect( savedDifferences( { ...apiTaxon, id: 9747 } ) ).toEqual( ["_searchableName"] );
+    } );
+
+    describe( "saveChanged", ( ) => {
+      const save = taxa => {
+        const beginTransaction = jest.spyOn( global.realm, "beginTransaction" );
+        const create = jest.spyOn( global.realm, "create" );
+        Taxon.saveChanged( taxa, global.realm, "saving taxa in saveChanged test" );
+        const result = {
+          writes: beginTransaction.mock.calls.length,
+          ids: create.mock.calls.map( ( [, { id }] ) => id ),
+        };
+        beginTransaction.mockRestore( );
+        create.mockRestore( );
+        return result;
+      };
+      const saved = id => global.realm.objectForPrimaryKey( "Taxon", id );
+
+      it( "writes only the taxa that differ, in one transaction", ( ) => {
+        const fresh = { ...apiTaxon, id: 9750, matched_term: "cup" };
+        const other = { ...apiTaxon, id: 9751 };
+        expect( save( [apiTaxon, fresh, other] ) ).toEqual( { writes: 1, ids: [9750, 9751] } );
+        expect( saved( 9750 )._searchableName ).toContain( "CupPlant" );
+        expect( save( [apiTaxon, { ...fresh, name: "New name" }, other] ) )
+          .toEqual( { writes: 1, ids: [9750] } );
+        expect( saved( 9750 ).name ).toBe( "New name" );
+      } );
+
+      it( "writes nothing when nothing differs, even with no common name", ( ) => {
+        const { preferred_common_name: _none, ...unnamed } = { ...apiTaxon, id: 9752 };
+        expect( save( [unnamed] ).writes ).toBe( 1 );
+        expect( save( [apiTaxon, unnamed] ) ).toEqual( { writes: 0, ids: [] } );
+      } );
+
+      it( "counts what differed", ( ) => {
+        takeTaxonRewriteStats( );
+        save( [
+          apiTaxon,
+          { ...apiTaxon, id: 9753 },
+          {
+            ...apiTaxon,
+            name: "Silphium",
+            default_photo: { ...apiTaxon.default_photo, url: "https://example.com/other.jpg" },
+          },
+        ] );
+        const { taxaChecked, taxonFields } = takeTaxonRewriteStats( );
+        expect( taxaChecked ).toBe( 3 );
+        expect( JSON.parse( taxonFields ) )
+          .toEqual( { new: 1, name: 1, "default_photo.url": 1 } );
+        expect( takeTaxonRewriteStats( ).taxaChecked ).toBe( 0 );
+      } );
     } );
   } );
 

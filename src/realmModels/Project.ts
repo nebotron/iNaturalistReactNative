@@ -100,17 +100,12 @@ class Project extends Realm.Object {
     safeRealmWrite( realm, ( ) => {
       changedProjects.forEach( apiProject => {
         // For rules that require a taxon, map it to Taxon realm for offline capabilities
-        ( apiProject.project_observation_rules || [] ).forEach( rule => {
-          if ( rule.operator !== "in_taxon?" ) return;
-          const { taxon } = rule;
-          if ( !taxon?.id ) return;
-          const mappedTaxon = Taxon.mapApiToRealm( taxon, realm );
-          realm.create(
-            "Taxon",
-            Taxon.forUpdate( mappedTaxon ),
-            UpdateMode.Modified,
-          );
-        } );
+        const ruleTaxa = ( apiProject.project_observation_rules || [] ).flatMap( rule => (
+          rule.operator === "in_taxon?" && rule.taxon?.id
+            ? [rule.taxon]
+            : []
+        ) );
+        Taxon.saveChanged( ruleTaxa, realm, "saving taxa of project rules" );
         const projectMappedForRealm = Project.mapApiToRealm( apiProject );
         realm.create(
           "Project",

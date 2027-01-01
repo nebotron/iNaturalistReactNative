@@ -1,9 +1,7 @@
 import type { ApiTaxonPersistable } from "api/types";
 import type Realm from "realm";
-import { UpdateMode } from "realm";
 import Taxon from "realmModels/Taxon";
 import { log } from "sharedHelpers/logger";
-import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 
 const logger = log.extend( "saveMatchTaxa" );
 
@@ -14,12 +12,7 @@ const logger = log.extend( "saveMatchTaxa" );
 // here shouldn't throw away what the screen shows
 const saveMatchTaxa = ( realm: Realm, taxa: ApiTaxonPersistable[] ) => {
   try {
-    safeRealmWrite( realm, ( ) => {
-      taxa.forEach( taxon => {
-        const remoteTaxon = Taxon.mapApiToRealm( taxon, realm );
-        realm.create( "Taxon", Taxon.forUpdate( remoteTaxon ), UpdateMode.Modified );
-      } );
-    }, "saving remote taxa from Match V2" );
+    Taxon.saveChanged( taxa, realm, "saving remote taxa from Match V2" );
   } catch ( saveError ) {
     logger.error( "Failed to save Match V2 taxa", saveError );
   }
