@@ -20,9 +20,52 @@ static void makeFile( NSString *path, NSUInteger length )
   [[NSMutableData dataWithLength:length] writeToFile:path atomically:NO];
 }
 
+static void testChangedFolders( void )
+{
+  NSFileManager *files = [NSFileManager defaultManager];
+  NSString *root = [NSTemporaryDirectory( )
+    stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+  void ( ^make )( NSString *, NSUInteger ) = ^( NSString *name, NSUInteger length ) {
+    NSString *path = [root stringByAppendingPathComponent:name];
+    [files createDirectoryAtPath:path.stringByDeletingLastPathComponent
+     withIntermediateDirectories:YES attributes:nil error:nil];
+    makeFile( path, length );
+  };
+  make( @"Library/Caches/maps/tiles/deep/old", 5 );
+  make( @"Library/Caches/maps/tiles/deep/edited", 100 );
+  make( @"Documents/untouched", 7 );
+  [NSThread sleepForTimeInterval:0.05];
+  double since = [NSDate date].timeIntervalSince1970 * 1000;
+  [NSThread sleepForTimeInterval:0.05];
+  make( @"Library/Caches/maps/tiles/deep/new", 30 );
+  make( @"Library/Caches/maps/tiles/new", 4 );
+  make( @"Documents/photos/a/b.jpg", 9 );
+  make( @"top", 2 );
+  NSFileHandle *edited = [NSFileHandle fileHandleForWritingAtPath:
+    [root stringByAppendingPathComponent:@"Library/Caches/maps/tiles/deep/edited"]];
+  [edited writeData:[@"x" dataUsingEncoding:NSUTF8StringEncoding]];
+  [edited closeFile];
+
+  NSDictionary *found = INatChangedFolders( root, since, 10 );
+  NSDictionary *expected = @{
+    @"Library/Caches/maps/tiles": @{ @"files": @3, @"newBytes": @34, @"changedBytes": @100 },
+    @"Documents/photos": @{ @"files": @1, @"newBytes": @9, @"changedBytes": @0 },
+    @"": @{ @"files": @1, @"newBytes": @2, @"changedBytes": @0 },
+  };
+  CHECK( [found[@"folders"] isEqual:expected], "changed folders: %s",
+         [found[@"folders"] description].UTF8String );
+  CHECK( ![found[@"cut"] boolValue], "cut short" );
+
+  for ( int i = 0; i < 70; i++ ) make( [NSString stringWithFormat:@"many/%d", i], 1 );
+  CHECK( [INatChangedFolders( root, since, 0 )[@"cut"] boolValue], "not cut short" );
+  CHECK( [INatChangedFolders( @"", since, 1 )[@"folders"] count] == 0, "no root" );
+  [files removeItemAtPath:root error:nil];
+}
+
 int main( void )
 {
   @autoreleasepool {
+    testChangedFolders( );
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *root = [NSTemporaryDirectory( )
       stringByAppendingPathComponent:[NSUUID UUID].UUIDString];

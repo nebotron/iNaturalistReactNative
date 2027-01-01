@@ -2,7 +2,8 @@
 #import "StorageFiles.h"
 
 // Lists the files behind each category of the Storage Usage screen
-// (sharedHelpers/storageFiles.ts)
+// (sharedHelpers/storageFiles.ts), and where the app has written lately
+// (sharedHelpers/diskWriteStats.ts)
 @interface StorageFiles : NSObject <RCTBridgeModule>
 @end
 
@@ -30,6 +31,17 @@ RCT_EXPORT_METHOD( listFiles:(NSString *)root
                    rejecter:(__unused RCTPromiseRejectBlock)reject )
 {
   resolve( INatListFiles( root ) );
+}
+
+// At low priority, and for a second at most, since it's asked for as the app goes to
+// the background
+RCT_EXPORT_METHOD( changedFolders:(double)since
+                   resolver:(RCTPromiseResolveBlock)resolve
+                   rejecter:(__unused RCTPromiseRejectBlock)reject )
+{
+  dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
+    resolve( INatChangedFolders( NSHomeDirectory( ), since, 1 ) );
+  } );
 }
 
 @end

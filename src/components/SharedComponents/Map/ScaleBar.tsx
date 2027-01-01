@@ -3,7 +3,9 @@ import { Body4 } from "components/SharedComponents";
 import { View } from "components/styledComponents";
 import i18n from "i18next";
 import type { Ref } from "react";
-import React, { useImperativeHandle, useState } from "react";
+import React, {
+  useEffect, useImperativeHandle, useRef, useState,
+} from "react";
 import { usesMetricSystem } from "react-native-localize";
 import type { Region } from "react-native-maps";
 
@@ -28,7 +30,17 @@ const unitLabel = ( unit: Unit, value: number ) => {
   }
 };
 
-const scaleFor = ( metersPerPixel: number ) => {
+interface Scale {
+  label: string;
+  width: number;
+}
+
+// Null where the region or the map has no size yet
+const scaleFor = ( region: Region | null | undefined, mapWidth: number ): Scale | null => {
+  if ( !region?.longitudeDelta || !mapWidth ) return null;
+  const metersPerPixel = ( region.longitudeDelta * METERS_PER_DEGREE
+    * Math.cos( ( region.latitude * Math.PI ) / 180 ) ) / mapWidth;
+  if ( !( metersPerPixel > 0 ) ) return null;
   const maxMeters = metersPerPixel * MAX_BAR_WIDTH;
   let unitMeters: number;
   let unit: Unit;
@@ -42,7 +54,10 @@ const scaleFor = ( metersPerPixel: number ) => {
       : [METERS_PER_FOOT, "ft"];
   }
   const value = niceNumber( maxMeters / unitMeters );
-  return { label: unitLabel( unit, value ), width: ( value * unitMeters ) / metersPerPixel };
+  return {
+    label: unitLabel( unit, value ),
+    width: Math.round( ( value * unitMeters ) / metersPerPixel ),
+  };
 };
 
 interface Props {
@@ -57,13 +72,20 @@ const ScaleBar = ( {
   region: committedRegion, mapWidth, className = "absolute left-2 top-2", liveRegionRef,
 }: Props ) => {
   const [liveRegion, setLiveRegion] = useState<Region | null>( null );
-  useImperativeHandle( liveRegionRef, ( ) => setLiveRegion, [] );
-  const region = liveRegion || committedRegion;
-  if ( !region?.longitudeDelta || !mapWidth ) return null;
-  const metersPerPixel = ( region.longitudeDelta * METERS_PER_DEGREE
-    * Math.cos( ( region.latitude * Math.PI ) / 180 ) ) / mapWidth;
-  if ( !( metersPerPixel > 0 ) ) return null;
-  const { label, width } = scaleFor( metersPerPixel );
+  const scale = scaleFor( liveRegion || committedRegion, mapWidth );
+  const drawnScale = useRef( scale );
+  useEffect( ( ) => { drawnScale.current = scale; } );
+  // The map sends a region for every frame it moves, and panning leaves the scale
+  // as it was: drawing it again each time was half of Explore's updates
+  // (perf_render, Jan 1)
+  useImperativeHandle( liveRegionRef, ( ) => ( region: Region ) => {
+    const next = scaleFor( region, mapWidth );
+    const drawn = drawnScale.current;
+    if ( next?.label === drawn?.label && next?.width === drawn?.width ) return;
+    setLiveRegion( region );
+  }, [mapWidth] );
+  if ( !scale ) return null;
+  const { label, width } = scale;
   return (
     <View
       className={`${className} px-1.5 py-1`}

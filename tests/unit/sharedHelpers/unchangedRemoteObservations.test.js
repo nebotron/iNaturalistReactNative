@@ -24,6 +24,38 @@ describe( "upsertRemoteObservations of an unchanged payload", ( ) => {
     expect( obs.quality_grade ).toEqual( "research" );
   } );
 
+  it( "should not rewrite an observation when only people's totals changed", ( ) => {
+    const payload = total => ( {
+      uuid: "22222222-2222-4222-8222-222222222222",
+      id: 22,
+      user: {
+        id: 1, login: "someone", identifications_count: total, observations_count: total,
+      },
+      identifications: [{
+        uuid: "ident-22",
+        current: true,
+        taxon: { id: 3, name: "Corvus corax" },
+        user: { id: 2, login: "other", identifications_count: total },
+      }],
+      comments: [{ uuid: "comment-22", body: "Nice", user: { id: 2, observations_count: total } }],
+    } );
+    const saveAll = obs => Observation.upsertRemoteObservations( [obs], global.realm );
+    const first = payload( 5 );
+    saveAll( first );
+    // The payload is still what gets saved, totals and all
+    expect( first ).toMatchObject( { user: { identifications_count: 5 } } );
+    const create = jest.spyOn( global.realm, "create" );
+
+    saveAll( payload( 6 ) );
+    expect( create ).not.toHaveBeenCalled( );
+
+    const renamed = payload( 6 );
+    renamed.identifications[0].user.login = "another";
+    saveAll( renamed );
+    expect( create ).toHaveBeenCalled( );
+    create.mockRestore( );
+  } );
+
   it( "should write an unchanged payload again once the observation was deleted", ( ) => {
     const mockRemoteObservation = factory( "RemoteObservation" );
     Observation.upsertRemoteObservations( [mockRemoteObservation], global.realm );

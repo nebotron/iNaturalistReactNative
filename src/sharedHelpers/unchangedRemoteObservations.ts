@@ -27,10 +27,33 @@ import {
 // The `fields` of an API request
 export interface RequestedFields { readonly [field: string]: boolean | RequestedFields }
 
+interface RemoteUser {
+  identifications_count?: number;
+  observations_count?: number;
+}
+
 interface RemoteObservation {
   uuid?: string;
   observation_sounds?: unknown[] | null;
+  user?: RemoteUser | null;
+  identifications?: { user?: RemoteUser | null }[] | null;
+  comments?: { user?: RemoteUser | null }[] | null;
 }
+
+// Everyone's totals come with every observation of theirs, so adding one
+// identification made all of the user's own look changed: nothing else differed in
+// 43 of 54 rewrites compared on the evening of Dec 31. Nothing shows the totals
+// saved with an observation: a profile fetches its own, and useUserMe keeps the
+// signed-in user's up to date.
+const withoutUserTotals = <T extends { user?: RemoteUser | null }>( item: T ): T => {
+  if ( !item.user ) return item;
+  const {
+    identifications_count: _identifications,
+    observations_count: _observations,
+    ...user
+  } = item.user;
+  return { ...item, user };
+};
 
 // Realm is written the same way from an empty observation_sounds as from none,
 // so the two count as the same payload. The field was in only one of the two
@@ -38,7 +61,11 @@ interface RemoteObservation {
 // then isn't known (the public API leaves an empty one out), so if
 // realm_write_summary still lists observation_sounds, real sounds are missing
 // from some responses.
-const comparable = <T extends RemoteObservation>( obs: T ): Omit<T, "observation_sounds"> | T => {
+const comparable = ( observation: RemoteObservation ): RemoteObservation => {
+  // A copy, since the payload itself is what gets saved
+  const obs = { ...withoutUserTotals( observation ) };
+  if ( obs.identifications ) obs.identifications = obs.identifications.map( withoutUserTotals );
+  if ( obs.comments ) obs.comments = obs.comments.map( withoutUserTotals );
   if ( !( "observation_sounds" in obs ) || obs.observation_sounds?.length ) return obs;
   const { observation_sounds: _none, ...rest } = obs;
   return rest;

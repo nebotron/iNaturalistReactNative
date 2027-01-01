@@ -1,7 +1,9 @@
 // Reads the land cover and elevation a map tile needs. Land cover is from ESA WorldCover 2021 (10 m, CC BY
 // 4.0) in its public bucket: only the 1024-pixel blocks under the tile, each
 // 1 to 160 KB, and the 32 KB header that says where they are. Elevation is from
-// the Terrain Tiles on AWS, one PNG of ~80 KB for each zoom 10 tile.
+// the Terrain Tiles on AWS, one PNG of ~80 KB for each zoom 10 tile. Neither ever
+// changes, so what's downloaded is also saved, as it came: without that, every
+// launch fetched the same ground again (620 requests, 48 MB in a day, Jan 1).
 //
 // Header-only and free of React Native, so ios/tests/LandCoverTest.m can
 // compile and run it on a Mac.
@@ -84,6 +86,17 @@ static BOOL INatLandCoverFind( NSData *header, int level, int block, NSRange *ra
   }
 }
 
+// Whether a header is whole: it says where the last block of every level is
+static BOOL INatLandCoverIsHeader( NSData *header )
+{
+  for ( int level = 0; level <= HABITAT_MAX_LEVEL; level++ ) {
+    int across = ( ( HABITAT_CELL_PIXELS >> level ) + HABITAT_BLOCK - 1 ) / HABITAT_BLOCK;
+    NSRange range;
+    if ( !INatLandCoverFind( header, level, across * across - 1, &range ) ) return NO;
+  }
+  return YES;
+}
+
 static NSURL *INatElevationURL( int x, int y )
 {
   return [NSURL URLWithString:[NSString stringWithFormat:
@@ -123,8 +136,25 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
   return habitatUnfilter( rows.bytes, pixels.mutableBytes ) ? pixels : nil;
 }
 
+// A land cover block's pixels, nil if it's damaged
+static NSData *_Nullable INatLandCoverPixels( NSData *packed )
+{
+  if ( packed.length <= 2 ) return nil;
+  // Apple's "zlib" is the bare deflate stream, without the 2-byte header
+  NSData *pixels = [[packed subdataWithRange:NSMakeRange( 2, packed.length - 2 )]
+    decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+  return pixels.length == INatLandCoverBlockBytes ? pixels : nil;
+}
+
+// What a downloaded file or part of one holds, nil if it can't be read
+typedef NSData *_Nullable ( ^INatLandCoverRead )( NSData *data );
+
 @interface INatLandCover : NSObject
-- (instancetype)initWithFetch:(INatLandCoverFetch)fetch;
+// What's fetched is saved in `directory`, if there is one
+- (instancetype)initWithFetch:(INatLandCoverFetch)fetch directory:(nullable NSString *)directory;
+// Deletes the files used longest ago until `bytes` are left. Returns at once, and
+// does nothing if none was saved since the last time.
+- (void)trimTo:(unsigned long long)bytes;
 // The plan's pixels in WorldCover's codes, 0 at sea. Called on any queue.
 - (void)codesForPlan:(const HabitatPlan *)plan
                 done:(void ( ^ )( NSMutableData *_Nullable codes, NSError *_Nullable error ))done;
@@ -142,12 +172,22 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
   // What's waiting for each header or block being fetched, so tiles that share
   // one fetch it once
   NSMutableDictionary<NSString *, NSMutableArray<INatLandCoverDone> *> *_waiting;
+  NSString *_directory;
+  // Reads, writes and deletes the saved files, and guards _savedSinceTrim
+  dispatch_queue_t _files;
+  BOOL _savedSinceTrim;
 }
 
-- (instancetype)initWithFetch:(INatLandCoverFetch)fetch
+- (instancetype)initWithFetch:(INatLandCoverFetch)fetch directory:(nullable NSString *)directory
 {
   if ( ( self = [super init] ) ) {
     _fetch = [fetch copy];
+    _directory = [directory copy];
+    _files = dispatch_queue_create( "org.inaturalist.landcover.files",
+      dispatch_queue_attr_make_with_qos_class( DISPATCH_QUEUE_SERIAL,
+                                               QOS_CLASS_USER_INITIATED, 0 ) );
+    // Files left by an earlier launch may be over the limit
+    _savedSinceTrim = YES;
     _queue = dispatch_queue_create( "org.inaturalist.landcover", DISPATCH_QUEUE_SERIAL );
     _headers = [NSMutableDictionary new];
     _blocks = [NSCache new];
@@ -155,6 +195,79 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
     _waiting = [NSMutableDictionary new];
   }
   return self;
+}
+
+// What `read` makes of the file or part of one: saved before, or else fetched and
+// then saved. Only what could be read is saved, and a saved file that can't be is
+// fetched again. `done` gets nil with no error where there's no such file.
+- (void)load:(NSURL *)url range:(NSRange)range read:(INatLandCoverRead)read
+        done:(INatLandCoverDone)done
+{
+  NSString *name = [NSString stringWithFormat:@"%@_%lu-%lu",
+    [url.path stringByReplacingOccurrencesOfString:@"/" withString:@"_"],
+    (unsigned long)range.location, (unsigned long)range.length];
+  NSString *path = [_directory stringByAppendingPathComponent:name];
+  dispatch_async( _files, ^{
+    NSData *saved = path ? [NSData dataWithContentsOfFile:path] : nil;
+    NSData *known = saved ? read( saved ) : nil;
+    if ( known ) {
+      // Says when it was last used, to within a day, for trimTo:
+      NSFileManager *manager = [NSFileManager defaultManager];
+      NSDate *used = [manager attributesOfItemAtPath:path error:nil].fileModificationDate;
+      if ( -used.timeIntervalSinceNow > 24 * 60 * 60 ) {
+        [manager setAttributes:@{ NSFileModificationDate: [NSDate date] }
+                  ofItemAtPath:path error:nil];
+      }
+      done( known, nil );
+      return;
+    }
+    self->_fetch( url, range, ^( NSData *data, NSError *error ) {
+      NSData *found = data ? read( data ) : nil;
+      if ( data && !found ) error = error ?: INatLandCoverError( @"Unexpected file layout" );
+      done( found, error );
+      if ( !found || !path ) return;
+      dispatch_async( self->_files, ^{
+        [[NSFileManager defaultManager] createDirectoryAtPath:self->_directory
+                                  withIntermediateDirectories:YES attributes:nil error:nil];
+        // Whole or not at all, and if there's no room it's fetched again next time
+        if ( [data writeToFile:path options:NSDataWritingAtomic error:nil] ) {
+          self->_savedSinceTrim = YES;
+        }
+      } );
+    } );
+  } );
+}
+
+- (void)trimTo:(unsigned long long)bytes
+{
+  if ( !_directory ) return;
+  dispatch_async( _files, ^{
+    if ( !self->_savedSinceTrim ) return;
+    self->_savedSinceTrim = NO;
+    NSFileManager *manager = [NSFileManager defaultManager];
+    NSArray<NSURLResourceKey> *keys = @[NSURLFileSizeKey, NSURLContentModificationDateKey];
+    NSArray<NSURL *> *files =
+      [manager contentsOfDirectoryAtURL:[NSURL fileURLWithPath:self->_directory isDirectory:YES]
+             includingPropertiesForKeys:keys options:0 error:nil];
+    NSMutableArray<NSDictionary<NSURLResourceKey, id> *> *found = [NSMutableArray new];
+    unsigned long long total = 0;
+    for ( NSURL *file in files ) {
+      NSMutableDictionary<NSURLResourceKey, id> *values =
+        [[file resourceValuesForKeys:keys error:nil] mutableCopy];
+      if ( !values[NSURLFileSizeKey] || !values[NSURLContentModificationDateKey] ) continue;
+      values[NSURLPathKey] = file.path;
+      total += [values[NSURLFileSizeKey] unsignedLongLongValue];
+      [found addObject:values];
+    }
+    [found sortUsingDescriptors:
+      @[[NSSortDescriptor sortDescriptorWithKey:NSURLContentModificationDateKey ascending:YES]]];
+    for ( NSDictionary<NSURLResourceKey, id> *file in found ) {
+      if ( total <= bytes ) break;
+      if ( [manager removeItemAtPath:file[NSURLPathKey] error:nil] ) {
+        total -= [file[NSURLFileSizeKey] unsignedLongLongValue];
+      }
+    }
+  } );
 }
 
 // On _queue. Whether the caller is the first to ask for the key, so has to get it.
@@ -187,12 +300,14 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
     return;
   }
   if ( ![self wait:key done:done] ) return;
-  _fetch( url, NSMakeRange( 0, INatLandCoverHeaderBytes ), ^( NSData *data, NSError *error ) {
+  [self load:url range:NSMakeRange( 0, INatLandCoverHeaderBytes ) read:^NSData *_Nullable ( NSData *data ) {
+    return INatLandCoverIsHeader( data ) ? data : nil;
+  } done:^( NSData *data, NSError *error ) {
     dispatch_async( self->_queue, ^{
       if ( !error ) self->_headers[key] = data ?: (id)[NSNull null];
       [self finish:key data:data error:error];
     } );
-  } );
+  }];
 }
 
 // On _queue, as is done
@@ -220,22 +335,15 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
       [self finish:key data:nil error:nil];
       return;
     }
-    self->_fetch( url, range, ^( NSData *data, NSError *error ) {
-      NSData *pixels = nil;
-      if ( data.length > 2 ) {
-        // Apple's "zlib" is the bare deflate stream, without the 2-byte header
-        pixels = [[data subdataWithRange:NSMakeRange( 2, data.length - 2 )]
-          decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:&error];
-      }
-      if ( pixels.length != INatLandCoverBlockBytes ) {
-        pixels = nil;
-        error = error ?: INatLandCoverError( @"Couldn't read a block" );
-      }
+    [self load:url range:range read:^NSData *_Nullable ( NSData *data ) {
+      return INatLandCoverPixels( data );
+    } done:^( NSData *pixels, NSError *error ) {
+      if ( !pixels ) error = error ?: INatLandCoverError( @"Couldn't read a block" );
       dispatch_async( self->_queue, ^{
         if ( pixels ) [self->_blocks setObject:pixels forKey:key cost:pixels.length];
         [self finish:key data:pixels error:error];
       } );
-    } );
+    }];
   }];
 }
 
@@ -255,14 +363,15 @@ static NSData *_Nullable INatElevationPixels( NSData *png )
       return;
     }
     if ( ![self wait:key done:done] ) return;
-    self->_fetch( url, NSMakeRange( 0, 0 ), ^( NSData *data, NSError *error ) {
-      NSData *pixels = data ? INatElevationPixels( data ) : nil;
+    [self load:url range:NSMakeRange( 0, 0 ) read:^NSData *_Nullable ( NSData *data ) {
+      return INatElevationPixels( data );
+    } done:^( NSData *pixels, NSError *error ) {
       if ( !pixels ) error = error ?: INatLandCoverError( @"Couldn't read the elevation" );
       dispatch_async( self->_queue, ^{
         if ( pixels ) [self->_blocks setObject:pixels forKey:key cost:pixels.length];
         [self finish:key data:pixels error:error];
       } );
-    } );
+    }];
   } );
 }
 

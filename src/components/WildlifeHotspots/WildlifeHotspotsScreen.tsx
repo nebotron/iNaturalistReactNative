@@ -1024,6 +1024,26 @@ const WildlifeHotspotsScreen = ( {
     [openHotspotInExplore],
   );
 
+  // What the cards call. They stay the same functions, so a card is drawn again
+  // only when what it shows changes.
+  const cardHandlers = {
+    press: handleHotspotPress,
+    addToRoute: handleAddHotspotToRoute,
+    speciesPress: handleSpeciesPress,
+    speciesCountPress: handleSpeciesCountPress,
+    observationCountPress: handleObservationCountPress,
+  };
+  const cardHandlersRef = useRef( cardHandlers );
+  useEffect( () => { cardHandlersRef.current = cardHandlers; } );
+  const stableCardHandlers = useMemo( (): typeof cardHandlers => ( {
+    press: hotspot => cardHandlersRef.current.press( hotspot ),
+    addToRoute: hotspot => cardHandlersRef.current.addToRoute( hotspot ),
+    speciesPress: species => cardHandlersRef.current.speciesPress( species ),
+    speciesCountPress: ( hotspot, species ) => cardHandlersRef.current
+      .speciesCountPress( hotspot, species ),
+    observationCountPress: hotspot => cardHandlersRef.current.observationCountPress( hotspot ),
+  } ), [] );
+
   // Hotspot stops are named by the letter of their pin on the map
   const stopLabel = useCallback( ( stop: Stop ) => {
     const letter = letterForStop( stop );
@@ -1494,13 +1514,13 @@ const WildlifeHotspotsScreen = ( {
                       detourMinutes={detourMinutesFor( hotspot )}
                       label={hotspotLabels[index]}
                       selected={selectedHotspotId === hotspot.id}
-                      onPress={() => handleHotspotPress( hotspot )}
+                      onPress={stableCardHandlers.press}
                       onAddToRoute={letterForHotspot( hotspot )
                         ? undefined
-                        : () => handleAddHotspotToRoute( hotspot )}
-                      onSpeciesPress={handleSpeciesPress}
-                      onSpeciesCountPress={species => handleSpeciesCountPress( hotspot, species )}
-                      onObservationCountPress={() => handleObservationCountPress( hotspot )}
+                        : stableCardHandlers.addToRoute}
+                      onSpeciesPress={stableCardHandlers.speciesPress}
+                      onSpeciesCountPress={stableCardHandlers.speciesCountPress}
+                      onObservationCountPress={stableCardHandlers.observationCountPress}
                     />
                   </View>
                 )}

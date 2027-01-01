@@ -1,6 +1,8 @@
 // Tests ios/iNaturalistReactNative/LandCover.h: that each pixel of a tile
 // comes from the right place in the right file, from only the blocks it needs,
-// and that elevation tiles are read as they are, each fetched once however many tiles ask at a time. Run with ios/tests/run.sh.
+// that elevation tiles are read as they are, each fetched once however many tiles
+// ask at a time, and that what's saved is used, replaced if damaged, and trimmed.
+// Run with ios/tests/run.sh.
 
 #import <Foundation/Foundation.h>
 #import "LandCover.h"
@@ -168,6 +170,38 @@ static int wrongPixels( const HabitatPlan *plan, NSData *codes, NSString *sea )
   return wrong;
 }
 
+static NSString *newDirectory( void )
+{
+  return [NSTemporaryDirectory( ) stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+}
+
+static NSArray<NSString *> *savedIn( NSString *directory )
+{
+  NSArray<NSString *> *names =
+    [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directory error:nil] ?: @[];
+  // Not a file that's still being written, under a temporary name
+  return [names filteredArrayUsingPredicate:
+    [NSPredicate predicateWithFormat:@"SELF BEGINSWITH '_'"]];
+}
+
+static int sum( NSDictionary<NSString *, NSNumber *> *counts )
+{
+  int total = 0;
+  for ( NSString *key in counts ) total += counts[key].intValue;
+  return total;
+}
+
+// Saving and trimming go on after an answer is given. Waits for `count` files.
+static BOOL waitForFiles( NSString *directory, NSUInteger count )
+{
+  for ( int i = 0; i < 500; i++ ) {
+    if ( savedIn( directory ).count == count ) return YES;
+    [NSThread sleepForTimeInterval:0.01];
+  }
+  fprintf( stderr, "%lu files saved\n", (unsigned long)savedIn( directory ).count );
+  return NO;
+}
+
 int main( void )
 {
   @autoreleasepool {
@@ -185,10 +219,14 @@ int main( void )
     CHECK( !INatLandCoverFind( [header( ) subdataWithRange:NSMakeRange( 0, 5000 )], 1, 0, &range ),
            "cut short" );
     CHECK( !INatLandCoverFind( [NSData data], 0, 0, &range ), "empty" );
+    CHECK( INatLandCoverIsHeader( header( ) ), "a whole header" );
+    NSData *most = [header( ) subdataWithRange:NSMakeRange( 0, header( ).length - 4 )];
+    CHECK( !INatLandCoverIsHeader( most ), "took part of a header" );
 
     NSMutableDictionary<NSString *, NSNumber *> *fetched = [NSMutableDictionary new];
     __block BOOL offline = NO;
     __block NSString *sea = nil;
+    __block NSString *directory = nil;
     INatLandCover *( ^make )( void ) = ^{
       return [[INatLandCover alloc] initWithFetch:^( NSURL *url, NSRange bytes,
                                                      INatLandCoverDone done ) {
@@ -210,7 +248,7 @@ int main( void )
             done( packedBlock( (uint32_t)( bytes.location - kFirstBlock ) / kBlockSpacing ), nil );
           }
         } );
-      }];
+      } directory:directory];
     };
 
     // Every level, and a tile across two cells (120 W is where they meet)
@@ -278,6 +316,102 @@ int main( void )
     offline = NO;
     CHECK( codesFor( cover, &plan, &error ) && !error, "still failing online" );
     CHECK( elevationFor( cover, 12, 656, 1430, &error ) && !error, "no elevation online" );
+
+    // The next launch uses what this one saved, a screenful asked for at once
+    NSFileManager *files = [NSFileManager defaultManager];
+    directory = newDirectory( );
+    cover = make( );
+    [fetched removeAllObjects];
+    void ( ^askForScreenful )( INatLandCover * ) = ^( INatLandCover *asked ) {
+      dispatch_apply( 24, dispatch_get_global_queue( QOS_CLASS_DEFAULT, 0 ), ^( size_t i ) {
+        HabitatPlan tile;
+        int x = 654 + (int)i % 4, y = 1428 + (int)i / 4;
+        if ( !habitatPlanTile( &tile, 12, x, y ) ) abort( );
+        NSData *codes = codesFor( asked, &tile, NULL );
+        int wrong = codes ? wrongPixels( &tile, codes, nil ) : -1;
+        NSData *ground = elevationFor( asked, 12, x, y, NULL );
+        @synchronized( fetched ) {
+          CHECK( wrong == 0, "saved tile %zu: %d wrong", i, wrong );
+          CHECK( [ground isEqualToData:pixels], "saved elevation %zu", i );
+        }
+        habitatPlanFree( &tile );
+      } );
+    };
+    askForScreenful( cover );
+    NSUInteger count = (NSUInteger)sum( fetched );
+    CHECK( count > 3 && waitForFiles( directory, count ), "not all %lu saved",
+           (unsigned long)count );
+    offline = YES;
+    askForScreenful( make( ) );
+    offline = NO;
+
+    // Damaged files are fetched again, and replaced
+    for ( NSString *name in savedIn( directory ) ) {
+      [[@"damaged" dataUsingEncoding:NSUTF8StringEncoding]
+        writeToFile:[directory stringByAppendingPathComponent:name] atomically:YES];
+    }
+    [fetched removeAllObjects];
+    cover = make( );
+    askForScreenful( cover );
+    CHECK( sum( fetched ) == (int)count, "%d of %lu damaged files fetched again",
+           sum( fetched ), (unsigned long)count );
+    BOOL damaged = YES;
+    for ( int i = 0; damaged && i < 500; i++ ) {
+      [NSThread sleepForTimeInterval:0.01];
+      damaged = NO;
+      for ( NSString *name in savedIn( directory ) ) {
+        NSString *path = [directory stringByAppendingPathComponent:name];
+        if ( [files attributesOfItemAtPath:path error:nil].fileSize < 10 ) damaged = YES;
+      }
+    }
+    CHECK( !damaged, "a damaged file wasn't replaced" );
+    offline = YES;
+    askForScreenful( make( ) );
+    offline = NO;
+
+    // No file, no answer and a file that can't be read aren't saved
+    directory = newDirectory( );
+    sea = @"W123";
+    HabitatPlan west;
+    if ( !habitatPlanTile( &west, 12, 654, 1428 ) ) abort( );
+    CHECK( codesFor( make( ), &west, NULL ), "no codes at sea" );
+    offline = YES;
+    CHECK( !codesFor( make( ), &west, NULL ), "sea remembered" );
+    offline = NO;
+    sea = nil;
+    habitatPlanFree( &west );
+    [NSThread sleepForTimeInterval:0.1];
+    CHECK( savedIn( directory ).count == 0, "saved something for the sea" );
+
+    // Trimming takes the files used longest ago, and only as many as it has to
+    directory = newDirectory( );
+    cover = make( );
+    for ( int i = 0; i < 4; i++ ) elevationFor( cover, 10, i, 0, NULL );
+    CHECK( waitForFiles( directory, 4 ), "four tiles" );
+    NSMutableArray<NSString *> *names = [NSMutableArray new];
+    for ( int i = 0; i < 4; i++ ) {
+      NSString *suffix = [NSString stringWithFormat:@"_10_%d_0.png_0-0", i];
+      for ( NSString *name in savedIn( directory ) ) {
+        if ( [name hasSuffix:suffix] ) [names addObject:name];
+      }
+    }
+    CHECK( names.count == 4, "unexpected names" );
+    if ( names.count == 4 ) {
+      for ( int i = 0; i < 4; i++ ) {
+        NSDate *used = [NSDate dateWithTimeIntervalSinceNow:-86400.0 * ( 10 - i )];
+        [files setAttributes:@{ NSFileModificationDate: used }
+                ofItemAtPath:[directory stringByAppendingPathComponent:names[i]] error:nil];
+      }
+      // A new launch uses the oldest, which makes it the newest
+      cover = make( );
+      elevationFor( cover, 10, 0, 0, NULL );
+      unsigned long long each = elevationPng( 8 ).length;
+      [cover trimTo:each * 2];
+      CHECK( waitForFiles( directory, 2 ), "not trimmed to two" );
+      NSSet *left = [NSSet setWithArray:savedIn( directory )];
+      CHECK( [left isEqualToSet:[NSSet setWithArray:@[names[0], names[3]]]], "kept %s",
+             left.description.UTF8String );
+    }
     habitatPlanFree( &plan );
   }
   if ( failures == 0 ) printf( "LandCover: all passed\n" );

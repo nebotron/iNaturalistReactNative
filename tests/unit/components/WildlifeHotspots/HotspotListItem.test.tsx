@@ -81,3 +81,71 @@ describe( "HotspotListItem", ( ) => {
     expect( screen.getAllByRole( "link", { name: "Pacific Wren" } ) ).toHaveLength( 1 );
   } );
 } );
+
+describe( "HotspotListItem redraws", ( ) => {
+  // Called each time the card is drawn, which reads its species
+  const drawn = jest.fn( );
+  const topSpecies = [{ ...robin, count: 4 }];
+  const card = {
+    ...hotspot,
+    get topSpecies( ) {
+      drawn( );
+      return topSpecies;
+    },
+  };
+  const handlers = {
+    onPress: jest.fn( ),
+    onAddToRoute: jest.fn( ),
+    onSpeciesPress: jest.fn( ),
+    onSpeciesCountPress: jest.fn( ),
+    onObservationCountPress: jest.fn( ),
+  };
+  const element = ( extra = {} ) => (
+    <HotspotListItem
+      hotspot={card}
+      detourMinutes={5}
+      label="1"
+      selected={false}
+      {...handlers}
+      {...extra}
+    />
+  );
+
+  beforeAll( async ( ) => {
+    await initI18next( );
+  } );
+  beforeEach( ( ) => jest.clearAllMocks( ) );
+
+  it( "doesn't draw a card again when nothing it shows changed", ( ) => {
+    renderComponent( element( ) );
+    expect( drawn ).toHaveBeenCalled( );
+    drawn.mockClear( );
+    renderComponent( element( ), screen.rerender );
+    expect( drawn ).not.toHaveBeenCalled( );
+  } );
+
+  it( "draws a card again when anything it shows changes", ( ) => {
+    renderComponent( element( ) );
+    renderComponent( element( { label: "B" } ), screen.rerender );
+    expect( screen.getByText( "B" ) ).toBeVisible( );
+    renderComponent( element( { detourMinutes: 17 } ), screen.rerender );
+    expect( screen.getByText( /17/ ) ).toBeVisible( );
+    renderComponent( element( { onAddToRoute: undefined } ), screen.rerender );
+    expect( screen.queryByTestId( "HotspotListItem.addToRoute" ) ).toBeNull( );
+    renderComponent( element( { hotspot: { ...card, observationCount: 99 } } ), screen.rerender );
+    expect( screen.getByText( /99/ ) ).toBeVisible( );
+    drawn.mockClear( );
+    renderComponent( element( { hotspot: card, selected: true } ), screen.rerender );
+    expect( drawn ).toHaveBeenCalled( );
+  } );
+
+  it( "gives each press the card's hotspot", ( ) => {
+    renderComponent( element( ) );
+    fireEvent.press( screen.getByTestId( "HotspotListItem.addToRoute" ) );
+    expect( handlers.onAddToRoute ).toHaveBeenCalledWith( card );
+    fireEvent.press( screen.getAllByLabelText( /12 observations in Explore/i )[0] );
+    expect( handlers.onObservationCountPress ).toHaveBeenCalledWith( card );
+    fireEvent.press( screen.getByText( "4" ) );
+    expect( handlers.onSpeciesCountPress ).toHaveBeenCalledWith( card, card.topSpecies[0] );
+  } );
+} );

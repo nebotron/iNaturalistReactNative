@@ -1,7 +1,11 @@
 #import <ImageIO/ImageIO.h>
 #import <React/RCTBridgeModule.h>
+#import <UIKit/UIKit.h>
 
 #import "LandCover.h"
+
+// Room for about 1,000 of the files land cover and elevation are saved in
+static const unsigned long long kSavedGroundBytes = 50 * 1024 * 1024;
 
 // Draws where the land cover and terrain suit a species, one map tile at a time, for its
 // predicted range once the map is zoomed in, and says how well a place suits many species, for
@@ -53,9 +57,17 @@ RCT_EXPORT_MODULE( );
             [NSString stringWithFormat:@"Land cover request failed: %ld", (long)status] ) );
         }
       }] resume];
-    }];
+    } directory:[NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask, YES )
+      .firstObject stringByAppendingPathComponent:@"inatLandCover"]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector( trimSavedGround )
+      name:UIApplicationDidEnterBackgroundNotification object:nil];
   }
   return self;
+}
+
+- (void)trimSavedGround
+{
+  [_landCover trimTo:kSavedGroundBytes];
 }
 
 // A PNG in one color, its opacity scaled by `alpha`

@@ -21,6 +21,10 @@ const logger = log.extend( "diskWriteStats" );
 // the most while it was shown ("by", in MB) and its Realm commits. Realm writes
 // through mapped memory, so its bytes can't be counted: they're in what's left of
 // diskMB, with the Realm file's size and growth to go by.
+// Over half of what Explore wrote had no known writer (327 of 591 MB, Jan 1), so
+// changedFolders says where files were written, whoever wrote them: "new" is the MB
+// of files created in the window, and "changed" the size of older ones, any part of
+// which may have been written. Files deleted again since aren't seen.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 // Less than this isn't worth a line: it's counted in the next one instead
 const MIN_LOGGED_MB = 1;
@@ -28,6 +32,7 @@ const TOP_SCREENS = 12;
 const BACKGROUND = "Background";
 
 const TOP_WRITERS = 6;
+const TOP_FOLDERS = 10;
 const MB = 1048576;
 
 interface DiskWrites {
@@ -37,8 +42,16 @@ interface DiskWrites {
   writers?: Record<string, number>;
 }
 
-const { ImageCropper } = NativeModules as {
+interface ChangedFolders {
+  folders: Record<string, { files: number; newBytes: number; changedBytes: number }>;
+  // Ran out of time before seeing every file
+  cut: boolean;
+}
+
+const { ImageCropper, StorageFiles } = NativeModules as {
   ImageCropper?: { diskWrites?: ( ) => Promise<DiskWrites | null> };
+  // Missing from Android and older builds
+  StorageFiles?: { changedFolders?: ( since: number ) => Promise<ChangedFolders> };
 };
 
 interface ScreenTally {
@@ -137,6 +150,21 @@ const readRealmSize = async ( ) => {
   return { realmMB: round( bytes / MB ), realmGrowthMB: round( grown / MB ) };
 };
 
+const readChangedFolders = async ( since: number ) => {
+  const found = await StorageFiles?.changedFolders?.( since ).catch( ( ) => null );
+  if ( !found ) return {};
+  const folders = Object.entries( found.folders )
+    .sort( ( [, a], [, b] ) => b.newBytes + b.changedBytes - a.newBytes - a.changedBytes )
+    .slice( 0, TOP_FOLDERS )
+    .map( ( [folder, { files, newBytes, changedBytes }] ) => [folder, {
+      files, new: round( newBytes / MB ), changed: round( changedBytes / MB ),
+    }] );
+  return {
+    changedFolders: JSON.stringify( Object.fromEntries( folders ) ),
+    ...( found.cut && { changedFoldersCut: true } ),
+  };
+};
+
 const flush = async ( ) => {
   flushedAt = Date.now( );
   // On the same schedule, what the app downloaded
@@ -149,6 +177,7 @@ const flush = async ( ) => {
   } );
   if ( Math.max( logicalMB, diskMB ) >= MIN_LOGGED_MB ) {
     const realmSize = await readRealmSize( );
+    const changedFolders = await readChangedFolders( windowStart );
     const now = Date.now( );
     const counts = writerCounts( );
     const byScreen = [...tallies.entries( )]
@@ -168,6 +197,7 @@ const flush = async ( ) => {
       byScreen: JSON.stringify( Object.fromEntries( byScreen ) ),
       realmCommits: counts.realmCommits - windowCounts.realmCommits,
       ...realmSize,
+      ...changedFolders,
       httpCacheMB: round( ( counts.httpCacheChars - windowCounts.httpCacheChars ) / MB ),
       cropImages: counts.cropImages - windowCounts.cropImages,
       resizeImages: counts.resizeImages - windowCounts.resizeImages,

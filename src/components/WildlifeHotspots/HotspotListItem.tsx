@@ -6,7 +6,7 @@ import {
   INatIconButton,
 } from "components/SharedComponents";
 import { Pressable, View } from "components/styledComponents";
-import React from "react";
+import React, { memo } from "react";
 import { useTranslation } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
@@ -34,12 +34,14 @@ interface Props {
   // The number or letter on the hotspot's map pin
   label: string;
   selected: boolean;
-  onPress: () => void;
-  onAddToRoute?: () => void;
+  // These are given the card's hotspot, so they can stay the same functions from
+  // one render to the next (see memo below)
+  onPress: ( hotspot: Hotspot ) => void;
+  onAddToRoute?: ( hotspot: Hotspot ) => void;
   // Opens the page of a predicted species
   onSpeciesPress?: ( species: HotspotSpecies ) => void;
-  onSpeciesCountPress?: ( species: HotspotSpecies ) => void;
-  onObservationCountPress?: () => void;
+  onSpeciesCountPress?: ( hotspot: Hotspot, species: HotspotSpecies ) => void;
+  onObservationCountPress?: ( hotspot: Hotspot ) => void;
 }
 
 const HotspotListItem = ( {
@@ -71,7 +73,7 @@ const HotspotListItem = ( {
   return (
     <Pressable
       className="flex-1"
-      onPress={onPress}
+      onPress={() => onPress( hotspot )}
       accessibilityRole="button"
       accessibilityLabel={t( "Hotspot-X-with-Y-observations", {
         number: label,
@@ -94,7 +96,7 @@ const HotspotListItem = ( {
                 <Body2 className="font-bold">
                   <Body2
                     className="font-bold text-inatGreen underline"
-                    onPress={onObservationCountPress}
+                    onPress={() => onObservationCountPress?.( hotspot )}
                     accessibilityRole="button"
                     accessibilityLabel={t( "View-X-observations-in-Explore", {
                       count: hotspot.observationCount,
@@ -125,7 +127,7 @@ const HotspotListItem = ( {
               icon="plus"
               size={18}
               color={colors.inatGreen}
-              onPress={onAddToRoute}
+              onPress={() => onAddToRoute( hotspot )}
               accessibilityLabel={t( "Add-hotspot-to-route" )}
               testID="HotspotListItem.addToRoute"
             />
@@ -176,7 +178,7 @@ const HotspotListItem = ( {
                     ? (
                       <Body3
                         className="text-inatGreen underline"
-                        onPress={() => onSpeciesCountPress?.( species )}
+                        onPress={() => onSpeciesCountPress?.( hotspot, species )}
                         accessibilityRole="button"
                         accessibilityLabel={t( "View-X-observations-of-taxon-in-Explore", {
                           count: species.count,
@@ -197,4 +199,6 @@ const HotspotListItem = ( {
   );
 };
 
-export default HotspotListItem;
+// Every card in the carousel was drawn again whenever the screen or the carousel
+// was, about 440 components each time (perf_render, Jan 1)
+export default memo( HotspotListItem );

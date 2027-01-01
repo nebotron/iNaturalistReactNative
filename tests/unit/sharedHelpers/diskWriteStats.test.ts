@@ -40,6 +40,7 @@ let written: { logicalMB: number; diskMB: number; writers?: Record<string, numbe
   logicalMB: 0, diskMB: 0,
 };
 const diskWrites = jest.fn( async ( ) => ( { ...written } ) );
+const changedFolders = jest.fn( );
 
 let noteScreenDisk: typeof Stats.noteScreenDisk;
 let startDiskWriteStats: typeof Stats.startDiskWriteStats;
@@ -77,6 +78,8 @@ describe( "diskWriteStats", ( ) => {
       return { remove: jest.fn( ) } as never;
     } );
     NativeModules.ImageCropper = { ...NativeModules.ImageCropper, diskWrites };
+    changedFolders.mockReset( ).mockResolvedValue( { folders: {}, cut: false } );
+    NativeModules.StorageFiles = { ...NativeModules.StorageFiles, changedFolders };
     jest.isolateModules( ( ) => {
       ( { noteScreenDisk, startDiskWriteStats } = jest.requireActual<typeof Stats>(
         "sharedHelpers/diskWriteStats",
@@ -87,6 +90,47 @@ describe( "diskWriteStats", ( ) => {
 
   afterEach( ( ) => {
     jest.restoreAllMocks( );
+  } );
+
+  it( "names the folders written to since the last line", async ( ) => {
+    now = 5;
+    startDiskWriteStats( "Explore" );
+    await settle( );
+    changedFolders.mockResolvedValue( {
+      folders: {
+        "Library/Caches/maps": { files: 3, newBytes: 2 * MB, changedBytes: 0 },
+        "Library/Application Support/db": { files: 1, newBytes: 0, changedBytes: 40 * MB },
+      },
+      cut: true,
+    } );
+    now = 11 * MINUTE;
+    written = { logicalMB: 200, diskMB: 150 };
+    noteScreenDisk( "ObsDetails" );
+    await settle( );
+
+    expect( JSON.parse( lastSummary( ).changedFolders ) ).toEqual( {
+      "Library/Application Support/db": { files: 1, new: 0, changed: 40 },
+      "Library/Caches/maps": { files: 3, new: 2, changed: 0 },
+    } );
+    expect( lastSummary( ).changedFoldersCut ).toBe( true );
+
+    now = 22 * MINUTE;
+    written = { logicalMB: 300, diskMB: 250 };
+    noteScreenDisk( "Explore" );
+    await settle( );
+    expect( changedFolders ).toHaveBeenLastCalledWith( 11 * MINUTE );
+  } );
+
+  it( "still reports when the folders can't be read", async ( ) => {
+    changedFolders.mockRejectedValue( new Error( "no" ) );
+    startDiskWriteStats( "Explore" );
+    await settle( );
+    now = 11 * MINUTE;
+    written = { logicalMB: 200, diskMB: 150 };
+    noteScreenDisk( "ObsDetails" );
+    await settle( );
+    expect( lastSummary( ).logicalMB ).toBe( 100 );
+    expect( lastSummary( ).changedFolders ).toBeUndefined( );
   } );
 
   it( "charges each screen what was written while it was shown", async ( ) => {
