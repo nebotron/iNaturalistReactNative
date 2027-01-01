@@ -2609,6 +2609,27 @@ RCT_EXPORT_METHOD( memoryStats
   } );
 }
 
+// What iOS slows the phone down for, for startup_tti
+// (src/sharedHelpers/startupPerformanceTracker.ts): the same build launched in
+// 667 and 1,158 ms on Dec 31, and nothing said whether the phone was throttled.
+RCT_EXPORT_METHOD( throttlingState
+                  : ( RCTPromiseResolveBlock )resolve rejecter
+                  : ( RCTPromiseRejectBlock )reject )
+{
+  NSProcessInfo *info = NSProcessInfo.processInfo;
+  NSString *thermalState = @"unknown";
+  switch ( info.thermalState ) {
+    case NSProcessInfoThermalStateNominal:  thermalState = @"nominal";  break;
+    case NSProcessInfoThermalStateFair:     thermalState = @"fair";     break;
+    case NSProcessInfoThermalStateSerious:  thermalState = @"serious";  break;
+    case NSProcessInfoThermalStateCritical: thermalState = @"critical"; break;
+  }
+  resolve( @{
+    @"lowPowerMode": @( info.lowPowerModeEnabled ),
+    @"thermalState": thermalState,
+  } );
+}
+
 // Bytes written since launch by what wrote them: the photo files written here,
 // and faster-image's disk cache
 static NSDictionary<NSString *, NSNumber *> *fileWriterTotals( void )

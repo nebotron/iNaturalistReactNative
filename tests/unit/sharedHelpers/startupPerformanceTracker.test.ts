@@ -1,4 +1,4 @@
-import { AppState } from "react-native";
+import { AppState, NativeModules } from "react-native";
 import performance from "react-native-performance";
 import type Tracker from "sharedHelpers/startupPerformanceTracker";
 
@@ -11,6 +11,16 @@ jest.mock( "sharedHelpers/powerProfile", ( ) => ( {
 jest.mock( "react-native-performance", ( ) => ( {
   __esModule: true,
   default: { getEntriesByName: jest.fn( ), now: jest.fn( ) },
+} ) );
+
+const mockInfoWithExtra = jest.fn( );
+jest.mock( "sharedHelpers/logger", ( ) => ( {
+  log: {
+    extend: ( ) => ( {
+      error: jest.fn( ),
+      infoWithExtra: ( ...args: unknown[] ) => mockInfoWithExtra( ...args ),
+    } ),
+  },
 } ) );
 
 const LAUNCHED_AT = 5000;
@@ -50,5 +60,39 @@ describe( "startupPerformanceTracker", ( ) => {
     changeAppState( "background" );
     tracker.emitStartupTTI( SCREEN );
     expect( mockMarkSlowSpan ).not.toHaveBeenCalled( );
+  } );
+
+  describe( "throttling", ( ) => {
+    const { ImageCropper } = NativeModules;
+    afterEach( ( ) => { NativeModules.ImageCropper = ImageCropper; } );
+
+    const loggedLaunch = async ( throttlingState?: jest.Mock ) => {
+      NativeModules.ImageCropper = { throttlingState };
+      mockInfoWithExtra.mockClear( );
+      let fresh: typeof Tracker | undefined;
+      jest.isolateModules( ( ) => {
+        fresh = jest.requireActual( "sharedHelpers/startupPerformanceTracker" ).default;
+      } );
+      fresh?.emitStartupTTI( SCREEN );
+      await new Promise( resolve => { setTimeout( resolve, 0 ); } );
+      return mockInfoWithExtra.mock.calls;
+    };
+
+    it( "logs whether iOS was slowing the phone down", async ( ) => {
+      expect( await loggedLaunch( jest.fn( async ( ) => (
+        { lowPowerMode: true, thermalState: "serious" }
+      ) ) ) ).toEqual( [["startup_tti", expect.objectContaining( {
+        targetScreen: "MyObservations", lowPowerMode: true, thermalState: "serious",
+      } )]] );
+    } );
+
+    it( "still logs the launch when that can't be read", async ( ) => {
+      const unread = [["startup_tti", expect.objectContaining( {
+        targetScreen: "MyObservations", lowPowerMode: null, thermalState: null,
+      } )]];
+      expect( await loggedLaunch( ) ).toEqual( unread );
+      expect( await loggedLaunch( jest.fn( async ( ) => { throw new Error( "no" ); } ) ) )
+        .toEqual( unread );
+    } );
   } );
 } );

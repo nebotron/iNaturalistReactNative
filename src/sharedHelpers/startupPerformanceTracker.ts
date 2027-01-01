@@ -1,4 +1,4 @@
-import { AppState } from "react-native";
+import { AppState, NativeModules } from "react-native";
 import type { PerformanceEntry } from "react-native-performance";
 import performance from "react-native-performance";
 import changedDisplaySettings from "sharedHelpers/changedDisplaySettings";
@@ -7,6 +7,21 @@ import { markSlowSpan } from "sharedHelpers/powerProfile";
 import { overriddenTunablesSummary } from "sharedHelpers/tunableParams";
 
 const logger = log.extend( "startupPerformanceTracker" );
+
+// Whether iOS is slowing the phone down, which a slow launch may be down to
+// rather than the build. Null where it can't be read, as on Android.
+const { ImageCropper } = NativeModules as {
+  ImageCropper?: {
+    throttlingState?: ( ) => Promise<{ lowPowerMode: boolean; thermalState: string }>;
+  };
+};
+const readThrottling = async ( ) => {
+  const state = await ImageCropper?.throttlingState?.( ).catch( ( ) => null );
+  return {
+    lowPowerMode: state?.lowPowerMode ?? null,
+    thermalState: state?.thermalState ?? null,
+  };
+};
 
 export interface ScreenMeta {
   targetScreen: "MyObservations" | "OnboardingCarousel";
@@ -92,7 +107,7 @@ class StartupPerformanceTracker {
         markSlowSpan( `launch > ${metaData.targetScreen}`, screenInteractiveMs );
       }
 
-      logger.infoWithExtra( "startup_tti", {
+      const extra = {
         screenInteractiveMs,
         contentAppearedMs,
         jsBundleLoadedMs,
@@ -102,6 +117,9 @@ class StartupPerformanceTracker {
         loggedIn: metaData.loggedIn,
         tunableOverrides: overriddenTunablesSummary( ),
         displaySettings: changedDisplaySettings( ),
+      };
+      readThrottling( ).then( throttling => {
+        logger.infoWithExtra( "startup_tti", { ...extra, ...throttling } );
       } );
     } catch ( e ) {
       logger.error( "startup_tti collection failed", e );
