@@ -1,8 +1,7 @@
 import { createComment } from "api/comments";
 import { setQualityMetric } from "api/qualityMetrics";
-import classnames from "classnames";
-import { ActivityIndicator, Body2 } from "components/SharedComponents";
-import { Pressable } from "components/styledComponents";
+import { Button } from "components/SharedComponents";
+import type { ComponentProps } from "react";
 import React, { useRef, useState } from "react";
 import { isCaptive } from "sharedHelpers/captive";
 import showApiErrorAlert from "sharedHelpers/showApiErrorAlert";
@@ -26,11 +25,16 @@ interface Props {
     user?: { id?: number } | null;
   };
   onMarked?: ( ) => void;
+  // Size and layout, to match the buttons beside it
+  buttonProps?: Pick<
+    ComponentProps<typeof Button>,
+    "adjustsFontSizeToFit" | "className" | "maxFontSizeMultiplier" | "textClassName"
+  >;
 }
 
 // Votes that someone else's observation isn't wild, and comments to ask them
 // to mark captive organisms themselves, in one tap
-const MarkCaptiveButton = ( { observation, onMarked }: Props ) => {
+const MarkCaptiveButton = ( { observation, onMarked, buttonProps }: Props ) => {
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
   const { uuid } = observation;
@@ -71,9 +75,7 @@ const MarkCaptiveButton = ( { observation, onMarked }: Props ) => {
   if ( !uuid || !currentUser || observation.user?.id === currentUser.id ) return null;
 
   // The mutation can be for an observation shown before this one
-  if ( isPending && variables?.uuid === uuid ) {
-    return <ActivityIndicator size={44} />;
-  }
+  const isSending = isPending && variables?.uuid === uuid;
 
   const alreadyMarked = isCaptive( observation )
     || sentUuids.includes( uuid )
@@ -89,23 +91,16 @@ const MarkCaptiveButton = ( { observation, onMarked }: Props ) => {
   };
 
   return (
-    <Pressable
-      className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-75"
-      disabled={alreadyMarked}
+    <Button
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      {...buttonProps}
+      text={t( "CAPTIVE" )}
+      disabled={alreadyMarked || isSending}
       onPress={markCaptive}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: alreadyMarked }}
       accessibilityLabel={t( "Mark-as-captive-and-comment" )}
       accessibilityHint={t( "Votes-captive-and-posts-a-comment" )}
       testID="MarkCaptiveButton"
-    >
-      <Body2
-        className={classnames( "underline", alreadyMarked && "text-darkGrayDisabled" )}
-        maxFontSizeMultiplier={1.5}
-      >
-        {t( "Captive" )}
-      </Body2>
-    </Pressable>
+    />
   );
 };
 
