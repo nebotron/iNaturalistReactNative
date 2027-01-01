@@ -28,25 +28,35 @@ const normalize = ( name?: string | null ) => ( name || "" ).replace( /[^a-zA-Z0
 
 // Normalized names of every cached taxon, so offline search scans plain
 // strings instead of reading Realm properties for every taxon on each
-// keystroke. Rebuilt lazily after any Taxon write.
+// keystroke. In the same order as the collection. Taxon writes update only the
+// taxa they touched: rebuilding it held up the app for 0.7 s with 14,460 taxa
+// (cpu_profile, Dec 31), on the next keystroke after search results were saved.
 let searchIndex: { id: number; name: string }[] | null = null;
 let indexedRealm: Realm | null = null;
+const toIndexEntry = ( taxon: RealmTaxon ) => ( {
+  id: taxon.id,
+  name: Taxon.compileSearchableName( taxon ).toLowerCase( ),
+} );
 const getSearchIndex = ( realm: Realm ) => {
   if ( indexedRealm !== realm ) {
     indexedRealm = realm;
     searchIndex = null;
-    realm.objects( "Taxon" ).addListener( ( _taxa, changes ) => {
-      if ( changes.insertions.length + changes.newModifications.length
-        + changes.deletions.length > 0 ) {
+    realm.objects<RealmTaxon>( "Taxon" ).addListener( ( taxa, changes ) => {
+      if ( !searchIndex ) return;
+      const { deletions, insertions, newModifications } = changes;
+      // Deletions are rare. The count is off when the index was built after the
+      // write this reports, and already has its insertions.
+      if ( deletions.length > 0 || searchIndex.length + insertions.length !== taxa.length ) {
         searchIndex = null;
+        return;
       }
+      // Both are positions in the collection as it is now, lowest first
+      insertions.forEach( i => searchIndex?.splice( i, 0, toIndexEntry( taxa[i] ) ) );
+      newModifications.forEach( i => searchIndex?.splice( i, 1, toIndexEntry( taxa[i] ) ) );
     } );
   }
   if ( !searchIndex ) {
-    searchIndex = Array.from( realm.objects<RealmTaxon>( "Taxon" ), taxon => ( {
-      id: taxon.id,
-      name: Taxon.compileSearchableName( taxon ).toLowerCase( ),
-    } ) );
+    searchIndex = Array.from( realm.objects<RealmTaxon>( "Taxon" ), toIndexEntry );
   }
   return searchIndex;
 };

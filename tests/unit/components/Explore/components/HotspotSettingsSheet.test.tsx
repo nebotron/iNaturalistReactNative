@@ -36,6 +36,19 @@ describe( "HotspotSettingsSheet", ( ) => {
     expect( useStore.getState( ).layout.hotspotSettings.hotspotParkingMinutes ).toBe( 17 );
   } );
 
+  it( "turns the heatmap on and off, without changing the search's settings", ( ) => {
+    render( <HotspotSettingsSheet onPressClose={jest.fn( )} /> );
+    const { hotspotSettings } = useStore.getState( ).layout;
+    const heatmapSwitch = screen.getByTestId( "HotspotSettingsSheet.heatmap" );
+    expect( heatmapSwitch ).not.toBeChecked( );
+    fireEvent.press( heatmapSwitch );
+    expect( heatmapSwitch ).toBeChecked( );
+    expect( useStore.getState( ).layout.isHotspotHeatmapShown ).toBe( true );
+    expect( useStore.getState( ).layout.hotspotSettings ).toBe( hotspotSettings );
+    fireEvent.press( heatmapSwitch );
+    expect( useStore.getState( ).layout.isHotspotHeatmapShown ).toBe( false );
+  } );
+
   it( "saves the mode picked", ( ) => {
     render( <HotspotSettingsSheet onPressClose={jest.fn( )} /> );
     expect( useStore.getState( ).layout.hotspotSettings.hotspotMode ).toBe( "none" );

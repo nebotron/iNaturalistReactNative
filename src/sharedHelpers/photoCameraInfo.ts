@@ -17,7 +17,7 @@ export interface PhotoCameraInfo {
   shutterSpeed?: string;
   iso?: string;
   focusDistance?: string;
-  // Every other tag, by name, for the full table.
+  // Every other tag, by name. Saved photos have it packed (storedCameraInfo.ts).
   metadata?: [string, string][];
 }
 

@@ -2244,6 +2244,8 @@ Observations-added-recently-appear-first = Observations added recently appear fi
 # group there are in each month. $month is the full name of the month with the
 # most observations
 Observations-by-month--chart = Observations by month, with the most in { $month }.
+# Switch in the hotspot settings that colors the map by how many observations are there
+Observations-heatmap = Observations heatmap
 # Notice on My Observations, next to a pencil icon, about observations missing
 # location or date
 Observations-need-location-date--warning = iNaturalist observations need a location and date to be useful to scientists. Please check observations with this icon before uploading.

@@ -65,6 +65,21 @@ const OSRM_BASE = "https://router.project-osrm.org/route/v1/driving";
 const OSRM_TABLE_BASE = "https://router.project-osrm.org/table/v1/driving";
 // Hotspot settings ride along in filterParams but aren't iNaturalist API params
 const HOTSPOT_PARAM_KEYS = Object.keys( DEFAULT_HOTSPOT_SETTINGS );
+// The route decides where hotspots are looked for, not the Explore search
+const NON_OBSERVATION_PARAM_KEYS = [
+  "swlat", "swlng", "nelat", "nelng", "lat", "lng", "radius", "place_id",
+  "per_page", "page",
+  ...HOTSPOT_PARAM_KEYS,
+];
+
+// API params for the observations hotspots are made from, wherever they are
+export const hotspotObservationParams = ( filterParams: Record<string, unknown> ) => ( {
+  verifiable: true,
+  ...Object.fromEntries(
+    Object.entries( filterParams )
+      .filter( ( [key] ) => !NON_OBSERVATION_PARAM_KEYS.includes( key ) ),
+  ),
+} );
 
 // Waypoints as OSRM takes them, rounded to about a metre so the same places
 // make the same request
@@ -669,19 +684,11 @@ async function findRouteHotspots(
   // 2. iNaturalist calls for the whole route bounding box, paginating until
   // we reach the requested total (each page is capped at 200 by the API)
   const bbox = roundBboxOutward( routeBbox( routePoints, bboxPaddingKm ) );
-  const nonApiParamKeys = [
-    "swlat", "swlng", "nelat", "nelng", "lat", "lng", "radius", "place_id",
-    "per_page", "page",
-    ...HOTSPOT_PARAM_KEYS,
-  ];
-  const nonLocationParams = Object.fromEntries(
-    Object.entries( filterParams ).filter( ( [key] ) => !nonApiParamKeys.includes( key ) ),
-  );
+  const observationParams = hotspotObservationParams( filterParams );
   const fetchPage = ( page: number ) => searchObservations( {
     ...bbox,
     per_page: API_PAGE_SIZE,
     page,
-    verifiable: true,
     order_by: "observed_on",
     order: "desc",
     fields: {
@@ -696,7 +703,7 @@ async function findRouteHotspots(
         iconic_taxon_name: true,
       },
     },
-    ...nonLocationParams,
+    ...observationParams,
   }, { signal } );
   const numPages = Math.ceil( totalObs / API_PAGE_SIZE );
   progress.step = "observations";

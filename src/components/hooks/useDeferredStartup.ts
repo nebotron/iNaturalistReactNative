@@ -44,6 +44,7 @@ import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
+import { packStoredCameraInfo } from "sharedHelpers/storedCameraInfo";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -234,6 +235,7 @@ const useDeferredStartup = ( ) => {
       // few at a time: originals in iCloud are downloaded to be read, which is
       // what made the media viewer slow to show them.
       backfillDownloadedCameraInfo( realm );
+      packStoredCameraInfo( realm );
       maintainFirebaseLogs( );
       sendImportCrops( );
     } );

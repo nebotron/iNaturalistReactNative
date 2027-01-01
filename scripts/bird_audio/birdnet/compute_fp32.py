@@ -54,6 +54,37 @@ def compute_fp32(m):
     return changed
 
 
+def rounded_scales(scales, base):
+    """
+    Each int4 weight block's scale as a byte: a fraction of its species' largest.
+    Half the size of fp16.
+    """
+    largest = scales.astype(np.float32).max(axis=1) / 255
+    codes = np.clip(np.round(scales / largest[:, None]), 1, 255).astype(np.uint8)
+    return [numpy_helper.from_array(codes, f"{base}_nbits_scale_uint8"),
+            numpy_helper.from_array(largest.astype(np.float32), f"{base}_nbits_scale_largest")]
+
+
+def expand_scales(base):
+    """The node that gives MatMulNBits its scales. ONNX Runtime folds it while loading."""
+    return helper.make_node("DequantizeLinear", [f"{base}_nbits_scale_uint8", f"{base}_nbits_scale_largest"],
+                            [f"{base}_nbits_scale"], axis=0)
+
+
+def round_stored_scales(m):
+    """Rounds the scales of a model converted before they were stored as bytes. Returns how many."""
+    g = m.graph
+    inits = {t.name: t for t in g.initializer}
+    suffix = "_nbits_scale_fp16"
+    casts = [n for n in g.node if n.op_type == "Cast" and n.input[0].endswith(suffix)]
+    for n in casts:
+        t = inits[n.input[0]]; base = t.name[:-len(suffix)]
+        g.initializer.extend(rounded_scales(numpy_helper.to_array(t), base))
+        g.initializer.remove(t)
+        n.CopyFrom(expand_scales(base))
+    return len(casts)
+
+
 def heads_to_nbits(m):
     """
     Has each int4 head multiply by its weights as they're stored, with ONNX
@@ -85,12 +116,12 @@ def heads_to_nbits(m):
         base = t.name[:-len("_int4")]
         # MatMulNBits takes the codes unsigned, with 8 as zero, in the same order
         codes = (np.frombuffer(t.raw_data, np.uint8) ^ 0x88).reshape(species, size // block, block // 2)
-        g.initializer.extend([numpy_helper.from_array(scales, f"{base}_nbits_scale_fp16"),
+        g.initializer.extend([*rounded_scales(scales, base),
                               numpy_helper.from_array(bias, f"{base}_nbits_bias"),
                               numpy_helper.from_array(codes, f"{base}_nbits")])
         conv = n.op_type == "Conv"
         x, out = n.input[0], n.output[0]
-        nodes = [helper.make_node("Cast", [f"{base}_nbits_scale_fp16"], [f"{base}_nbits_scale"], to=FP32)]
+        nodes = [expand_scales(base)]
         if conv: nodes.append(helper.make_node("Transpose", [x], [f"{base}_nbits_in"], perm=[0, 2, 1]))
         # accuracy_level 1 calculates in fp32; higher ones round the inputs too
         nodes.append(helper.make_node(
@@ -115,7 +146,10 @@ def heads_to_nbits(m):
 if __name__ == "__main__":
     ios = f"{sys.argv[1]}/ios/iNaturalistReactNative"
     m = onnx.load(f"{ios}/audio_id.onnx")
-    if any(n.op_type == "MatMulNBits" for n in m.graph.node): sys.exit("already converted")
+    if any(n.op_type == "MatMulNBits" for n in m.graph.node):
+        print(round_stored_scales(m), "heads' scales rounded")
+        onnx.save(m, f"{ios}/audio_id.onnx")
+        sys.exit()
     compute_fp32(m)
     print(heads_to_nbits(m), "heads use their weights as int4")
     # Names what CoreML keeps on disk. The default is a hash of the model's path,
