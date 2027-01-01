@@ -44,7 +44,6 @@ import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
-import { logStartupTaskTimes, timeStartupTask } from "sharedHelpers/startupTaskTimes";
 import syncFeatureFlags from "sharedHelpers/syncFeatureFlags";
 import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
@@ -74,7 +73,7 @@ const deferTask = (
 ): number => requestIdleCallback( async ( ) => {
   const start = Date.now( );
   try {
-    await timeStartupTask( name, run );
+    await run( );
     const duration = Date.now( ) - start;
     // These tasks should not be UI blocking, but maybe good to get intel
     // from users devices if some of these tasks are very long running.
@@ -196,11 +195,7 @@ const useDeferredStartup = ( ) => {
       syncFirebaseUserProperties( );
     }, 30000 );
 
-    // After the longest task timeout, so every task that must run has
-    const timesTimer = setTimeout( logStartupTaskTimes, 35000 );
-
     return ( ) => {
-      clearTimeout( timesTimer );
       cancelIdleCallback( id0 );
       cancelIdleCallback( idTrim );
       cancelIdleCallback( id1 );
