@@ -179,9 +179,10 @@ static NSArray<NSString *> *savedIn( NSString *directory )
 {
   NSArray<NSString *> *names =
     [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directory error:nil] ?: @[];
-  // Not a file that's still being written, under a temporary name
+  // Not a file that's still being written, whose temporary name is the real one and
+  // more (".sb-..."). A saved file's name ends in its range.
   return [names filteredArrayUsingPredicate:
-    [NSPredicate predicateWithFormat:@"SELF BEGINSWITH '_'"]];
+    [NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"_.*_[0-9]+-[0-9]+"]];
 }
 
 static int sum( NSDictionary<NSString *, NSNumber *> *counts )
