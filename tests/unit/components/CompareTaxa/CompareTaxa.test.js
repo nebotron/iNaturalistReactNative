@@ -1,11 +1,13 @@
+import { useNavigation } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { fireEvent, screen } from "@testing-library/react-native";
 import CompareTaxa from "components/CompareTaxa/CompareTaxa";
 import initI18next from "i18n/initI18next";
 import inatjs from "inaturalistjs";
 import React from "react";
+import { Text } from "react-native";
 import * as useTaxonSearch from "sharedHooks/useTaxonSearch";
-import { makeResponse } from "tests/factory";
+import factory, { makeResponse } from "tests/factory";
 import { queryClient, renderComponent } from "tests/helpers/render";
 
 // Unmocked so picking a taxon really changes the screen underneath
@@ -65,5 +67,33 @@ describe( "CompareTaxa", ( ) => {
     fireEvent.press( screen.getByTestId( "CladogramRow.3.remove" ) );
     expect( await screen.findByTestId( "CladogramRow.4" ) ).toBeVisible( );
     expect( screen.queryByTestId( "CladogramRow.3" ) ).toBeNull( );
+  } );
+
+  it( "marks the observation it was reached from on the range map", async ( ) => {
+    inatjs.observations.fetch.mockResolvedValue( makeResponse( [factory( "RemoteObservation", {
+      geojson: { coordinates: [-90, 41] },
+      obscured: false,
+    } )] ) );
+    const ObsDetails = ( ) => {
+      const navigation = useNavigation( );
+      return (
+        <Text
+          testID="openCompare"
+          onPress={( ) => navigation.push( "CompareTaxa", { taxonIds: [2, 3] } )}
+        />
+      );
+    };
+    renderComponent(
+      <Stack.Navigator>
+        <Stack.Screen
+          name="ObsDetails"
+          component={ObsDetails}
+          initialParams={{ uuid: "an-observation" }}
+        />
+        <Stack.Screen name="CompareTaxa" component={CompareTaxa} />
+      </Stack.Navigator>,
+    );
+    fireEvent.press( screen.getByTestId( "openCompare" ) );
+    expect( await screen.findByTestId( "Map.LocationIndicator" ) ).toBeVisible( );
   } );
 } );

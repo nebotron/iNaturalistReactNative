@@ -1,9 +1,15 @@
-import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
+import {
+  CommonActions,
+  useNavigation,
+  useNavigationState,
+  useRoute,
+} from "@react-navigation/native";
 import {
   Button,
   TaxonResult,
   TaxonSearch,
 } from "components/SharedComponents";
+import useObservationBeforeTaxa from "components/TaxonDetails/useObservationBeforeTaxa";
 import type { NoBottomTabStackScreenProps, TabStackScreenProps } from "navigation/types";
 import React, { useState } from "react";
 import type { ListRenderItem } from "react-native";
@@ -28,6 +34,8 @@ const CompareTaxa = ( ) => {
   const {
     taxonIds, addToRouteKey, hideNavButtons, selectableForExplore,
   } = params;
+  const routes = useNavigationState( state => state.routes );
+  const { observation } = useObservationBeforeTaxa( routes );
   const [taxonQuery, setTaxonQuery] = useState( "" );
   const { taxa, isLoading, addRecentTaxon } = useTaxonSearch( taxonQuery );
 
@@ -45,6 +53,7 @@ const CompareTaxa = ( ) => {
             taxonIds: taxonIds.filter( taxonId => taxonId !== id ),
           } )
           : undefined}
+        observation={observation}
         taxonIds={taxonIds}
       >
         <Button

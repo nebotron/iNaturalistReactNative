@@ -54,6 +54,22 @@ describe( "RangeComparison", ( ) => {
     expect( initialRegion.longitude ).toBeCloseTo( -102.5 );
   } );
 
+  it( "marks the observation it was opened from, and opens around it", async ( ) => {
+    renderComponent(
+      <RangeComparison observation={{ latitude: 41, longitude: -90 }} taxa={[HAWK, GENUS]} />,
+    );
+    const map = await screen.findByTestId( "Map.MapView" );
+    expect( map.props.initialRegion ).toMatchObject( { latitude: 41, longitude: -90 } );
+    expect( screen.getByTestId( "Map.LocationIndicator" ) ).toBeVisible( );
+  } );
+
+  it( "marks nothing for an observation without a location", async ( ) => {
+    renderComponent( <RangeComparison observation={{}} taxa={[HAWK, GENUS]} /> );
+    const { initialRegion } = ( await screen.findByTestId( "Map.MapView" ) ).props;
+    expect( initialRegion.latitude ).toBeCloseTo( 20 );
+    expect( screen.queryByTestId( "Map.LocationIndicator" ) ).toBeNull( );
+  } );
+
   it( "takes the whole width of the map if one of several crosses the date line", ( ) => {
     const crossing = {
       swlat: 0, swlng: 170, nelat: 10, nelng: -170,

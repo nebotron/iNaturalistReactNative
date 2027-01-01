@@ -1,4 +1,5 @@
 import { useNetInfo } from "@react-native-community/netinfo";
+import classnames from "classnames";
 import {
   Body2,
   Button,
@@ -8,9 +9,14 @@ import {
   Map,
   Modal,
 } from "components/SharedComponents";
-import { getMapRegion, TILE_URL } from "components/SharedComponents/Map/helpers/mapHelpers";
+import {
+  getMapRegion,
+  getObservationCoordinates,
+  TILE_URL,
+} from "components/SharedComponents/Map/helpers/mapHelpers";
+import type { MapObservation } from "components/SharedComponents/Map/Map";
 import { View } from "components/styledComponents";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { UrlTile } from "react-native-maps";
 import {
   OBSERVATION_TILE_CACHE_PATH,
@@ -35,11 +41,13 @@ const observationTiles = ( taxonId: number, color: number[] ) => {
 };
 
 interface Props {
+  // Marked on the map, which opens around it
+  observation?: MapObservation | null;
   taxa: RangeTaxon[];
 }
 
 // Where the compared taxa have been observed, all on one map
-const RangeComparison = ( { taxa }: Props ) => {
+const RangeComparison = ( { observation, taxa }: Props ) => {
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
   const [hiddenIds, setHiddenIds] = useState<number[]>( [] );
@@ -48,7 +56,11 @@ const RangeComparison = ( { taxa }: Props ) => {
     ["fetchComparedRanges", taxa],
     optsWithAuth => fetchComparedRanges( taxa, optsWithAuth ),
   );
-  const region = useMemo( ( ) => data && getMapRegion( data.bounds ), [data] );
+  const coordinates = getObservationCoordinates( observation );
+  const region = data && { ...getMapRegion( data.bounds ), ...coordinates };
+  const mappedObservation = coordinates && observation
+    ? observation
+    : undefined;
 
   useEffect( ( ) => {
     pruneObservationTileCache( );
@@ -89,6 +101,7 @@ const RangeComparison = ( { taxa }: Props ) => {
                 initialRegion={region}
                 mapChildren={tiles}
                 mapHeight={MAP_HEIGHT}
+                observation={mappedObservation}
                 openMapScreen={( ) => setShowMapModal( true )}
                 scrollEnabled={false}
                 zoomEnabled={false}
@@ -115,13 +128,23 @@ const RangeComparison = ( { taxa }: Props ) => {
               modal={(
                 <DetailsMap
                   closeModal={closeMap}
+                  coordinateString={coordinates
+                    ? t( "Lat-Lon", coordinates )
+                    : undefined}
                   headerTitle={<Heading2 className="m-0">{t( "Ranges" )}</Heading2>}
                   initialRegion={region}
                   mapChildren={tiles}
+                  observation={mappedObservation}
                   tileMapParams={null}
                 >
                   <RangeLegend
-                    className="absolute top-3 left-3 right-3"
+                    // Below the buttons an observation's map has in its top corners
+                    className={classnames(
+                      "absolute left-3 right-3",
+                      mappedObservation
+                        ? "top-20"
+                        : "top-3",
+                    )}
                     hiddenIds={hiddenIds}
                     onToggle={toggle}
                     ranges={data.ranges}

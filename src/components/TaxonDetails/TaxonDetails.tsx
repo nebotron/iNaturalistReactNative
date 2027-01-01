@@ -45,7 +45,6 @@ import {
   useWindowDimensions,
 } from "react-native";
 import DeviceInfo from "react-native-device-info";
-import Observation from "realmModels/Observation";
 import fetchTaxonAndSave from "sharedHelpers/fetchTaxonAndSave";
 import { log } from "sharedHelpers/logger";
 import { getAncestorsFromTaxonomyFile } from "sharedHelpers/offlineTaxonomy";
@@ -55,9 +54,7 @@ import {
   useAuthenticatedQuery,
   useCurrentUser,
   useExitObservationFlow,
-  useLocalObservation,
   useQuery,
-  useRemoteObservation,
   useTranslation,
   useUserMe,
 } from "sharedHooks";
@@ -77,6 +74,7 @@ import TaxonMapPreview from "./TaxonMapPreview";
 import TaxonMedia from "./TaxonMedia";
 import Taxonomy from "./Taxonomy";
 import useNearScreen from "./useNearScreen";
+import useObservationBeforeTaxa from "./useObservationBeforeTaxa";
 import useTreePosition from "./useTreePosition";
 import Wikipedia from "./Wikipedia";
 
@@ -91,14 +89,6 @@ const { useRealm } = RealmContext;
 
 const isTablet = DeviceInfo.isTablet();
 
-// Screens that can make up a chain of taxon browsing (suggestions, taxon
-// search, drilling into the taxonomy, and comparing taxa) pushed from the screen where the
-// identification actually started, e.g. ObsEdit
-const isBulkChainScreen = ( name: string ): boolean => name === "Suggestions"
-  || name === "TaxonDetails"
-  || name === "CompareTaxa"
-  || name.includes( "TaxonSearch" );
-
 const TaxonDetails = ( ) => {
   // Local state
   const [invertToWhiteBackground, setInvertToWhiteBackground] = useState( false );
@@ -108,7 +98,6 @@ const TaxonDetails = ( ) => {
 
   // Plug into global state
   const updateObservationKeys = useStore( state => state.updateObservationKeys );
-  const currentEditingObservation = useStore( state => state.currentObservation );
   const observations = useStore( state => state.observations );
   const savedOrUploadedMultiObsFlow = useStore( state => state.savedOrUploadedMultiObsFlow );
   const bulkUploadMode = useStore( state => state.bulkUploadMode );
@@ -170,22 +159,11 @@ const TaxonDetails = ( ) => {
     usableRoutes.slice().reverse(),
     r => r.name === "Suggestions" || r.name === "SuggestionsTaxonSearch",
   );
-  // Walk back past this chain of suggestions/taxon search/taxonomy screens to
-  // find what preceded it. Checking whether "ObsEdit" or "ObsDetails" appears
-  // *anywhere* in the tab's history is unreliable: an unrelated visit to
-  // either earlier in the session (e.g. from a deep link or notification that
-  // pushed a screen without resetting the stack) can linger further back in
-  // the same stack and get mistaken for this chain having come from there,
-  // which then pops the bulk ID flow into that stale screen instead of
-  // advancing to the next observation.
-  const bulkChainStartIndex = ( ( ) => {
-    let index = usableRoutes.length - 1;
-    while ( index >= 0 && isBulkChainScreen( usableRoutes[index].name ) ) {
-      index -= 1;
-    }
-    return index;
-  } )( );
-  const bulkChainStartRoute = usableRoutes[bulkChainStartIndex];
+  const {
+    observation: mappableObservation,
+    obsUuid,
+    startRoute: bulkChainStartRoute,
+  } = useObservationBeforeTaxa( usableRoutes );
   const fromObsEdit = bulkChainStartRoute?.name === "ObsEdit";
   const fromObsDetails = bulkChainStartRoute?.name === "ObsDetails";
   const { entryScreen: bulkEntryScreen, lastScreen: bulkLastScreen } = bulkFlowRoute?.params || {};
@@ -207,22 +185,6 @@ const TaxonDetails = ( ) => {
   const { saveAndAdvance } = useMultiObsSaveAndAdvance( {
     transitionAnimation: ( ) => undefined,
   } );
-
-  // previous ObsDetails observation uuid
-  const obsUuid = fromObsDetails
-    ? bulkChainStartRoute?.params?.uuid
-    : null;
-  const { localObservation } = useLocalObservation( obsUuid );
-  const { remoteObservation } = useRemoteObservation(
-    obsUuid,
-    !localObservation && !currentEditingObservation,
-  );
-  let mappableObservation = currentEditingObservation;
-  if ( localObservation ) {
-    mappableObservation = localObservation;
-  } else if ( remoteObservation ) {
-    mappableObservation = Observation.mapApiToRealm( remoteObservation );
-  }
 
   const showSelectButton = fromSuggestions || fromObsEdit || !!selectableForExplore;
 

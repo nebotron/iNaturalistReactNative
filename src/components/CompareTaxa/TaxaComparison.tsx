@@ -6,6 +6,7 @@ import {
   OfflineNotice,
   ScrollViewWrapper,
 } from "components/SharedComponents";
+import type { MapObservation } from "components/SharedComponents/Map/Map";
 import { Pressable, View } from "components/styledComponents";
 import type { TreeTaxon } from "components/TaxonDetails/TaxonTreeRow";
 import type { PropsWithChildren } from "react";
@@ -25,6 +26,8 @@ interface Props extends PropsWithChildren {
   navigateToTaxonDetails: ( taxonId: number ) => void;
   // Missing when there are too few left to take one away
   onRemove?: ( taxonId: number ) => void;
+  // The one being identified, for the range map
+  observation?: MapObservation | null;
   taxonIds: number[];
 }
 
@@ -33,7 +36,7 @@ const MAX_STEP = 24;
 const MAX_TREE_WIDTH = 120;
 
 const TaxaComparison = ( {
-  children, navigateToTaxonDetails, onRemove, taxonIds,
+  children, navigateToTaxonDetails, observation, onRemove, taxonIds,
 }: Props ) => {
   const { t } = useTranslation( );
   const { isConnected } = useNetInfo( );
@@ -106,6 +109,7 @@ const TaxaComparison = ( {
         <Body2 className="mt-5">{t( "Tree-comes-from-classification" )}</Body2>
         {children}
         <RangeComparison
+          observation={observation}
           taxa={taxa.map( taxon => ( {
             id: taxon.id,
             name: nameOf( taxon ),
