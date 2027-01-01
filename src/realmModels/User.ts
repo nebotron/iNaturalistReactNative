@@ -9,15 +9,17 @@ export interface TaxonNamesSettings {
   prefers_scientific_name_first: boolean;
 }
 class User extends Realm.Object {
+  // Of the people on an observation. Without their lifetime totals, which aren't
+  // shown, and which had observations saved again whenever anyone's went up: an
+  // identifications_count had changed in 39 of 62 rewrites compared (Dec 31).
+  // The signed-in user's are saved by useUserMe.
   static FIELDS = {
     created_at: true,
-    identifications_count: true,
     icon_url: true,
     id: true,
     locale: true,
     login: true,
     name: true,
-    observations_count: true,
     prefers_common_names: true,
     prefers_scientific_name_first: true,
   };

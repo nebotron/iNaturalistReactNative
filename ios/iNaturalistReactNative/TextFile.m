@@ -1,4 +1,5 @@
 #import <React/RCTBridgeModule.h>
+#import "TextFileWrite.h"
 
 // Reads and writes whole text files as UTF-8, for the HTTP cache
 // (httpCache.ts). react-native-fs takes and returns file contents as base64,
@@ -36,19 +37,30 @@ RCT_EXPORT_METHOD( writeUtf8:(NSString *)path
                    rejecter:(RCTPromiseRejectBlock)reject )
 {
   NSError *error = nil;
-  NSString *directory = [path stringByDeletingLastPathComponent];
-  if ( ![[NSFileManager defaultManager] createDirectoryAtPath:directory
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:&error] ) {
-    reject( @"ENOENT", error.localizedDescription, error );
-    return;
-  }
-  if ( ![contents writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error] ) {
+  if ( !INatWriteText( path, contents, &error ) ) {
     reject( @"EWRITE", error.localizedDescription, error );
     return;
   }
   resolve( nil );
+}
+
+// Writes contents to path unless the file there already holds exactly that, and
+// resolves to whether it wrote
+RCT_EXPORT_METHOD( writeUtf8IfChanged:(NSString *)path
+                   contents:(NSString *)contents
+                   resolver:(RCTPromiseResolveBlock)resolve
+                   rejecter:(RCTPromiseRejectBlock)reject )
+{
+  if ( INatTextFileHolds( path, contents ) ) {
+    resolve( @NO );
+    return;
+  }
+  NSError *error = nil;
+  if ( !INatWriteText( path, contents, &error ) ) {
+    reject( @"EWRITE", error.localizedDescription, error );
+    return;
+  }
+  resolve( @YES );
 }
 
 RCT_EXPORT_METHOD( readUtf8:(NSString *)path

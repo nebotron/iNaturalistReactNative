@@ -5,7 +5,7 @@ import type * as HttpCache from "sharedHelpers/httpCache";
 const URL = "https://api.inaturalist.org/v2/observations?taxon_id=1";
 const BODY = JSON.stringify( { results: [{ id: 1, name: "naïve café" }] } );
 
-const jsonResponse = ( ) => new Response( BODY, {
+const jsonResponse = ( body = BODY ) => new Response( body, {
   status: 200,
   headers: { "Content-Type": "application/json" },
 } );
@@ -83,6 +83,51 @@ describe( "httpCache's file store", ( ) => {
     expect( fs.readFile ).not.toHaveBeenCalled( );
 
     expect( module.httpCacheWrittenChars( ) ).toBe( BODY.length );
+  } );
+
+  it( "leaves comparing a response of the same size to TextFile", async ( ) => {
+    const files = new Map<string, string>( );
+    const textFile = {
+      writeUtf8: jest.fn( async ( path: string, contents: string ) => {
+        files.set( path, contents );
+      } ),
+      writeUtf8IfChanged: jest.fn( async ( path: string, contents: string ) => {
+        if ( files.get( path ) === contents ) return false;
+        files.set( path, contents );
+        return true;
+      } ),
+      readUtf8: jest.fn( async ( path: string ) => files.get( path ) as string ),
+    };
+    ( NativeModules as { TextFile?: unknown } ).TextFile = textFile;
+    const { module } = loadHttpCache( );
+    const cache = module.createHttpCache( {
+      fetch: network as unknown as typeof fetch,
+      storage,
+      isOnline: ( ) => true,
+      indexWriteDelayMs: 0,
+    } );
+    const fetchBody = async ( body: string ) => {
+      network.mockResolvedValueOnce( jsonResponse( body ) );
+      await ( await cache.fetch( URL ) ).text( );
+      await settle( );
+    };
+    const sameSize = BODY.replace( "1", "2" );
+
+    await fetchBody( BODY );
+    await fetchBody( BODY );
+    expect( textFile.writeUtf8 ).toHaveBeenCalledTimes( 1 );
+    expect( textFile.writeUtf8IfChanged ).toHaveBeenCalledTimes( 1 );
+    expect( module.httpCacheWrittenChars( ) ).toBe( BODY.length );
+
+    await fetchBody( sameSize );
+    expect( [...files.values( )] ).toEqual( [sameSize] );
+    expect( module.httpCacheWrittenChars( ) ).toBe( 2 * BODY.length );
+
+    // Of another size, so there's nothing to compare
+    await fetchBody( `${BODY} ` );
+    expect( textFile.writeUtf8 ).toHaveBeenCalledTimes( 2 );
+    expect( textFile.writeUtf8IfChanged ).toHaveBeenCalledTimes( 2 );
+    expect( [...files.values( )] ).toEqual( [`${BODY} `] );
   } );
 
   it( "falls back to react-native-fs without TextFile", async ( ) => {

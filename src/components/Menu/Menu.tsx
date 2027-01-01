@@ -28,7 +28,7 @@ import getStorageMetrics from "sharedHelpers/storageMetrics";
 import { isVideoStabilizerSupported } from "sharedHelpers/videoStabilizerNative";
 import {
   useCurrentUser, useDebugMode,
-  useLayoutPrefs, useTranslation,
+  useLayoutPrefs, useTranslation, useUserMe,
 } from "sharedHooks";
 import colors from "styles/tailwindColors";
 
@@ -108,6 +108,8 @@ const Menu = ( ) => {
   const navigation = useNavigation( );
   const queryClient = useQueryClient( );
   const currentUser = useCurrentUser( );
+  // Keeps the user's observation count up to date
+  useUserMe( {} );
   const { t } = useTranslation( );
   const { bottom, top } = useSafeAreaInsets( );
   const { isConnected } = useNetInfo( );

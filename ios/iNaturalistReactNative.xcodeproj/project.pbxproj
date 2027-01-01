@@ -159,6 +159,7 @@
 		CT1B2C3D4E5F60718293A4B6 /* ContinuedTask.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = ContinuedTask.m; path = iNaturalistReactNative/ContinuedTask.m; sourceTree = "<group>"; };
 		CT1B2C3D4E5F60718293A4B7 /* ContinuedTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ContinuedTask.h; path = iNaturalistReactNative/ContinuedTask.h; sourceTree = "<group>"; };
 		NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = NetworkStats.h; path = iNaturalistReactNative/NetworkStats.h; sourceTree = "<group>"; };
+		TF1B2C3D4E5F60718293A4B7 /* TextFileWrite.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TextFileWrite.h; path = iNaturalistReactNative/TextFileWrite.h; sourceTree = "<group>"; };
 		TC1B2C3D4E5F60718293A4B7 /* ThreadCpu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ThreadCpu.h; path = iNaturalistReactNative/ThreadCpu.h; sourceTree = "<group>"; };
 		LC1B2C3D4E5F60718293A4B7 /* LandCover.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LandCover.h; path = iNaturalistReactNative/LandCover.h; sourceTree = "<group>"; };
 		HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HabitatTile.h; path = iNaturalistReactNative/HabitatTile.h; sourceTree = "<group>"; };
@@ -243,6 +244,7 @@
 				A17B2C3D4E5F607182930011 /* ProgressActivityAttributes.swift */,
 				AB1B2C3D4E5F60718293A4B8 /* AppLogBatch.h */,
 				NS1B2C3D4E5F60718293A4B7 /* NetworkStats.h */,
+				TF1B2C3D4E5F60718293A4B7 /* TextFileWrite.h */,
 				TC1B2C3D4E5F60718293A4B7 /* ThreadCpu.h */,
 				LC1B2C3D4E5F60718293A4B7 /* LandCover.h */,
 				HT1B2C3D4E5F60718293A4B7 /* HabitatTile.h */,

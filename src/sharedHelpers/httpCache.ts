@@ -89,7 +89,8 @@ interface IndexEntry {
   bytes: number;
   contentType: string;
   // Hash of the body, so fetching the same response again doesn't rewrite it.
-  // Missing on entries saved before it was kept.
+  // Missing where the store compares bodies itself, and on entries saved before
+  // it was kept.
   bodyHash?: string;
 }
 
@@ -98,6 +99,8 @@ type Index = Record<string, IndexEntry>;
 interface HttpCacheStore {
   read: ( file: string ) => Promise<string>;
   write: ( file: string, body: string ) => Promise<void>;
+  // Writes the body unless the file already holds it
+  writeIfChanged?: ( file: string, body: string ) => Promise<void>;
   remove: ( file: string ) => Promise<void>;
   clear: ( ) => Promise<void>;
 }
@@ -110,8 +113,11 @@ const { TextFile } = NativeModules as {
   TextFile?: {
     readUtf8: ( path: string ) => Promise<string>;
     writeUtf8: ( path: string, contents: string ) => Promise<void>;
+    // Resolves to whether it had to write
+    writeUtf8IfChanged?: ( path: string, contents: string ) => Promise<boolean>;
   };
 };
+const writeUtf8IfChanged = TextFile?.writeUtf8IfChanged;
 
 // Characters of bodies written since launch, for perf_disk (diskWriteStats.ts),
 // which sets them against the bytes the process wrote
@@ -132,6 +138,13 @@ const fileStore: HttpCacheStore = {
     }
     writtenCharsTotal += body.length;
   },
+  ...( writeUtf8IfChanged && {
+    writeIfChanged: async ( file, body ) => {
+      if ( await writeUtf8IfChanged( `${HTTP_CACHE_PATH}/${file}`, body ) ) {
+        writtenCharsTotal += body.length;
+      }
+    },
+  } ),
   remove: async file => {
     await unlink( `${HTTP_CACHE_PATH}/${file}` ).catch( ( ) => undefined );
   },
@@ -344,17 +357,17 @@ export const createHttpCache = ( {
   const save = async ( key: string, body: string, contentType: string ) => {
     if ( body.length > MAX_ENTRY_BYTES ) return;
     const file = `${hash( key )}.json`;
-    const bodyHash = hash( body );
     const existing = getIndex( )[key];
+    const isSameSize = existing?.bytes === body.length && existing.contentType === contentType;
+    // Hashing a body in JavaScript was 12 of 42 JS samples in a hotspot search
+    // (cpu_profile, Jan 1), so it's left to the store if it can compare them
+    const bodyHash = store.writeIfChanged
+      ? undefined
+      : hash( body );
     // The cache wrote 9 bodies for every one it read (6,706 writes, 146M
     // chars, Nov 29 - Dec 1), many of them the same response fetched again.
     // An identical body is already on disk, so only its times change.
-    if (
-      existing
-      && existing.bodyHash === bodyHash
-      && existing.bytes === body.length
-      && existing.contentType === contentType
-    ) {
+    if ( isSameSize && bodyHash !== undefined && existing.bodyHash === bodyHash ) {
       const now = Date.now( );
       existing.fetchedAt = now;
       existing.usedAt = now;
@@ -362,7 +375,8 @@ export const createHttpCache = ( {
       return;
     }
     try {
-      await store.write( file, body );
+      if ( isSameSize && store.writeIfChanged ) await store.writeIfChanged( file, body );
+      else await store.write( file, body );
     } catch ( error ) {
       onError( "write", error );
       return;

@@ -50,6 +50,28 @@ const useUserMe = ( options: UseUserMeOptions ) => {
     updateRealm,
   ] );
 
+  // The Menu shows the saved count. Only these, whatever updateRealm says:
+  // preferences changed offline may not have reached the server yet.
+  useEffect( ( ) => {
+    const savedUser = User.currentUser( realm );
+    if ( !remoteUser || savedUser?.id !== remoteUser.id ) return;
+    const counts = {
+      identifications_count: remoteUser.identifications_count,
+      observations_count: remoteUser.observations_count,
+    };
+    const isChanged = ( key: keyof typeof counts ) => typeof counts[key] === "number"
+      && counts[key] !== savedUser[key];
+    if ( !isChanged( "identifications_count" ) && !isChanged( "observations_count" ) ) return;
+    safeRealmWrite( realm, ( ) => {
+      if ( isChanged( "identifications_count" ) ) {
+        savedUser.identifications_count = counts.identifications_count;
+      }
+      if ( isChanged( "observations_count" ) ) {
+        savedUser.observations_count = counts.observations_count;
+      }
+    }, "saving current user's counts in useUserMe" );
+  }, [realm, remoteUser] );
+
   useEffect( ( ) => {
     if ( dataUpdatedAt && updateUser ) {
       updateUser( );
