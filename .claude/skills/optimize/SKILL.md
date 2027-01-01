@@ -248,6 +248,7 @@ Don't suggest these again. Add each with the date it was rejected the second tim
 - Deleting uploaded USB photos sooner than 3 days (2026-12-31)
 - Pausing or slowing crop log checking while the app is in the background
   (2026-12-31)
+- Removing the Video Stabilizer (2027-01-01)
 
 ---
 
