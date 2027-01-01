@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: shipped-pod }
+          - { name: full-release, config: Release }
     name: ${{ matrix.name }}
     steps:
     - uses: actions/checkout@v6
@@ -53,7 +53,7 @@ jobs:
         set -o pipefail
         python tools/ci_build/github/apple/build_apple_framework.py \
           --config ${{ matrix.config }} \
-          --include_ops_by_config "$GITHUB_WORKSPACE/scripts/ort_trial/ops.config" \
+          ${{ matrix.name != 'full-release' && '--include_ops_by_config "$GITHUB_WORKSPACE/scripts/ort_trial/ops.config"' || '' }} \
           --build_dir "$RUNNER_TEMP/out" settings.json > "$RUNNER_TEMP/build.log" 2>&1 \
           || { grep -nE "error:|Error|FAILED" "$RUNNER_TEMP/build.log" | head -40; tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
         fw=$( find "$RUNNER_TEMP/out/framework_out" -type d -name onnxruntime.framework | head -1 )
