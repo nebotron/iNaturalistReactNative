@@ -2,58 +2,62 @@ import type { RefObject } from "react";
 import {
   useCallback,
   useEffect,
-  useState,
+  useRef,
 } from "react";
 import type { LayoutRectangle, ScrollView } from "react-native";
 
-const TIMEOUT = 300;
-
-// this hook scrolls the scrollview to this y position when the main thread is idle
+// Scrolls to an activity item, and keeps it in place while the content above it
+// loads and changes height, until stopScrollingToItem is called.
+//
+// The layout events for the item and the content above it can arrive in either
+// order, and each only arrives again when that layout changes, so both are kept.
 const useScrollToOffset = ( scrollViewRef: RefObject<ScrollView | null> ) => {
-  const [oneTimeScrollOffsetY, setOneTimeScrollOffsetY] = useState( 0 );
-  const [heightOfTopContent, setHeightOfTopContent] = useState( 0 );
+  const itemY = useRef<number | null>( null );
+  const heightOfTopContent = useRef<number | null>( null );
+  const stopped = useRef( false );
+  const idleCallbackId = useRef<number | null>( null );
+
+  const cancelScroll = useCallback( ( ) => {
+    if ( idleCallbackId.current !== null ) {
+      cancelIdleCallback( idleCallbackId.current );
+      idleCallbackId.current = null;
+    }
+  }, [] );
+
+  const scheduleScroll = useCallback( ( ) => {
+    if ( stopped.current || itemY.current === null || heightOfTopContent.current === null ) {
+      return;
+    }
+    cancelScroll( );
+    const y = itemY.current + heightOfTopContent.current;
+    idleCallbackId.current = requestIdleCallback( ( ) => {
+      idleCallbackId.current = null;
+      scrollViewRef.current?.scrollTo( { y, animated: true } );
+    } );
+  }, [cancelScroll, scrollViewRef] );
 
   const setOffsetToActivityItem = useCallback( ( layout: LayoutRectangle ) => {
-    const newOffset = layout.y + heightOfTopContent;
-
-    if ( Math.abs( newOffset - oneTimeScrollOffsetY ) > 1 ) {
-      setOneTimeScrollOffsetY( newOffset );
-    }
-  }, [heightOfTopContent, oneTimeScrollOffsetY] );
+    itemY.current = layout.y;
+    scheduleScroll( );
+  }, [scheduleScroll] );
 
   const setHeightOfContentAboveSection = useCallback( ( layout: LayoutRectangle ) => {
-    const newOffset = layout.height;
-    if ( Math.abs( newOffset - heightOfTopContent ) > 1 ) {
-      setHeightOfTopContent( newOffset );
-    }
-  }, [heightOfTopContent] );
+    heightOfTopContent.current = layout.height;
+    scheduleScroll( );
+  }, [scheduleScroll] );
 
-  useEffect( ( ) => {
-    if ( oneTimeScrollOffsetY === 0 || !scrollViewRef?.current ) {
-      return () => {};
-    }
+  // For when the user touches the screen, so it doesn't move under them
+  const stopScrollingToItem = useCallback( ( ) => {
+    stopped.current = true;
+    cancelScroll( );
+  }, [cancelScroll] );
 
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const idleCallbackId = requestIdleCallback( ( ) => {
-      scrollViewRef?.current?.scrollTo( { y: oneTimeScrollOffsetY, animated: true } );
-
-      timeoutId = setTimeout( ( ) => {
-        setOneTimeScrollOffsetY( 0 );
-        setHeightOfTopContent( 0 );
-      }, TIMEOUT );
-    } );
-
-    return ( ) => {
-      cancelIdleCallback( idleCallbackId );
-      if ( timeoutId !== undefined ) {
-        clearTimeout( timeoutId );
-      }
-    };
-  }, [oneTimeScrollOffsetY, scrollViewRef] );
+  useEffect( ( ) => cancelScroll, [cancelScroll] );
 
   return {
     setHeightOfContentAboveSection,
     setOffsetToActivityItem,
+    stopScrollingToItem,
   };
 };
 

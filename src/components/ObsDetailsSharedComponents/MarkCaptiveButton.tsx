@@ -1,7 +1,8 @@
 import { createComment } from "api/comments";
 import { setQualityMetric } from "api/qualityMetrics";
-import { ActivityIndicator, INatIconButton } from "components/SharedComponents";
-import { View } from "components/styledComponents";
+import classnames from "classnames";
+import { ActivityIndicator, Body2 } from "components/SharedComponents";
+import { Pressable } from "components/styledComponents";
 import React, { useRef, useState } from "react";
 import { isCaptive } from "sharedHelpers/captive";
 import showApiErrorAlert from "sharedHelpers/showApiErrorAlert";
@@ -17,7 +18,6 @@ export const CAPTIVE_COMMENT = "Please tag captive organisms like pets, farm ani
   + "plants as captive/cultivated, not wild.";
 
 interface Props {
-  className?: string;
   observation: {
     uuid?: string;
     captive?: boolean | null;
@@ -26,17 +26,11 @@ interface Props {
     user?: { id?: number } | null;
   };
   onMarked?: ( ) => void;
-  onPress?: ( ) => void;
 }
 
 // Votes that someone else's observation isn't wild, and comments to ask them
 // to mark captive organisms themselves, in one tap
-const MarkCaptiveButton = ( {
-  className,
-  observation,
-  onMarked,
-  onPress,
-}: Props ) => {
+const MarkCaptiveButton = ( { observation, onMarked }: Props ) => {
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
   const { uuid } = observation;
@@ -78,11 +72,7 @@ const MarkCaptiveButton = ( {
 
   // The mutation can be for an observation shown before this one
   if ( isPending && variables?.uuid === uuid ) {
-    return (
-      <View className={className}>
-        <ActivityIndicator size={44} />
-      </View>
-    );
+    return <ActivityIndicator size={44} />;
   }
 
   const alreadyMarked = isCaptive( observation )
@@ -96,21 +86,26 @@ const MarkCaptiveButton = ( {
     if ( sentUuidsRef.current.includes( uuid ) ) return;
     updateSentUuids( [...sentUuidsRef.current, uuid] );
     mutate( { uuid } );
-    onPress?.( );
   };
 
   return (
-    <View className={className}>
-      <INatIconButton
-        icon="pot-outline"
-        size={28}
-        disabled={alreadyMarked}
-        onPress={markCaptive}
-        accessibilityLabel={t( "Mark-as-captive-and-comment" )}
-        accessibilityHint={t( "Votes-captive-and-posts-a-comment" )}
-        testID="MarkCaptiveButton"
-      />
-    </View>
+    <Pressable
+      className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-75"
+      disabled={alreadyMarked}
+      onPress={markCaptive}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: alreadyMarked }}
+      accessibilityLabel={t( "Mark-as-captive-and-comment" )}
+      accessibilityHint={t( "Votes-captive-and-posts-a-comment" )}
+      testID="MarkCaptiveButton"
+    >
+      <Body2
+        className={classnames( "underline", alreadyMarked && "text-darkGrayDisabled" )}
+        maxFontSizeMultiplier={1.5}
+      >
+        {t( "Captive" )}
+      </Body2>
+    </Pressable>
   );
 };
 

@@ -67,6 +67,7 @@ const ObsDetails = ( {
   const {
     setHeightOfContentAboveSection: setHeightOfContentAboveActivityTab,
     setOffsetToActivityItem,
+    stopScrollingToItem,
   } = useScrollToOffset( scrollViewRef );
 
   // If the user just added an activity item and we're waiting for it to load,
@@ -230,7 +231,7 @@ const ObsDetails = ( {
   );
 
   return (
-    <View className="flex-1 bg-black">
+    <View className="flex-1 bg-black" onTouchStart={stopScrollingToItem}>
       {!isTablet
         ? renderPhone()
         : renderTablet()}
