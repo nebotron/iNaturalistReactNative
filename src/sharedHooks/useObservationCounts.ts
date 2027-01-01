@@ -40,6 +40,8 @@ const useObservationCounts = ( ): ObservationCounts => {
   // of sight. Three .filter passes, each materializing every observation and
   // missingBasics reading its photo list, were 9 of the 56 samples in the
   // heaviest JS stacks leaving Group Photos (perf_transition_js, Dec 2-5).
+  // entries( ) because forEach on Realm results searches every observation
+  // twice, which was 9 of 39 samples in launches (Dec 30 - Jan 1).
   return useMemoWhileFocused( ( ) => {
     const counts = {
       numUnuploadedObservations: 0,
@@ -47,7 +49,7 @@ const useObservationCounts = ( ): ObservationCounts => {
       numObsMissingLocationOrDate: 0,
       numUnuploadedObsNoTaxon: 0,
     };
-    unsyncedObs.forEach( obs => {
+    [...unsyncedObs.entries( )].forEach( ( [, obs] ) => {
       counts.numUnuploadedObservations += 1;
       if ( obs.missingBasics( ) ) counts.numObsMissingBasics += 1;
       if ( obs.missingLocationOrDate( ) ) counts.numObsMissingLocationOrDate += 1;
