@@ -1,8 +1,11 @@
-import { act, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import CameraPairs from "components/CameraPairs/CameraPairs";
 import initI18next from "i18n/initI18next";
+import i18next from "i18next";
 import React from "react";
+import { AppState } from "react-native";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import { zustandStorage } from "stores/useStore";
 import factory from "tests/factory";
 import { renderComponent } from "tests/helpers/render";
 
@@ -11,10 +14,27 @@ jest.mock( "sharedHooks/useBackfillCameraInfo", ( ) => ( {
   default: jest.fn( ),
 } ) );
 
-jest.mock( "components/MediaViewer/SharedZoomableImage", ( ) => ( {
-  __esModule: true,
-  default: ( ) => null,
-} ) );
+// Each tile's onInteractionEnd, as called when a pinch ends
+const mockEndPinch = [];
+jest.mock( "components/MediaViewer/SharedZoomableImage", ( ) => {
+  const { useImperativeHandle } = jest.requireActual( "react" );
+  const MockZoomableImage = ( { onInteractionEnd, ref } ) => {
+    // Left alone by the React Compiler, whose variables a mock can't use
+
+    "use no memo";
+
+    useImperativeHandle( ref, ( ) => ( {
+      applyTransform: jest.fn( ),
+      readTransform: ( ) => ( { scale: 2, translateX: 0, translateY: 0 } ),
+    } ) );
+    mockEndPinch.push( onInteractionEnd );
+    return null;
+  };
+  return {
+    __esModule: true,
+    default: MockZoomableImage,
+  };
+} );
 
 // Updates like the real one, on changes to the key paths
 jest.mock( "providers/contexts", ( ) => {
@@ -90,5 +110,72 @@ describe( "CameraPairs", ( ) => {
     renderComponent( <CameraPairs /> );
     await wait( 50 );
     expect( screen.getByText( /^0 pairs/ ) ).toBeVisible( );
+  } );
+
+  describe( "saving votes and zooms", ( ) => {
+    let setItem;
+    let changeAppState;
+    const savesOf = key => setItem.mock.calls.filter( call => call[0] === key );
+
+    const showOnePair = async ( ) => {
+      mockEndPinch.length = 0;
+      setItem = jest.spyOn( zustandStorage, "setItem" );
+      jest.spyOn( AppState, "addEventListener" ).mockImplementation( ( _type, listener ) => {
+        changeAppState = listener;
+        return { remove: jest.fn( ) };
+      } );
+      const taxon = factory( "LocalTaxon", { rank_level: 10 } );
+      saveObservation( taxon, info( "Camera A", "1.0 m" ) );
+      saveObservation( taxon, info( "Camera B", "1.1 m" ) );
+      renderComponent( <CameraPairs /> );
+      await wait( 50 );
+    };
+
+    afterEach( ( ) => {
+      screen.unmount( );
+      jest.restoreAllMocks( );
+      zustandStorage.removeItem( "camera-pair-votes" );
+      zustandStorage.removeItem( "camera-pair-zooms" );
+    } );
+
+    // Every press changes the vote: on, off, on
+    const vote = ( ) => fireEvent.press( screen.getByText( i18next.t( "Similar--comparison" ) ) );
+    const pinch = ( ) => act( ( ) => mockEndPinch[mockEndPinch.length - 1]( ) );
+
+    it( "writes several quick changes once, after a pause", async ( ) => {
+      await showOnePair( );
+      vote( );
+      vote( );
+      vote( );
+      pinch( );
+      pinch( );
+      expect( savesOf( "camera-pair-votes" ) ).toHaveLength( 0 );
+      expect( savesOf( "camera-pair-zooms" ) ).toHaveLength( 0 );
+
+      await wait( 1100 );
+      const voteSaves = savesOf( "camera-pair-votes" );
+      expect( voteSaves ).toHaveLength( 1 );
+      expect( Object.values( JSON.parse( voteSaves[0][1] ) ) ).toEqual( [{ winner: "same" }] );
+      const zoomSaves = savesOf( "camera-pair-zooms" );
+      expect( zoomSaves ).toHaveLength( 1 );
+      expect( Object.values( JSON.parse( zoomSaves[0][1] ) )[0].transform.scale ).toBe( 2 );
+    } );
+
+    it( "writes at once when the screen is left", async ( ) => {
+      await showOnePair( );
+      vote( );
+      screen.unmount( );
+      expect( savesOf( "camera-pair-votes" ) ).toHaveLength( 1 );
+    } );
+
+    it( "writes at once when the app leaves the foreground", async ( ) => {
+      await showOnePair( );
+      pinch( );
+      changeAppState( "inactive" );
+      expect( savesOf( "camera-pair-zooms" ) ).toHaveLength( 1 );
+      // Nothing left to write
+      changeAppState( "background" );
+      expect( savesOf( "camera-pair-zooms" ) ).toHaveLength( 1 );
+    } );
   } );
 } );

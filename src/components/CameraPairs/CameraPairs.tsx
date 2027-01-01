@@ -10,7 +10,7 @@ import { RealmContext } from "providers/contexts";
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
-import { FlatList, useWindowDimensions } from "react-native";
+import { AppState, FlatList, useWindowDimensions } from "react-native";
 import Photo from "realmModels/Photo";
 import type { RealmObservation } from "realmModels/types";
 import type { GearKind } from "sharedHelpers/gearNicknames";
@@ -29,6 +29,24 @@ const SETTINGS: Setting[] = ["focalLength", "focusDistance", "shutterSpeed", "ap
 const VOTES_KEY = "camera-pair-votes";
 const ZOOMS_KEY = "camera-pair-zooms";
 const TOLERANCE_KEY = "camera-pair-tolerance";
+
+// Zooms and votes to save, by storage key. Each save rewrites every one of them,
+// and saving after each pinch and vote wrote 44 MB in a 10-minute visit
+// (perf_disk, Dec 31), so changes wait for a pause, for the screen to be left or
+// for the app to leave the foreground.
+const SAVE_DELAY_MS = 1000;
+const unsaved = new Map<string, object>( );
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+const saveNow = ( ) => {
+  clearTimeout( saveTimer );
+  unsaved.forEach( ( value, key ) => zustandStorage.setItem( key, JSON.stringify( value ) ) );
+  unsaved.clear( );
+};
+const saveSoon = ( key: string, value: object ) => {
+  unsaved.set( key, value );
+  clearTimeout( saveTimer );
+  saveTimer = setTimeout( saveNow, SAVE_DELAY_MS );
+};
 
 interface Entry {
   uuid: string;
@@ -107,7 +125,7 @@ const saveZoom = ( photoUuid: string, zoom: SavedZoom, source: ZoomListener ) =>
   } else {
     zooms[photoUuid] = zoom;
   }
-  zustandStorage.setItem( ZOOMS_KEY, JSON.stringify( zooms ) );
+  saveSoon( ZOOMS_KEY, zooms );
   zoomListeners[photoUuid]?.forEach( listener => {
     if ( listener !== source ) listener( zoom );
   } );
@@ -543,7 +561,16 @@ const CameraPairs = ( ) => {
   const [orderingVotes, setOrderingVotes] = useState( votes );
   useFocusEffect( useCallback( ( ) => {
     setOrderingVotes( loadVotes( ) );
+    return saveNow;
   }, [] ) );
+  useEffect( ( ) => {
+    // iOS goes inactive first, so this is saved before the iCloud backup reads
+    // it on backgrounding
+    const subscription = AppState.addEventListener( "change", state => {
+      if ( state !== "active" ) saveNow( );
+    } );
+    return ( ) => subscription.remove( );
+  }, [] );
 
   // Closest distance first within what orderCameraPairs leaves tied
   const pairs = useMemo( ( ) => orderCameraPairs(
@@ -562,7 +589,7 @@ const CameraPairs = ( ) => {
       } else {
         next[key] = { winner };
       }
-      zustandStorage.setItem( VOTES_KEY, JSON.stringify( next ) );
+      saveSoon( VOTES_KEY, next );
       return next;
     } );
   }, [] );
