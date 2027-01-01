@@ -158,7 +158,7 @@ and what question it answers. Follow existing patterns:
   become a cost of its own.
 - `sharedHelpers/uiDelayTracker.ts` for latency, `sharedHelpers/powerProfile.ts`
   signposts for per-screen MetricKit attribution.
-- Give each new line a stable, greppable prefix (e.g. `perf_startup`,
+- Give each new line a stable, greppable prefix (e.g. `perf_disk`,
   `perf_mem`, `perf_net`) so the next run can grep it.
 
 ## 5. Shape each proposal
@@ -249,6 +249,7 @@ Don't suggest these again. Add each with the date it was rejected the second tim
 - Pausing or slowing crop log checking while the app is in the background
   (2026-12-31)
 - Removing the Video Stabilizer (2027-01-01)
+- Removing the Species Tree screen (2027-01-01)
 
 ---
 
