@@ -33,6 +33,7 @@ const memoryStore = ( ) => {
       return body;
     } ),
     write: jest.fn( async ( file: string, body: string ) => { files.set( file, body ); } ),
+    writeIfChanged: jest.fn( async ( file: string, body: string ) => { files.set( file, body ); } ),
     remove: jest.fn( async ( file: string ) => { files.delete( file ); } ),
     clear: jest.fn( async ( ) => { files.clear( ); } ),
   };
@@ -180,7 +181,7 @@ describe( "httpCache", ( ) => {
     expect( storedEntries( ) ).toHaveLength( 0 );
   } );
 
-  it( "doesn't write a response again when it hasn't changed", async ( ) => {
+  it( "leaves writing a response of the same size again to the store", async ( ) => {
     jest.useFakeTimers( { now: 1_000, doNotFake: ["setTimeout"] } );
     try {
       const cache = makeCache( );
@@ -192,6 +193,7 @@ describe( "httpCache", ( ) => {
       await ( await cache.fetch( URL ) ).text( );
       await settle( );
       expect( store.write ).toHaveBeenCalledTimes( 1 );
+      expect( store.writeIfChanged ).toHaveBeenCalledTimes( 1 );
 
       // Still served, as fetched at the time of the second request
       online = false;
@@ -211,7 +213,6 @@ describe( "httpCache", ( ) => {
     network.mockResolvedValueOnce( jsonResponse( { results: [2] } ) );
     await ( await cache.fetch( URL ) ).text( );
     await settle( );
-    expect( store.write ).toHaveBeenCalledTimes( 2 );
     online = false;
     expect( await read( await cache.fetch( URL ) ) ).toEqual( { results: [2] } );
   } );

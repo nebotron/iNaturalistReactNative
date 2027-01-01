@@ -4,6 +4,7 @@ import {
 import { onlineManager } from "@tanstack/react-query";
 import { NativeModules } from "react-native";
 import { MMKV } from "react-native-mmkv";
+import hashString from "sharedHelpers/hashString";
 
 // A disk cache under fetch: every successful JSON GET is saved, and served
 // again when the app is offline or the request fails to reach the server. It
@@ -88,10 +89,6 @@ interface IndexEntry {
   usedAt: number;
   bytes: number;
   contentType: string;
-  // Hash of the body, so fetching the same response again doesn't rewrite it.
-  // Missing where the store compares bodies itself, and on entries saved before
-  // it was kept.
-  bodyHash?: string;
 }
 
 type Index = Record<string, IndexEntry>;
@@ -153,22 +150,8 @@ const fileStore: HttpCacheStore = {
   },
 };
 
-// cyrb53: a fast 53-bit string hash, for file names. The index keeps the full
-// key, so a collision only costs a miss.
-/* eslint-disable no-bitwise */
-const hash = ( str: string ) => {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for ( let i = 0; i < str.length; i += 1 ) {
-    const ch = str.charCodeAt( i );
-    h1 = Math.imul( h1 ^ ch, 2654435761 );
-    h2 = Math.imul( h2 ^ ch, 1597334677 );
-  }
-  h1 = Math.imul( h1 ^ ( h1 >>> 16 ), 2246822507 ) ^ Math.imul( h2 ^ ( h2 >>> 13 ), 3266489909 );
-  h2 = Math.imul( h2 ^ ( h2 >>> 16 ), 2246822507 ) ^ Math.imul( h1 ^ ( h1 >>> 13 ), 3266489909 );
-  return ( 4294967296 * ( 2097151 & h2 ) + ( h1 >>> 0 ) ).toString( 36 );
-};
-/* eslint-enable no-bitwise */
+// For file names. The index keeps the full key, so a collision only costs a miss.
+const hash = ( str: string ) => hashString( str ).toString( 36 );
 
 type HeadersLike = Headers | Record<string, string> | [string, string][] | undefined;
 
@@ -359,22 +342,11 @@ export const createHttpCache = ( {
     const file = `${hash( key )}.json`;
     const existing = getIndex( )[key];
     const isSameSize = existing?.bytes === body.length && existing.contentType === contentType;
-    // Hashing a body in JavaScript was 12 of 42 JS samples in a hotspot search
-    // (cpu_profile, Jan 1), so it's left to the store if it can compare them
-    const bodyHash = store.writeIfChanged
-      ? undefined
-      : hash( body );
-    // The cache wrote 9 bodies for every one it read (6,706 writes, 146M
-    // chars, Nov 29 - Dec 1), many of them the same response fetched again.
-    // An identical body is already on disk, so only its times change.
-    if ( isSameSize && bodyHash !== undefined && existing.bodyHash === bodyHash ) {
-      const now = Date.now( );
-      existing.fetchedAt = now;
-      existing.usedAt = now;
-      scheduleEntryWrite( key );
-      return;
-    }
     try {
+      // The cache wrote 9 bodies for every one it read (6,706 writes, 146M
+      // chars, Nov 29 - Dec 1), many of them the same response fetched again.
+      // Comparing them by hash in JavaScript was 12 of 42 JS samples in a
+      // hotspot search (cpu_profile, Jan 1), so it's left to the store.
       if ( isSameSize && store.writeIfChanged ) await store.writeIfChanged( file, body );
       else await store.write( file, body );
     } catch ( error ) {
@@ -388,7 +360,6 @@ export const createHttpCache = ( {
       usedAt: now,
       bytes: body.length,
       contentType,
-      bodyHash,
     };
     prune( );
     scheduleEntryWrite( key );

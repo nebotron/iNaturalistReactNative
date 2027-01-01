@@ -78,12 +78,12 @@ const NON_TILE_PARAMS = new Set( [
   "ttl",
 ] );
 
-// Android's tile layer blanks as soon as its URL changes, so the last search's
-// tiles stay underneath while the new ones load. There's no event for when they
-// have, so they go after this long online, and stay while offline. iOS keeps them
-// natively (see patches/react-native-maps).
-const PREVIOUS_TILES_MS = 8000;
-const KEEPS_PREVIOUS_TILES = Platform.OS === "android";
+// Android's tile cache doesn't tell one search's tiles from another's. On iOS it
+// does, and the last search's tiles stay while new ones load (see
+// patches/react-native-maps).
+const TILE_CACHE_PATH = Platform.OS === "ios"
+  ? OBSERVATION_TILE_CACHE_PATH
+  : undefined;
 
 const getDefaultRegion = ( initialLatitude?: number, initialLongitude?: number ) => ( {
   latitude: initialLatitude || 25, // Default to something US centric
@@ -246,11 +246,8 @@ const Map = ( {
       : null,
   );
 
-  // On Android, suppress the controlled region prop while the user is dragging
-  // so the map doesn't fight the gesture or snap on release.
-  const [isUserDragging, setIsUserDragging] = useState( false );
-  // Ref so we only call setIsUserDragging/onPanDrag once per gesture, not on
-  // every movement event that onPanDrag fires during the drag.
+  // Ref so we only call onPanDrag once per gesture, not on every movement event
+  // that the map's onPanDrag fires during the drag.
   const panDragActiveRef = useRef( false );
 
   // In Android, onMapReady does not fire when we pass parameter region instead
@@ -324,18 +321,14 @@ const Map = ( {
     onPermissionGranted,
   } );
 
-  // In Android, we always return a state, either region or androidLocalRegion,
-  // unless the user is actively dragging (to avoid fighting the gesture).
+  // In Android, we always return a state, either region or androidLocalRegion.
   const setRegion = ( ) => {
-    let region;
     if ( Platform.OS === "android" ) {
-      region = isUserDragging
-        ? undefined
-        : androidLocalRegion;
-    } else if ( !initialRegion ) {
-      region = defaultInitialRegion;
+      return androidLocalRegion;
     }
-    return region;
+    return initialRegion
+      ? undefined
+      : defaultInitialRegion;
   };
 
   const handleCurrentLocationPress = useCallback( ( ) => {
@@ -423,30 +416,6 @@ const Map = ( {
 
   const { isConnected } = useNetInfo( );
   const isOffline = isConnected === false;
-  // The template shown, and on Android the one before it, kept underneath
-  // until the new tiles have had time to load. Updated while rendering, so the
-  // old layer never unmounts in between.
-  const [tileLayers, setTileLayers] = useState<{
-    current: string;
-    previous: string | null;
-  }>( { current: tileUrlTemplate, previous: null } );
-  if ( tileLayers.current !== tileUrlTemplate ) {
-    setTileLayers( {
-      current: tileUrlTemplate,
-      previous: KEEPS_PREVIOUS_TILES
-        ? tileLayers.current
-        : null,
-    } );
-  }
-  const previousTileTemplate = tileLayers.previous;
-  useEffect( ( ) => {
-    if ( !previousTileTemplate || isOffline ) return ( ) => undefined;
-    const timer = setTimeout(
-      ( ) => setTileLayers( layers => ( { ...layers, previous: null } ) ),
-      PREVIOUS_TILES_MS,
-    );
-    return ( ) => clearTimeout( timer );
-  }, [previousTileTemplate, isOffline] );
 
   const handleRegionChangeComplete = useCallback( async (
     newRegion: Region,
@@ -466,9 +435,6 @@ const Map = ( {
       shouldSkipRegionUpdate = true;
     }
     panDragActiveRef.current = false;
-    if ( isUserDragging ) {
-      setIsUserDragging( false );
-    }
     if ( !shouldSkipRegionUpdate ) {
       onViewportChange?.( newRegion );
       if ( onRegionChangeComplete ) {
@@ -487,7 +453,6 @@ const Map = ( {
     onRegionChangeComplete,
     onViewportChange,
     androidLocalRegion,
-    isUserDragging,
     screenWidth,
   ] );
 
@@ -517,9 +482,6 @@ const Map = ( {
   const handlePanDrag = useCallback( ( ) => {
     if ( panDragActiveRef.current ) return;
     panDragActiveRef.current = true;
-    if ( Platform.OS === "android" ) {
-      setIsUserDragging( true );
-    }
     onPanDrag( );
   }, [onPanDrag] );
 
@@ -535,29 +497,6 @@ const Map = ( {
   useEffect( ( ) => {
     if ( shouldOverlayObsTiles ) pruneObservationTileCache( );
   }, [shouldOverlayObsTiles] );
-
-  const renderObsTiles = ( urlTemplate: string, isPrevious: boolean ) => (
-    <UrlTile
-      // Android keeps a layer per template, so an old one stays mounted
-      // under a new one. On iOS one layer changes template in place, which
-      // keeps the old tiles natively.
-      key={KEEPS_PREVIOUS_TILES
-        ? urlTemplate
-        : "obsTiles"}
-      testID={isPrevious
-        ? "Map.UrlTile.previous"
-        : "Map.UrlTile"}
-      tileSize={512}
-      urlTemplate={urlTemplate}
-      opacity={1}
-      zIndex={isPrevious
-        ? 0
-        : 1}
-      tileCachePath={OBSERVATION_TILE_CACHE_PATH}
-      tileCacheMaxAge={OBSERVATION_TILE_MAX_AGE_S}
-      offlineMode={isOffline}
-    />
-  );
 
   const mapRegion = setRegion( );
 
@@ -683,9 +622,17 @@ const Map = ( {
         zoomEnabled={zoomEnabled}
         zoomTapEnabled={zoomTapEnabled}
       >
-        { shouldOverlayObsTiles && previousTileTemplate
-          && renderObsTiles( previousTileTemplate, true )}
-        { shouldOverlayObsTiles && renderObsTiles( tileUrlTemplate, false )}
+        { shouldOverlayObsTiles && (
+          <UrlTile
+            testID="Map.UrlTile"
+            tileSize={512}
+            urlTemplate={tileUrlTemplate}
+            opacity={1}
+            tileCachePath={TILE_CACHE_PATH}
+            tileCacheMaxAge={OBSERVATION_TILE_MAX_AGE_S}
+            offlineMode={isOffline}
+          />
+        )}
         { observation && hasCoordinates && ( currentUserCanViewCoords
           ? (
             <LocationIndicator
