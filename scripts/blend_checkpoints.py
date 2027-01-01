@@ -7,6 +7,12 @@ that their average is itself a working detector, usually a steadier one than
 any of them, at no extra cost on the phone. Give a checkpoint a weight with
 PATH=WEIGHT (default 1). The warm start is /tmp/deployed_warmstart.pt.
 
+Each BatchNorm is folded into its convolution first. Averaged as separate
+tensors, their product isn't the average of the products: with a warm start
+rebuilt from the shipped ONNX, whose BatchNorm statistics are calibrated anew,
+that cost about 0.004 IoU at equal shares. The result exports as usual but can't be trained
+further: convert its ONNX with onnx_to_pt.py for that.
+
 Usage:
     python3 scripts/blend_checkpoints.py OUT.pt A.pt[=W] B.pt[=W] ...
 """
@@ -21,7 +27,7 @@ import torch
 def load( path: str ):
     ckpt = torch.load( path, weights_only=False, map_location="cpu" )
     # Training checkpoints keep the weights in "ema" and leave "model" empty.
-    return ( ckpt.get( "ema" ) or ckpt["model"] ).float().eval()
+    return ( ckpt.get( "ema" ) or ckpt["model"] ).float().eval().fuse( verbose=False )
 
 
 def main() -> None:

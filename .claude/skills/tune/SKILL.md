@@ -316,3 +316,33 @@ Unseen delta +0.0377, 95% CI [+0.026, +0.050]. Only subjects ≥ half the frame 
 - Load third-party `.pt` files with `weights_only=True`, allowing the classes `torch.serialization.get_unsafe_globals_in_checkpoint` lists after reading them.
 - `sweep_windows.py` caches views and aimed windows once (~2.5 min for 1,900 photos), then scores stopping rules in seconds.
 - Zenodo answered 429, so the MegaDetector v6 weights hosted there are untried.
+
+### Session: iNat 2017 boxes, crops-only follow-up — a tie, nothing shipped (unseen 0.7350)
+
+**Log:** 16,208 evaluable, none failing to download. Unseen = 2,022 photos (id ≥ 774055748). Shipped model: whole log **0.7012**, unseen **0.7350**, 187 import crops 0.785 (only 1 is held out; all were left out of training here). 17.6% of unseen photos score < 0.5; the rest average 0.857. No app code or weights changed.
+
+| unseen 2,022 | IoU | vs shipped, 95% CI |
+|---|---|---|
+| run A alone (crop log + iNat 2017) | 0.7252 | −0.0099 [−0.018, −0.002] |
+| run A 25% + shipped 75% | 0.7340 | −0.0011 [−0.006, +0.004] |
+| run B alone (run A, then crops only) | 0.7287 | −0.0063 [−0.014, +0.002] |
+| run B 50% + shipped | 0.7359 | +0.0009 [−0.005, +0.007] |
+| run B 30% + shipped | 0.7360 | +0.0009 [−0.004, +0.007] |
+
+The last two are the best of about ten candidates scored on the same photos, so the true gain is probably zero.
+
+**What worked (tools, not score)**
+- **Fold batch norms before averaging weights.** `blend_checkpoints.py` averaged BatchNorm tensors separately from their convolutions. The warm start rebuilt from ONNX has freshly calibrated statistics, so this hurt: 50/50 with run A 0.7286 → 0.7321. It now fuses first. Last session's blends used the old way.
+- **The iNat 2017 images can be had without 199 GB of disk.** `https://ml-inat-competition-datasets.s3.amazonaws.com/2017/train_val_images.tar.gz` streams at ~160 MB/s with 6 parallel 32 MB range requests fed in order to zlib and `tarfile` `r|`: 20 min, keeping only chosen files. Boxes are in `train_2017_bboxes.zip`. Species come in random order, so stopping early still gives a fair sample. Human crops are 1.09× the longer side of these tight boxes, and centred on them.
+- `scripts/inat2017_boxes.py OUT.json` does all of that and picks the photos the shipped model gets wrong; `train_on_views.py --boxes OUT.json --boxes-per-epoch 12000,…,0` mixes them in. Untried: `--max-size 0.35`, for small subjects only.
+
+**What did not work**
+- **iNat 2017 boxes** (36k single-animal photos of 2,854 species; the 8,857 the shipped model scored < 0.6 on plus as many others; 12k/12k/12k/9k/4k/0 an epoch beside the whole crop log, 6 epochs, AdamW 2e-4). Subjects of 10–35% of the frame gained 0.005–0.018, but those over half lost up to 0.039. Framing was unchanged (median size ratio 1.00); instead the model picked something small inside photos the human framed as a plant, group or scene (11% → 17% of the largest subjects). The set has no plants or fungi and never labels a scene.
+- **Four crops-only epochs after that** (AdamW 1e-4) won back most of the large subjects, not all, and lost <10% ones (−0.042 alone).
+- **Averaging 3–4 checkpoints** of both runs with the shipped weights: 0.7335–0.7353.
+- **Re-tuning the policy** (run weights, fusion and refine IoU) and **re-ranking by box size**, e.g. penalising near-whole-photo boxes, which often beat a right runner-up: up to +0.002 in sample, ≤ 0.001 when picked on one half and scored on the other. The oracle over fused boxes is 0.810.
+- **Different weights for different runs** (two models, +19 MB, same compute): best of 30 mixes +0.0046, CI [−0.0001, +0.010].
+
+**Next ideas:** extra box data only for small subjects, or with plants and scenes in it; many more corrected import crops; a larger teacher labelling unlabelled iNaturalist photos in the human framing. More fine-tuning on the same crop log looks spent for this model.
+
+**Ops:** ~1.15 s a batch of 16 with nothing else running. Phones report 376–401 ms a photo (`subject_detection_timing`), of which the 576² zoom-in is 190, so that view is where to look for battery savings.
