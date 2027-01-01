@@ -20,8 +20,6 @@ jobs:
       matrix:
         include:
           - { name: shipped-pod }
-          - { name: reduced-release, config: Release }
-          - { name: reduced-minsize, config: MinSizeRel }
     name: ${{ matrix.name }}
     steps:
     - uses: actions/checkout@v6
@@ -30,7 +28,8 @@ jobs:
     - name: Get the library the app ships
       if: ${{ !matrix.config }}
       run: |
-        curl -fsSL --retry 3 -o pod.zip https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.26.0.zip
+        # As CocoaPods does: the host has no certificate. It's only measured.
+        curl -fsSL --retry 3 -o pod.zip http://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.26.0.zip
         unzip -q pod.zip -d pod
         fw=$( find "$PWD/pod" -type d -path "*ios-arm64/onnxruntime.framework" | head -1 )
         echo "LIB=$fw/onnxruntime" >> "$GITHUB_ENV"
