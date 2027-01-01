@@ -417,6 +417,9 @@ Cancel-crop = Cancel crop
 # Option in the observation editor's annotations list, under "Alive
 # or dead" and "Sex"
 Cannot-be-determined--annotation = Cannot be determined
+# Button on observation details that votes that someone else's observation is
+# captive/cultivated and posts a comment asking them to mark such observations
+Captive = Captive
 Captive-Cultivated = Captive/Cultivated
 # Quality grade indicating observation does not quality for Needs ID or
 # Research Grade, e.g. missing media, voted out, etc.
