@@ -58,6 +58,7 @@ interface ButtonProps {
   onPress: ( _event?: GestureResponderEvent ) => void;
   testID?: string;
   text: string;
+  textClassName?: string;
   dropdown?: boolean;
   maxFontSizeMultiplier?: number;
   adjustsFontSizeToFit?: boolean;
@@ -195,6 +196,7 @@ const Button = ( {
   onPress,
   testID,
   text,
+  textClassName,
   dropdown,
   maxFontSizeMultiplier = 1.5,
   adjustsFontSizeToFit = false,
@@ -289,7 +291,7 @@ const Button = ( {
         </View>
       )}
       <Heading4
-        className={twMerge( ...textClasses )}
+        className={twMerge( ...textClasses, textClassName )}
         testID={`${testID || "RNButton"}.text`}
         maxFontSizeMultiplier={maxFontSizeMultiplier}
         adjustsFontSizeToFit={adjustsFontSizeToFit}

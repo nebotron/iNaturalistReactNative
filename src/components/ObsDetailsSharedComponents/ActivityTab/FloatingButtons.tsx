@@ -15,6 +15,15 @@ const DROP_SHADOW = getShadow( {
   shadowOpacity: 0.2,
 } );
 
+// Small enough for three buttons to fit side by side, each on one line, on a
+// 375 pt wide phone
+const BUTTON_PROPS = {
+  adjustsFontSizeToFit: true,
+  className: "flex-1 px-1.5",
+  maxFontSizeMultiplier: 1.1,
+  textClassName: "text-xs tracking-wide",
+};
+
 interface Props {
   navToSuggestions: ( ) => void;
   observation: ComponentProps<typeof MarkCaptiveButton>["observation"];
@@ -34,26 +43,32 @@ const FloatingButtons = ( {
 
   return (
     <View
-      className="flex-row items-center gap-x-3 bg-white pt-4 pb-4 px-6"
+      className="flex-row gap-x-2 bg-white py-4 px-4"
       style={DROP_SHADOW}
     >
       <Button
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...BUTTON_PROPS}
         text={t( "COMMENT" )}
         onPress={openAddCommentSheet}
-        className="flex-1"
         testID="ObsDetail.commentButton"
         disabled={showAddCommentSheet}
         accessibilityHint={t( "Opens-add-comment-form" )}
       />
       <Button
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        {...BUTTON_PROPS}
         text={t( "SUGGEST-ID" )}
         onPress={navToSuggestions}
-        className="flex-1"
         testID="ObsDetail.cvSuggestionsButton"
         accessibilityRole="link"
         accessibilityHint={t( "Shows-identification-suggestions" )}
       />
-      <MarkCaptiveButton observation={observation} onMarked={refetchRemoteObservation} />
+      <MarkCaptiveButton
+        observation={observation}
+        onMarked={refetchRemoteObservation}
+        buttonProps={BUTTON_PROPS}
+      />
     </View>
   );
 };

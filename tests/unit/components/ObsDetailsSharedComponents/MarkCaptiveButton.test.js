@@ -31,7 +31,7 @@ describe( "MarkCaptiveButton", ( ) => {
   it( "votes not wild and posts the comment in one tap", async ( ) => {
     const onMarked = jest.fn( );
     renderComponent( <MarkCaptiveButton observation={observation} onMarked={onMarked} /> );
-    expect( screen.getByText( "Captive" ) ).toBeVisible( );
+    expect( screen.getByText( "CAPTIVE" ) ).toBeVisible( );
     await userEvent.setup( ).press( button( ) );
 
     await waitFor( ( ) => expect( onMarked ).toHaveBeenCalledTimes( 1 ) );
