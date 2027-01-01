@@ -54,7 +54,8 @@ describe( "MarkCaptiveButton", ( ) => {
 
     await waitFor( ( ) => expect( Alert.alert ).toHaveBeenCalledTimes( 1 ) );
     expect( createComment ).not.toHaveBeenCalled( );
-    expect( button( ) ).toBeEnabled( );
+    // The alert shows just before the mutation settles
+    await waitFor( ( ) => expect( button( ) ).toBeEnabled( ) );
   } );
 
   it.each( [
