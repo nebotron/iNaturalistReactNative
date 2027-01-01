@@ -18,6 +18,7 @@ import {
 import { isAnimatedImageUri } from "sharedHelpers/importedFileTypes";
 import { readCameraInfo } from "sharedHelpers/photoCameraInfo";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
+import { stringifyCameraInfo } from "sharedHelpers/storedCameraInfo";
 import * as uuid from "uuid";
 
 import Photo from "./Photo";
@@ -215,7 +216,7 @@ class ObservationPhoto extends Realm.Object {
       originalPhotoUri: uri,
       originalDevicePhotoUri: originalDevicePhotoUri ?? undefined,
       cameraInfo: cameraInfo
-        ? JSON.stringify( cameraInfo )
+        ? stringifyCameraInfo( cameraInfo )
         : undefined,
       position,
     };
