@@ -1,6 +1,6 @@
 // The plain-C parts of the brightness slider's exposure filter (ImageCropper.m):
 // the colour lookup table, and which part of the photo a slider frame has to
-// draw. Free of UIKit and Core Image so ios/tests/ExposurePreviewTest.m can run
+// draw, and which pixels of it a framed tile keeps. Free of UIKit and Core Image so ios/tests/ExposurePreviewTest.m can run
 // them.
 
 #ifndef ExposurePreview_h
@@ -113,6 +113,53 @@ static inline bool exposureDraftFor( int photoWidth, int photoHeight,
   if ( drawn > 0.75 * photoWidth * photoHeight ) return false;
   *draft = result;
   return true;
+}
+
+// A part of a photo, in pixels from its top left.
+typedef struct {
+  int x, y, width, height;
+} ExposurePixels;
+
+// The whole pixels of a photo of photoWidth x photoHeight covering the part at
+// x, y (from its top left) of size w x h, all as fractions of the photo. Returns
+// false when that isn't a part of it, or is all of it.
+static inline bool exposurePixelsFor( int photoWidth, int photoHeight,
+                                      double x, double y, double w, double h,
+                                      ExposurePixels *pixels )
+{
+  if ( photoWidth <= 0 || photoHeight <= 0 ) return false;
+  if ( !isfinite( x ) || !isfinite( y ) || !isfinite( w ) || !isfinite( h ) ) return false;
+  double x0 = fmax( 0, floor( x * photoWidth ) );
+  double y0 = fmax( 0, floor( y * photoHeight ) );
+  double x1 = fmin( photoWidth, ceil( ( x + w ) * photoWidth ) );
+  double y1 = fmin( photoHeight, ceil( ( y + h ) * photoHeight ) );
+  if ( w <= 0 || h <= 0 || x1 <= x0 || y1 <= y0 ) return false;
+  if ( x1 - x0 >= photoWidth && y1 - y0 >= photoHeight ) return false;
+  *pixels = (ExposurePixels){ (int)x0, (int)y0, (int)( x1 - x0 ), (int)( y1 - y0 ) };
+  return true;
+}
+
+typedef struct {
+  double x, y, width, height;
+} ExposurePlace;
+
+// Where part of a photo of photoWidth x photoHeight pixels is drawn in a view of
+// viewWidth x viewHeight that fits the whole photo inside it, centred. All zero
+// when there's nothing to place.
+static inline ExposurePlace exposurePlaceFor( double viewWidth, double viewHeight,
+                                              int photoWidth, int photoHeight,
+                                              ExposurePixels part )
+{
+  ExposurePlace place = { 0, 0, 0, 0 };
+  if ( !( viewWidth > 0 ) || !( viewHeight > 0 ) || photoWidth <= 0 || photoHeight <= 0 ) {
+    return place;
+  }
+  double scale = fmin( viewWidth / photoWidth, viewHeight / photoHeight );
+  place.x = ( viewWidth - photoWidth * scale ) / 2 + part.x * scale;
+  place.y = ( viewHeight - photoHeight * scale ) / 2 + part.y * scale;
+  place.width = part.width * scale;
+  place.height = part.height * scale;
+  return place;
 }
 
 #endif

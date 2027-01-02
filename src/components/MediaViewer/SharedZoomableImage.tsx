@@ -394,6 +394,17 @@ const SharedZoomableImage: ForwardRefRenderFunction<
               />,
             ]
           }
+          {
+            // Under the sharper copy's, as the photo is under its sharper copy,
+            // for what a pinch uncovers around its region until the whole loads
+            showExposureOverlay && showDetail && (
+              <ExposureImageOverlay
+                uri={uri}
+                brightness={brightness}
+                maxPixelSize={maxPixelSize}
+              />
+            )
+          }
           {showExposureOverlay && (
             <ExposureImageOverlay
               uri={showDetail
@@ -407,6 +418,12 @@ const SharedZoomableImage: ForwardRefRenderFunction<
                 : maxPixelSize ?? ( fullResolution
                   ? EXPOSURE_FULL_PIXEL_SIZE
                   : undefined )}
+              // Only the framed part of a photo framed on a small subject: 4096
+              // pixels of one is 43MB, and up to 10 of those were held at once
+              // in Group Photos (Dec 30)
+              cropRect={showDetail
+                ? region?.crop
+                : undefined}
             />
           )}
         </Animated.View>

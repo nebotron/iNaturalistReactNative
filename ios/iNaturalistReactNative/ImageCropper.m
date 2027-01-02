@@ -4144,6 +4144,9 @@ static CIImage *exposureDraftImage( CIImage *photo, ExposureDraft draft, CGColor
 // of 1, so the photo beneath (and its sharper zoom copies) shows through.
 // `maxPixelSize` caps the decode's long side; `preload` decodes the photo
 // before the gain first moves, for a slider that is about to be dragged.
+// `cropRect` ([x, y, w, h], as fractions of the photo) keeps and draws only that
+// part, where the whole photo would show it, for a tile framed on a small
+// subject: a 4096 pixel photo is 43 MB, and its drawing as much again.
 //
 // While the gain is moving only the part of the photo that's on screen is
 // drawn, at screen resolution, on a layer of its own over that part. Once the
@@ -4160,8 +4163,59 @@ static const NSTimeInterval kExposureSettleSeconds = 0.15;
 @property ( nonatomic, copy ) NSString *uri;
 @property ( nonatomic ) double gain;
 @property ( nonatomic ) double maxPixelSize;
+@property ( nonatomic, copy ) NSArray<NSNumber *> *cropRect;
 @property ( nonatomic ) BOOL preload;
 @end
+
+// Which pixels of a decoded photo an image holds
+typedef struct {
+  int photoWidth, photoHeight;
+  ExposurePixels pixels;
+} ExposureRegion;
+
+static ExposureRegion exposureWholeRegion( CGImageRef image )
+{
+  int width = (int)CGImageGetWidth( image ), height = (int)CGImageGetHeight( image );
+  return (ExposureRegion){ width, height, { 0, 0, width, height } };
+}
+
+// The cropRect part of image, in memory of its own: CGImageCreateWithImageInRect
+// alone keeps the whole photo's. Sets *region to what it holds. Returns image
+// itself, retained, when there's no such part or it can't be copied as it is.
+static CGImageRef exposureCopyPart( CGImageRef image, NSArray<NSNumber *> *cropRect,
+                                    CGColorSpaceRef space, ExposureRegion *region )
+  CF_RETURNS_RETAINED;
+static CGImageRef exposureCopyPart( CGImageRef image, NSArray<NSNumber *> *cropRect,
+                                    CGColorSpaceRef space, ExposureRegion *region )
+{
+  *region = exposureWholeRegion( image );
+  ExposurePixels pixels;
+  // Drawing it in another colour space here would convert the colours before the
+  // filter does, and not quite as it does (an HDR photo)
+  if ( cropRect.count != 4 || CGImageGetColorSpace( image ) != space
+    || !exposurePixelsFor( region->photoWidth, region->photoHeight,
+                           cropRect[0].doubleValue, cropRect[1].doubleValue,
+                           cropRect[2].doubleValue, cropRect[3].doubleValue, &pixels ) ) {
+    return CGImageRetain( image );
+  }
+  CGImageRef part = CGImageCreateWithImageInRect(
+    image, CGRectMake( pixels.x, pixels.y, pixels.width, pixels.height ) );
+  CGContextRef context = part
+    ? CGBitmapContextCreate( NULL, pixels.width, pixels.height, 8, 0, space,
+                             (uint32_t)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host )
+    : NULL;
+  CGImageRef copy = NULL;
+  if ( context ) {
+    CGContextSetBlendMode( context, kCGBlendModeCopy );
+    CGContextDrawImage( context, CGRectMake( 0, 0, pixels.width, pixels.height ), part );
+    copy = CGBitmapContextCreateImage( context );
+    CGContextRelease( context );
+  }
+  if ( part ) CGImageRelease( part );
+  if ( !copy ) return CGImageRetain( image );
+  region->pixels = pixels;
+  return copy;
+}
 
 // Frames are drawn into a ring of surfaces: one shown, one that may still be
 // on screen until the transaction replacing it commits, and one to draw into.
@@ -4249,7 +4303,10 @@ static const int kExposureSurfaceCount = 3;
   CGImageRef _source;
   CIImage *_sourceImage;
   CGColorSpaceRef _sourceSpace;
-  ExposureFrames *_whole;   // the whole photo, on the view's own layer
+  NSString *_sourceUri;     // the uri _source is of
+  ExposureRegion _region;   // the part of the photo _source is
+  ExposureRegion _wholeRegion;  // the part _whole shows, which trails _region
+  ExposureFrames *_whole;   // all of _source
   ExposureFrames *_part;    // what's on screen of it, over that
   CIImage *_draftImage;     // the photo's _draft part, or nil until drawn
   ExposureDraft _draft;
@@ -4283,15 +4340,19 @@ static const int kExposureSurfaceCount = 3;
     _gain = 1;
     self.userInteractionEnabled = NO;
     self.backgroundColor = UIColor.clearColor;
-    self.layer.contentsGravity = kCAGravityResizeAspect;
-    self.layer.minificationFilter = kCAFilterTrilinear;
-    _whole = [[ExposureFrames alloc] initWithLayer:self.layer];
-    CALayer *partLayer = [CALayer layer];
-    partLayer.contentsGravity = kCAGravityResize;
     // A layer that isn't a view's own animates every change by default
-    partLayer.actions = @{
+    NSDictionary *unanimated = @{
       @"contents": [NSNull null], @"bounds": [NSNull null], @"position": [NSNull null],
     };
+    CALayer *wholeLayer = [CALayer layer];
+    wholeLayer.contentsGravity = kCAGravityResize;
+    wholeLayer.minificationFilter = kCAFilterTrilinear;
+    wholeLayer.actions = unanimated;
+    [self.layer addSublayer:wholeLayer];
+    _whole = [[ExposureFrames alloc] initWithLayer:wholeLayer];
+    CALayer *partLayer = [CALayer layer];
+    partLayer.contentsGravity = kCAGravityResize;
+    partLayer.actions = unanimated;
     [self.layer addSublayer:partLayer];
     _part = [[ExposureFrames alloc] initWithLayer:partLayer];
   }
@@ -4322,6 +4383,11 @@ static const int kExposureSurfaceCount = 3;
   [self scheduleUpdate];
 }
 - (void)setMaxPixelSize:(double)maxPixelSize { _maxPixelSize = maxPixelSize; [self scheduleUpdate]; }
+- (void)setCropRect:(NSArray<NSNumber *> *)cropRect
+{
+  _cropRect = [cropRect copy];
+  [self scheduleUpdate];
+}
 - (void)setPreload:(BOOL)preload { _preload = preload; [self scheduleUpdate]; }
 
 // Props arrive one setter at a time; act once they've all landed.
@@ -4376,13 +4442,19 @@ static const int kExposureSurfaceCount = 3;
     return;
   }
   if ( ![self isNeutral] || _preload ) {
-    NSString *key = [NSString stringWithFormat:@"%@|%.0f", _uri, [self decodeMaxPixel]];
+    NSString *key = [NSString stringWithFormat:@"%@|%.0f|%@", _uri, [self decodeMaxPixel],
+                                               [_cropRect componentsJoinedByString:@","] ?: @""];
     if ( ![key isEqualToString:_sourceKey] ) {
-      [self dropSource];
-      [self clearContents];
+      // Another size or part of the same photo replaces what's shown once it's
+      // drawn, rather than the brightness going out meanwhile
+      if ( ![_uri isEqualToString:_sourceUri] ) {
+        [self dropSource];
+        [self clearContents];
+      }
       _sourceKey = key;
-      [self loadSourceForKey:key uri:_uri maxPixel:[self decodeMaxPixel]];
-      return;
+      _loadGeneration++;
+      [self loadSourceForKey:key uri:_uri maxPixel:[self decodeMaxPixel] cropRect:_cropRect];
+      if ( !_source ) return;
     }
   }
   [self render];
@@ -4397,6 +4469,7 @@ static const int kExposureSurfaceCount = 3;
   _sourceImage = nil;
   _sourceSpace = NULL;
   _sourceKey = nil;
+  _sourceUri = nil;
   _draftImage = nil;
   _adjusting = NO;
   _animation = nil;
@@ -4503,7 +4576,10 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
   } );
 }
 
-- (void)loadSourceForKey:(NSString *)key uri:(NSString *)uri maxPixel:(CGFloat)maxPixel
+- (void)loadSourceForKey:(NSString *)key
+                     uri:(NSString *)uri
+                maxPixel:(CGFloat)maxPixel
+                cropRect:(NSArray<NSNumber *> *)cropRect
 {
   NSUInteger generation = _loadGeneration;
   __weak ExposureImageView *weakSelf = self;
@@ -4530,14 +4606,31 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
           } )
         : NULL;
       CGColorSpaceRef space = decoded ? drawingColorSpaceFor( decoded ) : NULL;
+      ExposureRegion region = { 0 };
+      if ( decoded ) {
+        // An animation's other frames are shown whole
+        CGImageRef part = exposureCopyPart( decoded, animated ? nil : cropRect, space, &region );
+        CGImageRelease( decoded );
+        decoded = part;
+      }
       dispatch_async( dispatch_get_main_queue( ), ^{
         ExposureImageView *view = weakSelf;
         if ( view && view->_loadGeneration == generation
           && [view->_sourceKey isEqualToString:key] && decoded ) {
+          if ( view->_source ) CGImageRelease( view->_source );
+          if ( view->_sourceSpace ) CGColorSpaceRelease( view->_sourceSpace );
           view->_source = CGImageRetain( decoded );
           view->_sourceImage = [CIImage imageWithCGImage:decoded];
           view->_sourceSpace = CGColorSpaceRetain( space );
+          view->_sourceUri = uri;
+          view->_region = region;
           view->_animation = animation;
+          view->_frameIndex = 0;
+          // What's shown, or being drawn, is of the source before this one
+          view->_draftImage = nil;
+          view->_loadGeneration++;
+          [view->_whole markStale];
+          [view->_part markStale];
           [view update];
         }
         if ( decoded ) CGImageRelease( decoded );
@@ -4547,16 +4640,21 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
   } );
 }
 
-// Where the photo is drawn in the view's bounds, under "contain".
-- (CGRect)photoRect
+// Where that part of the photo is drawn in the view's bounds, under "contain".
+- (CGRect)rectOfRegion:(ExposureRegion)region
 {
-  CGSize size = self.bounds.size;
-  CGFloat width = CGImageGetWidth( _source );
-  CGFloat height = CGImageGetHeight( _source );
-  if ( size.width <= 0 || size.height <= 0 || width <= 0 || height <= 0 ) return CGRectZero;
-  CGFloat scale = MIN( size.width / width, size.height / height );
-  return CGRectMake( ( size.width - width * scale ) / 2, ( size.height - height * scale ) / 2,
-                     width * scale, height * scale );
+  ExposurePlace place = exposurePlaceFor( self.bounds.size.width, self.bounds.size.height,
+                                          region.photoWidth, region.photoHeight, region.pixels );
+  return CGRectMake( place.x, place.y, place.width, place.height );
+}
+
+// Where _source is drawn
+- (CGRect)photoRect { return [self rectOfRegion:_region]; }
+
+- (void)layoutSubviews
+{
+  [super layoutSubviews];
+  _whole.layer.frame = [self rectOfRegion:_wholeRegion];
 }
 
 // The part of the photo that's on screen now, or NO when it's as well to draw
@@ -4653,6 +4751,9 @@ static void exposureLoadData( NSString *uri, void ( ^done )( CGImageSourceRef so
       _part.layer.frame = CGRectMake( photo.origin.x + region.x * scale,
                                       photo.origin.y + region.y * scale,
                                       region.width * scale, region.height * scale );
+    } else {
+      _wholeRegion = _region;
+      _whole.layer.frame = [self photoRect];
     }
     [frames showIndex:index gain:gain];
   } else if ( !drawn ) {
@@ -4681,6 +4782,7 @@ RCT_EXPORT_MODULE( )
 RCT_EXPORT_VIEW_PROPERTY( uri, NSString )
 RCT_EXPORT_VIEW_PROPERTY( gain, double )
 RCT_EXPORT_VIEW_PROPERTY( maxPixelSize, double )
+RCT_EXPORT_VIEW_PROPERTY( cropRect, NSArray )
 RCT_EXPORT_VIEW_PROPERTY( preload, BOOL )
 
 - (UIView *)view { return [ExposureImageView new]; }

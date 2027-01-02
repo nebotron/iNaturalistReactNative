@@ -1,6 +1,7 @@
 // Tests ExposurePreview.h: the exposure cube must hold exactly what working out
 // each entry on its own gives, and a slider frame must cover everything on
-// screen, at screen resolution, without drawing the whole photo. Plain C, so it
+// screen, at screen resolution, without drawing the whole photo, and a framed
+// tile's part of the photo must land where the whole photo would show it. Plain C, so it
 // also runs off a Mac:
 //   clang -x c ios/tests/ExposurePreviewTest.m -I ios/iNaturalistReactNative -lm
 
@@ -79,11 +80,61 @@ static void testDraft( void )
   CHECK( !exposureDraftFor( 4096, 3072, NAN, 0, 100, 100, 1, &draft ), "not a number" );
 }
 
+static void testPart( void )
+{
+  ExposurePixels part;
+  // A small subject in a 32MP photo decoded at 4096 pixels
+  CHECK( exposurePixelsFor( 4096, 2731, 0.4, 0.3, 0.1, 0.15, &part ), "part" );
+  CHECK( part.x == 1638 && part.y == 819 && part.width == 410 && part.height == 410,
+         "part: %d,%d %dx%d", part.x, part.y, part.width, part.height );
+
+  // Each of its pixels is drawn where the whole photo's is, wide or tall (a
+  // rotated photo is cut once it's upright)
+  const int photos[][2] = { { 4096, 2731 }, { 2731, 4096 }, { 300, 300 } };
+  for ( int i = 0; i < 3; i++ ) {
+    int w = photos[i][0], h = photos[i][1];
+    ExposurePixels all = { 0, 0, w, h };
+    ExposurePlace whole = exposurePlaceFor( 180, 180, w, h, all );
+    CHECK( fabs( fmax( whole.width, whole.height ) - 180 ) < 1e-9
+      && fabs( whole.x * 2 + whole.width - 180 ) < 1e-9
+      && fabs( whole.y * 2 + whole.height - 180 ) < 1e-9, "photo %d: fitted, centred", i );
+    for ( double x = 0; x < 0.9; x += 0.13 ) {
+      for ( double y = 0; y < 0.9; y += 0.17 ) {
+        CHECK( exposurePixelsFor( w, h, x, y, 0.1, 0.1, &part ), "photo %d: part", i );
+        CHECK( part.x <= x * w && part.y <= y * h && part.x + part.width >= ( x + 0.1 ) * w - 1e-6
+          && part.y + part.height >= ( y + 0.1 ) * h - 1e-6
+          && part.width <= w * 0.1 + 2 && part.height <= h * 0.1 + 2,
+               "photo %d: covers the part at %g,%g, no more", i, x, y );
+        CHECK( part.x + part.width <= w && part.y + part.height <= h, "photo %d: inside", i );
+        ExposurePlace place = exposurePlaceFor( 180, 180, w, h, part );
+        CHECK( fabs( place.x - ( whole.x + whole.width * part.x / w ) ) < 1e-9
+          && fabs( place.y - ( whole.y + whole.height * part.y / h ) ) < 1e-9
+          && fabs( place.width - whole.width * part.width / w ) < 1e-9
+          && fabs( place.height - whole.height * part.height / h ) < 1e-9,
+               "photo %d: lines up at %g,%g", i, x, y );
+      }
+    }
+  }
+
+  // Past an edge, it's kept inside the photo
+  CHECK( exposurePixelsFor( 1000, 800, -0.2, 0.9, 0.5, 0.5, &part ), "edge" );
+  CHECK( part.x == 0 && part.width == 300 && part.y == 720 && part.height == 80, "edge: inside" );
+  CHECK( !exposurePixelsFor( 1000, 800, 0, 0, 1, 1, &part ), "all of it" );
+  CHECK( !exposurePixelsFor( 1000, 800, 1.2, 0, 0.5, 0.5, &part ), "off the photo" );
+  CHECK( !exposurePixelsFor( 1000, 800, 0.5, 0.5, 0, 0.5, &part ), "no area" );
+  CHECK( !exposurePixelsFor( 1000, 800, NAN, 0, 0.5, 0.5, &part ), "not a number" );
+  CHECK( !exposurePixelsFor( 0, 800, 0, 0, 0.5, 0.5, &part ), "no photo" );
+  ExposurePixels any = { 0, 0, 10, 10 };
+  CHECK( exposurePlaceFor( 0, 180, 1000, 800, any ).width == 0, "no view" );
+  CHECK( exposurePlaceFor( 180, 180, 0, 0, any ).width == 0, "no photo to place" );
+}
+
 int main( void )
 {
   const float gains[] = { 0.5f, 0.9f, 1.0f, 1.3f, 4.0f, 16.0f };
   for ( size_t i = 0; i < sizeof( gains ) / sizeof( gains[0] ); i++ ) testCube( gains[i] );
   testDraft( );
+  testPart( );
   if ( failures == 0 ) printf( "ExposurePreview: all passed\n" );
   return failures ? 1 : 0;
 }
