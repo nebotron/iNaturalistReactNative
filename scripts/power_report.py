@@ -54,9 +54,12 @@ DAILY_COLUMNS = [
     ( "cellDownMB", "cellDn GB", 1024 ),
     ( "cellUpMB", "cellUp MB", 1 ),
     ( "peakMemoryMB", "peakMem MB", 1 ),
+    ( "suspendedMemoryMB", "suspMem MB", 1 ),
     # Kills at iOS's memory limit, which leave no crash report
     ( "fgMemoryLimitExits", "fgMemKill", 1 ),
     ( "bgMemoryLimitExits", "bgMemKill", 1 ),
+    # Closed while suspended, to free memory for other apps
+    ( "bgMemoryPressureExits", "bgMemPress", 1 ),
 ]
 
 

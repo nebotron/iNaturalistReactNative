@@ -61,11 +61,6 @@ import {
   totalMegabytes,
 } from "sharedHelpers/importedFileTypes";
 import { log } from "sharedHelpers/logger";
-import {
-  clearPhotoImportMarker,
-  markPhotoImportStarted,
-  updatePhotoImportProgress,
-} from "sharedHelpers/photoImportMarker";
 import watchForImportStall from "sharedHelpers/photoImportStall";
 import { preloadPickerPhoto } from "sharedHelpers/pickerCropPreload";
 import { requestQueuedDeletionAlbumSync } from "sharedHelpers/queuedDeletionAlbum";
@@ -609,9 +604,6 @@ const PhotoGallery = ( {
       ? "video"
       : fileExtension( node.image.filename ) ) ) );
     const megabytes = totalMegabytes( selected.map( node => node.image.fileSize ) );
-    // An import the app never comes back from — see photoImportMarker.ts. The
-    // marker is reported by the next launch, not here.
-    markPhotoImportStarted( selected.length );
     // Three imports in the app log logged the tap above and no "settled" line
     // at all before the app was relaunched — the import wedged on one asset and
     // the log could only say that, not where or how far in. Report the progress
@@ -636,15 +628,13 @@ const PhotoGallery = ( {
         settledCount = completed;
         stall.progressed( );
         failedSoFar = failed;
-        updatePhotoImportProgress( completed, failed );
         setImportedCount( completed );
         setFailedCount( failed );
       } );
       continuesInBackground = !!result?.continuesInBackground;
       handedOffRef.current = continuesInBackground;
       // Only a slow import that did finish is logged: a local batch settles in
-      // ~150ms, photo_import_stalled below covers a wedge, and an import the
-      // process never returns from is reported by the next launch's marker.
+      // ~150ms, and photo_import_stalled above covers a wedge.
       const ms = Date.now( ) - startedAt;
       if ( ms > 3000 && !continuesInBackground ) {
         logger.infoWithExtra( "photo_import_slow", {
@@ -655,12 +645,6 @@ const PhotoGallery = ( {
         } );
       }
     } finally {
-      // The import reached an end, however badly, so it is not one of the ones
-      // that vanish with the process. An import still running in the
-      // background owns its own marker and stall reporting.
-      if ( !continuesInBackground ) {
-        clearPhotoImportMarker( );
-      }
       stall.stop( );
       importingRef.current = false;
       setImportingCount( 0 );

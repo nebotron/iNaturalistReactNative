@@ -40,7 +40,7 @@ import loadBirdCodes from "sharedHelpers/loadBirdCodes";
 import { log } from "sharedHelpers/logger";
 import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
-import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
+import { startBackgroundMemoryLog } from "sharedHelpers/memoryWatermark";
 import { clearExpiredStagedPhotos } from "sharedHelpers/queuedDeletionAlbum";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
@@ -132,19 +132,6 @@ const useDeferredStartup = ( ) => {
     // should have a timeout to ensure they run eventually.
     const id1 = deferTask( "checkForPreviousCrash", checkForPreviousCrash, 30000 );
     const id2 = deferTask( "logSentinelFiles", logSentinelFiles, 30000 );
-    // A gallery import that never came back — the app was killed or the import
-    // is still wedged, and either way the "settled" line never made it out.
-    // See photoImportMarker.ts.
-    const idImport = deferTask( "reportUnfinishedPhotoImport", async () => {
-      const unfinished = takeUnfinishedPhotoImport( );
-      if ( !unfinished ) return;
-      logger.errorWithExtra( "photo_import_never_finished", {
-        selected: unfinished.selected,
-        settled: unfinished.settled,
-        failed: unfinished.failed,
-        msRunning: Date.now( ) - unfinished.startedAt,
-      } );
-    }, 30000 );
 
     // Each cache directory gets its own idle callback so that we can still have
     // user interactions between potentially slow filesystem operations.
@@ -208,7 +195,6 @@ const useDeferredStartup = ( ) => {
       cancelIdleCallback( id16 );
       cancelIdleCallback( id17 );
       cancelIdleCallback( idClips );
-      cancelIdleCallback( idImport );
       cancelIdleCallback( idBirdCodes );
       cancelIdleCallback( idFeatureFlags );
       cancelIdleCallback( idUserProperties );
@@ -223,12 +209,14 @@ const useDeferredStartup = ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
       logRealmContents( realm );
+      const logBackgroundMemory = startBackgroundMemoryLog( );
       galleryPhotos.clearNow( )
         .then( clearExpiredStagedPhotos )
         .then( ( ) => clearSyncedMediaForUpload( realm ) )
         .then( trimMmkvFiles )
         .catch( error => logger.error( "Cleanup on leaving the app failed", error ) )
         .then( evictCaches )
+        .then( logBackgroundMemory )
         .then( ( ) => logStorageMetrics( realm?.path ) );
       // Camera settings of newly downloaded observations' photos, newest first, a
       // few at a time: originals in iCloud are downloaded to be read, which is

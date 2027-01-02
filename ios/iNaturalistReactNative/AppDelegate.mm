@@ -489,6 +489,7 @@ static NSNumber *histogramSeconds( MXHistogram<NSUnitDuration *> *histogram )
       @"displayLuminanceAPL": measure( p.displayMetrics.averagePixelLuminance.averageMeasurement,
                                        MXUnitAveragePixelLuminance.apl ),
       @"peakMemoryMB": measure( p.memoryMetrics.peakMemoryUsage, mb ),
+      @"suspendedMemoryMB": measure( p.memoryMetrics.averageSuspendedMemory.averageMeasurement, mb ),
       @"fgMemoryLimitExits": @( fgExit.cumulativeMemoryResourceLimitExitCount ),
       @"fgWatchdogExits": @( fgExit.cumulativeAppWatchdogExitCount ),
       @"bgMemoryLimitExits": @( bgExit.cumulativeMemoryResourceLimitExitCount ),

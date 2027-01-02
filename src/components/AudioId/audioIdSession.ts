@@ -89,11 +89,9 @@ interface ScoresEvent {
   outputsGeneration?: number;
   inferMs: number;
   memMB: number;
-  // malloc's bytes in use and held from the system, and what handing freed
-  // memory back to iOS released this run (0 when it didn't run)
+  // malloc's bytes in use and held from the system
   heapUsedMB?: number;
   heapHeldMB?: number;
-  reliefMB?: number;
   // Live spectrogram views on screen when it ran.
   spectrogramViews?: number;
   error: string | null;
@@ -617,7 +615,6 @@ const onScores = ( event: ScoresEvent ) => {
       + `infer ${mean( r => r.inferMs ).toFixed( 0 )} ms, `
       + `mem ${mb( last.memMB )} MB (malloc ${mb( last.heapUsedMB )}/${
         mb( last.heapHeldMB )}, js ${mb( jsHeapMB( ) )}), `
-      + `relief ${mb( runs.reduce( ( sum, r ) => sum + ( r.reliefMB || 0 ), 0 ) )} MB, `
       + `spectrogram ${last.spectrogramViews ?? "?"}, best ${
         best.index >= 0
           ? sps[best.index]?.commonName

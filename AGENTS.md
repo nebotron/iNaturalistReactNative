@@ -342,6 +342,10 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   did and the memory by type. When a map was loading, `memory_jump_after` logs the
   same about 30 seconds later and once that map has closed (`mapClosed`), beside
   the footprint before the jump (`beforeMB`) and at it (`jumpMB`).
+- **Memory held in the background**: `memory_background`, on leaving the app, logs
+  the footprint then (`leavingMB`) and after the caches are cleared, with the
+  memory by type. `suspendedMemoryMB` in `metrickit_daily` is iOS's average for
+  the day, and `bgMemoryPressureExits` how often it closed the app to free memory.
 - **What the app downloads and uploads**: `perf_net` lines
   (`sharedHelpers/networkStats.ts`, counted natively in
   `ios/iNaturalistReactNative/NetworkStats.h`) total requests and MB by source,

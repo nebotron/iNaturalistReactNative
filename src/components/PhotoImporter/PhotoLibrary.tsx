@@ -54,11 +54,6 @@ import { isStagedOriginal, newGalleryPhotoPath } from "sharedHelpers/importedOri
 import { holdImportedOriginals } from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import mapWithConcurrency from "sharedHelpers/mapWithConcurrency";
-import {
-  clearPhotoImportMarker,
-  markPhotoImportStarted,
-  updatePhotoImportProgress,
-} from "sharedHelpers/photoImportMarker";
 import watchForImportStall from "sharedHelpers/photoImportStall";
 import stripFilePrefix from "sharedHelpers/stripFilePrefix";
 import { useLayoutPrefs, useTranslation } from "sharedHooks";
@@ -375,10 +370,6 @@ const PhotoLibrary = ( ) => {
     const megabytes = totalMegabytes(
       [...photoNodes, ...videoNodes].map( node => node.image.fileSize ),
     );
-    // An import the app never comes back from — see photoImportMarker.ts. The
-    // marker is reported by the next launch, not here. The picker hands the
-    // import off and returns, so the wait that can wedge is this one.
-    markPhotoImportStarted( total );
     let settled = 0;
     let failed = 0;
     let abandoned = false;
@@ -406,7 +397,6 @@ const PhotoLibrary = ( ) => {
       unsettled.delete( node );
       settled += 1;
       if ( !resolution ) { failed += 1; }
-      updatePhotoImportProgress( settled, failed );
       stall.progressed( );
       // A placeholder that has gone means the user discarded the import, or
       // removed that cell, while its media was still being written.
@@ -495,9 +485,6 @@ const PhotoLibrary = ( ) => {
     } finally {
       releaseOriginals( );
       stall.stop( );
-      // The import reached an end, however badly, so it is not one of the ones
-      // that vanish with the process.
-      clearPhotoImportMarker( );
     }
 
     const ms = Date.now( ) - startedAt;

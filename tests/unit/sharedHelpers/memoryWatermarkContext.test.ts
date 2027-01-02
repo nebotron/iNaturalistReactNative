@@ -1,12 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
-import { NativeModules } from "react-native";
+import { AppState, NativeModules } from "react-native";
 import type * as Watermark from "sharedHelpers/memoryWatermark";
 
+const mockInfoWithExtra = jest.fn( );
 jest.mock( "sharedHelpers/logger", ( ) => ( {
   log: {
     extend: ( ) => ( {
       warnWithExtra: jest.fn( ),
-      infoWithExtra: jest.fn( ),
+      infoWithExtra: ( ...args: unknown[] ) => mockInfoWithExtra( ...args ),
     } ),
   },
 } ) );
@@ -59,5 +60,30 @@ describe( "memoryWatermark snapshot context", ( ) => {
     // Jest runs without Hermes
     expect( context?.js ).toBeNull( );
     queryClient.clear( );
+  } );
+
+  it( "logs what the app still holds after leaving it, unless it's open again", async ( ) => {
+    const stats = NativeModules.ImageCropper.memoryStats as jest.Mock;
+    stats.mockResolvedValue( { footprintMB: 900, freeMB: 2000 } );
+    const tagsMB = [{ tag: "malloc_small", mb: 300 }];
+    memorySnapshot.mockResolvedValue( {
+      footprintMB: 600, tagsMB, counters: { images: { imageCacheMB: 12 } },
+    } );
+    const { currentState } = AppState;
+    AppState.currentState = "background";
+    await watermark.startBackgroundMemoryLog( )( );
+    expect( mockInfoWithExtra ).toHaveBeenCalledWith(
+      "memory_background",
+      expect.objectContaining( {
+        leavingMB: 900, footprintMB: 600, tagsMB, imageCacheMB: 12,
+      } ),
+    );
+
+    mockInfoWithExtra.mockClear( );
+    const logLater = watermark.startBackgroundMemoryLog( );
+    AppState.currentState = "active";
+    await logLater( );
+    expect( mockInfoWithExtra ).not.toHaveBeenCalled( );
+    AppState.currentState = currentState;
   } );
 } );

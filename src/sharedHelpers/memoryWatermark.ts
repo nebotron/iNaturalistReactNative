@@ -368,6 +368,34 @@ const logPreviousLaunch = async ( ) => {
   } );
 };
 
+// iOS closed the app in the background for its memory 15 times over five days
+// (bgMemoryPressureExits, Dec 27 - Jan 1), each of them a cold launch next time,
+// and nothing said what it was still holding. Called on leaving the app; what it
+// returns logs memory_background, once the caches have been cleared, unless the
+// app has been opened again.
+export const startBackgroundMemoryLog = ( ) => {
+  const onLeaving = memoryStats( )?.catch( ( ) => null );
+  return async ( ) => {
+    const leftWith = await onLeaving;
+    if ( !leftWith || AppState.currentState !== "background" ) return;
+    const snapshot = await ImageCropper?.memorySnapshot?.( null ).catch( ( ) => null );
+    if ( !snapshot ) return;
+    const {
+      footprintMB, freeMB, ledgersMB, mallocZones, tagsMB,
+    } = snapshot;
+    logger.infoWithExtra( "memory_background", {
+      leavingMB: leftWith.footprintMB,
+      footprintMB,
+      freeMB,
+      ledgersMB,
+      mallocZones,
+      tagsMB,
+      imageCacheMB: ( snapshot.counters as MemoryCounters | undefined )?.images?.imageCacheMB,
+      ...currentContext( ),
+    } );
+  };
+};
+
 export const startMemoryWatermark = ( ) => {
   if ( started || !ImageCropper?.memoryStats ) return;
   started = true;
