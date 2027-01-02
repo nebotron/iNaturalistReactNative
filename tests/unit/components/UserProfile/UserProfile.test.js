@@ -3,6 +3,7 @@ import { SPECIES_TAB } from "appConstants/tabs";
 import UserProfile from "components/UserProfile/UserProfile";
 import { t } from "i18next";
 import React from "react";
+import { openExternalWebBrowser } from "sharedHelpers/util";
 import * as useCurrentUser from "sharedHooks/useCurrentUser";
 import factory from "tests/factory";
 import cachedImageUri from "tests/helpers/cachedImageUri";
@@ -31,6 +32,11 @@ const mockUseCurrentUserSpeciesCount = jest.fn( ( { enabled } ) => (
 jest.mock( "sharedHooks/useCurrentUserSpeciesCount", () => ( {
   __esModule: true,
   default: ( ...args ) => mockUseCurrentUserSpeciesCount( ...args ),
+} ) );
+
+jest.mock( "sharedHelpers/util", () => ( {
+  ...jest.requireActual( "sharedHelpers/util" ),
+  openExternalWebBrowser: jest.fn(),
 } ) );
 
 const mockMutate = jest.fn();
@@ -147,6 +153,16 @@ describe( "UserProfile", () => {
 
     const projectsButton = await screen.findByText( /VIEW PROJECTS/ );
     expect( projectsButton ).toBeVisible( );
+  } );
+
+  test( "opens the profile on the website", ( ) => {
+    renderComponent( <UserProfile /> );
+
+    fireEvent.press( screen.getByText( t( "View-in-browser" ) ) );
+
+    expect( openExternalWebBrowser ).toHaveBeenCalledWith(
+      `https://www.inaturalist.org/people/${mockUser.id}`,
+    );
   } );
 
   test( "opens species observed by this user on the species tab", ( ) => {
