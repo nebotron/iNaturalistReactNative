@@ -21,7 +21,7 @@ jest.mock( "sharedHelpers/usbStaging", ( ) => ( {
 } ) );
 
 const {
-  onObservationsChanged, setQueuedDeletionAlbumSource,
+  clearExpiredStagedPhotos, onObservationsChanged, setQueuedDeletionAlbumSource,
 } = jest.requireActual( "sharedHelpers/queuedDeletionAlbum" );
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,11 +54,11 @@ const recordAll = ( ) => {
 
 const whyKept = async ( name, stagedAt = Date.now( ) ) => {
   mockExpire.mockClear( );
-  jest.useFakeTimers( { doNotFake: ["setImmediate", "nextTick", "Date"] } );
+  // Without the album sync it schedules, which isn't under test
+  jest.useFakeTimers( );
   setQueuedDeletionAlbumSource( realm( ) );
-  jest.advanceTimersByTime( 2000 );
   jest.useRealTimers( );
-  await new Promise( resolve => { setImmediate( resolve ); } );
+  await clearExpiredStagedPhotos( );
   return mockExpire.mock.calls[0][1]( name, stagedAt );
 };
 
