@@ -113,10 +113,28 @@ type GalleryInclude = NonNullable<Parameters<typeof CameraRoll.getPhotos>[0]["in
 
 const GALLERY_INCLUDE: GalleryInclude = ["filename", "fileSize", "imageSize", "location"];
 
+// How long files a USB import copies wait to be listed together
+const STAGED_LIST_BATCH_MS = 1000;
+
 // How long newly saved photos wait to be folded into the imported set
 const IMPORTED_URIS_BATCH_MS = 300;
 
 const getSelectionKey = ( node: PhotoNode ) => node.image.uri;
+
+// The listing in `nodes`, with the nodes of `prev` for photos in both: a cell is
+// drawn again only when its node changes, and each listing makes new ones
+const keepListedNodes = ( prev: PhotoNode[], nodes: PhotoNode[] ) => {
+  const prevByKey = new Map( prev.map( node => [getSelectionKey( node ), node] ) );
+  const kept = nodes.map( node => {
+    const listed = prevByKey.get( getSelectionKey( node ) );
+    return listed?.timestamp === node.timestamp && listed.image.fileSize === node.image.fileSize
+      ? listed
+      : node;
+  } );
+  return kept.length === prev.length && kept.every( ( node, i ) => node === prev[i] )
+    ? prev
+    : kept;
+};
 
 const readImportedKeys = ( realm: Realm ) => new Set(
   [...getPreviouslyUploadedDevicePhotoUrisSet( realm )].map( devicePhotoKey ),
@@ -164,19 +182,44 @@ const PhotoGallery = ( {
   const [stagedPhotos, setStagedPhotos] = useState<PhotoNode[]>( [] );
   // Re-listed as a USB import copies each file, so groups appear as they fill
   const usbImportActive = useUsbImportProgress( state => state.active );
-  const usbImportSaved = useUsbImportProgress( state => state.saved );
   // The first listing's cost, for the slow-open report: every open lists
   // the staged photos, saved ones included (844 on Dec 5, nearly all hidden)
   const stagedListRef = useRef<{ ms: number; count: number } | null>( null );
+  // Files are listed in batches, and through a subscription rather than a render
+  // for each: the grid was drawn again for every one of them (about 100 times, of
+  // 486 components each, in a session that copied 124 files).
   useEffect( ( ) => {
-    const startedAt = Date.now( );
-    listStagedPhotoNodes( ).then( nodes => {
-      stagedListRef.current ??= { ms: Date.now( ) - startedAt, count: nodes.length };
-      setStagedPhotos( nodes );
-    } ).catch( error => {
-      logger.error( "Could not list staged SD card photos", error );
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let latestListing = 0;
+    const list = ( ) => {
+      if ( timer ) clearTimeout( timer );
+      timer = null;
+      latestListing += 1;
+      const listing = latestListing;
+      const startedAt = Date.now( );
+      listStagedPhotoNodes( ).then( nodes => {
+        stagedListRef.current ??= { ms: Date.now( ) - startedAt, count: nodes.length };
+        // A slower, earlier listing would take back what a later one found
+        if ( listing === latestListing ) {
+          setStagedPhotos( prev => keepListedNodes( prev, nodes ) );
+        }
+      } ).catch( error => {
+        logger.error( "Could not list staged SD card photos", error );
+      } );
+    };
+    list( );
+    const unsubscribe = useUsbImportProgress.subscribe( ( state, prev ) => {
+      if ( state.active !== prev.active ) {
+        list( );
+      } else if ( state.saved !== prev.saved ) {
+        timer ??= setTimeout( list, STAGED_LIST_BATCH_MS );
+      }
     } );
-  }, [usbImportActive, usbImportSaved] );
+    return ( ) => {
+      unsubscribe( );
+      if ( timer ) clearTimeout( timer );
+    };
+  }, [] );
   // The import copies newest first, so the group holding the file it copied
   // last is still filling. Staged names start with the time they were copied.
   const usbImportingKey = useMemo( ( ) => {
