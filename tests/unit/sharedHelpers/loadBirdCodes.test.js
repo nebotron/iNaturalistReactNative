@@ -1,4 +1,4 @@
-import loadBirdCodes from "sharedHelpers/loadBirdCodes";
+import loadBirdCodes, { BIRD_CODE_COUNT } from "sharedHelpers/loadBirdCodes";
 import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 
 jest.mock( "appConstants/birdCodes.json", ( ) => [
@@ -7,6 +7,21 @@ jest.mock( "appConstants/birdCodes.json", ( ) => [
 ] );
 
 describe( "loadBirdCodes", ( ) => {
+  it( "knows how many codes the list has", ( ) => {
+    expect( BIRD_CODE_COUNT ).toBe( jest.requireActual( "appConstants/birdCodes.json" ).length );
+  } );
+
+  it( "changes nothing once every code is saved", ( ) => {
+    const realm = {
+      objects: ( ) => ( { filtered: ( ) => ( { length: BIRD_CODE_COUNT } ) } ),
+      write: jest.fn( ),
+      objectForPrimaryKey: jest.fn( ),
+    };
+    loadBirdCodes( realm );
+    expect( realm.write ).not.toHaveBeenCalled( );
+    expect( realm.objectForPrimaryKey ).not.toHaveBeenCalled( );
+  } );
+
   it( "adds codes to cached taxa without overwriting them, and creates the rest", ( ) => {
     safeRealmWrite( global.realm, ( ) => {
       global.realm.create( "Taxon", {

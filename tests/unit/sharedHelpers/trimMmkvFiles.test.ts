@@ -28,12 +28,31 @@ jest.mock( "sharedHelpers/logger", ( ) => ( {
 
 describe( "trimMmkvFiles", ( ) => {
   let trim: typeof trimMmkvFiles;
+  let now = 0;
+  const laterTrim = ( hours: number ) => {
+    now += hours * 60 * 60 * 1000;
+    return trim( );
+  };
 
   beforeEach( ( ) => {
     mockTrimmedSizes.clear( );
+    now = Date.UTC( 2027, 0, 2 );
+    jest.spyOn( Date, "now" ).mockImplementation( ( ) => now );
     mockTrim.mockReset( );
     mockTrim.mockImplementation( ( id: string ) => { mockFiles[id] = 2 * MB; } );
     trim = jest.requireActual( "sharedHelpers/trimMmkvFiles" ).default;
+  } );
+
+  afterEach( ( ) => jest.restoreAllMocks( ) );
+
+  it( "trims at most every six hours", async ( ) => {
+    mockFiles = { "http-cache": 64 * MB };
+    await trim( );
+    mockFiles["http-cache"] = 64 * MB;
+    await laterTrim( 5 );
+    expect( mockTrim ).toHaveBeenCalledTimes( 1 );
+    await laterTrim( 2 );
+    expect( mockTrim ).toHaveBeenCalledTimes( 2 );
   } );
 
   it( "trims the large files, and only those", async ( ) => {
@@ -47,11 +66,11 @@ describe( "trimMmkvFiles", ( ) => {
   it( "trims a file again only once its size has changed", async ( ) => {
     mockFiles = { "http-cache": 64 * MB };
     await trim( );
-    await trim( );
+    await laterTrim( 7 );
     expect( mockTrim ).toHaveBeenCalledTimes( 1 );
 
     mockFiles["http-cache"] = 8 * MB;
-    await trim( );
+    await laterTrim( 7 );
     expect( mockTrim ).toHaveBeenCalledTimes( 2 );
   } );
 } );

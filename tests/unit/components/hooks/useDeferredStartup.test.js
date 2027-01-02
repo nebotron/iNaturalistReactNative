@@ -2,7 +2,8 @@ import { renderHook } from "@testing-library/react-native";
 import useDeferredStartup from "components/hooks/useDeferredStartup";
 import { AppState } from "react-native";
 import { backfillDownloadedCameraInfo } from "sharedHelpers/backfillCameraInfo";
-import { clearSyncedMediaForUpload } from "sharedHelpers/clearCaches";
+import { clearSyncedMediaForUpload, evictCaches } from "sharedHelpers/clearCaches";
+import trimMmkvFiles from "sharedHelpers/trimMmkvFiles";
 
 jest.mock( "sharedHelpers/backfillCameraInfo", ( ) => ( {
   backfillDownloadedCameraInfo: jest.fn( async ( ) => undefined ),
@@ -19,13 +20,17 @@ jest.mock( "sharedHelpers/logStorageMetrics", ( ) => jest.fn( ) );
 jest.mock( "sharedHelpers/maintainFirebaseLogs", ( ) => jest.fn( ) );
 jest.mock( "sharedHelpers/importCropSamples", ( ) => ( { sendImportCrops: jest.fn( ) } ) );
 jest.mock( "sharedHelpers/realmSpace", ( ) => ( { logRealmContents: jest.fn( ) } ) );
+jest.mock( "sharedHelpers/trimMmkvFiles", ( ) => jest.fn( async ( ) => undefined ) );
+jest.mock( "sharedHelpers/queuedDeletionAlbum", ( ) => ( {
+  clearExpiredStagedPhotos: jest.fn( async ( ) => undefined ),
+} ) );
 jest.mock( "sharedHelpers/syncFeatureFlags", ( ) => jest.fn( ) );
 jest.mock( "providers/contexts", ( ) => ( {
   RealmContext: { useRealm: ( ) => "realm" },
 } ) );
 
 describe( "useDeferredStartup", ( ) => {
-  it( "reads downloaded photos' camera settings on leaving the app, not at launch", ( ) => {
+  it( "leaves maintenance until the app is left", async ( ) => {
     const listeners = [];
     const addEventListener = jest.spyOn( AppState, "addEventListener" )
       .mockImplementation( ( _event, listener ) => {
@@ -39,12 +44,21 @@ describe( "useDeferredStartup", ( ) => {
 
     const { unmount } = renderHook( ( ) => useDeferredStartup( ) );
     idle.forEach( callback => callback( ) );
-    expect( clearSyncedMediaForUpload ).toHaveBeenCalledWith( "realm" );
     listeners.forEach( listener => listener( "active" ) );
     expect( backfillDownloadedCameraInfo ).not.toHaveBeenCalled( );
+    expect( clearSyncedMediaForUpload ).not.toHaveBeenCalled( );
+    expect( trimMmkvFiles ).not.toHaveBeenCalled( );
 
+    // One that fails doesn't stop the caches being evicted
+    clearSyncedMediaForUpload.mockRejectedValueOnce( new Error( "no space" ) );
     listeners.forEach( listener => listener( "background" ) );
     expect( backfillDownloadedCameraInfo ).toHaveBeenCalledWith( "realm" );
+    await new Promise( resolve => { setImmediate( resolve ); } );
+    expect( clearSyncedMediaForUpload ).toHaveBeenCalledWith( "realm" );
+    expect( evictCaches ).toHaveBeenCalledTimes( 1 );
+    listeners.forEach( listener => listener( "background" ) );
+    await new Promise( resolve => { setImmediate( resolve ); } );
+    expect( trimMmkvFiles ).toHaveBeenCalledTimes( 1 );
 
     unmount( );
     addEventListener.mockRestore( );

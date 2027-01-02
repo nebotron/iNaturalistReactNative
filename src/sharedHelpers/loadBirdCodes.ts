@@ -8,15 +8,18 @@ import safeRealmWrite from "sharedHelpers/safeRealmWrite";
 // Populations' official 4-letter alpha code list
 type BirdCodeEntry = [number, string, string | null, string, number, number[], string[]];
 
+// How many entries the list has, so it's only read when some aren't saved yet
+export const BIRD_CODE_COUNT = 2457;
+
 // Stores every official 4-letter bird code on its taxon so offline search
 // finds birds by code, creating the taxa that aren't cached yet
 const loadBirdCodes = ( realm: Realm ) => {
-  // Required here so the 290 KB list is only parsed when this runs, at idle
-  // time after launch
+  const loadedCount = realm.objects( "Taxon" ).filtered( "birdCodes.@count > 0" ).length;
+  if ( loadedCount === BIRD_CODE_COUNT ) return;
+  // Required here so the 290 KB list is only parsed when it's needed: reading it
+  // just to count it held up each launch for 4 ms, 16 at most (33, Dec 29-Jan 1)
   // eslint-disable-next-line global-require
   const entries = require( "appConstants/birdCodes.json" ) as BirdCodeEntry[];
-  const loadedCount = realm.objects( "Taxon" ).filtered( "birdCodes.@count > 0" ).length;
-  if ( loadedCount === entries.length ) return;
   safeRealmWrite( realm, ( ) => {
     entries.forEach( ( [id, name, commonName, rank, rankLevel, ancestorIds, codes] ) => {
       const taxon = realm.objectForPrimaryKey<RealmTaxon>( "Taxon", id );

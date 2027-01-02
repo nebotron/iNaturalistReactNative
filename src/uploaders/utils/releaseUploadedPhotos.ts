@@ -56,10 +56,10 @@ const isUsedElsewhere = ( realm: Realm, observationUuid: string, fileName: strin
 
 // Once an observation has uploaded, deletes this device's upload copies of its
 // photos that the image cache also holds (Photo.seedImageCache), so they don't
-// take up space twice until the next launch (clearSyncedMediaForUpload, which
-// still removes any left here). The saved path goes too, since some screens show
-// the local file whenever there is one. An uncropped original isn't uploaded, so
-// it stays until that launch.
+// take up space twice until the observation is next downloaded
+// (clearSyncedMediaForUpload then removes any left here). The saved path goes
+// too, since some screens show the local file whenever there is one. An uncropped
+// original isn't uploaded, so it stays until the app is next left.
 const releaseUploadedPhotos = async ( realm: Realm, observationUuid: string ): Promise<void> => {
   try {
     const candidates = uploadedPhotos( realm, observationUuid );
@@ -80,7 +80,7 @@ const releaseUploadedPhotos = async ( realm: Realm, observationUuid: string ): P
       ( { localFilePath } ) => unlink( stripFilePrefix( Photo.getLocalPhotoUri( localFilePath ) ) ),
     ) );
   } catch ( error ) {
-    // The upload itself is done, and the next launch cleans up
+    // The upload itself is done, and clearSyncedMediaForUpload cleans up
     logger.warn( `Couldn't release uploaded photos of ${observationUuid}`, error );
   }
 };

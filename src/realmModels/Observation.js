@@ -172,6 +172,10 @@ class Observation extends Realm.Object {
       uuid: true,
       created_at: true,
     },
+    // What latitude and longitude are read from: the API has neither field. Left
+    // out, every list looked like a change to an observation opened before (25 of
+    // 71 rewrites, Jan 1-2), and one never opened had no location here.
+    geojson: true,
     geoprivacy: true,
     id: true,
     latitude: true,
@@ -357,9 +361,8 @@ class Observation extends Realm.Object {
       _synced_at: new Date( ),
       // obs detail on web says geojson coords are preferred over lat/long
       // https://github.com/inaturalist/inaturalist/blob/df6572008f60845b8ef5972a92a9afbde6f67829/app/webpack/observations/show/ducks/observation.js#L145
-      // ...but list requests don't ask for geojson, and without the fallback
-      // these keys would overwrite the coordinates the response did include
-      // with undefined, leaving synced observations with no location at all.
+      // ...and the fallback is for a response without it, whose coordinates
+      // these keys would otherwise overwrite with undefined.
       latitude: ( obs.geojson && obs.geojson.coordinates && obs.geojson.coordinates[1] )
         ?? obs.latitude,
       longitude: ( obs.geojson && obs.geojson.coordinates && obs.geojson.coordinates[0] )

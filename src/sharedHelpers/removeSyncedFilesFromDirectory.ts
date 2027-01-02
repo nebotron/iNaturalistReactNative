@@ -18,7 +18,8 @@ interface FileDetails {
 
 const removeSyncedFilesFromDirectory = async (
   directoryPath: string,
-  filesToKeep: string[] = [],
+  // Names, or what returns them once the folder has been listed
+  filesToKeep: string[] | ( ( listed: string[] ) => string[] ) = [],
 ) => {
   const directoryExists = await exists( directoryPath );
   if ( !directoryExists ) {
@@ -27,10 +28,11 @@ const removeSyncedFilesFromDirectory = async (
 
   // Membership is asked once per file in the directory, so an array turned the
   // two checks below into files × filesToKeep. Both are one entry per photo on
-  // a device with a large library, and this runs at startup.
-  const keepSet = new Set( filesToKeep );
-
+  // a device with a large library.
   const files = await readDir( directoryPath );
+  const keepSet = new Set( typeof filesToKeep === "function"
+    ? filesToKeep( files.map( ( { name } ) => name ) )
+    : filesToKeep );
   let totalSize = 0;
   const fileDetails: FileDetails[] = [];
   const deletionPromises = Promise.all(

@@ -120,7 +120,7 @@ Until they are cleaned up:
 - **In-progress Group Photos:** the persisted import holds absolute paths, so `useStore`'s `merge` re-points them at the current iOS container (`sharedHelpers/currentContainerPaths.ts`) each time it is read back.
 - **Upload:** `prepareMediaForUpload` → `ObservationPhoto.mapPhotoForUpload` → `Photo.getLocalPhotoUri` → `FileUpload`.
 - **Image cache seeding:** once a photo is synced, `displayLocalOrRemote*Photo` returns its remote URL rather than the local file. So that the switch is not a cold download, `uploadSingleEvidence` calls `Photo.seedImageCache` right after `photos.create` returns, and before `markRecordUploaded` sets `_synced_at`. It stores the uploaded file once in faster-image's shared Nuke `DataCache`, under the photo's `original` URL, with small `.alias` files that make its `large`, `medium` and `small` URLs read the same copy (`DataCache.storeAlias`; evicting the original un-caches them too), via the `seedCache` native method added in `patches/@candlefinance+faster-image+1.7.2.patch`. This is iOS only; on Android the method is absent and the call does nothing.
-- **Release after upload:** once the whole observation has uploaded, `releaseUploadedPhotos` (`src/uploaders/utils/`) deletes the `photoUploads` copy of each photo the image cache holds and clears its `localFilePath`. It skips photos edited since, observations open for editing, and files that another observation or a Group Photos import uses; those wait for the next launch's `clearSyncedMediaForUpload`, as do uncropped originals kept in `photoUploads`. On Android nothing is seeded, so nothing is released early.
+- **Release after upload:** once the whole observation has uploaded, `releaseUploadedPhotos` (`src/uploaders/utils/`) deletes the `photoUploads` copy of each photo the image cache holds and clears its `localFilePath`. It skips photos edited since, observations open for editing, and files that another observation or a Group Photos import uses; those wait for `clearSyncedMediaForUpload`, as do uncropped originals kept in `photoUploads`. On Android nothing is seeded, so nothing is released early.
 - **Sound playback copies:** `AudioBirdId.normalizeSound` writes a volume-adjusted copy (`.caf`, AAC inside, or PCM for sounds outside 32–48 kHz) of each observation sound shown or played into the same folder as the Nuke `DataCache`, and updates its modification date on reuse. `trimRemoteImageCache` therefore evicts images and sounds together, least recently used first, under one limit (`remoteImageCacheMb`). It runs from `evictCaches` when the app goes to the background, at most once an hour, along with `clearExpiredCropSources`. iOS only.
 - **Land cover and elevation:** `LandCover.h` saves the pieces of ESA WorldCover and Terrain Tiles that Hotspots downloads in `Caches/inatLandCover`, since they never change. Only data that could be read is saved, and a damaged file is fetched again. `HabitatMap.m` trims the folder to 50 MB, least recently used first, when the app goes to the background. iOS only.
 - **Resize:** `Photo.resizeImageForUpload` caps the longest side at `uploadMaxDimension` (2048). On iOS it calls `ImageCropper.resizeForUpload`, which copies an upright JPEG already within the cap byte-for-byte (every crop, since `cropImage` scales to the cap in the same pass), and otherwise downsamples through ImageIO and encodes once at full quality, keeping the photo's colour space (Display P3 included). Android, and iOS when the native method fails, use `resizeImage` (JPEG, quality 100, `onlyScaleDown: true`).
@@ -177,15 +177,18 @@ Media cache cleanup is **not** in `StartupService`. It runs from `useDeferredSta
 | `clearRotatedOriginalPhotosDirectory` | Remove all files in `rotatedOriginalPhotosPath` |
 | `clearGalleryPhotos` | Remove files in `photoLibraryPhotosPath` no longer in use (also runs after an import and in the background) |
 | `clearComputerVisionPhotos` | Remove all files in `computerVisionPath` |
-| `clearSyncedMediaForUpload` | Keep only files referenced by unsynced observations; delete rest in `photoUploadPath` and `soundUploadPath` |
 | `clearRollbackPhotos` | Remove all files in `rollbackPhotosPath` |
+
+### `clearSyncedMediaForUpload`
+
+Runs when the app goes to the background, not on startup. It deletes the files in `photoUploadPath` and `soundUploadPath` that nothing uses, and does nothing during an import or upload.
 
 ### `removeSyncedFilesFromDirectory` logic
 
 Used by `clearSyncedMediaForUpload` for `photoUploads` and `soundUploads`:
 
-1. **Keep list:** Filenames from unsynced observations (`observationPhotos._synced_at == nil` / `observationSounds._synced_at == nil`).
-2. **60-second skip:** Files modified in the last 60 seconds (`TRASHABLE_VINTAGE_MS`) are never deleted — avoids race where the file was written just before the observation was saved to Realm. Synced photos that `releaseUploadedPhotos` didn't already delete go on the next launch.
+1. **Keep list:** Filenames in Group Photos or its undo, on an observation being edited, or that any saved observation still has as its photo's `localFilePath` or sound's `file_url`, and uncropped originals of observations not yet uploaded. Also any file not already found unused at least a minute earlier, since a copied file is on disk, with its old date, before anything refers to it.
+2. **60-second skip:** Files modified in the last 60 seconds (`TRASHABLE_VINTAGE_MS`) are never deleted — avoids race where the file was written just before the observation was saved to Realm. Synced photos that `releaseUploadedPhotos` didn't already delete go once the observation is next downloaded, which drops its `localFilePath`.
 **5GB overflow (currently unreachable):** Intended to delete largest-then-oldest files — excluding keep-list entries and files modified in the last 24h — when kept + skipped files exceed 5GB. As written the branch never runs: `deletionPromises` is not awaited, so `totalSize` is still `0` when compared against the limit and the function returns early. Don't plan around this rule until it's fixed.
 
 ## Manual Deletion
@@ -198,7 +201,7 @@ Used by `clearSyncedMediaForUpload` for `photoUploads` and `soundUploads`:
 ### Observation deletion
 
 - `Observation.deleteLocalObservation` deletes the Realm object only; it does **not** unlink associated media files.
-- Orphaned files in `photoUploads` and `soundUploads` are removed on the next deferred startup by `clearSyncedMediaForUpload` (the observation no longer exists, so its filenames are not in the keep list).
+- Orphaned files in `photoUploads` and `soundUploads` are removed by `clearSyncedMediaForUpload` once the app has been left twice (the observation no longer exists, so its filenames are not in the keep list).
 
 ## Call Chains
 

@@ -1,6 +1,6 @@
 import { readDir } from "@dr.pogodin/react-native-fs";
 import {
-  photoLibraryPhotosPath, photoUploadPath, remoteImageCachePath,
+  photoLibraryPhotosPath, photoUploadPath, remoteImageCachePath, soundUploadPath,
 } from "appConstants/paths";
 import {
   clearGalleryPhotos, clearSyncedMediaForUpload, evictCaches, trimRemoteImageCache,
@@ -167,15 +167,49 @@ describe( "imported originals in use", ( ) => {
 } );
 
 describe( "clearSyncedMediaForUpload", ( ) => {
-  const realm = {
-    objects: ( ) => ( { filtered: ( ) => [] } ),
+  const uploads = { [photoUploadPath]: [], [soundUploadPath]: [] };
+  const deleted = ( ) => unlink.mock.calls.map( ( [path] ) => path.split( "/" ).pop( ) );
+  let now = Date.now( );
+
+  // Leaves the app twice, more than a minute apart
+  const leaveTwice = async ( ) => {
+    await clearSyncedMediaForUpload( global.realm );
+    now += 61 * 1000;
+    await clearSyncedMediaForUpload( global.realm );
   };
 
-  const uploadFile = name => ( { name, path: `${photoUploadPath}/${name}` } );
+  const save = ( uuid, observationSyncedAt, { photo, sound } ) => global.realm.write( ( ) => {
+    global.realm.create( "Observation", {
+      uuid,
+      _synced_at: observationSyncedAt,
+      _updated_at: new Date( 2000 ),
+      // Editing a photo leaves its observation photo's _synced_at alone
+      observationPhotos: photo
+        ? [{ uuid: `${uuid}-photo`, _synced_at: new Date( 1000 ), photo: { id: 1, ...photo } }]
+        : [],
+      observationSounds: sound
+        ? [{ uuid: `${uuid}-sound`, _synced_at: new Date( 1000 ), sound: { id: 1, ...sound } }]
+        : [],
+    } );
+  } );
 
   beforeEach( ( ) => {
     jest.clearAllMocks( );
-    useStore.setState( { groupedPhotos: [] } );
+    now += 24 * 60 * 60 * 1000;
+    jest.spyOn( Date, "now" ).mockImplementation( ( ) => now );
+    readDir.mockImplementation( async dir => ( uploads[dir] ?? [] )
+      .map( name => ( { name, path: `${dir}/${name}`, mtime: new Date( 0 ) } ) ) );
+    uploads[photoUploadPath] = [];
+    uploads[soundUploadPath] = [];
+    useStore.setState( {
+      groupedPhotos: [], observations: [], currentObservation: null, uploadStatus: "pending",
+    } );
+  } );
+
+  afterEach( ( ) => {
+    Date.now.mockRestore( );
+    readDir.mockImplementation( ( ) => Promise.resolve( [] ) );
+    global.realm.write( ( ) => global.realm.deleteAll( ) );
   } );
 
   // Group Photos crops are written to photoUploads but don't reach Realm until
@@ -193,52 +227,83 @@ describe( "clearSyncedMediaForUpload", ( ) => {
         },
       ],
     } );
-    readDir.mockResolvedValueOnce( [
-      uploadFile( "crop.jpg" ),
-      uploadFile( "original-crop-original.jpg" ),
-      uploadFile( "stale.jpg" ),
-    ] );
-
-    await clearSyncedMediaForUpload( realm );
-
-    expect( unlink ).toHaveBeenCalledTimes( 1 );
-    expect( unlink ).toHaveBeenCalledWith( `${photoUploadPath}/stale.jpg` );
+    uploads[photoUploadPath] = ["crop.jpg", "original-crop-original.jpg", "stale.jpg"];
+    await leaveTwice( );
+    expect( deleted( ) ).toEqual( ["stale.jpg"] );
   } );
 
-  // Editing a photo leaves its observation photo's _synced_at alone
-  it( "preserves an uploaded photo's edit until it's uploaded too", async ( ) => {
-    const savePhoto = ( name, observationSyncedAt ) => global.realm.create( "Observation", {
-      uuid: name,
-      _synced_at: observationSyncedAt,
-      _updated_at: new Date( 2000 ),
+  it( "preserves the photos and sounds of an observation being edited", async ( ) => {
+    const observation = {
       observationPhotos: [{
-        uuid: `${name}-photo`,
-        _synced_at: new Date( 1000 ),
         photo: {
-          id: 1,
-          localFilePath: `photoUploads/${name}.jpg`,
-          cropOriginalLocalFilePath: `photoUploads/${name}-original.jpg`,
+          localFilePath: `${photoUploadPath}/new.jpg`,
+          // Older ones were saved without their folder
+          cropOriginalLocalFilePath: "new-original.jpg",
         },
       }],
-    } );
-    global.realm.write( ( ) => {
-      savePhoto( "edited", new Date( 1000 ) );
-      savePhoto( "uploaded", new Date( 3000 ) );
-    } );
-    readDir.mockResolvedValueOnce( [
-      uploadFile( "edited.jpg" ),
-      uploadFile( "edited-original.jpg" ),
-      uploadFile( "uploaded.jpg" ),
-      uploadFile( "uploaded-original.jpg" ),
-    ] );
+      observationSounds: [{ sound: { file_url: `file://${soundUploadPath}/new.m4a` } }],
+    };
+    useStore.setState( { observations: [observation] } );
+    uploads[photoUploadPath] = ["new.jpg", "new-original.jpg"];
+    uploads[soundUploadPath] = ["new.m4a", "stale.m4a"];
+    await leaveTwice( );
+    expect( deleted( ) ).toEqual( ["stale.m4a"] );
+  } );
 
+  it( "preserves an uploaded photo's edit until it's uploaded too", async ( ) => {
+    const photo = name => ( {
+      localFilePath: `photoUploads/${name}.jpg`,
+      cropOriginalLocalFilePath: `photoUploads/${name}-original.jpg`,
+    } );
+    save( "edited", new Date( 1000 ), { photo: photo( "edited" ) } );
+    save( "uploaded", new Date( 3000 ), { photo: photo( "uploaded" ) } );
+    uploads[photoUploadPath] = [
+      "edited.jpg", "edited-original.jpg", "uploaded.jpg", "uploaded-original.jpg",
+    ];
+    await leaveTwice( );
+    // Screens still draw uploaded.jpg
+    expect( deleted( ) ).toEqual( ["uploaded-original.jpg"] );
+  } );
+
+  it( "deletes an uploaded photo or sound once its observation has the server's", async ( ) => {
+    const at = new Date( 3000 );
+    save( "local", at, { sound: { file_url: "file:///old/Documents/soundUploads/local.m4a" } } );
+    save( "remote", at, {
+      photo: { url: "https://example.com/square.jpg" },
+      sound: { file_url: "https://example.com/1.m4a" },
+    } );
+    uploads[photoUploadPath] = ["remote.jpg"];
+    uploads[soundUploadPath] = ["local.m4a", "remote.m4a"];
+    await leaveTwice( );
+    expect( deleted( ) ).toEqual( ["remote.jpg", "remote.m4a"] );
+  } );
+
+  it( "keeps a file that something starts using after the first look", async ( ) => {
+    uploads[photoUploadPath] = ["copied.jpg"];
     await clearSyncedMediaForUpload( global.realm );
-    global.realm.write( ( ) => global.realm.deleteAll( ) );
+    now += 30 * 1000;
+    await clearSyncedMediaForUpload( global.realm );
+    useStore.setState( {
+      observations: [{
+        observationPhotos: [{ photo: { localFilePath: "photoUploads/copied.jpg" } }],
+      }],
+    } );
+    now += 60 * 1000;
+    await clearSyncedMediaForUpload( global.realm );
+    expect( deleted( ) ).toEqual( [] );
+  } );
 
-    expect( unlink.mock.calls.flat( ) ).toEqual( [
-      `${photoUploadPath}/uploaded.jpg`,
-      `${photoUploadPath}/uploaded-original.jpg`,
-    ] );
+  it( "deletes nothing during an upload or while an import is being saved", async ( ) => {
+    uploads[photoUploadPath] = ["stale.jpg"];
+    useStore.setState( { uploadStatus: "in-progress" } );
+    await leaveTwice( );
+    useStore.setState( { uploadStatus: "pending" } );
+    const release = holdImportedOriginals( );
+    await leaveTwice( );
+    release( );
+    expect( deleted( ) ).toEqual( [] );
+    await leaveTwice( );
+    expect( deleted( ) ).toEqual( ["stale.jpg"] );
   } );
 } );
 

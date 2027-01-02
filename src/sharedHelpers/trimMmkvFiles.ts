@@ -11,6 +11,9 @@ const MIN_BYTES = MB;
 // whole file even when it can't shrink, so one is trimmed again only once its
 // size has changed.
 const trimmedSizes = new MMKV( { id: "mmkv-trimmed-sizes" } );
+// The app is left several times as often as it's launched, when this used to run
+const MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const TRIMMED_AT_KEY = "_trimmedAt";
 
 export interface MmkvFile {
   id: string;
@@ -29,8 +32,12 @@ const totalBytes = ( files: MmkvFile[] ) => files.reduce( ( sum, { bytes } ) => 
 
 // MMKV files double as they fill and never shrink on their own: they took
 // 92 MB on disk with 5 MB in use in the default one, the only one trimmed
-// (storage_metrics, Dec 24-26). Gives back the empty space of the rest.
+// (storage_metrics, Dec 24-26). Gives back their empty space, at most every six
+// hours.
 const trimMmkvFiles = async ( ) => {
+  const now = Date.now( );
+  if ( now - ( trimmedSizes.getNumber( TRIMMED_AT_KEY ) ?? 0 ) < MIN_INTERVAL_MS ) return;
+  trimmedSizes.set( TRIMMED_AT_KEY, now );
   const before = await listMmkvFiles( );
   const grown = before.filter( ( { id, bytes } ) => bytes >= MIN_BYTES
     && trimmedSizes.getNumber( id ) !== bytes );

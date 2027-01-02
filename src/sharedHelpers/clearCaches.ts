@@ -19,7 +19,7 @@ import type Realm from "realm";
 import { UNSYNCED_FILTER } from "realmModels/Observation";
 import { CROP_SOURCE_TTL_MS } from "sharedHelpers/ensureLocalImageForCrop";
 import {
-  areImportedOriginalsHeld, importedOriginalsInUse,
+  areImportedOriginalsHeld, importedOriginalsInUse, visitUnsavedStrings,
 } from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import { persistedPreloadFileNames } from "sharedHelpers/persistedPreloads";
@@ -28,6 +28,7 @@ import removeSyncedFilesFromDirectory from "sharedHelpers/removeSyncedFilesFromD
 import { getTunable } from "sharedHelpers/tunableParams";
 import { unlink } from "sharedHelpers/util";
 import { clearVideoStabilizerFiles } from "sharedHelpers/videoStabilizerNative";
+import { UPLOAD_IN_PROGRESS } from "stores/createUploadObservationsSlice";
 import useStore from "stores/useStore";
 import useVideoStabilizer from "stores/videoStabilizer";
 
@@ -161,57 +162,72 @@ const clearComputerVisionPhotos = async ( ) => {
   await removeAllFilesFromDirectory( computerVisionPath );
 };
 
-// this hook checks to see which localFilePaths are still needed in photoUploads/
-// and only keeps the references to photos which have not yet been uploaded
-// clearing this directory helps to keep the app size small
+// When each upload file was first found unused, by path
+const unusedSince = new Map<string, number>( );
+const DELETE_UNUSED_AFTER_MS = 60 * 1000;
 
-const clearSyncedMediaForUpload = async realm => {
-// Clean out photos
+// The listed files that are in use, or weren't yet found unused a minute ago. A
+// file being added is on disk before anything refers to it, and one that was
+// copied keeps its old date, so neither its date nor a single look tells it from
+// a leftover.
+const namesToKeep = ( dir: string, listed: string[], inUse: Set<string> ) => {
+  const now = Date.now( );
+  return listed.filter( name => {
+    const path = `${dir}/${name}`;
+    const since = unusedSince.get( path ) ?? now;
+    const keep = inUse.has( name ) || now - since < DELETE_UNUSED_AFTER_MS;
+    if ( keep && !inUse.has( name ) ) {
+      unusedSince.set( path, since );
+    } else {
+      unusedSince.delete( path );
+    }
+    return keep;
+  } );
+};
+
+// The names of the files an unfinished import, an observation being edited or a
+// saved one refers to. Screens show a local file for as long as the observation
+// has its path, which goes once it's uploaded (releaseUploadedPhotos) or next
+// downloaded. An uncropped original is only needed until its observation is
+// uploaded.
+const uploadFileNamesInUse = ( realm: Realm ) => {
+  const inUse = new Set<string>( );
+  const add = ( pathOrUri?: string | null ) => {
+    const name = pathOrUri?.split( "/" ).pop( );
+    if ( name ) inUse.add( name );
+  };
+  visitUnsavedStrings( add );
+  const observations = realm.objects<RealmObservation>( "Observation" );
+  observations.filtered( "ANY observationPhotos.photo.localFilePath != nil" )
+    .forEach( observation => observation.observationPhotos
+      .forEach( obsPhoto => add( obsPhoto.photo?.localFilePath ) ) );
   // Every unsynced observation, not just ones with a new photo: an edited photo
   // that was uploaded before keeps its observation photo's _synced_at
-  const unsyncedObservationsWithPhotos: RealmObservation[] = realm
-    .objects( "Observation" )
-    .filtered( UNSYNCED_FILTER );
-  const unsyncedPhotoFileNames = unsyncedObservationsWithPhotos
-    .map( observation => observation.observationPhotos.map(
-      op => [
-        op.photo.localFilePath?.split( "photoUploads/" )?.at( 1 ),
-        op.photo.cropOriginalLocalFilePath?.split( "photoUploads/" )?.at( 1 ),
-      ],
-    ) )
-    .flat( 2 )
-    .filter( Boolean );
-  await removeSyncedFilesFromDirectory(
-    photoUploadPath,
-    // Group Photos crops live here but aren't in Realm until the import
-    // finishes, so nothing above accounts for them: without this a restart
-    // partway through cropping an import deletes every crop already made, and
-    // the grid comes back with cells that can never load.
-    // .filter( Boolean ) ensures this array has no undefined members. IDK
-    //  why the TS compiler can't figure that out
-    //  eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    unsyncedPhotoFileNames.concat( groupedPhotoFileNamesToKeep( ) ),
-  );
+  observations.filtered( UNSYNCED_FILTER )
+    .forEach( observation => observation.observationPhotos
+      .forEach( obsPhoto => add( obsPhoto.photo?.cropOriginalLocalFilePath ) ) );
+  observations.filtered( "ANY observationSounds.sound.file_url CONTAINS 'soundUploads/'" )
+    .forEach( observation => observation.observationSounds
+      .forEach( obsSound => add( obsSound.sound?.file_url ) ) );
+  return inUse;
+};
 
-  // Clean out sounds
-  const unsyncedObservationsWithSounds: RealmObservation[] = realm
-    .objects( "Observation" )
-    .filtered( "observationSounds._synced_at == nil" );
-  const unsyncedSoundFileNames = unsyncedObservationsWithSounds
-    .map( observation => observation.observationSounds.map(
-      os => os.sound.file_url?.split( "soundUploads/" )?.at( 1 ),
-    ) )
-    .flat( )
-    .filter( Boolean );
-  await removeSyncedFilesFromDirectory(
-    soundUploadPath,
-    // .filter( Boolean ) ensures this array has no undefined members. IDK
-    //  why the TS compiler can't figure that out
-    //  eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    unsyncedSoundFileNames,
+// Deletes the photos and sounds in photoUploads and soundUploads that nothing
+// uses any more, on leaving the app. At launch it held up the app for 12 ms, the
+// most of any task there (33 launches, Dec 29-Jan 1).
+const clearSyncedMediaForUpload = async ( realm: Realm ) => {
+  const isBusy = ( ) => realm.isClosed
+    || areImportedOriginalsHeld( )
+    || useStore.getState( ).uploadStatus === UPLOAD_IN_PROGRESS;
+  const clear = ( dir: string ) => removeSyncedFilesFromDirectory(
+    dir,
+    listed => ( isBusy( )
+      ? listed
+      : namesToKeep( dir, listed, uploadFileNamesInUse( realm ) ) ),
   );
+  if ( isBusy( ) ) return;
+  await clear( photoUploadPath );
+  await clear( soundUploadPath );
 };
 
 const clearRollbackPhotos = async ( ) => {

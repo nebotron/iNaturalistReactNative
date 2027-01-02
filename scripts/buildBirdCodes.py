@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 
 IBP_URL = "https://www.birdpop.org/docs/misc/IBPAOU.zip"
+# Update BIRD_CODE_COUNT in src/sharedHelpers/loadBirdCodes.ts to match its length
 OUT = "src/appConstants/birdCodes.json"
 
 

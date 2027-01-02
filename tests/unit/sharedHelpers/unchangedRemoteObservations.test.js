@@ -196,6 +196,41 @@ describe( "list and detail payloads of the same observation", ( ) => {
       .toMatchObject( { listMismatches: 0, listUnrecorded: 0, listMismatchFields: "{}" } );
   } );
 
+  it( "asks lists for the field coordinates are read from", ( ) => {
+    // As inaturalistjs fills in latitude and longitude, which the API doesn't have
+    const respond = ( fields, extra ) => {
+      const { geojson, ...rest } = {
+        uuid: "33333333-3333-4333-8333-333333333333",
+        id: 33,
+        geojson: { type: "Point", coordinates: [-70, 40] },
+        ...extra,
+      };
+      return fields.geojson
+        ? {
+          ...rest, geojson, latitude: geojson.coordinates[1], longitude: geojson.coordinates[0],
+        }
+        : rest;
+    };
+    Observation.upsertRemoteObservations(
+      [respond( Observation.FIELDS, { description: "only in details" } )],
+      global.realm,
+    );
+    create.mockClear( );
+    const fromList = respond( Observation.ADVANCED_MODE_LIST_FIELDS );
+    Observation.upsertRemoteObservations( [fromList], global.realm, { fromList: true } );
+    expect( create ).not.toHaveBeenCalled( );
+
+    Observation.upsertRemoteObservations(
+      [{ ...fromList, uuid: "44444444-4444-4444-8444-444444444444", id: 44 }],
+      global.realm,
+      { fromList: true },
+    );
+    expect( global.realm.objectForPrimaryKey(
+      "Observation",
+      "44444444-4444-4444-8444-444444444444",
+    ) ).toMatchObject( { latitude: 40, longitude: -70 } );
+  } );
+
   it( "relies on the detail request asking for every list field", ( ) => {
     const missing = ( list, detail, path = "" ) => Object.entries( list )
       .flatMap( ( [field, nested] ) => {

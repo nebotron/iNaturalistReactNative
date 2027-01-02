@@ -21,14 +21,9 @@ export const holdImportedOriginals = ( ): ( ) => void => {
 
 export const areImportedOriginalsHeld = ( ) => holds > 0;
 
-// "<folder>/<name>" of every file an unfinished import, an observation being
-// edited, or an observation not yet uploaded refers to
-export const importedOriginalsInUse = ( realm?: Realm | null ): Set<string> => {
-  const inUse = new Set<string>( );
-  const add = ( value?: string | null ) => {
-    const path = value && relativeOriginalPath( value );
-    if ( path ) inUse.add( path );
-  };
+// Every string in an unfinished import or an observation being edited, its files'
+// paths among them
+export const visitUnsavedStrings = ( visit: ( value: string ) => void ) => {
   const state = useStore.getState( );
   // A saved observation's photos link back to it (assignee), so each object is
   // looked into once
@@ -42,12 +37,23 @@ export const importedOriginalsInUse = ( realm?: Realm | null ): Set<string> => {
     state.currentObservation,
     state.rollbackSnapshot,
   ], ( _key, value ) => {
-    if ( typeof value === "string" ) add( value );
+    if ( typeof value === "string" ) visit( value );
     if ( typeof value !== "object" || value === null ) return value;
     if ( seen.has( value ) ) return null;
     seen.add( value );
     return value;
   } );
+};
+
+// "<folder>/<name>" of every file an unfinished import, an observation being
+// edited, or an observation not yet uploaded refers to
+export const importedOriginalsInUse = ( realm?: Realm | null ): Set<string> => {
+  const inUse = new Set<string>( );
+  const add = ( value?: string | null ) => {
+    const path = value && relativeOriginalPath( value );
+    if ( path ) inUse.add( path );
+  };
+  visitUnsavedStrings( add );
   if ( realm && !realm.isClosed ) {
     realm.objects<RealmObservation>( "Observation" )
       .filtered( UNSYNCED_FILTER )

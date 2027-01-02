@@ -35,7 +35,6 @@ import Photo from "realmModels/Photo";
 import { getAnimalCrop, saveAnimalCrop } from "sharedHelpers/animalCropLog";
 import cropImageFile from "sharedHelpers/cropImageFile";
 import { cropOriginalUriFromPath } from "sharedHelpers/cropPhotoMetadata";
-import { noteCropPrepareShown } from "sharedHelpers/cropPrepareStats";
 import {
   resolveDevicePhotoUriFromGroupedPhoto,
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
@@ -317,7 +316,6 @@ const ImageCropEditor = ( ) => {
       return;
     }
     loggedWaitFor.current = imageUri;
-    noteCropPrepareShown( imageUri );
     decodedAt.current = Date.now( );
     const totalMs = decodedAt.current - shownAt.current;
     if ( !session.current.length && cropRequestedAt ) {

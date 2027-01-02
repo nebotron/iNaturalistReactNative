@@ -51,7 +51,6 @@ import syncJoinedProjects from "sharedHelpers/syncJoinedProjects";
 import { syncFirebaseUserProperties } from "sharedHelpers/tracking";
 import trimMmkvFiles from "sharedHelpers/trimMmkvFiles";
 import { useTranslation } from "sharedHooks";
-import zustandMMKVBackingStorage from "stores/zustandMMKVBackingStorage";
 
 const { useRealm } = RealmContext;
 const logger = log.extend( "useDeferredStartup" );
@@ -152,7 +151,6 @@ const useDeferredStartup = ( ) => {
     const id4 = deferTask( "clearRotatedOriginalPhotos", clearRotatedOriginalPhotosDirectory );
     const id5 = deferTask( "clearGalleryPhotos", ( ) => clearGalleryPhotos( realm ) );
     const id6 = deferTask( "clearComputerVisionPhotos", clearComputerVisionPhotos );
-    const id7 = deferTask( "clearSyncedMediaForUpload", () => clearSyncedMediaForUpload( realm ) );
     const id8 = deferTask( "clearRollbackPhotos", clearRollbackPhotos );
     const id13 = deferTask( "clearExpiredDeviceThumbnails", clearExpiredDeviceThumbnails );
     const id15 = deferTask( "clearExpiredTempFiles", clearExpiredTempFiles );
@@ -162,10 +160,6 @@ const useDeferredStartup = ( ) => {
       expireOldClips( );
       await deleteLeftoverClipAudio( );
       await retryLabelUploads( );
-    } );
-    const idTrim = deferTask( "trimMmkv", async ( ) => {
-      zustandMMKVBackingStorage.trim( );
-      await trimMmkvFiles( );
     } );
     const idRemoved = deferTask( "pruneRemovedGroupPhotoUris", pruneRemovedGroupPhotoUris );
     const idBirdCodes = deferTask( "loadBirdCodes", async ( ) => loadBirdCodes( realm ), 30000 );
@@ -199,13 +193,11 @@ const useDeferredStartup = ( ) => {
 
     return ( ) => {
       cancelIdleCallback( id0 );
-      cancelIdleCallback( idTrim );
       cancelIdleCallback( id1 );
       cancelIdleCallback( id2 );
       cancelIdleCallback( id4 );
       cancelIdleCallback( id5 );
       cancelIdleCallback( id6 );
-      cancelIdleCallback( id7 );
       cancelIdleCallback( id8 );
       cancelIdleCallback( id9 );
       cancelIdleCallback( id10 );
@@ -223,9 +215,9 @@ const useDeferredStartup = ( ) => {
     };
   }, [i18n, opened, realm] );
 
-  // Caches are evicted, logs maintained and storage measured (once evicted) on
-  // leaving the app, not during startup. The caches still cleared above rely on
-  // nothing using their files yet.
+  // Leftover files are deleted, caches evicted, logs maintained and storage
+  // measured (once evicted) on leaving the app, not during startup. The caches
+  // still cleared above rely on nothing using their files yet.
   useEffect( ( ) => {
     const galleryPhotos = watchGalleryPhotos( realm );
     const subscription = AppState.addEventListener( "change", state => {
@@ -233,6 +225,9 @@ const useDeferredStartup = ( ) => {
       logRealmContents( realm );
       galleryPhotos.clearNow( )
         .then( clearExpiredStagedPhotos )
+        .then( ( ) => clearSyncedMediaForUpload( realm ) )
+        .then( trimMmkvFiles )
+        .catch( error => logger.error( "Cleanup on leaving the app failed", error ) )
         .then( evictCaches )
         .then( ( ) => logStorageMetrics( realm?.path ) );
       // Camera settings of newly downloaded observations' photos, newest first, a
