@@ -6,6 +6,7 @@ import AnnotationsSection
   from "components/ObsDetailsSharedComponents/DetailsTab/AnnotationsSection";
 import Attribution from "components/ObsDetailsSharedComponents/DetailsTab/Attribution";
 import FavoritesList from "components/ObsDetailsSharedComponents/FavoritesList";
+import MarkCaptiveButton from "components/ObsDetailsSharedComponents/MarkCaptiveButton";
 import {
   Body4,
   Button,
@@ -179,6 +180,7 @@ const DetailsTab = ( {
               onPress={() => navigation.navigate( "DataQualityAssessment", { observationUUID } )}
             />
           )}
+          <MarkCaptiveButton observation={observation} onMarked={refetchRemoteObservation} />
         </View>
       </View>
       <Divider />

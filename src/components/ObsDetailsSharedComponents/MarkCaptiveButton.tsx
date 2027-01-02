@@ -1,7 +1,6 @@
 import { createComment } from "api/comments";
 import { setQualityMetric } from "api/qualityMetrics";
 import { Button } from "components/SharedComponents";
-import type { ComponentProps } from "react";
 import React, { useRef, useState } from "react";
 import { isCaptive } from "sharedHelpers/captive";
 import showApiErrorAlert from "sharedHelpers/showApiErrorAlert";
@@ -25,16 +24,12 @@ interface Props {
     user?: { id?: number } | null;
   };
   onMarked?: ( ) => void;
-  // Size and layout, to match the buttons beside it
-  buttonProps?: Pick<
-    ComponentProps<typeof Button>,
-    "adjustsFontSizeToFit" | "className" | "maxFontSizeMultiplier" | "textClassName"
-  >;
+  className?: string;
 }
 
 // Votes that someone else's observation isn't wild, and comments to ask them
 // to mark captive organisms themselves, in one tap
-const MarkCaptiveButton = ( { observation, onMarked, buttonProps }: Props ) => {
+const MarkCaptiveButton = ( { observation, onMarked, className }: Props ) => {
   const { t } = useTranslation( );
   const currentUser = useCurrentUser( );
   const { uuid } = observation;
@@ -92,8 +87,7 @@ const MarkCaptiveButton = ( { observation, onMarked, buttonProps }: Props ) => {
 
   return (
     <Button
-      // eslint-disable-next-line react/jsx-props-no-spreading
-      {...buttonProps}
+      className={className}
       text={t( "CAPTIVE" )}
       disabled={alreadyMarked || isSending}
       onPress={markCaptive}

@@ -3,6 +3,7 @@ import DetailsTab from "components/ObsDetails/DetailsTab/DetailsTab";
 import { TILE_URL } from "components/SharedComponents/Map/helpers/mapHelpers";
 import React from "react";
 import { View } from "react-native";
+import useCurrentUser from "sharedHooks/useCurrentUser";
 import factory from "tests/factory";
 import faker from "tests/helpers/faker";
 import { renderComponent } from "tests/helpers/render";
@@ -45,6 +46,11 @@ const mockObservationWithProjects = {
     },
   ],
 };
+
+jest.mock( "sharedHooks/useCurrentUser", ( ) => ( {
+  __esModule: true,
+  default: jest.fn( ),
+} ) );
 
 const mockAttribution = <View testID="mock-attribution" />;
 jest.mock( "components/ObsDetailsSharedComponents/DetailsTab/Attribution", () => ( {
@@ -124,6 +130,12 @@ describe( "DetailsTab", ( ) => {
     renderComponent( <DetailsTab observation={mockObservation} currentUser={null} /> );
     const DQAButton = screen.queryByText( /VIEW DATA QUALITY ASSESSMENT/ );
     expect( DQAButton ).toBeFalsy( );
+  } );
+
+  test( "should display captive button on someone else's observation", ( ) => {
+    useCurrentUser.mockReturnValue( mockUser );
+    renderComponent( <DetailsTab observation={mockObservation} currentUser={mockUser} /> );
+    expect( screen.getByTestId( "MarkCaptiveButton" ) ).toBeVisible( );
   } );
 
   test( "should not display projects section if observation belongs to zero projects", ( ) => {

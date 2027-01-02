@@ -2,6 +2,7 @@ import type { ApiSubscription } from "api/types";
 import FloatingButtons from "components/ObsDetailsSharedComponents/ActivityTab/FloatingButtons";
 import AnnotationsSection
   from "components/ObsDetailsSharedComponents/DetailsTab/AnnotationsSection";
+import MarkCaptiveButton from "components/ObsDetailsSharedComponents/MarkCaptiveButton";
 import ObsMediaDisplayContainer
   from "components/ObsDetailsSharedComponents/Media/ObsMediaDisplayContainer";
 import {
@@ -153,13 +154,16 @@ const ObsDetailsDefaultMode = ( {
           refetchRemoteObservation={refetchRemoteObservation}
         />
         <DetailsSection observation={observation} />
+        <MarkCaptiveButton
+          className="mx-4 mt-5"
+          observation={observation}
+          onMarked={refetchRemoteObservation}
+        />
         <MoreSection observation={observation} />
       </ScrollView>
       {showFloatingButtons && (
         <FloatingButtons
           navToSuggestions={navToSuggestions}
-          observation={observation}
-          refetchRemoteObservation={refetchRemoteObservation}
           openAddCommentSheet={openAddCommentSheet}
           showAddCommentSheet={showAddCommentSheet}
         />

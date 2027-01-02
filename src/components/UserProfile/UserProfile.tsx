@@ -8,6 +8,7 @@ import MediaViewerModal from "components/MediaViewer/MediaViewerModal";
 import LoginSheet from "components/MyObservations/LoginSheet";
 import {
   Body2,
+  Body4,
   Button,
   Heading1,
   Heading4,
@@ -27,6 +28,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import User from "realmModels/User";
 import { formatLongDate } from "sharedHelpers/dateAndTime";
 import { isNewCommunityMember } from "sharedHelpers/isNewCommunityMember";
+import { openExternalWebBrowser } from "sharedHelpers/util";
 import {
   useAuthenticatedQuery,
   useCurrentUser,
@@ -39,6 +41,8 @@ import colors from "styles/tailwindColors";
 
 import FollowButtonContainer from "./FollowButtonContainer";
 import UnfollowSheet from "./UnfollowSheet";
+
+const USER_URL = "https://www.inaturalist.org/people";
 
 const UserProfile = ( ) => {
   const navigateToExplore = useNavigateToExplore( );
@@ -256,6 +260,13 @@ const UserProfile = ( ) => {
             {t( "Monthly-Donor" )}
           </Body2>
         )} */}
+        <Body4
+          className="underline mt-3 mb-8"
+          accessibilityRole="link"
+          onPress={async ( ) => openExternalWebBrowser( `${USER_URL}/${user.id}` )}
+        >
+          {t( "View-in-browser" )}
+        </Body4>
       </View>
       <MediaViewerModal
         showModal={mediaViewerVisible}
