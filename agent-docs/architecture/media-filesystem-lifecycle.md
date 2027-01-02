@@ -112,7 +112,7 @@ Until they are cleaned up:
 | USB drive | `usbStaging` + `photoUploads` (original + resized) |
 | Share | `photoUploads` only (1 copy) |
 
-`galleryPhotos` is cleared a minute after an import or edit ends, when the app goes to the background, and on deferred startup (`watchGalleryPhotos`, `clearGalleryPhotos`). A staged USB photo expires days after its upload or removal (`usbStaging.ts`). The photo picker hides a staged photo only once that clock is running, so none is kept out of sight. Both keep whatever `importedOriginalsInUse` lists: photos in Group Photos or its undo, on an observation being edited, or on one not yet uploaded. Work that uses originals nothing refers to (an import copying, or being saved after Group Photos closed) must wrap itself in `holdImportedOriginals`. `rotatedOriginalPhotos` is cleared on deferred startup.
+`galleryPhotos` is cleared a minute after an import or edit ends, when the app goes to the background, and on deferred startup (`watchGalleryPhotos`, `clearGalleryPhotos`). A staged USB photo expires days after its upload or removal (`usbStaging.ts`). The photo picker hides a staged photo once that clock is running, or while it is on a saved observation or being imported. One only recorded as imported is shown, so an import cut short leaves none out of sight. Both keep whatever `importedOriginalsInUse` lists: photos in Group Photos or its undo, on an observation being edited, or on one not yet uploaded. Work that uses originals nothing refers to (an import copying, or being saved after Group Photos closed) must wrap itself in `holdImportedOriginals`. `rotatedOriginalPhotos` is cleared on deferred startup.
 
 ### Display and upload
 

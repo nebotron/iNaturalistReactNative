@@ -1,4 +1,5 @@
 import { copyFile } from "@dr.pogodin/react-native-fs";
+import { faker } from "@faker-js/faker";
 import { CameraRoll } from "@react-native-camera-roll/camera-roll";
 import {
   fireEvent,
@@ -365,26 +366,46 @@ describe( "Photo Import", ( ) => {
     expect( screen.getByTestId( `PhotoGallery.${keptNode.image.uri}` ) ).toBeTruthy( );
   } );
 
-  it( "should hide USB photos only once they're scheduled for deletion", async ( ) => {
-    const importedNode = makeMockNode( "usb_imported", 1234567890 );
+  it( "should hide USB photos on an observation or scheduled for deletion", async ( ) => {
+    const cutShortNode = makeMockNode( "usb_import_cut_short", 1234567890 );
+    const onObservationNode = makeMockNode( "usb_on_observation", 1234567892 );
+    const savedWhileOpenNode = makeMockNode( "usb_saved_while_open", 1234567893 );
     const scheduledNode = makeMockNode( "usb_scheduled", 1234567891 );
-    [importedNode, scheduledNode].forEach( node => {
+    const nodes = [savedWhileOpenNode, onObservationNode, scheduledNode, cutShortNode];
+    nodes.forEach( node => {
       node.image.uri = "file://document/directory/path/usbStaging/"
         + `1_${node.image.filename}`;
     } );
-    recordUploadedDevicePhotoUris( global.mockRealms[__filename], [importedNode.image.uri] );
+    const realm = global.mockRealms[__filename];
+    const saveObservationWith = originalDevicePhotoUri => realm.write( ( ) => {
+      realm.create( "Observation", {
+        uuid: faker.string.uuid( ),
+        observationPhotos: [{ uuid: faker.string.uuid( ), originalDevicePhotoUri }],
+      } );
+    } );
+    recordUploadedDevicePhotoUris( realm, [cutShortNode, savedWhileOpenNode]
+      .map( node => node.image.uri ) );
+    // Imported before an app update moved the app's folder
+    saveObservationWith( `file://old/container/usbStaging/1_${onObservationNode.image.filename}` );
     startStagingClocks( [scheduledNode.image.uri] );
     jest.spyOn( CameraRoll, "getPhotos" ).mockResolvedValue(
-      makeGetPhotosResult( [importedNode, scheduledNode] ),
+      makeGetPhotosResult( nodes ),
     );
     renderApp( );
     await navigateToPhotoImporterFromMyObs();
     expect( await screen.findByTestId(
-      `PhotoGallery.${importedNode.image.uri}`,
+      `PhotoGallery.${cutShortNode.image.uri}`,
       {},
       { timeout: 10_000 },
     ) ).toBeVisible( );
+    expect( screen.getByTestId( `PhotoGallery.${savedWhileOpenNode.image.uri}` ) ).toBeVisible( );
+    expect( screen.queryByTestId( `PhotoGallery.${onObservationNode.image.uri}` ) ).toBeNull( );
     expect( screen.queryByTestId( `PhotoGallery.${scheduledNode.image.uri}` ) ).toBeNull( );
+
+    saveObservationWith( savedWhileOpenNode.image.uri );
+    await waitFor( ( ) => {
+      expect( screen.queryByTestId( `PhotoGallery.${savedWhileOpenNode.image.uri}` ) ).toBeNull( );
+    }, { timeout: 10_000 } );
   } );
 
   it( "should do nothing to USB photos marked as saved", async ( ) => {

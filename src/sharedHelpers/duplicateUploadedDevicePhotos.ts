@@ -282,9 +282,18 @@ export const getPreviouslyUploadedDevicePhotoUrisSet = (
   return uriSetFromState( cache.state );
 };
 
-// The same for a single photo, against a set the caller already has. An import
-// that marks its photos one at a time as they land must not walk every saved
-// observation once per photo to do it.
+// The device photos on a saved observation, leaving out those only in the
+// index, which an import adds to before its observations are saved
+export const getDevicePhotoUrisOnObservations = ( realm: Realm ): string[] => {
+  const cache = cacheFor( realm );
+  if ( cache ) cache.state ??= collectUriSetState( realm, [] );
+  const state = cache?.state ?? collectUriSetState( realm, [] );
+  return [...state.observationUriCounts.keys( )];
+};
+
+// markDuplicatePhotosFromLibrary for a single photo, against a set the caller
+// already has. An import that marks its photos one at a time as they land must
+// not walk every saved observation once per photo to do it.
 export function markDuplicatePhotoFromLibrary<T extends Asset>(
   previouslyUploadedUris: Set<string>,
   photo: { image: T },

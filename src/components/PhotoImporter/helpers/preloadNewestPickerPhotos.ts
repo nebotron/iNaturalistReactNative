@@ -7,10 +7,12 @@ import { isVideoNode } from "components/PhotoImporter/helpers/videoImportHelpers
 import { Platform } from "react-native";
 import type Realm from "realm";
 import {
+  getDevicePhotoUrisOnObservations,
   getPreviouslyUploadedDevicePhotoUrisSet,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
 import { normalizeDevicePhotoUri } from "sharedHelpers/getOriginalDevicePhotoUri";
 import { clearCropSources, PRELOAD_LOOKAHEAD } from "sharedHelpers/imageCropPreload";
+import { areImportedOriginalsHeld } from "sharedHelpers/importedOriginals";
 import { log } from "sharedHelpers/logger";
 import {
   canPreloadPickerPhoto,
@@ -42,6 +44,23 @@ export const getDeviceUriFromNode = ( node: PhotoNode ): string | null => {
   return normalizeDevicePhotoUri( node.image.uri );
 };
 
+// Whether the picker hides a photo staged off a USB drive: it's scheduled for
+// deletion, on a saved observation, or being imported now. One that is only
+// recorded as imported is shown, since an import cut short leaves photos like
+// that, and they would be kept in the app out of sight. Null for any other
+// device photo. Both sets hold devicePhotoKeys.
+export const isStagedPhotoHidden = (
+  uri: string,
+  onObservations: Set<string>,
+  recordedAsImported: Set<string>,
+): boolean | null => {
+  const scheduled = isStagedPhotoScheduledForDeletion( uri );
+  if ( scheduled !== false ) return scheduled;
+  const key = devicePhotoKey( uri );
+  return onObservations.has( key )
+    || ( recordedAsImported.has( key ) && areImportedOriginalsHeld( ) );
+};
+
 export const isPickerPreloadable = ( node: PhotoNode ) => !isVideoNode( node )
   && !( node.image.filename ?? "" ).toLowerCase( ).endsWith( ".gif" )
   && canPreloadPickerPhoto( node.image.uri );
@@ -66,10 +85,14 @@ const newestPickerPhotos = async ( realm: Realm ): Promise<PhotoNode[]> => {
       ...getPreviouslyUploadedDevicePhotoUrisSet( realm ),
       ...getRemovedGroupPhotoUris( ),
     ].map( devicePhotoKey ) );
+    const onObservations = new Set(
+      getDevicePhotoUrisOnObservations( realm ).map( devicePhotoKey ),
+    );
     const isHidden = ( node: PhotoNode ) => {
       const uri = getDeviceUriFromNode( node );
       if ( !uri ) return false;
-      return isStagedPhotoScheduledForDeletion( uri ) ?? hidden.has( devicePhotoKey( uri ) );
+      return isStagedPhotoHidden( uri, onObservations, hidden )
+        ?? hidden.has( devicePhotoKey( uri ) );
     };
     return [...library, ...staged]
       .sort( ( a, b ) => b.timestamp - a.timestamp )
