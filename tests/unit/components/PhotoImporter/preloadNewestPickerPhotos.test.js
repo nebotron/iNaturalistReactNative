@@ -17,7 +17,13 @@ jest.mock( "sharedHelpers/pickerCropPreload", ( ) => ( {
 } ) );
 
 const mockUploaded = new Set( );
+const mockOnObservations = [];
+let mockHeld = false;
+jest.mock( "sharedHelpers/importedOriginals", ( ) => ( {
+  areImportedOriginalsHeld: ( ) => mockHeld,
+} ) );
 jest.mock( "sharedHelpers/duplicateUploadedDevicePhotos", ( ) => ( {
+  getDevicePhotoUrisOnObservations: ( ) => mockOnObservations,
   getPreviouslyUploadedDevicePhotoUrisSet: ( ) => mockUploaded,
 } ) );
 
@@ -63,6 +69,8 @@ describe( "preloadNewestPickerPhotos", ( ) => {
     mockClear.mockClear( );
     CameraRoll.getPhotos.mockReset( );
     mockUploaded.clear( );
+    mockOnObservations.length = 0;
+    mockHeld = false;
     mockRemoved.length = 0;
     mockStaged.length = 0;
     mockScheduled.clear( );
@@ -100,18 +108,30 @@ describe( "preloadNewestPickerPhotos", ( ) => {
       .toEqual( ["ph://NEWEST", "file:///usb/A.JPG"] );
   } );
 
-  it( "skips staged photos only if they're scheduled for deletion", async ( ) => {
-    ["IMPORTED", "SCHEDULED"].forEach( name => mockStaged.push( {
+  it( "skips staged photos on an observation or scheduled for deletion", async ( ) => {
+    ["IMPORT_CUT_SHORT", "ON_OBSERVATION", "SCHEDULED"].forEach( name => mockStaged.push( {
       id: "",
       timestamp: 400,
       type: "image",
       image: { uri: `file:///usb/${name}.JPG`, filename: `${name}.JPG` },
     } ) );
-    mockUploaded.add( "file:///usb/IMPORTED.JPG" );
+    mockUploaded.add( "file:///usb/IMPORT_CUT_SHORT.JPG" );
+    mockOnObservations.push( "file:///usb/ON_OBSERVATION.JPG" );
     mockScheduled.add( "file:///usb/SCHEDULED.JPG" );
     await preloadNewestPickerPhotos( realm );
     expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) )
-      .toEqual( ["file:///usb/IMPORTED.JPG", "ph://NEWEST"] );
+      .toEqual( ["file:///usb/IMPORT_CUT_SHORT.JPG", "ph://NEWEST"] );
+  } );
+
+  it( "skips staged photos whose import is still being saved", async ( ) => {
+    mockStaged.push( {
+      id: "", timestamp: 400, type: "image", image: { uri: "file:///usb/A.JPG", filename: "A.JPG" },
+    } );
+    mockUploaded.add( "file:///usb/A.JPG" );
+    mockHeld = true;
+    await preloadNewestPickerPhotos( realm );
+    expect( mockPreload.mock.calls.map( ( [uri] ) => uri ) )
+      .toEqual( ["ph://NEWEST", "ph://UPLOADED"] );
   } );
 
   it( "doesn't read the library without access, and never asks for it", async ( ) => {

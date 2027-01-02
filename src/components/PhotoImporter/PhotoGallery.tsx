@@ -19,6 +19,7 @@ import buildSectionedGalleryItems from "components/PhotoImporter/helpers/photoGa
 import {
   getDeviceUriFromNode,
   isPickerPreloadable,
+  isStagedPhotoHidden,
   preloadNewestPickerPhotos,
 } from "components/PhotoImporter/helpers/preloadNewestPickerPhotos";
 import { isVideoNode } from "components/PhotoImporter/helpers/videoImportHelpers";
@@ -48,6 +49,7 @@ import {
 } from "sharedHelpers/deleteDevicePhotosDuringObservationPrep";
 import {
   getDevicePhotoUrisFromObservation,
+  getDevicePhotoUrisOnObservations,
   getPreviouslyUploadedDevicePhotoUrisSet,
   recordUploadedDevicePhotoUris,
 } from "sharedHelpers/duplicateUploadedDevicePhotos";
@@ -118,6 +120,17 @@ const getSelectionKey = ( node: PhotoNode ) => node.image.uri;
 
 const readImportedKeys = ( realm: Realm ) => new Set(
   [...getPreviouslyUploadedDevicePhotoUrisSet( realm )].map( devicePhotoKey ),
+);
+
+const readObservationKeys = ( realm: Realm ) => new Set(
+  getDevicePhotoUrisOnObservations( realm ).map( devicePhotoKey ),
+);
+
+// The same set when it has them all already, so nothing renders again
+const withKeys = ( prev: Set<string>, keys: string[] ) => (
+  keys.every( key => prev.has( key ) )
+    ? prev
+    : new Set( [...prev, ...keys] )
 );
 
 // Keyed again only when the list changes: it holds tens of thousands of URIs,
@@ -192,6 +205,8 @@ const PhotoGallery = ( {
   const [selectedUris, setSelectedUris] = useState<Set<string>>( new Set( ) );
   // Read up front, since a reopen checks its skipped photos against it
   const [importedUris, setImportedUris] = useState( ( ) => readImportedKeys( realm ) );
+  // The ones on a saved observation, which is what hides a USB photo
+  const [observationUris, setObservationUris] = useState( ( ) => readObservationKeys( realm ) );
   const [hideImported, setHideImported] = useState( true );
   // Photos queued for deletion from this screen; hidden unless showing all photos.
   const [deletedUris, setDeletedUris] = useState<Set<string>>( new Set( ) );
@@ -280,20 +295,22 @@ const PhotoGallery = ( {
   // and that ran once per photo behind the crop editor.
   useEffect( ( ) => {
     let pending: string[] = [];
+    let pendingOnObservations: string[] = [];
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     const flush = ( ) => {
       flushTimer = null;
       const newUris = pending;
+      const newOnObservations = pendingOnObservations;
       pending = [];
-      setImportedUris( prev => {
-        if ( newUris.every( uri => prev.has( uri ) ) ) return prev;
-        return new Set( [...prev, ...newUris] );
-      } );
+      pendingOnObservations = [];
+      setImportedUris( prev => withKeys( prev, newUris ) );
+      setObservationUris( prev => withKeys( prev, newOnObservations ) );
     };
-    const addUris = ( uris: ( string | null )[] ) => {
+    const addUris = ( uris: ( string | null )[], onObservations = false ) => {
       const newUris = uris.filter( ( uri ): uri is string => !!uri ).map( devicePhotoKey );
       if ( newUris.length === 0 ) return;
       pending.push( ...newUris );
+      if ( onObservations ) pendingOnObservations.push( ...newUris );
       flushTimer ??= setTimeout( flush, IMPORTED_URIS_BATCH_MS );
     };
 
@@ -315,7 +332,7 @@ const PhotoGallery = ( {
         index => ( collection[index]
           ? getDevicePhotoUrisFromObservation( collection[index] )
           : [] ),
-      ) );
+      ), true );
     };
     uploadedRecords.addListener( uploadedListener );
     observations.addListener( observationListener );
@@ -611,7 +628,7 @@ const PhotoGallery = ( {
   // hide saved photos button hides them from now on. Useful for photos the user has
   // already uploaded some other way, or never wants offered for import again.
   // Does nothing to photos off a USB drive, which stay selected: they're only
-  // hidden once scheduled for deletion, and this doesn't schedule them.
+  // hidden once imported or scheduled for deletion, and this does neither.
   const markSelectedAsSaved = useCallback( ( ) => {
     const isStaged = ( node: PhotoNode ) => (
       isStagedPhotoScheduledForDeletion( node.image.uri ) !== null
@@ -644,13 +661,11 @@ const PhotoGallery = ( {
     if ( !uri ) {
       return false;
     }
-    // A photo off a USB drive is only hidden once it's scheduled for deletion,
-    // so that none is kept in the app out of sight
-    const scheduled = isStagedPhotoScheduledForDeletion( uri );
-    if ( scheduled !== null ) return scheduled;
+    const stagedHidden = isStagedPhotoHidden( uri, observationUris, importedUris );
+    if ( stagedHidden !== null ) return stagedHidden;
     const key = devicePhotoKey( uri );
     return importedUris.has( key ) || removedGroupPhotoUris.has( key );
-  }, [importedUris, removedGroupPhotoUris] );
+  }, [importedUris, observationUris, removedGroupPhotoUris] );
 
   const hasHiddenPhotos = importedUris.size > 0
     || deletedUris.size > 0
