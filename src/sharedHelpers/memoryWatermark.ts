@@ -40,6 +40,12 @@ const JUMP_MB = 250;
 const JUMP_MAX_GAP_MS = 15_000;
 const JUMP_MIN_INTERVAL_MS = 30_000;
 const MAX_JUMPS_LOGGED = 20;
+// Most jumps come as a map loads (23 of 250-520 MB, Dec 29 - Jan 1), with at most
+// 79 MB of it traced to the map's tiles. Whether the rest is given back wasn't
+// logged, so memory_jump_after logs the same snapshot this long after such a
+// jump, and again once the map has been closed for MAP_CLOSED_MS.
+const AFTER_JUMP_MS = 30_000;
+const MAP_CLOSED_MS = 5_000;
 
 interface MemoryStats { footprintMB: number; freeMB: number }
 
@@ -105,6 +111,17 @@ const trackFetch = ( ) => {
 let lastSample: { footprintMB: number; at: number; counters: MemoryCounters | null } | null = null;
 let lastJumpAt = 0;
 let jumpsLogged = 0;
+// The last jump as a map loaded, until both of its memory_jump_after lines are
+// logged or another such jump takes its place
+let mapJump: {
+  at: number;
+  screen: string;
+  beforeMB: number;
+  jumpMB: number;
+  liveOverlays: number;
+  loggedLater: boolean;
+  closedAt: number | null;
+} | null = null;
 
 // How each counter changed between two samples, leaving out those that didn't
 const counterChanges = ( before: MemoryCounters | null, after: MemoryCounters | null ) => {
@@ -230,14 +247,59 @@ const logJump = async (
   if ( now - lastJumpAt < JUMP_MIN_INTERVAL_MS || jumpsLogged >= MAX_JUMPS_LOGGED ) return;
   lastJumpAt = now;
   jumpsLogged += 1;
+  const changes = counterChanges( previous.counters, counters );
+  const jumpScreen = screen;
   const snapshot = await ImageCropper?.memorySnapshot?.( null ).catch( ( ) => null );
+  if ( changes?.mapTiles ) {
+    mapJump = {
+      at: now,
+      screen: jumpScreen,
+      beforeMB: previous.footprintMB,
+      jumpMB: stats.footprintMB,
+      liveOverlays: counters?.mapTiles?.liveOverlays ?? 0,
+      loggedLater: false,
+      closedAt: null,
+    };
+  }
   logger.warnWithExtra( "memory_jump", {
     ...stats,
     ...currentContext( ),
     grewMB,
     overS: Math.round( ( now - previous.at ) / 100 ) / 10,
     counters,
-    counterChanges: counterChanges( previous.counters, counters ),
+    counterChanges: changes,
+    snapshot,
+  } );
+};
+
+// What's left of the last map jump, from the samples taken anyway
+const logAfterJump = async (
+  stats: MemoryStats,
+  counters: MemoryCounters | null,
+  now: number,
+) => {
+  const jump = mapJump;
+  if ( !jump ) return;
+  const closed = ( counters?.mapTiles?.liveOverlays ?? 0 ) < jump.liveOverlays;
+  jump.closedAt = closed
+    ? jump.closedAt ?? now
+    : null;
+  const mapClosed = jump.closedAt !== null && now - jump.closedAt >= MAP_CLOSED_MS;
+  const later = !jump.loggedLater && now - jump.at >= AFTER_JUMP_MS;
+  if ( !mapClosed && !later ) return;
+  // Before waiting, so that a sample taken meanwhile doesn't log it too
+  if ( later ) jump.loggedLater = true;
+  if ( mapClosed ) mapJump = null;
+  const snapshot = await ImageCropper?.memorySnapshot?.( null ).catch( ( ) => null );
+  logger.infoWithExtra( "memory_jump_after", {
+    ...stats,
+    ...currentContext( ),
+    jumpScreen: jump.screen,
+    beforeMB: jump.beforeMB,
+    jumpMB: jump.jumpMB,
+    afterS: Math.round( ( now - jump.at ) / 1000 ),
+    mapClosed,
+    mapTiles: counters?.mapTiles ?? null,
     snapshot,
   } );
 };
@@ -251,6 +313,7 @@ const sample = async ( ): Promise<number | null> => {
   const counters: MemoryCounters = { ...nativeCounters, js: { ...jsCounters } };
   const previous = lastSample;
   lastSample = { footprintMB, at: now, counters };
+  await logAfterJump( stats, counters, now );
   if ( previous ) await logJump( stats, previous, counters, now );
   const high = footprintMB >= FIRST_STEP_MB;
   // Keep the on-disk snapshot no more than PERSIST_MS old while high, and

@@ -1,13 +1,6 @@
-import { useNavigationState } from "@react-navigation/native";
-import last from "lodash/last";
+import useRoutesToHere from "./useRoutesToHere";
 
-const useLastScreen = ( ): string => {
-  const navState = useNavigationState( nav => nav );
-  const history = navState?.routes.map( r => r.name );
-  // remove current screen from navigation history
-  history?.pop( );
-  const lastScreen = last( history );
-  return lastScreen;
-};
+// The name of the screen this one was opened from
+const useLastScreen = ( ): string | undefined => useRoutesToHere( ).at( -2 )?.name;
 
 export default useLastScreen;

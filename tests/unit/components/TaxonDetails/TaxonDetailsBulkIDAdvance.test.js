@@ -27,13 +27,16 @@ const mockTaxon = factory( "RemoteTaxon", {
 
 const mockUser = factory( "LocalUser", { login: faker.internet.username( ) } );
 
+// Not in the routes that the tests give, which end with the screen before or one like it
+const thisScreen = { key: "this-screen", name: "TaxonDetails" };
+
 jest.mock( "@react-navigation/native", ( ) => {
   const actualNav = jest.requireActual( "@react-navigation/native" );
   return {
     ...actualNav,
     useRoute: jest.fn( ),
     useNavigation: jest.fn( ),
-    useNavigationState: jest.fn( ),
+    useNavigationState: jest.fn( selector => selector( { routes: [] } ) ),
   };
 } );
 
@@ -74,7 +77,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
     useAuthenticatedQuery.mockImplementation( ( ) => ( {
       data: mockTaxon, isLoading: false, isError: false,
     } ) );
-    useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id } } ) );
+    useRoute.mockImplementation( ( ) => ( { ...thisScreen, params: { id: mockTaxon.id } } ) );
     useNavigation.mockImplementation( ( ) => ( {
       dispatch: mockDispatch,
       navigate: mockNavigate,
@@ -109,7 +112,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
 
   it( "returns to Suggestions when entered from My Observations (bulk ID flow)", async ( ) => {
     // Stack has no ObsEdit screen (entered directly at Suggestions)
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsList" },
         { name: "Suggestions", params: { entryScreen: "ObsEdit", lastScreen: "ObsEdit" } },
@@ -123,7 +126,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
     // popTo replaces the target screen's params unless they're merged, and
     // without entryScreen/lastScreen the *next* ID would be treated as a
     // single-observation edit and open ObsEdit.
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsList" },
         { name: "Suggestions", params: { entryScreen: "ObsEdit", lastScreen: "ObsEdit" } },
@@ -135,7 +138,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
   } );
 
   it( "returns to Suggestions after that screen has lost its params", async ( ) => {
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsList" },
         { name: "Suggestions" },
@@ -149,7 +152,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
     // Not the bulk ID flow: these observations were just created in the camera
     useStore.setState( { bulkUploadMode: false } );
     // Stack includes an ObsEdit screen (obs created then edited)
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsEdit" },
         { name: "Suggestions", params: { entryScreen: "ObsEdit", lastScreen: "ObsEdit" } },
@@ -165,7 +168,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
     // this bulk ID flow was entered directly from My Observations, so it
     // should still advance to Suggestions rather than popping into the
     // stale ObsEdit screen.
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsEdit" },
         { name: "ObsDetails" },
@@ -188,7 +191,7 @@ describe( "TaxonDetails SELECT in bulk ID flow", ( ) => {
       currentObservationIndex: 0,
       bulkUploadMode: true,
     } );
-    useNavigationState.mockImplementation( ( ) => ( {
+    useNavigationState.mockImplementation( selector => selector( {
       routes: [
         { name: "ObsList" },
         { name: "Suggestions", params: { entryScreen: "ObsEdit", lastScreen: "ObsEdit" } },

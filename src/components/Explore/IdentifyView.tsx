@@ -29,6 +29,7 @@ import {
 } from "components/SharedComponents/CachedImage";
 import { Pressable, View } from "components/styledComponents";
 import React, {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -43,7 +44,7 @@ import { cancelSubjectDetectionsAhead } from "sharedHelpers/subjectDetectionQueu
 import { getTunable } from "sharedHelpers/tunableParams";
 import { preloadSubjectDetectionForUri } from "sharedHelpers/useSubjectDetectionForUri";
 import {
-  useAuthenticatedMutation,
+  useAuthenticatedMutate,
   useCurrentUser,
   useTranslation,
 } from "sharedHooks";
@@ -104,6 +105,92 @@ const ScoreAhead = ( { observation }: { observation?: ApiObservation } ) => {
   useTopSpeciesSuggestion( observation, photosForObs( observation )[0] );
   return null;
 };
+
+interface MediaPagerProps {
+  index: number;
+  count: number;
+  goToMedia: ( delta: number ) => void;
+}
+
+// Left / right media navigation (below the image). Always rendered, even for a
+// single photo, so the layout doesn't shift by media count; the chevrons are
+// simply disabled when there's nothing to page to.
+// Memoized, as are the sliders and buttons under it: most photos change none of
+// them, and they're most of the screen (about 100 of its 144 components).
+const MediaPager = memo( ( { index, count, goToMedia }: MediaPagerProps ) => {
+  const { t } = useTranslation( );
+  return (
+    <View className="flex-row items-center justify-center pt-1">
+      <INatIconButton
+        icon="chevron-left-circle"
+        size={30}
+        color={colors.inatGreen}
+        disabled={index === 0}
+        accessibilityLabel={t( "Previous-slide" )}
+        onPress={( ) => goToMedia( -1 )}
+        testID="IdentifyView.prevPhoto"
+      />
+      <Body2 className="mx-4">
+        {`${Math.min( index + 1, count )}/${count}`}
+      </Body2>
+      <INatIconButton
+        icon="chevron-right-circle"
+        size={30}
+        color={colors.inatGreen}
+        disabled={index >= count - 1}
+        accessibilityLabel={t( "Next-slide" )}
+        onPress={( ) => goToMedia( 1 )}
+        testID="IdentifyView.nextPhoto"
+      />
+    </View>
+  );
+} );
+
+interface IdentifyButtonsProps {
+  agreeDisabled: boolean;
+  reviewDisabled: boolean;
+  onAgree: ( ) => void;
+  onReview: ( ) => void;
+  onNext: ( ) => void;
+}
+
+// Agree / Reviewed / Next: three equal buttons
+const IdentifyButtons = memo( ( {
+  agreeDisabled, reviewDisabled, onAgree, onReview, onNext,
+}: IdentifyButtonsProps ) => {
+  const { t } = useTranslation( );
+  return (
+    <View className="flex-row px-4 gap-2" style={styles.buttonRow}>
+      <View className="flex-1">
+        <Button
+          className="w-full h-full"
+          text={t( "Agree" )}
+          level="focus"
+          disabled={agreeDisabled}
+          onPress={onAgree}
+          testID="IdentifyView.agree"
+        />
+      </View>
+      <View className="flex-1">
+        <Button
+          className="w-full h-full"
+          text={t( "Reviewed" )}
+          disabled={reviewDisabled}
+          onPress={onReview}
+          testID="IdentifyView.review"
+        />
+      </View>
+      <View className="flex-1">
+        <Button
+          className="w-full h-full"
+          text={t( "Next" )}
+          onPress={onNext}
+          testID="IdentifyView.next"
+        />
+      </View>
+    </View>
+  );
+} );
 
 interface Props {
   canFetch?: boolean;
@@ -333,12 +420,26 @@ const IdentifyView = ( {
     navigation.navigate( "TaxonDetails" as never, { id } as never );
   }, [navigation, taxon?.id] );
 
-  const { mutate: agreeMutate } = useAuthenticatedMutation(
-    ( params, optsWithAuth ) => createIdentification( params, optsWithAuth ),
-  );
-  const { mutate: reviewMutate } = useAuthenticatedMutation(
-    ( params, optsWithAuth ) => markAsReviewed( params, optsWithAuth ),
-  );
+  const agreeMutate = useAuthenticatedMutate( createIdentification );
+  const reviewMutate = useAuthenticatedMutate( markAsReviewed );
+
+  // Read when a button is pressed, so that the buttons aren't drawn again for
+  // each observation
+  const shownRef = useRef( { observationUuid, taxonId: taxon?.id } );
+  shownRef.current = { observationUuid, taxonId: taxon?.id };
+  const handleAgree = useCallback( ( ) => {
+    const { observationUuid: uuid, taxonId } = shownRef.current;
+    if ( !uuid || !taxonId ) return;
+    agreeMutate( { identification: { observation_id: uuid, taxon_id: taxonId } } );
+    goToNext( );
+  }, [agreeMutate, goToNext] );
+  const handleReview = useCallback( ( ) => {
+    const { observationUuid: uuid } = shownRef.current;
+    if ( !uuid ) return;
+    reviewMutate( { uuid } );
+    goToNext( );
+  }, [reviewMutate, goToNext] );
+  const saveCrop = useCallback( ( ) => { photoRef.current?.saveCrop( ); }, [] );
 
   if ( !observation && isConnected === false ) {
     // Nothing can load until back online, and cached results aren't shown here
@@ -385,22 +486,6 @@ const IdentifyView = ( {
 
   const isOwnObs = observation.user?.id != null && observation.user.id === currentUser?.id;
   const agreeDisabled = !currentUser || !taxon?.id || isOwnObs || !isSpeciesOrFiner( taxon );
-
-  const handleAgree = ( ) => {
-    if ( !observationUuid || !taxon?.id ) return;
-    agreeMutate( {
-      identification: { observation_id: observationUuid, taxon_id: taxon.id },
-    } );
-    goToNext( );
-  };
-  const handleReview = ( ) => {
-    if ( !observationUuid ) return;
-    reviewMutate( { uuid: observationUuid } );
-    goToNext( );
-  };
-  const handleNext = ( ) => {
-    goToNext( );
-  };
 
   // What fills the square media pane: the photo if there is one, otherwise the
   // sound, otherwise a "no evidence" marker. Sounds and the marker get a dark
@@ -470,32 +555,7 @@ const IdentifyView = ( {
         {renderMedia( )}
       </View>
 
-      {/* Left / right media navigation (below the image). Always rendered, even
-          for a single photo, so the layout doesn't shift by media count; the
-          chevrons are simply disabled when there's nothing to page to. */}
-      <View className="flex-row items-center justify-center pt-1">
-        <INatIconButton
-          icon="chevron-left-circle"
-          size={30}
-          color={colors.inatGreen}
-          disabled={selectedMediaIndex === 0}
-          accessibilityLabel={t( "Previous-slide" )}
-          onPress={( ) => goToMedia( -1 )}
-          testID="IdentifyView.prevPhoto"
-        />
-        <Body2 className="mx-4">
-          {`${Math.min( selectedMediaIndex + 1, mediaCount )}/${mediaCount}`}
-        </Body2>
-        <INatIconButton
-          icon="chevron-right-circle"
-          size={30}
-          color={colors.inatGreen}
-          disabled={selectedMediaIndex >= mediaCount - 1}
-          accessibilityLabel={t( "Next-slide" )}
-          onPress={( ) => goToMedia( 1 )}
-          testID="IdentifyView.nextPhoto"
-        />
-      </View>
+      <MediaPager index={selectedMediaIndex} count={mediaCount} goToMedia={goToMedia} />
 
       {/* Zoom + brightness sliders (below the image, not covering it). Kept in
           the layout but inert when there's no photo to zoom or brighten, so the
@@ -507,43 +567,20 @@ const IdentifyView = ( {
         exposureStopsMin={EXPOSURE_STOPS_MIN}
         exposureStopsMax={EXPOSURE_STOPS_MAX}
         onZoomChange={handleZoomChange}
-        onZoomComplete={( ) => photoRef.current?.saveCrop( )}
+        onZoomComplete={saveCrop}
         brightnessLiveStops={liveStops}
         onBrightnessComplete={handleBrightnessComplete}
         zoomAccessibilityLabel={t( "Adjust-zoom" )}
         brightnessAccessibilityLabel={t( "Adjust-brightness" )}
       />
 
-      {/* Agree / Reviewed / Next: three equal buttons */}
-      <View className="flex-row px-4 gap-2" style={styles.buttonRow}>
-        <View className="flex-1">
-          <Button
-            className="w-full h-full"
-            text={t( "Agree" )}
-            level="focus"
-            disabled={agreeDisabled}
-            onPress={handleAgree}
-            testID="IdentifyView.agree"
-          />
-        </View>
-        <View className="flex-1">
-          <Button
-            className="w-full h-full"
-            text={t( "Reviewed" )}
-            disabled={!currentUser}
-            onPress={handleReview}
-            testID="IdentifyView.review"
-          />
-        </View>
-        <View className="flex-1">
-          <Button
-            className="w-full h-full"
-            text={t( "Next" )}
-            onPress={handleNext}
-            testID="IdentifyView.next"
-          />
-        </View>
-      </View>
+      <IdentifyButtons
+        agreeDisabled={agreeDisabled}
+        reviewDisabled={!currentUser}
+        onAgree={handleAgree}
+        onReview={handleReview}
+        onNext={goToNext}
+      />
 
       <IdentifyTaxon
         // Hidden again for each new photo

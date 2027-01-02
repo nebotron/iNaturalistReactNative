@@ -1,5 +1,6 @@
 export { default as useActiveTabPress } from "./useActiveTabPress";
 export { default as useAuthenticatedInfiniteQuery } from "./useAuthenticatedInfiniteQuery";
+export { default as useAuthenticatedMutate } from "./useAuthenticatedMutate";
 export { default as useAuthenticatedMutation } from "./useAuthenticatedMutation";
 export { default as useAuthenticatedQueries } from "./useAuthenticatedQueries";
 export { default as useAuthenticatedQuery } from "./useAuthenticatedQuery";
@@ -28,6 +29,7 @@ export { default as useNavigateToObsEdit } from "./useNavigateToObsEdit";
 export { default as useObservationsUpdates } from "./useObservationsUpdates";
 export { default as useQuery } from "./useQuery";
 export { default as useRemoteObservation } from "./useRemoteObservation";
+export { default as useRoutesToHere } from "./useRoutesToHere";
 export { default as useScrollToOffset } from "./useScrollToOffset";
 export { default as useShare } from "./useShare";
 export { default as useStateResetOn } from "./useStateResetOn";

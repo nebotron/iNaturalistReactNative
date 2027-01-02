@@ -93,7 +93,9 @@ export const savedTag = ( stored: string, tag: string ): string | undefined => {
 const BATCH_SIZE = 200;
 let isPacking = false;
 
-const packObservations = ( observations: RealmObservation[] ) => {
+type LiveObservation = RealmObservation & Realm.Object<RealmObservation>;
+
+const packObservations = ( observations: LiveObservation[] ) => {
   const packed = { photos: 0, charsBefore: 0, charsAfter: 0 };
   observations.filter( observation => observation.isValid( ) ).forEach( observation => {
     observation.observationPhotos?.forEach( obsPhoto => {

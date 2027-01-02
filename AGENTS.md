@@ -334,6 +334,11 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   alive at each JS window and at each new memory high water. `python3 scripts/heap_profile.py` lists them; `--kind js|native
   --top 30 --svg out.svg --fetch-symbols` adds them up, names the frames from
   the build's `symbols-<build>` artifact and draws a flame graph.
+- **Memory that jumps**: `memory_jump` (`sharedHelpers/memoryWatermark.ts`) logs
+  the footprint growing 250 MB between two samples, with what each native counter
+  did and the memory by type. When a map was loading, `memory_jump_after` logs the
+  same about 30 seconds later and once that map has closed (`mapClosed`), beside
+  the footprint before the jump (`beforeMB`) and at it (`jumpMB`).
 - **What the app downloads and uploads**: `perf_net` lines
   (`sharedHelpers/networkStats.ts`, counted natively in
   `ios/iNaturalistReactNative/NetworkStats.h`) total requests and MB by source,

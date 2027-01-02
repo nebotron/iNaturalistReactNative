@@ -1,7 +1,6 @@
 import {
   CommonActions,
   useNavigation,
-  useNavigationState,
   useRoute,
 } from "@react-navigation/native";
 import {
@@ -15,7 +14,7 @@ import React, { useState } from "react";
 import type { ListRenderItem } from "react-native";
 import { Keyboard } from "react-native";
 import type { RealmTaxon } from "realmModels/types";
-import { useTaxonSearch, useTranslation } from "sharedHooks";
+import { useRoutesToHere, useTaxonSearch, useTranslation } from "sharedHooks";
 
 import TaxaComparison from "./TaxaComparison";
 
@@ -34,7 +33,7 @@ const CompareTaxa = ( ) => {
   const {
     taxonIds, addToRouteKey, hideNavButtons, selectableForExplore,
   } = params;
-  const routes = useNavigationState( state => state.routes );
+  const routes = useRoutesToHere( );
   const { observation } = useObservationBeforeTaxa( routes );
   const [taxonQuery, setTaxonQuery] = useState( "" );
   const { taxa, isLoading, addRecentTaxon } = useTaxonSearch( taxonQuery );

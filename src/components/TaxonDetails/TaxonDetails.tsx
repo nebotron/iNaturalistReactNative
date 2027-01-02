@@ -2,7 +2,6 @@ import { refresh, useNetInfo } from "@react-native-community/netinfo";
 import {
   StackActions,
   useNavigation,
-  useNavigationState,
   useRoute,
 } from "@react-navigation/native";
 import { SPECIES_COUNTS_SUMMARY_FIELDS } from "api/fields";
@@ -55,6 +54,7 @@ import {
   useCurrentUser,
   useExitObservationFlow,
   useQuery,
+  useRoutesToHere,
   useTranslation,
   useUserMe,
 } from "sharedHooks";
@@ -137,8 +137,8 @@ const TaxonDetails = ( ) => {
   const currentUser = useCurrentUser( );
 
   // Figure out where the user navigated from
-  const navState = useNavigationState( nav => nav );
-  const history = navState?.routes.map( r => r.name ) || [];
+  const routes = useRoutesToHere( );
+  const history = routes.map( r => r.name );
   // Assume the stack was reset by the last instance of Explore, even though
   // we still support backing out beyond that
   const usableStackIndex = Math.max(
@@ -146,10 +146,10 @@ const TaxonDetails = ( ) => {
     history.lastIndexOf( "Explore" ),
     history.lastIndexOf( "RootExplore" ),
   );
-  const usableHistory = history.slice( usableStackIndex, history.length );
+  const usableHistory = history.slice( usableStackIndex );
   const fromSuggestions = usableHistory.includes( "Suggestions" );
   const fromMatch = usableHistory.includes( "Match" );
-  const usableRoutes = navState?.routes.slice( usableStackIndex, history.length ) || [];
+  const usableRoutes = routes.slice( usableStackIndex );
 
   // Find the Suggestions/SuggestionsTaxonSearch screen this TaxonDetails (or
   // chain of ancestor TaxonDetails screens) was pushed from, so we can tell

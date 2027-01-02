@@ -296,7 +296,7 @@ interface ZoomBrightnessSlidersProps {
 }
 
 // The zoom + brightness sliders shown below a photo (not covering it).
-export const ZoomBrightnessSliders = ( {
+export const ZoomBrightnessSliders = memo( ( {
   liveZoomScale,
   brightnessStops,
   exposureStopsMin,
@@ -351,4 +351,4 @@ export const ZoomBrightnessSliders = ( {
       />
     </View>
   );
-};
+} );

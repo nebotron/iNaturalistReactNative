@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback, useEffect, useRef, useState,
+} from "react";
 import type { DerivedValue, SharedValue } from "react-native-reanimated";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { getBrightness, saveBrightness } from "sharedHelpers/brightnessLog";
@@ -57,10 +59,16 @@ const useIdentifyPhotoBrightness = (
       : null );
   }, [currentPhotoUrl, initialBrightness] );
 
+  // Read when the slider is let go, so that the sliders aren't drawn again for
+  // each photo
+  const currentPhotoUrlRef = useRef( currentPhotoUrl );
+  currentPhotoUrlRef.current = currentPhotoUrl;
   const handleBrightnessComplete = useCallback( ( value: number ) => {
     setManualStops( value );
-    if ( currentPhotoUrl ) saveBrightness( currentPhotoUrl, stopsToGain( value ) );
-  }, [currentPhotoUrl] );
+    if ( currentPhotoUrlRef.current ) {
+      saveBrightness( currentPhotoUrlRef.current, stopsToGain( value ) );
+    }
+  }, [] );
 
   return {
     brightness,

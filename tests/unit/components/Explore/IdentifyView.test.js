@@ -61,6 +61,32 @@ jest.mock( "components/Suggestions/helpers/flattenUploadParams", ( ) => ( {
   __esModule: true,
   default: jest.fn( uri => Promise.resolve( { image: { uri } } ) ),
 } ) );
+// Counts how often each button is drawn
+const mockDrawn = jest.fn( );
+function mockCounted( actual ) {
+  const { createElement } = jest.requireActual( "react" );
+  return {
+    ...actual,
+    __esModule: true,
+    default: props => {
+      mockDrawn( props.testID );
+      return createElement( actual.default, props );
+    },
+  };
+}
+jest.mock( "components/SharedComponents/Buttons/Button", ( ) => (
+  mockCounted( jest.requireActual( "components/SharedComponents/Buttons/Button" ) )
+) );
+jest.mock( "components/SharedComponents/Buttons/INatIconButton", ( ) => (
+  mockCounted( jest.requireActual( "components/SharedComponents/Buttons/INatIconButton" ) )
+) );
+jest.mock( "components/MediaViewer/FineSlider", ( ) => ( {
+  __esModule: true,
+  default: ( { accessibilityLabel } ) => {
+    mockDrawn( accessibilityLabel );
+    return null;
+  },
+} ) );
 jest.mock( "api/computerVision", ( ) => ( {
   __esModule: true,
   default: jest.fn( ),
@@ -352,6 +378,46 @@ describe( "IdentifyView", ( ) => {
       await user.press( screen.getByTestId( "IdentifyView.next" ) );
 
       expect( markAsReviewed ).toHaveBeenCalledTimes( 1 );
+    } );
+
+    it( "sends the observation on screen, and draws no button again for the next", async ( ) => {
+      const withPhoto = ( id, taxon ) => ( {
+        uuid: `obs-${id}`,
+        observation_photos: [{ photo: { url: `https://inaturalist.org/photos/${id}/square.jpg` } }],
+        taxon,
+        user: { id: 2 },
+      } );
+      mockObservations.length = 0;
+      mockObservations.push(
+        withPhoto( 1, cardinal ),
+        withPhoto( 2, species( 5, "Wren" ) ),
+        withPhoto( 3, species( 6, "Robin" ) ),
+        withPhoto( 4, { ...species( 7, "Thrushes" ), rank: "family", rank_level: 30 } ),
+      );
+      renderIdentifyView( );
+      await act( async ( ) => undefined );
+      expect( mockDrawn ).toHaveBeenCalledWith( "IdentifyView.agree" );
+      expect( mockDrawn ).toHaveBeenCalledWith( "Adjust zoom" );
+
+      mockDrawn.mockClear( );
+      fireEvent.press( screen.getByTestId( "IdentifyView.agree" ) );
+      await act( async ( ) => undefined );
+      fireEvent.press( screen.getByTestId( "IdentifyView.review" ) );
+      await act( async ( ) => undefined );
+      expect( createIdentification.mock.calls.map( ( [params] ) => params ) ).toEqual( [
+        { identification: { observation_id: "obs-1", taxon_id: 9083 } },
+      ] );
+      expect( markAsReviewed.mock.calls.map( ( [params] ) => params ) ).toEqual( [
+        { uuid: "obs-2" },
+      ] );
+      expect( mockDrawn ).not.toHaveBeenCalled( );
+
+      // The next can't be agreed with, which the buttons show
+      fireEvent.press( screen.getByTestId( "IdentifyView.next" ) );
+      await act( async ( ) => undefined );
+      expect( screen.getByTestId( "IdentifyView.agree" ) ).toBeDisabled( );
+      expect( mockDrawn ).toHaveBeenCalledWith( "IdentifyView.agree" );
+      expect( mockDrawn ).not.toHaveBeenCalledWith( "Adjust zoom" );
     } );
 
     it( "can't agree when signed out", ( ) => {

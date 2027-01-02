@@ -36,13 +36,16 @@ const mockTaxon = factory( "RemoteTaxon", {
   }],
 } );
 
+// Not in the routes that the tests give, which end with the screen before or one like it
+const thisScreen = { key: "this-screen", name: "TaxonDetails" };
+
 jest.mock( "@react-navigation/native", ( ) => {
   const actualNav = jest.requireActual( "@react-navigation/native" );
   return {
     ...actualNav,
     useRoute: jest.fn( ),
     useNavigation: jest.fn( ),
-    useNavigationState: jest.fn( ),
+    useNavigationState: jest.fn( selector => selector( { routes: [] } ) ),
   };
 } );
 
@@ -117,6 +120,7 @@ describe( "TaxonDetails", ( ) => {
       isError: false,
     } ) );
     useRoute.mockImplementation( ( ) => ( {
+      ...thisScreen,
       params: { id: mockTaxon.id },
     } ) );
   } );
@@ -136,7 +140,9 @@ describe( "TaxonDetails", ( ) => {
       ancestors: [{ id: 1, name: "Amanitaceae", rank: "family" }],
       rowPositions: {},
     };
-    useRoute.mockImplementation( ( ) => ( { params: { id: mockTaxon.id, taxonTree } } ) );
+    useRoute.mockImplementation( ( ) => ( {
+      ...thisScreen, params: { id: mockTaxon.id, taxonTree },
+    } ) );
     useAuthenticatedQuery.mockImplementation( ( ) => ( { isLoading: true } ) );
     const { unmount } = renderTaxonDetails( );
     expect( screen.getByText( "Amanitaceae" ) ).toBeVisible( );
@@ -251,19 +257,20 @@ describe( "TaxonDetails", ( ) => {
   describe( "select button", ( ) => {
     beforeAll( ( ) => {
       useRoute.mockImplementation( ( ) => ( {
+        ...thisScreen,
         params: { id: mockTaxon.id },
       } ) );
       jest.useFakeTimers( );
     } );
 
     function expectSelectButtonForPath( path ) {
-      useNavigationState.mockImplementation( ( ) => ( { routes: path } ) );
+      useNavigationState.mockImplementation( selector => selector( { routes: path } ) );
       renderTaxonDetails( );
       expect( screen.getByText( /SELECT THIS TAXON/ ) ).toBeTruthy( );
     }
 
     function expectNoSelectButtonForPath( path ) {
-      useNavigationState.mockImplementation( ( ) => ( { routes: path } ) );
+      useNavigationState.mockImplementation( selector => selector( { routes: path } ) );
       renderTaxonDetails( );
       expect( screen.queryByText( /SELECT THIS TAXON/ ) ).toBeFalsy( );
     }
@@ -356,6 +363,7 @@ describe( "TaxonDetails", ( ) => {
         isError: false,
       } ) );
       useRoute.mockImplementation( ( ) => ( {
+        ...thisScreen,
         params: { id: mockTaxonWithWikipedia.id },
       } ) );
     } );
