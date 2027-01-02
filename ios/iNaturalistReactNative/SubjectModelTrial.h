@@ -1,6 +1,6 @@
-// How the subject detector does on CoreML beside the CPU, over a few dozen of
-// the photos the app detects anyway. Only measures: every answer the app uses
-// is the CPU's. Header-only and free of React Native, like SubjectDetection.h
+// Whether this phone should run the subject detector on CoreML: the CPU's answers
+// are used until CoreML has detected a few dozen of the same photos alongside it,
+// and CoreML's from then on if its boxes matched for less CPU time. Header-only and free of React Native, like SubjectDetection.h
 // (ios/tests/SubjectModelTrialTest.m).
 //
 // CoreML decides for itself what runs on the Neural Engine, which calculates in
@@ -17,7 +17,7 @@
 #include "SubjectDetection.h"
 
 // Raise it to run the trial again on phones that have finished one
-#define SUBJECT_TRIAL_VERSION    1
+#define SUBJECT_TRIAL_VERSION    2
 #define SUBJECT_TRIAL_PHOTOS     36
 // Seconds between compared photos: the next photo waits while one is compared,
 // so a page of them mustn't all be
@@ -29,6 +29,13 @@
 #define SUBJECT_TRIAL_MIN_FREE_MB 1000
 // A box this close to the CPU's crops a photo about the same
 #define SUBJECT_TRIAL_CLOSE_IOU  0.9f
+// What it takes to be used. The first phone's trial (Jan 2) had a mean IoU of
+// 0.997, no box below 0.987 and no confidence off by more than 0.011.
+#define SUBJECT_TRIAL_MIN_MEAN_IOU  0.98
+#define SUBJECT_TRIAL_MAX_CONF_DIFF 0.05
+// Photos only one of them finds a subject in, or whose boxes aren't close: one
+// that the detector was barely sure of can go either way
+#define SUBJECT_TRIAL_MAX_STRAYS    1
 
 // One way of detecting one photo's subject
 typedef struct {
@@ -103,20 +110,39 @@ static inline NSDictionary<NSString *, id> *subjectTrialReport( const SubjectMod
   return report;
 }
 
+// Whether a finished trial lets CoreML take over
+static inline bool subjectTrialPassed( const SubjectModelTrial *trial )
+{
+  if ( trial->photos < SUBJECT_TRIAL_PHOTOS || trial->errors > 0 || trial->both == 0 ) return false;
+  int strays = trial->onlyCPU + trial->onlyCoreML + trial->both - trial->close;
+  return strays <= SUBJECT_TRIAL_MAX_STRAYS
+    && trial->overlap / trial->both >= SUBJECT_TRIAL_MIN_MEAN_IOU
+    && trial->largestConf <= SUBJECT_TRIAL_MAX_CONF_DIFF
+    && trial->coreMLUsedMs < trial->cpuUsedMs;
+}
+
+// A trial counts for one version of it, model and iOS version. Nil without a
+// modelKey (ABModelKey).
+static inline NSString *subjectTrialVersion( NSString *modelKey )
+{
+  return modelKey ? [NSString stringWithFormat:@"%d-%@", SUBJECT_TRIAL_VERSION, modelKey] : nil;
+}
+
 // What's kept between launches: how often opening has started without a photo
 // compared since, and the trial so far
-static inline NSDictionary<NSString *, id> *subjectTrialSaved( const SubjectModelTrial *trial, int starts )
+static inline NSDictionary<NSString *, id> *subjectTrialSaved( const SubjectModelTrial *trial, int starts,
+                                                                   NSString *version )
 {
-  return @{ @"version": @SUBJECT_TRIAL_VERSION, @"starts": @( starts ),
+  return @{ @"version": version, @"starts": @( starts ),
             @"trial": [NSData dataWithBytes:trial length:sizeof *trial] };
 }
 
 // Reads that back, or starts over from anything else. Returns the starts.
-static inline int subjectTrialRestore( NSDictionary *saved, SubjectModelTrial *trial )
+static inline int subjectTrialRestore( NSDictionary *saved, NSString *version, SubjectModelTrial *trial )
 {
   *trial = ( SubjectModelTrial ){ 0 };
   NSData *data = saved[@"trial"];
-  if ( ![saved[@"version"] isEqual:@SUBJECT_TRIAL_VERSION] || data.length != sizeof *trial ) return 0;
+  if ( ![saved[@"version"] isEqual:version] || data.length != sizeof *trial ) return 0;
   [data getBytes:trial length:sizeof *trial];
   return [saved[@"starts"] intValue];
 }

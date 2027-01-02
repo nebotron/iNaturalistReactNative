@@ -64,18 +64,53 @@ int main( void )
     CHECK( [subjectTrialReport( &empty ) isEqual:( @{ @"photos": @0, @"errors": @0 } )],
            "an empty trial %@", subjectTrialReport( &empty ) );
 
-    // Kept between launches
+    // CoreML takes over once enough photos matched, for less CPU time
+    SubjectBox        near = { 0.201f, 0.2f, 0.6f, 0.6f, 0.79f };
+    SubjectModelTrial passing = { 0 };
+    for ( int i = 1; i < SUBJECT_TRIAL_PHOTOS; i++ ) {
+      subjectTrialAdd( &passing, foundIn( bird, 300, 600 ), foundIn( near, 80, 130 ) );
+    }
+    CHECK( !subjectTrialPassed( &passing ), "passed before it was over" );
+    SubjectModelTrial stray = passing, strays, erred = passing, unsure = passing, loose = { 0 }, costly = { 0 };
+    subjectTrialAdd( &passing, foundIn( bird, 300, 600 ), foundIn( near, 80, 130 ) );
+    CHECK( subjectTrialPassed( &passing ), "matching boxes failed: %@", subjectTrialReport( &passing ) );
+    subjectTrialAdd( &stray, foundIn( bird, 300, 600 ), none );
+    CHECK( subjectTrialPassed( &stray ), "one subject only the CPU found failed it" );
+    strays = stray;
+    subjectTrialAdd( &strays, none, foundIn( bird, 80, 130 ) );
+    CHECK( !subjectTrialPassed( &strays ), "passed with two subjects only one found" );
+    subjectTrialAdd( &erred, foundIn( bird, 300, 600 ), failed );
+    CHECK( !subjectTrialPassed( &erred ), "passed with a failed run" );
+    SubjectBox doubted = bird;
+    doubted.conf -= 0.1f;
+    subjectTrialAdd( &unsure, foundIn( bird, 300, 600 ), foundIn( doubted, 80, 130 ) );
+    CHECK( !subjectTrialPassed( &unsure ), "passed with another confidence" );
+    SubjectBox wider = { 0.2f, 0.2f, 0.62f, 0.6f, 0.8f };
+    SubjectModelTrial nothing = { 0 };
+    for ( int i = 0; i < SUBJECT_TRIAL_PHOTOS; i++ ) {
+      subjectTrialAdd( &loose, foundIn( bird, 300, 600 ), foundIn( wider, 80, 130 ) );
+      subjectTrialAdd( &costly, foundIn( bird, 300, 600 ), foundIn( bird, 80, 700 ) );
+      subjectTrialAdd( &nothing, none, none );
+    }
+    CHECK( !subjectTrialPassed( &loose ), "passed with boxes all a little off" );
+    CHECK( !subjectTrialPassed( &costly ), "passed while using more CPU time" );
+    CHECK( !subjectTrialPassed( &nothing ), "passed without a box to compare" );
+
+    // Kept between launches, for one model and iOS version
+    NSString *version = subjectTrialVersion( @"model-26.1" );
+    CHECK( ![version isEqual:subjectTrialVersion( @"model-26.2" )], "the same after an iOS update" );
+    CHECK( !subjectTrialVersion( nil ), "a version without a model" );
     SubjectModelTrial restored;
-    int starts = subjectTrialRestore( subjectTrialSaved( &trial, 2 ), &restored );
+    int starts = subjectTrialRestore( subjectTrialSaved( &trial, 2, version ), version, &restored );
     CHECK( starts == 2 && !memcmp( &restored, &trial, sizeof trial ), "restored with %d starts", starts );
-    CHECK( subjectTrialRestore( nil, &restored ) == 0 && restored.photos == 0, "restored nothing" );
-    NSMutableDictionary *older = [subjectTrialSaved( &trial, 2 ) mutableCopy];
-    older[@"version"] = @0;
-    CHECK( subjectTrialRestore( older, &restored ) == 0 && restored.photos == 0,
+    CHECK( subjectTrialRestore( nil, version, &restored ) == 0 && restored.photos == 0, "restored nothing" );
+    NSMutableDictionary *older = [subjectTrialSaved( &trial, 2, version ) mutableCopy];
+    older[@"version"] = @1;
+    CHECK( subjectTrialRestore( older, version, &restored ) == 0 && restored.photos == 0,
            "kept an older version's trial" );
-    older[@"version"] = @SUBJECT_TRIAL_VERSION;
+    older[@"version"] = version;
     older[@"trial"] = [NSData dataWithBytes:"x" length:1];
-    CHECK( subjectTrialRestore( older, &restored ) == 0 && restored.photos == 0,
+    CHECK( subjectTrialRestore( older, version, &restored ) == 0 && restored.photos == 0,
            "read a trial of another size" );
   }
   if ( failures ) return 1;

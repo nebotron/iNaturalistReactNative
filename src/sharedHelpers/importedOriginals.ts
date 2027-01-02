@@ -30,6 +30,9 @@ export const importedOriginalsInUse = ( realm?: Realm | null ): Set<string> => {
     if ( path ) inUse.add( path );
   };
   const state = useStore.getState( );
+  // A saved observation's photos link back to it (assignee), so each object is
+  // looked into once
+  const seen = new Set<unknown>( );
   JSON.stringify( [
     state.groupedPhotos,
     state.groupPhotosUndoStack,
@@ -40,6 +43,9 @@ export const importedOriginalsInUse = ( realm?: Realm | null ): Set<string> => {
     state.rollbackSnapshot,
   ], ( _key, value ) => {
     if ( typeof value === "string" ) add( value );
+    if ( typeof value !== "object" || value === null ) return value;
+    if ( seen.has( value ) ) return null;
+    seen.add( value );
     return value;
   } );
   if ( realm && !realm.isClosed ) {

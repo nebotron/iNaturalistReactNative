@@ -17,9 +17,13 @@ export interface DetectedBounds extends NormalizedBounds {
   confidence?: number;
   detectMs?: number;
   viewMs?: number[];
-  // Once per phone: how the detector did on CoreML beside the CPU, over the
-  // last few dozen photos (SubjectModelTrial.h)
+  // Whether CoreML ran the model every time, rather than the CPU
+  onCoreML?: boolean;
+  // Once per phone, model and iOS version: how the detector did on CoreML beside
+  // the CPU, over the last few dozen photos (SubjectModelTrial.h)
   coreMLTrial?: Record<string, unknown>;
+  // Once per launch after that: how opening it went, with the memory used
+  coreMLOpened?: Record<string, unknown>;
 }
 
 interface ImageCropperModule {
@@ -45,6 +49,9 @@ export const logSubjectDetectionTiming = ( bounds: DetectedBounds | null ) => {
   if ( bounds?.coreMLTrial ) {
     logger.infoWithExtra( "subject_coreml_trial", bounds.coreMLTrial );
   }
+  if ( bounds?.coreMLOpened ) {
+    logger.infoWithExtra( "subject_coreml_open", bounds.coreMLOpened );
+  }
   if ( bounds?.detectMs === undefined ) {
     return;
   }
@@ -58,6 +65,7 @@ export const logSubjectDetectionTiming = ( bounds: DetectedBounds | null ) => {
   const views = Math.max( ...batch.map( b => b.viewMs?.length || 0 ) );
   logger.infoWithExtra( "subject_detection_timing", {
     count: batch.length,
+    onCoreML: batch.filter( b => b.onCoreML ).length,
     meanMs: mean( detectMs ),
     maxMs: Math.max( ...detectMs ),
     belowGridConfidence: batch.filter(

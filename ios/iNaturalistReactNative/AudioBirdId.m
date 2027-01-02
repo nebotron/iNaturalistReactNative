@@ -408,19 +408,6 @@ RCT_EXPORT_MODULE( );
     removeItemAtPath:[self coreMLCacheFor:@"x"].stringByDeletingLastPathComponent error:nil];
 }
 
-// Names this model on this iOS version, for the outcome of its trial
-- (NSString *)trialKeyFor:(NSString *)path
-{
-  NSData *model = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedAlways error:nil];
-  if ( !model ) return nil;
-  unsigned char hash[CC_SHA256_DIGEST_LENGTH];
-  CC_SHA256( model.bytes, (CC_LONG)model.length, hash );
-  NSMutableString *key = [NSMutableString string];
-  for ( int i = 0; i < 6; i++ ) [key appendFormat:@"%02x", hash[i]];
-  [key appendFormat:@"-%@", [UIDevice currentDevice].systemVersion];
-  return key;
-}
-
 // The outcome of this phone's trial of CoreML, kept for one model and iOS version:
 // "passed", "failed", or how many trials have started without one
 - (NSString *)trialOutcome:(NSString *)key
@@ -440,7 +427,7 @@ RCT_EXPORT_MODULE( );
 - (OrtSession *)openAudioModel:(NSString *)path
 {
   CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent( );
-  NSString *key = [self trialKeyFor:path];
+  NSString *key = ABModelKey( path );
   NSString *outcome = key ? [self trialOutcome:key] : @"failed";
   _trialKey = nil;
   // iOS clears caches when the phone is short of space. Making it again takes many

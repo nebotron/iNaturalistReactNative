@@ -101,6 +101,37 @@ describe( "imported originals in use", ( ) => {
       .toEqual( new Set( ["usbStaging/waiting.jpg", "galleryPhotos/waiting.jpg"] ) );
   } );
 
+  it( "keeps every original of a saved observation being edited", ( ) => {
+    let saved;
+    global.realm.write( ( ) => {
+      saved = global.realm.create( "Observation", {
+        uuid: "edited",
+        _synced_at: new Date( 3000 ),
+        _updated_at: new Date( 2000 ),
+        observationPhotos: [1, 2].map( id => ( {
+          uuid: `edited-${id}`,
+          originalDevicePhotoUri: `file:///old/Documents/usbStaging/edited-${id}.jpg`,
+          photo: { id, cropOriginalLocalFilePath: `galleryPhotos/edited-${id}.jpg` },
+        } ) ),
+      } );
+    } );
+    const kept = new Set( [
+      "usbStaging/edited-1.jpg", "galleryPhotos/edited-1.jpg",
+      "usbStaging/edited-2.jpg", "galleryPhotos/edited-2.jpg",
+    ] );
+    // Its photos link back to it, both live and as the store holds it. The same
+    // object standing in two places mustn't hide another's photos.
+    [saved, saved.toJSON( )].forEach( observation => {
+      useStore.setState( { observations: [observation], currentObservation: observation } );
+      expect( importedOriginalsInUse( global.realm ) ).toEqual( kept );
+    } );
+    const unsaved = { observationPhotos: [{ originalDevicePhotoUri: "file:///x/usbStaging/new.jpg" }] };
+    useStore.setState( { observations: [saved.toJSON( ), unsaved], currentObservation: null } );
+    expect( importedOriginalsInUse( global.realm ) )
+      .toEqual( new Set( [...kept, "usbStaging/new.jpg"] ) );
+    useStore.setState( { observations: [], currentObservation: null } );
+  } );
+
   it( "keeps photos undo can bring back", async ( ) => {
     useStore.setState( {
       groupPhotosUndoStack: [

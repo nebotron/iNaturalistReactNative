@@ -107,6 +107,27 @@ describe( "detectSubjectInImage", ( ) => {
     info.mockRestore( );
   } );
 
+  it( "logs how opening CoreML went, and how many photos it detected", async ( ) => {
+    const info = jest.spyOn( console, "info" ).mockImplementation( ( ) => undefined );
+    const bounds = {
+      x: 0.4, y: 0.3, width: 0.2, height: 0.2, confidence: 0.9, detectMs: 80, viewMs: [50, 30],
+    };
+    const coreMLOpened = { openMs: 600, beforeMB: 500, afterMB: 560 };
+    mockDetectSubjectBounds.mockResolvedValueOnce( { ...bounds, onCoreML: false, coreMLOpened } );
+    mockDetectSubjectBounds.mockResolvedValue( { ...bounds, onCoreML: true } );
+
+    for ( let i = 0; i < 100; i += 1 ) {
+      // eslint-disable-next-line no-await-in-loop
+      await detectSubjectInImage( "file:///tmp/photo.jpg", 2000, 1000 );
+    }
+
+    expect( info.mock.calls ).toEqual( [
+      ["subject_coreml_open", coreMLOpened],
+      ["subject_detection_timing", expect.objectContaining( { count: 100, onCoreML: 99 } )],
+    ] );
+    info.mockRestore( );
+  } );
+
   describe( "subjectCropForFraming", ( ) => {
     const subject = {
       x: 0.4, y: 0.3, w: 0.2, h: 0.4,

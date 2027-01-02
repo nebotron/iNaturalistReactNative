@@ -12,12 +12,28 @@
 // CPU's is fp32, and gets casts around it afterwards) is in neither count, so
 // there is no total to compare with.
 
+#import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #include "onnxruntime_c_api.h"
 
 #define AB_RECORD_PROVIDERS "session.record_ep_graph_assignment_info"
 // Enough for every type that does real work (Conv, Gemm, MatMul)
 #define AB_PROVIDER_TYPES 12
+
+// Names a model file on this iOS version, for what its trial on CoreML found and
+// for what CoreML made of it. Nil when it can't be read.
+static NSString *ABModelKey( NSString *path )
+{
+  NSData *model = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedAlways error:nil];
+  if ( !model ) return nil;
+  unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256( model.bytes, (CC_LONG)model.length, hash );
+  NSMutableString *key = [NSMutableString string];
+  for ( int i = 0; i < 6; i++ ) [key appendFormat:@"%02x", hash[i]];
+  [key appendFormat:@"-%@", [UIDevice currentDevice].systemVersion];
+  return key;
+}
 
 // Like "coreml 565 nodes in 8 parts, cpu 17: Cast 2, MaxPool 2", with the CPU's
 // most frequent operation types, or why it isn't known

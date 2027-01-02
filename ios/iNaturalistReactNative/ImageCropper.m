@@ -75,6 +75,17 @@ static OrtEnv     *s_ortEnv     = NULL;
 static OrtSession *s_ortSession = NULL;
 static BOOL        s_yoloFailed = NO;
 
+// The detector on CoreML, for the canvas size of each of kSubjectViews (the
+// windows' is one of them), used in place of the CPU's while s_useCoreML. Set by
+// the detection queue, after the trial further down; the crop editor's prepares
+// read them too. Once in use they're never released.
+static OrtSession    *s_coreMLSessions[SUBJECT_FIXED_VIEWS];
+static BOOL           s_useCoreML;
+static int            s_coreMLFailures;  // in a row
+static os_unfair_lock s_coreMLLock = OS_UNFAIR_LOCK_INIT;
+// Failed runs in a row before the rest of this launch stays on the CPU
+#define SUBJECT_COREML_MAX_FAILURES 3
+
 // Opens the detector on the CPU for canvases of any size, or, given a coreMLCache
 // (a directory for what CoreML makes of the model), for canvases of one size with
 // CoreML running what it can of it (see AudioBirdId.m's openSession).
@@ -223,13 +234,41 @@ static int runYOLO( OrtSession *session, UIImage *image, SubjectCanvas canvas, S
 typedef struct {
   __unsafe_unretained UIImage                    *image;
   __unsafe_unretained NSMutableArray<NSNumber *> *viewMs;
+  int coreMLRuns;
 } YOLORunContext;
+
+// The session for a canvas of this size while CoreML is in use, else NULL
+static OrtSession *coreMLSessionInUse( int side )
+{
+  OrtSession *session = NULL;
+  os_unfair_lock_lock( &s_coreMLLock );
+  for ( int v = 0; s_useCoreML && v < SUBJECT_FIXED_VIEWS; v++ ) {
+    if ( kSubjectViews[v].side == side ) session = s_coreMLSessions[v];
+  }
+  os_unfair_lock_unlock( &s_coreMLLock );
+  return session;
+}
+
+static void noteCoreMLRun( BOOL worked )
+{
+  os_unfair_lock_lock( &s_coreMLLock );
+  s_coreMLFailures = worked ? 0 : s_coreMLFailures + 1;
+  if ( s_coreMLFailures >= SUBJECT_COREML_MAX_FAILURES ) s_useCoreML = NO;
+  os_unfair_lock_unlock( &s_coreMLLock );
+}
 
 static int timedYOLORun( void *context, SubjectCanvas canvas, SubjectBox *boxes )
 {
   YOLORunContext *run     = (YOLORunContext *)context;
   NSTimeInterval  started = [NSDate timeIntervalSinceReferenceDate];
-  int             kept    = MAX( runYOLO( s_ortSession, run->image, canvas, boxes ), 0 );
+  OrtSession     *coreML  = coreMLSessionInUse( canvas.side );
+  int             kept    = -1;
+  if ( coreML ) {
+    kept = runYOLO( coreML, run->image, canvas, boxes );
+    noteCoreMLRun( kept >= 0 );
+    if ( kept >= 0 ) run->coreMLRuns++;
+  }
+  if ( kept < 0 ) kept = MAX( runYOLO( s_ortSession, run->image, canvas, boxes ), 0 );
   [run->viewMs addObject:@( (int)( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) )];
   return kept;
 }
@@ -241,14 +280,14 @@ static double processCPUMs( void )
 
 // Returns {x,y,width,height} in top-left normalised coords, or nil if nothing
 // detected. viewMs gets how long each run of the model took, drawing included;
-// trialRun, if wanted, the answer and its cost for compareOnCoreML.
+// trialRun, if wanted, the answer and its cost for tryCoreML.
 static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSNumber *> *viewMs,
                                               SubjectTrialRun *trialRun )
 {
   initYOLOSession();
   if ( s_yoloFailed || !s_ortSession ) return nil;
 
-  YOLORunContext context = { image, viewMs };
+  YOLORunContext context = { image, viewMs, 0 };
   SubjectBox     subject;
   NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
   double         usedMs  = processCPUMs( );
@@ -267,7 +306,8 @@ static NSDictionary *detectSubjectBoundsYOLO( UIImage *image, NSMutableArray<NSN
   // having none, so there is no confidence gate here.
   return @{ @"x": @( subject.x1 ), @"y": @( subject.y1 ),
             @"width": @( subject.x2 - subject.x1 ), @"height": @( subject.y2 - subject.y1 ),
-            @"confidence": @( subject.conf ) };
+            @"confidence": @( subject.conf ),
+            @"onCoreML": @( context.coreMLRuns == (int)viewMs.count ) };
 }
 
 // ─── Exposure adjustment (GPU, shared by the saved file and the preview) ─────
@@ -793,74 +833,119 @@ static dispatch_queue_t subjectDetectionQueue( void )
   return queue;
 }
 
-// ---- The detector on CoreML, compared ----
+// ---- The detector on CoreML ----
 //
-// Once per phone, a few dozen of the photos detected here are run on CoreML too,
-// after the CPU's answer has gone out, and the app log gets how long each
-// took and how far apart the boxes were (SubjectModelTrial.h). All of it runs on
-// the detection queue, except opening CoreML, which takes seconds.
+// A few dozen of the photos detected here are run on CoreML too, after the CPU's
+// answer has gone out, and the app log gets how long each took and how far
+// apart the boxes were. If they matched (SubjectModelTrial.h), CoreML does the
+// detecting from then on; a run that fails there is done on the CPU instead.
+// What CoreML made of the model (about 145 MB) is kept for the next launch. All of
+// it runs on the detection queue, except opening CoreML, which takes seconds the
+// first time and half of one after that, and waits for the first photo.
 
 static NSString *const kSubjectTrialDefault = @"subjectCoreMLTrial";
 
 typedef NS_ENUM( NSInteger, SubjectTrialState ) {
-  SubjectTrialUnread, SubjectTrialClosed, SubjectTrialOpening, SubjectTrialOpen, SubjectTrialOver,
+  SubjectTrialUnread,
+  SubjectTrialClosed, SubjectTrialOpening, SubjectTrialOpen,  // the trial
+  SubjectCoreMLClosed,                                        // passed in an earlier launch
+  SubjectTrialOver,                                           // nothing left to do
 };
 static SubjectTrialState s_trialState = SubjectTrialUnread;
 static SubjectModelTrial s_trial;
 static int               s_trialStarts;
-// For the canvas size of each of kSubjectViews; the windows' is one of them
-static OrtSession       *s_trialSessions[SUBJECT_FIXED_VIEWS];
+static NSString         *s_trialVersion;
+static BOOL              s_trialPassed;
 static NSDictionary     *s_trialOpened;  // how opening it went, for the report
 static NSDictionary     *s_trialReport;  // until the log has it
+static NSDictionary     *s_openReport;   // the same of opening it to use
 
-static NSString *subjectTrialCache( void )
+static NSString *subjectCoreMLCache( void )
 {
   return [NSSearchPathForDirectoriesInDomains( NSCachesDirectory, NSUserDomainMask, YES ).firstObject
     stringByAppendingPathComponent:@"subjectDetectorCoreML"];
 }
 
-// bounds, with the finished trial's report for JS to log, if it's still to go
-static NSDictionary *withTrialReport( NSDictionary *bounds )
+static void deleteSubjectCoreMLCache( void )
 {
-  if ( !bounds || !s_trialReport ) return bounds;
+  [[NSFileManager defaultManager] removeItemAtPath:subjectCoreMLCache( ) error:nil];
+}
+
+// Saves the finished trial's outcome, with how often CoreML has started opening
+// since it last opened
+static void saveSubjectOutcome( void )
+{
+  NSMutableDictionary *saved = [@{ @"version": s_trialVersion ?: @"", @"over": @YES,
+                                   @"passed": @( s_trialPassed ), @"starts": @( s_trialStarts ) } mutableCopy];
+  if ( s_trialReport ) saved[@"report"] = s_trialReport;
+  [[NSUserDefaults standardUserDefaults] setObject:saved forKey:kSubjectTrialDefault];
+}
+
+// bounds, with the reports JS has still to log
+static NSDictionary *withCoreMLReports( NSDictionary *bounds )
+{
+  if ( !bounds || ( !s_trialReport && !s_openReport ) ) return bounds;
   NSMutableDictionary *reporting = [bounds mutableCopy];
-  reporting[@"coreMLTrial"] = s_trialReport;
-  s_trialReport = nil;
-  [[NSUserDefaults standardUserDefaults]
-    setObject:@{ @"version": @SUBJECT_TRIAL_VERSION, @"over": @YES } forKey:kSubjectTrialDefault];
+  if ( s_openReport ) reporting[@"coreMLOpened"] = s_openReport;
+  s_openReport = nil;
+  if ( s_trialReport ) {
+    reporting[@"coreMLTrial"] = s_trialReport;
+    s_trialReport = nil;
+    saveSubjectOutcome( );
+  }
   return reporting;
+}
+
+static void useSubjectCoreML( void )
+{
+  s_trialState = SubjectTrialOver;
+  os_unfair_lock_lock( &s_coreMLLock );
+  s_useCoreML = YES;
+  os_unfair_lock_unlock( &s_coreMLLock );
+}
+
+// Only before they're in use
+static void releaseSubjectCoreML( void )
+{
+  for ( int v = 0; v < SUBJECT_FIXED_VIEWS; v++ ) {
+    if ( s_coreMLSessions[v] ) OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( s_coreMLSessions[v] );
+    s_coreMLSessions[v] = NULL;
+  }
+  deleteSubjectCoreMLCache( );
 }
 
 static void endSubjectTrial( NSString *error )
 {
-  for ( int v = 0; v < SUBJECT_FIXED_VIEWS; v++ ) {
-    if ( s_trialSessions[v] ) OrtGetApiBase()->GetApi( ORT_API_VERSION )->ReleaseSession( s_trialSessions[v] );
-    s_trialSessions[v] = NULL;
-  }
-  [[NSFileManager defaultManager] removeItemAtPath:subjectTrialCache( ) error:nil];
+  s_trialPassed = !error && subjectTrialPassed( &s_trial );
   NSMutableDictionary *report = [subjectTrialReport( &s_trial ) mutableCopy];
   [report addEntriesFromDictionary:s_trialOpened ?: @{}];
+  report[@"passed"] = @( s_trialPassed );
   if ( error ) report[@"error"] = error;
   s_trialReport = report;
-  s_trialState  = SubjectTrialOver;
-  [[NSUserDefaults standardUserDefaults]
-    setObject:@{ @"version": @SUBJECT_TRIAL_VERSION, @"over": @YES, @"report": report }
-       forKey:kSubjectTrialDefault];
+  s_trialStarts = 0;
+  saveSubjectOutcome( );
+  if ( s_trialPassed ) {
+    useSubjectCoreML( );
+  } else {
+    s_trialState = SubjectTrialOver;
+    releaseSubjectCoreML( );
+  }
 }
 
 static void saveSubjectTrial( void )
 {
-  [[NSUserDefaults standardUserDefaults] setObject:subjectTrialSaved( &s_trial, s_trialStarts )
+  [[NSUserDefaults standardUserDefaults] setObject:subjectTrialSaved( &s_trial, s_trialStarts, s_trialVersion )
                                             forKey:kSubjectTrialDefault];
 }
 
 // Opens one size and runs it once on an empty canvas, since the first run of a
 // model on CoreML is slower. Returns what went wrong, or nil.
-static NSString *openSubjectTrialSession( int side, OrtSession **session, NSString **providers )
+static NSString *openSubjectCoreMLSession( int side, NSString *cache, OrtSession **session,
+                                           NSString **providers )
 {
   const OrtApi *ort = OrtGetApiBase()->GetApi( ORT_API_VERSION );
   // ONNX Runtime doesn't check that what's there was made for this size
-  NSString *cache = [subjectTrialCache( ) stringByAppendingPathComponent:[@( side ) stringValue]];
+  cache = [cache stringByAppendingPathComponent:[@( side ) stringValue]];
   [[NSFileManager defaultManager] createDirectoryAtPath:cache withIntermediateDirectories:YES
                                              attributes:nil error:nil];
   OrtStatus *status = openDetector( side, cache, session );
@@ -877,15 +962,37 @@ static NSString *openSubjectTrialSession( int side, OrtSession **session, NSStri
   return nil;
 }
 
-static void openSubjectTrial( void )
+// Detection queue, once opening to use it has ended
+static void subjectCoreMLOpenedToUse( NSMutableDictionary *opened, NSString *error )
 {
+  s_openReport = opened;
+  if ( !error ) {
+    s_trialStarts = 0;
+    useSubjectCoreML( );
+  } else {
+    // The CPU until the next launch, which tries again
+    opened[@"error"] = error;
+    s_trialState = SubjectTrialOver;
+    releaseSubjectCoreML( );
+  }
+  saveSubjectOutcome( );
+}
+
+// Opens CoreML off the queue, for the trial or, once that has passed, to use
+static void openSubjectCoreML( void )
+{
+  BOOL toUse = s_trialState == SubjectCoreMLClosed;
   if ( s_trialStarts >= SUBJECT_TRIAL_MAX_STARTS ) {
-    endSubjectTrial( @"the app ended while opening it, every time" );
+    endSubjectTrial( @"never finished opening" );
     return;
   }
   if ( os_proc_available_memory( ) < (size_t)SUBJECT_TRIAL_MIN_FREE_MB << 20 ) return;
+  // Another model's or iOS version's, or what a start that was cut short left
+  NSString *cache = [subjectCoreMLCache( ) stringByAppendingPathComponent:s_trialVersion];
+  if ( s_trialStarts > 0 || ![[NSFileManager defaultManager] fileExistsAtPath:cache] ) deleteSubjectCoreMLCache( );
   s_trialStarts++;
-  saveSubjectTrial( );
+  if ( toUse ) saveSubjectOutcome( );
+  else saveSubjectTrial( );
   s_trialState = SubjectTrialOpening;
   dispatch_async( dispatch_get_global_queue( QOS_CLASS_UTILITY, 0 ), ^{
     NSTimeInterval       started = [NSDate timeIntervalSinceReferenceDate];
@@ -893,15 +1000,22 @@ static void openSubjectTrial( void )
     NSString            *error   = nil;
     OrtSession          *first = NULL, *second = NULL;
     NSString            *firstProviders = nil, *secondProviders = nil;
+    // The whole app's, so other work meanwhile is in the difference too
+    opened[@"beforeMB"] = @( footprintMB( ) );
     _Static_assert( SUBJECT_FIXED_VIEWS == 2, "opens a session for each view" );
-    error = openSubjectTrialSession( kSubjectViews[0].side, &first, &firstProviders );
-    if ( !error ) error = openSubjectTrialSession( kSubjectViews[1].side, &second, &secondProviders );
-    opened[@"openMs"] = @( round( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) );
+    error = openSubjectCoreMLSession( kSubjectViews[0].side, cache, &first, &firstProviders );
+    if ( !error ) error = openSubjectCoreMLSession( kSubjectViews[1].side, cache, &second, &secondProviders );
+    opened[@"openMs"]  = @( round( ( [NSDate timeIntervalSinceReferenceDate] - started ) * 1000 ) );
+    opened[@"afterMB"] = @( footprintMB( ) );
     if ( firstProviders ) opened[[NSString stringWithFormat:@"runs%d", kSubjectViews[0].side]] = firstProviders;
     if ( secondProviders ) opened[[NSString stringWithFormat:@"runs%d", kSubjectViews[1].side]] = secondProviders;
     dispatch_async( subjectDetectionQueue( ), ^{
-      s_trialSessions[0] = first;
-      s_trialSessions[1] = second;
+      s_coreMLSessions[0] = first;
+      s_coreMLSessions[1] = second;
+      if ( toUse ) {
+        subjectCoreMLOpenedToUse( opened, error );
+        return;
+      }
       s_trialOpened = opened;
       s_trialState  = SubjectTrialOpen;
       if ( error ) endSubjectTrial( error );
@@ -920,27 +1034,40 @@ static int subjectTrialRunCanvas( void *context, SubjectCanvas canvas, SubjectBo
   int                  kept = -1;
   for ( int v = 0; v < SUBJECT_FIXED_VIEWS && !run->failed; v++ ) {
     if ( kSubjectViews[v].side != canvas.side ) continue;
-    kept = runYOLO( s_trialSessions[v], run->image, canvas, boxes );
+    kept = runYOLO( s_coreMLSessions[v], run->image, canvas, boxes );
     break;
   }
   if ( kept < 0 ) run->failed = true;
   return MAX( kept, 0 );
 }
 
-// Detection queue only, after the CPU's answer for this photo has gone out.
-static void compareOnCoreML( UIImage *image, SubjectTrialRun cpu )
+static void readSubjectTrial( void )
+{
+  s_trialVersion = subjectTrialVersion(
+    ABModelKey( [[NSBundle mainBundle] pathForResource:@"subject_detector" ofType:@"onnx"] ) );
+  s_trialState = SubjectTrialOver;
+  if ( !s_trialVersion ) return;
+  NSDictionary *saved = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSubjectTrialDefault];
+  if ( [saved[@"version"] isEqual:s_trialVersion] && [saved[@"over"] boolValue] ) {
+    s_trialReport = saved[@"report"];
+    s_trialStarts = [saved[@"starts"] intValue];
+    s_trialPassed = [saved[@"passed"] boolValue];
+    if ( s_trialPassed ) s_trialState = SubjectCoreMLClosed;
+    return;
+  }
+  s_trialStarts = subjectTrialRestore( saved, s_trialVersion, &s_trial );
+  s_trialState  = SubjectTrialClosed;
+}
+
+// Detection queue only, after the answer for this photo has gone out: opens
+// CoreML if it's wanted, and compares it on this photo during the trial.
+static void tryCoreML( UIImage *image, SubjectTrialRun cpu )
 {
   static NSTimeInterval lastCompared;
-  if ( s_trialState == SubjectTrialUnread ) {
-    NSDictionary *saved = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSubjectTrialDefault];
-    BOOL over = [saved[@"version"] isEqual:@SUBJECT_TRIAL_VERSION] && [saved[@"over"] boolValue];
-    s_trialReport = over ? saved[@"report"] : nil;
-    s_trialStarts = subjectTrialRestore( saved, &s_trial );
-    s_trialState  = over ? SubjectTrialOver : SubjectTrialClosed;
-  }
+  if ( s_trialState == SubjectTrialUnread ) readSubjectTrial( );
   if ( s_trialState == SubjectTrialOver || s_trialState == SubjectTrialOpening || !cpu.ran ) return;
-  if ( s_trialState == SubjectTrialClosed ) {
-    openSubjectTrial( );
+  if ( s_trialState != SubjectTrialOpen ) {
+    openSubjectCoreML( );
     return;
   }
   NSTimeInterval started = [NSDate timeIntervalSinceReferenceDate];
@@ -1921,9 +2048,9 @@ RCT_EXPORT_METHOD( detectSubjectBounds
     if ( !image ) { resolve( [NSNull null] ); return; }
 
     SubjectTrialRun cpu = { 0 };
-    NSDictionary *bounds = withTrialReport( detectSubjectBoundsForImage( image, &cpu ) );
+    NSDictionary *bounds = withCoreMLReports( detectSubjectBoundsForImage( image, &cpu ) );
     resolve( bounds ?: [NSNull null] );
-    compareOnCoreML( image, cpu );
+    tryCoreML( image, cpu );
   } );
 }
 
@@ -1950,13 +2077,13 @@ RCT_EXPORT_METHOD( detectSubjectInPhoto
       if ( src ) CFRelease( src );
       if ( !image ) { reject( @"DECODE_FAILED", @"Could not decode the photo", nil ); return; }
       SubjectTrialRun cpu = { 0 };
-      NSDictionary *bounds = withTrialReport( detectSubjectBoundsForImage( image, &cpu ) );
+      NSDictionary *bounds = withCoreMLReports( detectSubjectBoundsForImage( image, &cpu ) );
       resolve( @{
         @"imageWidth":  @( CGImageGetWidth( image.CGImage ) ),
         @"imageHeight": @( CGImageGetHeight( image.CGImage ) ),
         @"bounds":      bounds ?: [NSNull null],
       } );
-      compareOnCoreML( image, cpu );
+      tryCoreML( image, cpu );
     } );
   } );
 }
