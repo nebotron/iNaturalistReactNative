@@ -345,12 +345,16 @@ export const startStagingClocks = ( deviceUris: string[], now = Date.now( ) ) =>
   } );
 };
 
-// Whether a photo staged off a USB drive is scheduled for deletion. Null for
-// any other device photo.
+// Photos deleted since launch. Deleting one ends its clock, and a picker that had
+// listed it before then showed it again, as a black square (4 on Jan 2).
+const expiredNames = new Set<string>( );
+
+// Whether a photo staged off a USB drive is scheduled for deletion, or already
+// deleted. Null for any other device photo.
 export const isStagedPhotoScheduledForDeletion = ( uri: string ): boolean | null => {
   const name = stagedNameFromUri( uri );
   return name
-    ? store.getNumber( clockKey( name ) ) !== undefined
+    ? expiredNames.has( name ) || store.getNumber( clockKey( name ) ) !== undefined
     : null;
 };
 
@@ -389,6 +393,7 @@ export const expireStagedPhotos = async (
         addDue( cutoffDay + 1, name );
         return;
       }
+      expiredNames.add( name );
       await unlink( `${usbStagingPath}/${name}` ).catch( ( ) => undefined );
       store.delete( clockKey( name ) );
       store.delete( cropKey( name ) );

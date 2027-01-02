@@ -25,6 +25,7 @@ const logger = log.extend( "diskWriteStats" );
 // changedFolders says where files were written, whoever wrote them: "new" is the MB
 // of files created in the window, and "changed" the size of older ones, any part of
 // which may have been written. Files deleted again since aren't seen.
+// gpuSec is the GPU's time on the app's work, which comes from the same reading.
 const SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
 // Less than this isn't worth a line: it's counted in the next one instead
 const MIN_LOGGED_MB = 1;
@@ -40,6 +41,8 @@ interface DiskWrites {
   diskMB: number;
   // Bytes since launch by native writer (not from older builds)
   writers?: Record<string, number>;
+  // GPU time since launch (not from older builds)
+  gpuSec?: number;
 }
 
 interface ChangedFolders {
@@ -58,6 +61,7 @@ interface ScreenTally {
   logicalMB: number;
   diskMB: number;
   sec: number;
+  gpuSec?: number;
   commits: number;
   // Bytes by writer
   by: Record<string, number>;
@@ -122,6 +126,10 @@ const charge = async ( ) => {
     tally.logicalMB += Math.max( writes.logicalMB - last.writes.logicalMB, 0 );
     tally.diskMB += Math.max( writes.diskMB - last.writes.diskMB, 0 );
     tally.sec += ( now - last.at ) / 1000;
+    if ( writes.gpuSec !== undefined ) {
+      tally.gpuSec = ( tally.gpuSec ?? 0 )
+        + Math.max( writes.gpuSec - ( last.writes.gpuSec ?? 0 ), 0 );
+    }
     tallies.set( screen, tally );
   }
   last = {
@@ -187,6 +195,7 @@ const flush = async ( ) => {
         logicalMB: round( tally.logicalMB ),
         diskMB: round( tally.diskMB ),
         sec: Math.round( tally.sec ),
+        ...( tally.gpuSec !== undefined && { gpuSec: round( tally.gpuSec ) } ),
         commits: tally.commits,
         by: topWritersMB( tally.by ),
       }] );

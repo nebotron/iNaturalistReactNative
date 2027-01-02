@@ -333,16 +333,20 @@ const flushOnce = async ( ) => {
   const realm = source?.realm;
   if ( !realm || realm.isClosed ) return;
   const entries = readOutbox( );
-  // Expiry runs on the clock, not on a change, so it goes here too.
-  if ( !areImportedOriginalsHeld( ) ) {
-    await expireStagedPhotos(
-      stagedKeeper( realm ),
-      ( stagedName, stagedAt ) => whyStagedIsKept( realm, stagedName, stagedAt ),
-    );
-  }
   if ( entries.length === 0 ) return;
   await fileInAlbum( entries.filter( entry => entry.want === "file" ) );
   await unfileFromAlbum( realm, entries.filter( entry => entry.want === "unfile" ) );
+};
+
+// Deletes the staged photos whose time is up. Called on leaving the app, not
+// during startup, when the photo picker may be listing them.
+export const clearExpiredStagedPhotos = async ( ) => {
+  const realm = source?.realm;
+  if ( !realm || realm.isClosed || areImportedOriginalsHeld( ) ) return;
+  await expireStagedPhotos(
+    stagedKeeper( realm ),
+    ( stagedName, stagedAt ) => whyStagedIsKept( realm, stagedName, stagedAt ),
+  );
 };
 
 let flushing: Promise<void> | null = null;
@@ -367,8 +371,7 @@ const flush = ( ): Promise<void> => {
   return flushing;
 };
 
-// Writes what's queued to the Photos library a moment from now, and lets
-// expired staged photos go.
+// Writes what's queued to the Photos library a moment from now.
 export const requestQueuedDeletionAlbumSync = ( ) => {
   if ( timer ) clearTimeout( timer );
   timer = setTimeout( ( ) => {

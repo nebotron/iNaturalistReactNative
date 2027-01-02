@@ -249,6 +249,9 @@ describe( "queuedDeletionAlbum", ( ) => {
     mockInUse = new Set( ["usbStaging/1_USED.JPG"] );
     album.setQueuedDeletionAlbumSource( realmWith( [] ) );
     await settle( );
+    // Not at launch, but on leaving the app
+    expect( mockExpire ).not.toHaveBeenCalled( );
+    await album.clearExpiredStagedPhotos( );
     const keep = mockExpire.mock.calls[0][0];
     expect( keep( "1_USED.JPG" ) ).toBe( true );
     expect( keep( "2_DONE.JPG" ) ).toBe( false );
@@ -256,8 +259,7 @@ describe( "queuedDeletionAlbum", ( ) => {
     // Nor is any let go while an import is being saved
     mockExpire.mockClear( );
     mockHeld = true;
-    album.requestQueuedDeletionAlbumSync( );
-    await settle( );
+    await album.clearExpiredStagedPhotos( );
     expect( mockExpire ).not.toHaveBeenCalled( );
   } );
 } );

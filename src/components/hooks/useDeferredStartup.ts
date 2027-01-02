@@ -41,6 +41,7 @@ import { log } from "sharedHelpers/logger";
 import logStorageMetrics from "sharedHelpers/logStorageMetrics";
 import maintainFirebaseLogs from "sharedHelpers/maintainFirebaseLogs";
 import { takeUnfinishedPhotoImport } from "sharedHelpers/photoImportMarker";
+import { clearExpiredStagedPhotos } from "sharedHelpers/queuedDeletionAlbum";
 import { logRealmContents } from "sharedHelpers/realmSpace";
 import { pruneRemovedGroupPhotoUris } from "sharedHelpers/removedGroupPhotoUris";
 import { logSentinelFiles } from "sharedHelpers/sentinelFiles";
@@ -230,7 +231,10 @@ const useDeferredStartup = ( ) => {
     const subscription = AppState.addEventListener( "change", state => {
       if ( state !== "background" ) return;
       logRealmContents( realm );
-      galleryPhotos.clearNow( ).then( evictCaches ).then( ( ) => logStorageMetrics( realm?.path ) );
+      galleryPhotos.clearNow( )
+        .then( clearExpiredStagedPhotos )
+        .then( evictCaches )
+        .then( ( ) => logStorageMetrics( realm?.path ) );
       // Camera settings of newly downloaded observations' photos, newest first, a
       // few at a time: originals in iCloud are downloaded to be read, which is
       // what made the media viewer slow to show them.

@@ -36,7 +36,9 @@ jest.mock( "@dr.pogodin/react-native-fs", ( ) => ( {
 const MB = 1048576;
 const MINUTE = 60 * 1000;
 let now = 0;
-let written: { logicalMB: number; diskMB: number; writers?: Record<string, number> } = {
+let written: {
+  logicalMB: number; diskMB: number; writers?: Record<string, number>; gpuSec?: number;
+} = {
   logicalMB: 0, diskMB: 0,
 };
 const diskWrites = jest.fn( async ( ) => ( { ...written } ) );
@@ -165,6 +167,23 @@ describe( "diskWriteStats", ( ) => {
     expect( summary.httpCacheMB ).toBe( 2 );
     expect( summary.cropImages ).toBe( 3 );
     expect( summary.resizeImages ).toBe( 2 );
+  } );
+
+  it( "charges each screen the GPU time taken while it was shown", async ( ) => {
+    written = { logicalMB: 100, diskMB: 50, gpuSec: 12 };
+    startDiskWriteStats( "CameraPairs" );
+    await settle( );
+    now = MINUTE;
+    written = { logicalMB: 102, diskMB: 51, gpuSec: 57.25 };
+    noteScreenDisk( "ObsDetails" );
+    await settle( );
+    now = 2 * MINUTE;
+    written = { logicalMB: 104, diskMB: 52, gpuSec: 57.25 };
+    appStateListener( "background" );
+    await settle( );
+    const byScreen = JSON.parse( lastSummary( ).byScreen );
+    expect( byScreen.CameraPairs ).toMatchObject( { sec: 60, gpuSec: 45.3 } );
+    expect( byScreen.ObsDetails ).toMatchObject( { sec: 60, gpuSec: 0 } );
   } );
 
   it( "charges time in the background to Background, and logs on backgrounding", async ( ) => {

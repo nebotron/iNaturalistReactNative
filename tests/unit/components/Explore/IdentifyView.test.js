@@ -147,13 +147,13 @@ describe( "IdentifyView", ( ) => {
     const originals = ids => ids.map( i => `https://inaturalist.org/photos/${i}/original.jpg` );
     expect( prefetchData.mock.calls ).toEqual( [
       // The one on screen downloads itself
-      [[], "identifyCurrent"],
       [originals( [1, 2, 3, 4, 5] ), "identifyNext"],
     ] );
     NativeModules.FasterImageViewManager = original;
   } );
 
-  it( "downloads only the next of an observation's photos ahead", async ( ) => {
+  it( "downloads an observation's next photo ahead once it's stayed on or paged", async ( ) => {
+    jest.useFakeTimers( );
     const original = NativeModules.FasterImageViewManager;
     const prefetchData = jest.fn( ( ) => Promise.resolve( true ) );
     NativeModules.FasterImageViewManager = { ...original, prefetchData };
@@ -171,8 +171,11 @@ describe( "IdentifyView", ( ) => {
       prefetchData.mockClear( );
       return ids;
     };
-    const user = userEvent.setup( );
+    const user = userEvent.setup( { advanceTimers: jest.advanceTimersByTime } );
     renderIdentifyView( );
+    act( ( ) => jest.advanceTimersByTime( 3900 ) );
+    expect( ahead( ) ).toEqual( [] );
+    act( ( ) => jest.advanceTimersByTime( 200 ) );
     expect( ahead( ) ).toEqual( [[2]] );
     await user.press( screen.getByTestId( "IdentifyView.nextPhoto" ) );
     expect( ahead( ) ).toEqual( [[3]] );
@@ -181,7 +184,15 @@ describe( "IdentifyView", ( ) => {
     // trying the next one's third photo on the way
     await user.press( screen.getByTestId( "IdentifyView.next" ) );
     expect( screen.getByText( "1/3" ) ).toBeVisible( );
-    expect( ahead( ) ).toEqual( [[6]] );
+    expect( ahead( ) ).toEqual( [] );
+    await user.press( screen.getByTestId( "IdentifyView.nextPhoto" ) );
+    expect( ahead( ) ).toEqual( [[7]] );
+
+    // Nothing is left to download once the observation is passed
+    await user.press( screen.getByTestId( "IdentifyView.next" ) );
+    act( ( ) => jest.advanceTimersByTime( 5000 ) );
+    expect( ahead( ) ).toEqual( [] );
+    jest.useRealTimers( );
     NativeModules.FasterImageViewManager = original;
   } );
 

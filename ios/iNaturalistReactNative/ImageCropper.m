@@ -3010,11 +3010,19 @@ RCT_EXPORT_METHOD( diskWrites
     resolve( [NSNull null] );
     return;
   }
-  resolve( @{
+  NSMutableDictionary *writes = [@{
     @"logicalMB": @( info.ri_logical_writes / 1048576.0 ),
     @"diskMB":    @( info.ri_diskio_byteswritten / 1048576.0 ),
     @"writers":   fileWriterTotals( ),
-  } );
+  } mutableCopy];
+  // The GPU's time on the app's work so far, for the same split by screen:
+  // MetricKit only gives a day's (80% of the time in the app on Dec 31)
+  task_power_info_v2_data_t power = { 0 };
+  mach_msg_type_number_t    count = TASK_POWER_INFO_V2_COUNT;
+  if ( task_info( mach_task_self( ), TASK_POWER_INFO_V2, (task_info_t)&power, &count ) == KERN_SUCCESS ) {
+    writes[@"gpuSec"] = @( power.gpu_energy.task_gpu_utilisation / 1e9 );
+  }
+  resolve( writes );
 }
 
 // What the app has downloaded and uploaded since this was first called, by kind

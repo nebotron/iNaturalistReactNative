@@ -640,7 +640,7 @@ const useUsbImport = ( ) => {
   }, [run] );
 
   // A card swapped while the app was away re-enables the import button. Also
-  // sweeps staging, whose expiry runs on the clock.
+  // sends what the Photos library hasn't taken yet.
   useEffect( ( ) => {
     if ( !onboardingShown ) return ( ) => undefined;
     void refreshUsbCardState( );

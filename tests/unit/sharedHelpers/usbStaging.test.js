@@ -184,6 +184,9 @@ describe( "expireStagedPhotos", ( ) => {
     jest.setSystemTime( 13 * DAY_MS );
     await staging.expireStagedPhotos( );
     expect( mockFiles ).toEqual( ["1_UNUSED.JPG"] );
+    // A picker that listed them before still hides them
+    expect( staging.isStagedPhotoScheduledForDeletion( uri( "1_UPLOADED.JPG" ) ) ).toBe( true );
+    expect( staging.isStagedPhotoScheduledForDeletion( uri( "1_UNUSED.JPG" ) ) ).toBe( false );
 
     // Never uploaded or removed: kept indefinitely.
     jest.setSystemTime( 400 * DAY_MS );

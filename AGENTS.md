@@ -352,7 +352,8 @@ Available aliases: `api`, `appConstants`, `components`, `dictionaries`, `i18n`, 
   (`sharedHelpers/diskWriteStats.ts`) total MB by screen and known writer, and
   `changedFolders` names the folders holding files written since the last line,
   whoever wrote them: `new` is the MB of files created, `changed` the size of
-  older files of which any part may have been written.
+  older files of which any part may have been written. `gpuSec` beside each
+  screen's `sec` is the GPU's time on the app's work while it was shown.
 - **UI responsiveness markers**, written by `sharedHelpers/uiDelayTracker.ts`
   and searchable in that log: `slow_screen_transition` (tap to rendered
   screen) and `slow_ui_work`. `button_stuck_processing` and

@@ -70,6 +70,10 @@ const SUBJECT_DISTANCE_SORT_LIMIT = 1000;
 // the user reaches them to hide the latency.
 const PHOTO_PREFETCH_LOOKAHEAD = getTunable( "identifyPhotoPrefetchAhead" );
 
+// How long an observation is looked at before its second photo is downloaded
+// ahead. Downloaded at once, 8 of 73 were ever shown (Jan 2).
+const SECOND_PHOTO_DELAY_MS = 4000;
+
 const styles = StyleSheet.create( {
   buttonRow: { height: 60 },
 } );
@@ -325,18 +329,24 @@ const IdentifyView = ( {
   // paging shows them with no download/detection delay. Both queues work in
   // the order asked, so what was warmed last time and is now out of the window
   // is dropped first. Not all of this observation's photos: most are never
-  // looked at (42 of the 53 downloaded ahead, Jan 1).
+  // looked at (42 of the 53 downloaded ahead, Jan 1). The next one waits until
+  // the user has stayed a while or paged through the photos.
   const warmedUrls = useRef<string[]>( [] );
+  const stayedOnUuid = useRef<string | undefined>( undefined );
   useEffect( ( ) => {
     const upcoming = observations
       .slice( currentIndex + 1, currentIndex + 1 + PHOTO_PREFETCH_LOOKAHEAD )
       .map( obs => photosForObs( obs )[0] )
       .filter( ( url ): url is string => !!url );
     const nextPhotos = photoUrls.slice( selectedMediaIndex + 1, selectedMediaIndex + 2 );
+    if ( selectedMediaIndex > 0 ) stayedOnUuid.current = observationUuid;
+    const stayed = stayedOnUuid.current === observationUuid;
     // The photo on screen downloads itself, but is still wanted
     const urls = [
       ...photoUrls.slice( selectedMediaIndex, selectedMediaIndex + 1 ),
-      ...nextPhotos,
+      ...( stayed
+        ? nextPhotos
+        : [] ),
       ...upcoming,
     ];
     const wanted = new Set( urls );
@@ -353,9 +363,17 @@ const IdentifyView = ( {
     // Image.prefetch either, which fills an image cache that view never reads.)
     // Counted apart (perf_net), because half of what was downloaded here was
     // never shown, without saying which half (Dec 31 - Jan 1).
-    prefetchImageData( nextPhotos, "identifyCurrent" );
+    if ( stayed ) prefetchImageData( nextPhotos, "identifyCurrent" );
     prefetchImageData( upcoming, "identifyNext" );
     urls.forEach( preloadSubjectDetectionForUri );
+    if ( stayed || nextPhotos.length === 0 ) return ( ) => undefined;
+    const timer = setTimeout( ( ) => {
+      stayedOnUuid.current = observationUuid;
+      warmedUrls.current = [...urls, ...nextPhotos];
+      prefetchImageData( nextPhotos, "identifyCurrent" );
+      nextPhotos.forEach( preloadSubjectDetectionForUri );
+    }, SECOND_PHOTO_DELAY_MS );
+    return ( ) => clearTimeout( timer );
     // observations' array identity changes every render; key off stable signals
     // so we don't re-prefetch on every re-render (e.g. during a pinch).
     // eslint-disable-next-line react-hooks/exhaustive-deps
